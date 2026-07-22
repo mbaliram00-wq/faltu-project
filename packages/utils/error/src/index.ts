@@ -1,0 +1,47 @@
+export interface ApiError {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export class AppError extends Error {
+  statusCode: number;
+  code: string;
+  details?: unknown;
+
+  constructor(statusCode: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = 'AppError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+
+  toJson(): ApiError {
+    return {
+      error: {
+        code: this.code,
+        message: this.message,
+        details: this.details,
+      },
+    };
+  }
+}
+
+export function notFound(resource: string) {
+  return new AppError(404, 'NOT_FOUND', `${resource} not found`);
+}
+
+export function badRequest(message: string, details?: unknown) {
+  return new AppError(400, 'BAD_REQUEST', message, details);
+}
+
+export function unauthorized(message = 'Unauthorized') {
+  return new AppError(401, 'UNAUTHORIZED', message);
+}
+
+export function forbidden(message = 'Forbidden') {
+  return new AppError(403, 'FORBIDDEN', message);
+}

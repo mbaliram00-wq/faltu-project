@@ -1,0 +1,41 @@
+{
+  "name": "WerOne Development",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:24",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "forwardPorts": [3000, 5434, 6379, 9092, 7233],
+  "portsAttributes": {
+    "3000": { "label": "API Gateway / Monolith", "onAutoForward": "notify" },
+    "5434": { "label": "PostgreSQL", "onAutoForward": "silent" },
+    "6379": { "label": "Redis State", "onAutoForward": "silent" },
+    "9092": { "label": "Redpanda", "onAutoForward": "silent" },
+    "7233": { "label": "Temporal", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "pnpm install && pnpm --filter @faltu/types build && docker compose up -d && pnpm --filter @faltu/db prisma db push && pnpm --filter @faltu/db prisma db seed",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "ms-vscode.vscode-typescript-next",
+        "Prisma.prisma",
+        "bradlc.vscode-tailwindcss",
+        "expo.vscode-expo-tools",
+        "graphql.vscode-graphql"
+      ],
+      "settings": {
+        "typescript.tsdk": "node_modules/typescript/lib",
+        "typescript.enablePromptUseWorkspaceTsdk": true,
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "esbenp.prettier-vscode",
+        "eslint.validate": ["typescript", "typescriptreact"]
+      }
+    }
+  },
+  "remoteUser": "node"
+}

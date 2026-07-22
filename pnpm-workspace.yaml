@@ -1,0 +1,6 @@
+packages:
+  - 'apps/backend/*'
+  - 'packages/modules/*'
+  - 'packages/db'
+  - 'packages/types'
+  - 'packages/utils/*'

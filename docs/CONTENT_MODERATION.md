@@ -1,0 +1,147 @@
+# Content Moderation Service (:3025)
+
+**Last Updated:** 2026-07-18 **Status:** Design Proposal
+
+> Automated moderation of product descriptions, images, reviews, and support tickets. Flag → human review → action. No
+> objectionable content reaches the buyer app without screening.
+
+## Scope
+
+| Content Type          | Source                   | Auto-Moderation                                              | Fallback                                  |
+| --------------------- | ------------------------ | ------------------------------------------------------------ | ----------------------------------------- |
+| Product descriptions  | Catalog service          | Profanity filter, policy rule engine                         | Human review queue                        |
+| Product images        | Catalog service (upload) | NSFW classifier, text overlay detection, near-duplicate hash | Human review queue                        |
+| Customer reviews      | Ratings service          | Profanity + spam + sentiment (toxicity score > 0.8 → flag)   | Auto-publish if clean; flag if borderline |
+| Rider/Partner reviews | Ratings service          | Same pipeline as Buyer reviews                               | Same pipeline                             |
+| Support tickets       | Support service          | PII redaction, urgency classification, topic routing         | Auto-routed by topic                      |
+| Restaurant menu items | Partner app              | Policy checks (restricted items, mislabeled categories)      | Human review queue                        |
+
+## Moderation Pipeline
+
+```
+Content Submitted
+    │
+    ▼
+┌─────────────────────────────────────┐
+│  Stage 1: Pre-filter (sub-10ms)    │
+│  Blocklist match, regex patterns    │
+│  Immediate BLOCK on hits            │
+└──────────┬──────────────────────────┘
+           │
+           ▼
+┌─────────────────────────────────────┐
+│  Stage 2: ML Classifiers (sub-100ms)│
+│  ┌──────────┐  ┌──────────┐        │
+│  │ Profanity│  │ NSFW     │        │
+│  │ Detector │  │ Detector │        │
+│  └──────────┘  └──────────┘        │
+│  ┌──────────┐  ┌──────────┐        │
+│  │ Spam     │  │ Near-Dup │        │
+│  │ Detector │  │ Hash     │        │
+│  └──────────┘  └──────────┘        │
+└──────────┬──────────────────────────┘
+           │
+           ▼
+┌─────────────────────────────────────┐
+│  Stage 3: Policy Engine (in-process)│
+│  Category-specific rules:           │
+│  - Medical claims in food desc      │
+│  - Alcohol in non-alcohol category  │
+│  - Restricted items by region       │
+┌─────────────────────────────────────┐
+│           Decision                  │
+│  ALLOW ───→ Content published       │
+│  FLAG  ───→ Human review queue      │
+│  BLOCK ───→ Content rejected + log  │
+└──────────┬──────────────────────────┘
+           │ (FLAG only)
+           ▼
+┌─────────────────────────────────────┐
+│  Human Review Queue                 │
+│  OpenSearch-powered review UI       │
+│  24h SLA for review completion      │
+│  Escalation: unresolved > 48h → ops │
+│  Reviewer: APPROVE / REJECT / ESC   │
+└─────────────────────────────────────┘
+```
+
+### Stage 1: Pre-filter
+
+Zero-ML, always-on rules:
+
+| Rule                                                 | Target                            | Action                    |
+| ---------------------------------------------------- | --------------------------------- | ------------------------- |
+| Blocklist match                                      | Descriptions, reviews, menu items | BLOCK                     |
+| Regex: phone/email/UPI in reviews                    | Reviews                           | BLOCK + flag for PII leak |
+| Regex: HTML/script injection                         | All text                          | BLOCK                     |
+| Known spam patterns (repeated text, excessive emoji) | Reviews                           | FLAG                      |
+
+### Stage 2: ML Classifiers
+
+| Classifier           | Model                                                             | Threshold                         | Purpose                                                   |
+| -------------------- | ----------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------- |
+| Profanity            | Fine-tuned DistilBERT (multilingual, Hindi + English)             | Score > 0.9 → BLOCK, > 0.7 → FLAG | Product descriptions, reviews, menu items                 |
+| NSFW image           | CLIP-based classifier                                             | Score > 0.85                      | Product images                                            |
+| Spam                 | XGBoost (25 features: account age, text patterns, image metadata) | Score > 0.8 → FLAG                | Reviews, support tickets                                  |
+| Near-duplicate image | Perceptual hash (pHash) + HNSW index                              | Hamming distance < 10             | Product images (prevent listing reuse across fake stores) |
+| Toxicity             | RoBERTa-based (HateBERT)                                          | Score > 0.8                       | Reviews, support tickets                                  |
+
+### Stage 3: Policy Engine
+
+Rules enforced per content category, configured via PostgreSQL:
+
+| Rule                                                     | Trigger                     | Action                          |
+| -------------------------------------------------------- | --------------------------- | ------------------------------- |
+| Medical claims ("cures disease")                         | Food description            | BLOCK + flag for legal review   |
+| Alcohol in non-alcohol category                          | Menu item                   | BLOCK                           |
+| Restricted ingredient (region-specific)                  | Menu item by store location | BLOCK                           |
+| Mislabeled category (e.g., "Dal Makhani" in "Beverages") | Menu item                   | FLAG — suggest correct category |
+| Price > 3x market avg for same item                      | Menu item                   | FLAG — possible pricing fraud   |
+
+## Human Review Queue
+
+| Priority | Criteria                       | SLA | Reviewer               |
+| -------- | ------------------------------ | --- | ---------------------- |
+| P0       | BLOCK appeal from partner      | 1h  | Content team lead      |
+| P1       | NSFW classifier flag           | 4h  | Content team           |
+| P2       | Profanity flag, policy flag    | 24h | Content team           |
+| P3       | Spam flag, near-duplicate flag | 48h | Automated batch review |
+
+Review UI: OpenSearch dashboard with filtered views per content type. Reviewer actions: APPROVE / REJECT / ESCALATE.
+
+## Data Model
+
+| Entity             | Key Fields                                                         | Persistence | TTL                |
+| ------------------ | ------------------------------------------------------------------ | ----------- | ------------------ |
+| `ModerationResult` | contentId, contentType, decision, scores[], reviewerId, reviewedAt | PostgreSQL  | Indefinite (audit) |
+| `BlocklistEntry`   | pattern, type (exact/regex), source, expiresAt                     | PostgreSQL  | Configurable       |
+| `ImageHash`        | contentId, pHash, storeId, uploadedAt                              | PostgreSQL  | 90 days            |
+| `ReviewQueue`      | contentId, contentType, priority, assignedTo, status, escalatedAt  | PostgreSQL  | Until resolved     |
+| `PolicyRule`       | category, rule, action, enabled                                    | PostgreSQL  | Configurable       |
+
+## Key Invariants
+
+- **Automation is the goal, but humans are the fallback.** Every FLAG has a 24h review SLA. Unresolved FLAGs escalate to
+  ops.
+- **No ML model is a hard gate.** ML scores are advisory below configurable thresholds. The pre-filter (Stage 1) is the
+  only hard gate — it uses deterministic rules.
+- **BLOCK decisions are reversible on appeal.** A BLOCK'd partner can appeal via support. The content team reviews and
+  can overrule (logged in audit table).
+- **Near-duplicate image detection cross-references all stores.** A product image uploaded to one store that matches
+  another store's image within hamming < 10 is flagged for manual review (possible listing farm).
+
+## Integration Points
+
+| Service         | Interaction                                     | Protocol                      |
+| --------------- | ----------------------------------------------- | ----------------------------- |
+| Catalog (:3001) | Product description moderation on create/update | gRPC `ModerateText(req)`      |
+| Ratings (:3016) | Review moderation on submit                     | gRPC `ModerateReview(req)`    |
+| Support (:3009) | Ticket PII redaction + routing                  | gRPC `RedactAndRoute(ticket)` |
+| Partner app     | Menu item policy check                          | HTTP                          |
+
+## References
+
+- ARCHITECTURE.md: Service listing at port 3025
+- API.md: `/v1/moderation` endpoint
+- SECURITY.md: Content safety, PII handling
+- FRAUD_DETECTION.md: Adjacent fraud surface (policy engine coordination)

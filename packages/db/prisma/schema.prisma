@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Store {
+  id        String    @id @default(uuid())
+  name      String
+  location  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+  orders    Order[]
+  slots     StockSlot[]
+  picklists Picklist[]
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  storeId     String
+  name        String
+  description String?
+  pricePaisa  Int
+  category    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  store       Store    @relation(fields: [storeId], references: [id])
+  orderItems  OrderItem[]
+
+  @@index([storeId])
+  @@index([category])
+  @@index([storeId, category])
+}
+
+model User {
+  id             String              @id @default(uuid())
+  role           String              @default("buyer")
+  phone          String?
+  email          String?
+  accountAgeDays Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  orders         Order[]
+  payments       Payment[]
+  notifications  Notification[]
+}
+
+model Order {
+  id         String      @id @default(uuid())
+  buyerId    String
+  storeId    String
+  status     String      @default("CREATED")
+  totalPaisa Int         @default(0)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  buyer      User        @relation(fields: [buyerId], references: [id])
+  store      Store       @relation(fields: [storeId], references: [id])
+  items      OrderItem[]
+  payment    Payment?
+  dispatch   DispatchAssignment?
+  picklist   Picklist?
+  events     OrderEvent[]
+
+  @@index([buyerId])
+  @@index([storeId])
+  @@index([status])
+  @@index([buyerId, status])
+  @@index([createdAt])
+}
+
+model OrderEvent {
+  id         String   @id @default(uuid())
+  orderId    String
+  fromStatus String
+  toStatus   String
+  actorId    String
+  createdAt  DateTime @default(now())
+  order      Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id             String  @id @default(uuid())
+  orderId        String
+  productId      String
+  quantity       Int
+  unitPricePaisa Int
+  order          Order   @relation(fields: [orderId], references: [id])
+  product        Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Payment {
+  id          String   @id @default(uuid())
+  orderId     String   @unique
+  userId      String
+  amountPaisa Int
+  status      String   @default("PENDING")
+  provider    String   @default("razorpay")
+  gatewayTxId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  order       Order    @relation(fields: [orderId], references: [id])
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ProcessedWebhook {
+  id           String   @id @default(uuid())
+  gatewayTxId  String   @unique
+  processedAt  DateTime @default(now())
+}
+
+model DispatchAssignment {
+  id        String   @id @default(uuid())
+  orderId   String   @unique
+  riderId   String?
+  status    String   @default("CREATED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+  @@index([riderId])
+}
+
+model StockSlot {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  quantity  Int      @default(0)
+  status    String   @default("AVAILABLE")
+  version   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, productId])
+  @@index([status])
+  @@unique([storeId, productId, status])
+}
+
+model Picklist {
+  id        String         @id @default(uuid())
+  orderId   String         @unique
+  storeId   String
+  status    String         @default("PENDING")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  order     Order          @relation(fields: [orderId], references: [id])
+  store     Store          @relation(fields: [storeId], references: [id])
+  items     PicklistItem[]
+
+  @@index([storeId])
+  @@index([status])
+}
+
+model PicklistItem {
+  id         String   @id @default(uuid())
+  picklistId String
+  productId  String
+  quantity   Int
+  picked     Boolean  @default(false)
+  picklist   Picklist @relation(fields: [picklistId], references: [id])
+
+  @@index([picklistId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  channel   String
+  content   Json
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+  sentAt    DateTime?
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, status])
+  @@index([status])
+  @@index([createdAt])
+}

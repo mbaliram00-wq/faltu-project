@@ -1,0 +1,11 @@
+# Global owners
+* @bali
+
+# Backend
+/apps/backend/ @bali
+/packages/modules/ @bali
+/packages/db/ @bali
+/packages/utils/ @bali
+
+# CI/CD
+/.github/ @bali

@@ -1,0 +1,12 @@
+# HTTPS termination proxy for development
+# Replace with real certificate handling in production
+
+localhost:3000
+
+reverse_proxy monolith:3000
+
+header {
+  Strict-Transport-Security "max-age=63072000"
+  X-Content-Type-Options "nosniff"
+  X-Frame-Options "DENY"
+}

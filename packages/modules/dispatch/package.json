@@ -1,0 +1,22 @@
+{
+  "name": "@faltu/modules/dispatch",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@faltu/db": "workspace:*",
+    "@faltu/utils/auth": "workspace:*",
+    "@faltu/utils/validate": "workspace:*",
+    "express": "^5.1.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "typescript": "^7.0.2"
+  }
+}

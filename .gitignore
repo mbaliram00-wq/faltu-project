@@ -1,0 +1,13 @@
+**/node_modules
+dist/
+.env
+.env.local
+*.tsbuildinfo
+.DS_Store
+*.log
+.aider*
+package-lock.json
+.opencode/
+coverage/
+.tmp/
+/agency-agents/

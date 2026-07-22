@@ -1,0 +1,42 @@
+{
+  "name": "@faltu/monolith",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -b",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@faltu/db": "workspace:*",
+    "@faltu/modules/catalog": "workspace:*",
+    "@faltu/modules/dispatch": "workspace:*",
+    "@faltu/modules/inventory": "workspace:*",
+    "@faltu/modules/notification": "workspace:*",
+    "@faltu/modules/order": "workspace:*",
+    "@faltu/modules/payment": "workspace:*",
+    "@faltu/modules/picker": "workspace:*",
+    "@faltu/modules/user": "workspace:*",
+    "@faltu/utils/auth": "workspace:*",
+    "@faltu/utils/env": "workspace:*",
+    "@faltu/utils/error": "workspace:*",
+    "@faltu/utils/logger": "workspace:*",
+    "compression": "^1.7.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.6.0",
+    "helmet": "^8.0.0",
+    "ioredis": "^5.0.0",
+    "pino": "^10.3.1",
+    "rate-limit-redis": "^6.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/compression": "^1.8.1",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "tsx": "^4.19.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,120 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: weronedb
+      POSTGRES_USER: werone
+      POSTGRES_PASSWORD: werpassword
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U werone -d weronedb"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  redis-state:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--save", "300", "1", "--appendonly", "yes"]
+    volumes:
+      - redis-state:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  redis-cache:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    command: ["redis-server", "--maxmemory-policy", "allkeys-lfu", "--save", ""]
+    volumes:
+      - redis-cache:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  monolith:
+    build:
+      context: .
+      dockerfile: apps/backend/monolith/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://werone:werpassword@postgres:5432/weronedb?pgbouncer=true&connection_limit=10
+      - REDIS_URL=redis://redis-state:6379
+      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
+      - LOG_LEVEL=info
+      - NODE_ENV=production
+      - PORT=3000
+      - RATE_LIMIT_MAX=200
+      - API_URL=http://localhost:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-state:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', r => {process.exit(r.statusCode===200?0:1)})"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  ws-gateway:
+    build:
+      context: .
+      dockerfile: apps/backend/ws-gateway/Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - REDIS_URL=redis://redis-state:6379
+      - PORT=3001
+    depends_on:
+      redis-state:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "ss -tln | grep 3001 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+volumes:
+  pgdata:
+  redis-state:
+  redis-cache:
