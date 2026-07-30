@@ -1641,6 +1641,7 @@ export type RiderLoad = {
   lng?: number;
   distanceKm?: number;
   locationUpdatedAt?: string;
+  vehicleType?: string;
 };
 
 export type RiderLocation = {
@@ -1648,6 +1649,7 @@ export type RiderLocation = {
   lat: number;
   lng: number;
   updatedAt: string;
+  vehicleType?: string;
 };
 
 export type CityConfig = {
@@ -2805,8 +2807,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<RiderLoad[]>('GET', `/dispatch/loads${q}`);
     },
-    updateDispatchLocation: (lat, lng) =>
-      request<RiderLocation>('POST', '/dispatch/location', { lat, lng }),
+    updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) =>
+      request<RiderLocation>('POST', '/dispatch/location', { lat, lng, ...(vehicleType !== undefined ? { vehicleType } : {}) }),
     getDispatchLocation: (riderId) =>
       request<RiderLocation>('GET', `/dispatch/location/${riderId}`),
     listDispatchLocations: (opts) => {

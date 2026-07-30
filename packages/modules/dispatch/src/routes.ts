@@ -772,8 +772,8 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (user.role !== 'rider') {
         throw forbidden('Only riders may update location');
       }
-      const { lat, lng } = req.body as { lat: number; lng: number };
-      const loc = await service.updateRiderLocation(user.sub, lat, lng, deps);
+      const { lat, lng, vehicleType } = req.body as { lat: number; lng: number; vehicleType?: string };
+      const loc = await service.updateRiderLocation(user.sub, lat, lng, deps, vehicleType);
       res.status(200).json(loc);
     }),
   );

@@ -19,6 +19,7 @@ let me: AuthUser | null = null;
 let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let myJobs: DispatchQueueItem[] = [];
+let vehicleType = '';
 let statusMsg = '';
 
 function client() {
@@ -78,6 +79,15 @@ function render() {
         <div class="row">
           <button type="button" id="save">Save & load</button>
           <button type="button" id="reload" class="ghost">Reload</button>
+          <select id="vt" style="flex:1">
+            <option value="">Vehicle type</option>
+            <option value="bike" ${vehicleType === 'bike' ? 'selected' : ''}>Bike</option>
+            <option value="ev-bike" ${vehicleType === 'ev-bike' ? 'selected' : ''}>EV Bike</option>
+            <option value="scooter" ${vehicleType === 'scooter' ? 'selected' : ''}>Scooter</option>
+            <option value="ev-scooter" ${vehicleType === 'ev-scooter' ? 'selected' : ''}>EV Scooter</option>
+            <option value="car" ${vehicleType === 'car' ? 'selected' : ''}>Car</option>
+            <option value="ev-car" ${vehicleType === 'ev-car' ? 'selected' : ''}>EV Car</option>
+          </select>
           <button type="button" id="ping-loc" class="ghost" title="Demo Gurgaon coords">Share location</button>
         </div>
         ${
@@ -203,11 +213,15 @@ function render() {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
+  document.querySelector('#vt')?.addEventListener('change', (e) => {
+    vehicleType = (e.target as HTMLSelectElement).value;
+  });
   document.querySelector('#ping-loc')?.addEventListener('click', () => {
     // Demo coords near store (Gurgaon Sec 29)
+    const vt = (document.querySelector('#vt') as HTMLSelectElement).value || undefined;
     void client()
-      .updateDispatchLocation(28.461, 77.028)
-      .then((loc) => setStatus(`Location ${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)}`))
+      .updateDispatchLocation(28.461, 77.028, vt)
+      .then((loc) => setStatus(`Location ${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)}${loc.vehicleType ? ', ' + loc.vehicleType : ''}`))
       .catch((e) => setStatus(String(e)));
   });
 

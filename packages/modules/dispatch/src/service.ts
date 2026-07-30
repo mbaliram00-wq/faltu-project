@@ -615,8 +615,9 @@ export async function updateRiderLocation(
   lat: number,
   lng: number,
   deps: DispatchServiceDeps = {},
+  vehicleType?: string,
 ): Promise<RiderLocation> {
-  return saveRiderLocation(riderId, lat, lng, deps.locationKv);
+  return saveRiderLocation(riderId, lat, lng, deps.locationKv, vehicleType);
 }
 
 export async function getRiderLocation(
@@ -787,6 +788,8 @@ export type RiderLoad = {
   /** km to storeAnchor when lat/lng known. */
   distanceKm?: number;
   locationUpdatedAt?: string;
+  /** Phase 2: vehicle type for fleet telemetry. */
+  vehicleType?: string;
 };
 
 /**
@@ -859,6 +862,7 @@ export async function listRiderLoads(
       row.lng = loc.lng;
       row.distanceKm = Math.round(haversineKm(anchor, loc) * 100) / 100;
       row.locationUpdatedAt = loc.updatedAt;
+      row.vehicleType = loc.vehicleType;
     }
     return row;
   });

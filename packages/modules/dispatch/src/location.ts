@@ -7,6 +7,8 @@ export type RiderLocation = {
   lat: number;
   lng: number;
   updatedAt: string;
+  /** Phase 2: vehicle type (bike, scooter, ev-bike, ev-scooter, car, ev-car). */
+  vehicleType?: string;
 };
 
 const LOC_KEY = (riderId: string) => `werone:rider:loc:${riderId}`;
@@ -79,12 +81,14 @@ export async function saveRiderLocation(
   lat: number,
   lng: number,
   kv?: LocationKv,
+  vehicleType?: string,
 ): Promise<RiderLocation> {
   const loc: RiderLocation = {
     riderId,
     lat,
     lng,
     updatedAt: new Date().toISOString(),
+    vehicleType,
   };
   const raw = JSON.stringify(loc);
   if (kv) {

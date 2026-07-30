@@ -17,4 +17,6 @@ export const autoAssignBodySchema = z
 export const locationBodySchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  /** Phase 2: EV/vehicle type for fleet telemetry. */
+  vehicleType: z.string().max(32).optional(),
 });
