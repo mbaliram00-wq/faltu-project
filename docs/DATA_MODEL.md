@@ -1,11 +1,13 @@
 # Core Data Model
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-24
+**Status: Partial**
 
-The WerOne ecosystem uses a multi-engine persistence strategy: **PostgreSQL (via Prisma)** for transactional
-consistency, **Redis** for hot-path state, **Redpanda** for event streaming, **ScyllaDB** for time-series data,
-**Typesense** for product search, **OpenSearch** for log analytics, and **Firebase Firestore** for client-facing
-real-time sync (legacy — migrating to WebSocket push layer).
+> **Stage 1 (live engines):** **PostgreSQL** via Prisma (`packages/db/prisma/schema.prisma`) is the source of truth.
+> **Redis** is used for rate limiting and WS pub/sub.
+> **Not in use on Stage 1:** Redpanda, ScyllaDB, Typesense, OpenSearch, Firestore (as system of record).
+> See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). Schema models: Store, Product, User, Order, OrderEvent,
+> OrderItem, Payment, ProcessedWebhook, DispatchAssignment, StockSlot, Picklist, PicklistItem, Notification.
 
 ---
 

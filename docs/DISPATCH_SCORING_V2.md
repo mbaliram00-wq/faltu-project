@@ -1,13 +1,14 @@
 # Dynamic Dispatch Re-optimization — R4
 
-> **Status:** Design proposal **Last Updated:** 2026-07-20 **Priority:** MEDIUM — improves dispatch quality by adapting
-> scoring weights to real-time conditions **Infrastructure delta:** Requires moving scoring logic to Delivery Matching
-> Service (see [CONTEXT.md](CONTEXT.md#dispatch-vs-delivery-matching-boundary))
+> **Status: Superseded (content remains design reference)**
+> **Last Updated:** 2026-07-25
+> **Canonical homes:** scoring/offer lifecycle → [DELIVERY_MATCHING.md](DELIVERY_MATCHING.md); fleet orchestration → [DISPATCH_ENGINE.md](DISPATCH_ENGINE.md).
+> **Priority:** MEDIUM when Delivery Matching is implemented.
+> **Infrastructure:** Planned only — no delivery-matching package in Stage 1 ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)).
 >
-> **⚠️ Boundary note:** Per the canonical service boundary (CONTEXT.md), rider scoring lives in Delivery Matching, not
-> Dispatch. This proposal's logic (dynamic weights, ETA scoring, load tracking) should be implemented in
-> [DELIVERY_MATCHING.md](DELIVERY_MATCHING.md), not in Dispatch. Dispatch orchestrates batches but does NOT compute
-> scores. References to `apps/backend/dispatch-go/` here are aspirational — the scoring service is `delivery-matching/`.
+> **Boundary:** Per CONTEXT.md, rider scoring lives in Delivery Matching, not Dispatch. Dynamic weights, ETA scoring,
+> and load tracking should land in DELIVERY_MATCHING, not DISPATCH_ENGINE. This file is **not** a replacement for
+> DISPATCH_ENGINE.md; treat it as a design proposal appendix.
 
 ## Problem
 

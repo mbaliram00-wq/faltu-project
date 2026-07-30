@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', 'node_modules/', '.opencode/', 'agency-agents/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts'] },
+  { ignores: ['**/dist/**', 'node_modules/', '.opencode/', '', 'scripts/', '**/*.test.ts', 'vitest.integration.ts'] },
   {
     files: ['**/*.ts'],
     extends: [

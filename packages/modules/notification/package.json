@@ -2,20 +2,29 @@
   "name": "@faltu/modules/notification",
   "version": "0.1.0",
   "private": true,
-  "scripts": {
-    "build": "tsc -b"
-  },
   "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
   "dependencies": {
-    "@faltu/utils/auth": "workspace:*",
-    "@faltu/utils/validate": "workspace:*",
-    "express": "^5.1.0",
-    "zod": "^4.4.3"
+    "@faltu/db": "workspace:*",
+    "@faltu/utils": "workspace:*",
+    "express": "^5.1.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   }
 }

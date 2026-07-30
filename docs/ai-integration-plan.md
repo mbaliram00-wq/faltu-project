@@ -1,6 +1,10 @@
 # AI Integration Plan
 
-**Last Updated:** 2026-07-20 — updated with R2 research findings
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > Phased, pragmatic plan for adding AI to WerOne. Builds on the foundation first and defers complex multi-agent features
 > until the platform has production data volume. Cross-reference: `ROADMAP.md`, `ADR-021`, `SEARCH_ARCHITECTURE.md`,

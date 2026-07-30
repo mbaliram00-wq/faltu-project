@@ -1,32 +1,784 @@
 import { Router } from 'express';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
-import { notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
-import { createOrderSchema, updateStatusSchema } from './validators.js';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
+import {
+  createOrderSchema,
+  updateStatusSchema,
+  addItemsSchema,
+  requestReturnSchema,
+  rateOrderSchema,
+  cancelOrderSchema,
+  updateDeliveryNoteSchema,
+  addTipExtraSchema,
+} from './validators.js';
+import { isValidStatus } from './state-machine.js';
 import type { AuthPayload } from '@faltu/utils/auth';
+import type { OrderServiceDeps } from './service.js';
+export type OrderRouteDeps = OrderServiceDeps;
 
-export const orderRoutes: ReturnType<typeof Router> = Router();
+function listFilter(req: { query: Record<string, unknown> }): {
+  status?: string;
+  limit?: number;
+  offset?: number;
+  sort?:
+    | 'created_asc'
+    | 'created_desc'
+    | 'total_asc'
+    | 'total_desc'
+    | 'updated_asc'
+    | 'updated_desc'
+    | 'status_asc'
+    | 'status_desc'
+    | 'buyerId_asc'
+    | 'buyerId_desc'
+    | 'storeId_asc'
+    | 'storeId_desc';
+  minTotalPaisa?: number;
+  maxTotalPaisa?: number;
+  exactTotalPaisa?: number;
+  storeId?: string;
+  since?: string;
+  until?: string;
+  statusPrefix?: string;
+  updatedSince?: string;
+  updatedUntil?: string;
+  storeIdPrefix?: string;
+  buyerIdPrefix?: string;
+  statusSuffix?: string;
+  storeIdSuffix?: string;
+  buyerIdSuffix?: string;
+  excludeStatus?: string;
+  excludeStatusPrefix?: string;
+  excludeStatusSuffix?: string;
+  excludeBuyerIdPrefix?: string;
+  excludeBuyerIdSuffix?: string;
+  excludeStatusContains?: string;
+  storeIdContains?: string;
+  buyerIdContains?: string;
+  statusContains?: string;
+  excludeStoreIdContains?: string;
+  excludeStoreId?: string;
+  excludeStoreIdPrefix?: string;
+  excludeStoreIdSuffix?: string;
+  excludeBuyerIdContains?: string;
+  excludeBuyerId?: string;
+} {
+  const out: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'total_asc'
+      | 'total_desc'
+      | 'updated_asc'
+      | 'updated_desc'
+      | 'status_asc'
+      | 'status_desc'
+      | 'buyerId_asc'
+      | 'buyerId_desc'
+      | 'storeId_asc'
+      | 'storeId_desc';
+    minTotalPaisa?: number;
+    maxTotalPaisa?: number;
+  exactTotalPaisa?: number;
+    storeId?: string;
+    since?: string;
+    until?: string;
+    statusPrefix?: string;
+    updatedSince?: string;
+    updatedUntil?: string;
+    storeIdPrefix?: string;
+    buyerIdPrefix?: string;
+    statusSuffix?: string;
+    storeIdSuffix?: string;
+    buyerIdSuffix?: string;
+    excludeStatus?: string;
+    excludeStatusPrefix?: string;
+  excludeStatusSuffix?: string;
+  excludeBuyerIdPrefix?: string;
+  excludeBuyerIdSuffix?: string;
+  excludeStatusContains?: string;
+  storeIdContains?: string;
+  buyerIdContains?: string;
+  statusContains?: string;
+  excludeStoreIdContains?: string;
+  excludeStoreId?: string;
+  excludeStoreIdPrefix?: string;
+  excludeStoreIdSuffix?: string;
+  excludeBuyerIdContains?: string;
+  excludeBuyerId?: string;
+  } = {};
+  const raw = req.query['status'];
+  if (raw !== undefined && raw !== '') {
+    const status = String(raw);
+    if (!isValidStatus(status)) {
+      throw badRequest(`Invalid status filter: ${status}`);
+    }
+    out.status = status;
+  }
+  // Stage 52: optional limit
+  if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+    const n = Number(req.query['limit']);
+    if (!Number.isInteger(n) || n < 1 || n > 200) {
+      throw badRequest('limit must be an integer 1–200');
+    }
+    out.limit = n;
+  }
+  // Stage 58: optional offset skip
+  if (req.query['offset'] !== undefined && req.query['offset'] !== '') {
+    const n = Number(req.query['offset']);
+    if (!Number.isInteger(n) || n < 0 || n > 10_000) {
+      throw badRequest('offset must be an integer 0–10000');
+    }
+    out.offset = n;
+  }
+  // Stage 87/139: optional sort
+  if (req.query['sort'] !== undefined && req.query['sort'] !== '') {
+    const s = String(req.query['sort']);
+    if (
+      s !== 'created_asc' &&
+      s !== 'created_desc' &&
+      s !== 'total_asc' &&
+      s !== 'total_desc' &&
+      s !== 'updated_asc' &&
+      s !== 'updated_desc' &&
+      s !== 'status_asc' &&
+      s !== 'status_desc' &&
+      s !== 'buyerId_asc' &&
+      s !== 'buyerId_desc' &&
+      s !== 'storeId_asc' &&
+      s !== 'storeId_desc'
+    ) {
+      throw badRequest(
+        'sort must be created_asc, created_desc, total_asc, total_desc, updated_asc, updated_desc, status_asc, status_desc, buyerId_asc, buyerId_desc, storeId_asc, or storeId_desc',
+      );
+    }
+    out.sort = s;
+  }
+  // Stage 93: total bounds
+  if (req.query['minTotalPaisa'] !== undefined && req.query['minTotalPaisa'] !== '') {
+    const n = Number(req.query['minTotalPaisa']);
+    if (!Number.isInteger(n) || n < 0) {
+      throw badRequest('minTotalPaisa must be a non-negative integer');
+    }
+    out.minTotalPaisa = n;
+  }
+  if (req.query['maxTotalPaisa'] !== undefined && req.query['maxTotalPaisa'] !== '') {
+    const n = Number(req.query['maxTotalPaisa']);
+    if (!Number.isInteger(n) || n < 0) {
+      throw badRequest('maxTotalPaisa must be a non-negative integer');
+    }
+    out.maxTotalPaisa = n;
+  }
+  // Stage 531
+  if (req.query['exactTotalPaisa'] !== undefined && req.query['exactTotalPaisa'] !== '') {
+    const n = Number(req.query['exactTotalPaisa']);
+    if (!Number.isInteger(n) || n < 0) throw badRequest('exactTotalPaisa must be a non-negative integer');
+    out.exactTotalPaisa = n;
+  }
+  if (
+    out.minTotalPaisa !== undefined &&
+    out.maxTotalPaisa !== undefined &&
+    out.minTotalPaisa > out.maxTotalPaisa
+  ) {
+    throw badRequest('minTotalPaisa must be ≤ maxTotalPaisa');
+  }
+  // Stage 103: storeId (admin/support list only — applied when buyerId scope is null)
+  if (req.query['storeId'] !== undefined && req.query['storeId'] !== '') {
+    const sid = String(req.query['storeId']);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        sid,
+      )
+    ) {
+      throw badRequest('storeId must be a UUID');
+    }
+    out.storeId = sid;
+  }
+  // Stage 124: createdAt window
+  if (req.query['since'] !== undefined && req.query['since'] !== '') {
+    const d = new Date(String(req.query['since']));
+    if (Number.isNaN(d.getTime())) throw badRequest('since must be a valid ISO date-time');
+    out.since = d.toISOString();
+  }
+  if (req.query['until'] !== undefined && req.query['until'] !== '') {
+    const d = new Date(String(req.query['until']));
+    if (Number.isNaN(d.getTime())) throw badRequest('until must be a valid ISO date-time');
+    out.until = d.toISOString();
+  }
+  // Stage 149: statusPrefix when exact status not set
+  if (
+    !out.status &&
+    req.query['statusPrefix'] !== undefined &&
+    req.query['statusPrefix'] !== ''
+  ) {
+    out.statusPrefix = String(req.query['statusPrefix']).slice(0, 32);
+  }
+  // Stage 171: updatedAt window
+  if (req.query['updatedSince'] !== undefined && req.query['updatedSince'] !== '') {
+    const d = new Date(String(req.query['updatedSince']));
+    if (Number.isNaN(d.getTime())) throw badRequest('updatedSince must be a valid ISO date-time');
+    out.updatedSince = d.toISOString();
+  }
+  if (req.query['updatedUntil'] !== undefined && req.query['updatedUntil'] !== '') {
+    const d = new Date(String(req.query['updatedUntil']));
+    if (Number.isNaN(d.getTime())) throw badRequest('updatedUntil must be a valid ISO date-time');
+    out.updatedUntil = d.toISOString();
+  }
+  // Stage 191: storeIdPrefix when storeId not set
+  if (
+    !out.storeId &&
+    req.query['storeIdPrefix'] !== undefined &&
+    req.query['storeIdPrefix'] !== ''
+  ) {
+    out.storeIdPrefix = String(req.query['storeIdPrefix']).slice(0, 64);
+  }
+  // Stage 211: buyerIdPrefix (admin all-list applies when buyer scope null)
+  if (
+    req.query['buyerIdPrefix'] !== undefined &&
+    req.query['buyerIdPrefix'] !== ''
+  ) {
+    out.buyerIdPrefix = String(req.query['buyerIdPrefix']).slice(0, 64);
+  }
+  // Stage 221
+  if (
+    !out.status &&
+    !out.statusPrefix &&
+    req.query['statusSuffix'] !== undefined &&
+    req.query['statusSuffix'] !== ''
+  ) {
+    out.statusSuffix = String(req.query['statusSuffix']).slice(0, 32);
+  }
+  // Stage 231
+  if (
+    !out.storeId &&
+    !out.storeIdPrefix &&
+    req.query['storeIdSuffix'] !== undefined &&
+    req.query['storeIdSuffix'] !== ''
+  ) {
+    out.storeIdSuffix = String(req.query['storeIdSuffix']).slice(0, 64);
+  }
+  // Stage 241
+  if (
+    !out.buyerIdPrefix &&
+    req.query['buyerIdSuffix'] !== undefined &&
+    req.query['buyerIdSuffix'] !== ''
+  ) {
+    out.buyerIdSuffix = String(req.query['buyerIdSuffix']).slice(0, 64);
+  }
+  // Stage 251
+  if (
+    !out.status &&
+    req.query['excludeStatus'] !== undefined &&
+    req.query['excludeStatus'] !== ''
+  ) {
+    const s = String(req.query['excludeStatus']);
+    if (!isValidStatus(s)) throw badRequest(`Invalid excludeStatus: ${s}`);
+    out.excludeStatus = s;
+  }
+  // Stage 291
+  if (
+    !out.status &&
+    !out.excludeStatus &&
+    req.query['excludeStatusPrefix'] !== undefined &&
+    req.query['excludeStatusPrefix'] !== ''
+  ) {
+    out.excludeStatusPrefix = String(req.query['excludeStatusPrefix']).slice(0, 64);
+  }
+  // Stage 311
+  if (
+    !out.status &&
+    !out.excludeStatus &&
+    !out.excludeStatusPrefix &&
+    req.query['excludeStatusSuffix'] !== undefined &&
+    req.query['excludeStatusSuffix'] !== ''
+  ) {
+    out.excludeStatusSuffix = String(req.query['excludeStatusSuffix']).slice(0, 64);
+  }
+  // Stage 331
+  if (
+    !out.buyerIdPrefix &&
+    !out.buyerIdSuffix &&
+    req.query['excludeBuyerIdPrefix'] !== undefined &&
+    req.query['excludeBuyerIdPrefix'] !== ''
+  ) {
+    out.excludeBuyerIdPrefix = String(req.query['excludeBuyerIdPrefix']).slice(0, 64);
+  }
+  // Stage 351
+  if (
+    !out.buyerIdPrefix &&
+    !out.buyerIdSuffix &&
+    !out.excludeBuyerIdPrefix &&
+    req.query['excludeBuyerIdSuffix'] !== undefined &&
+    req.query['excludeBuyerIdSuffix'] !== ''
+  ) {
+    out.excludeBuyerIdSuffix = String(req.query['excludeBuyerIdSuffix']).slice(0, 64);
+  }
+  // Stage 371
+  if (
+    !out.status &&
+    !out.excludeStatus &&
+    !out.excludeStatusPrefix &&
+    !out.excludeStatusSuffix &&
+    req.query['excludeStatusContains'] !== undefined &&
+    req.query['excludeStatusContains'] !== ''
+  ) {
+    out.excludeStatusContains = String(req.query['excludeStatusContains']).slice(0, 64);
+  }
+  // Stage 431/441/450
+  if (
+    !out.storeId &&
+    !out.storeIdPrefix &&
+    !out.storeIdSuffix &&
+    req.query['storeIdContains'] !== undefined &&
+    req.query['storeIdContains'] !== ''
+  ) {
+    out.storeIdContains = String(req.query['storeIdContains']).slice(0, 64);
+  }
+  if (
+    !out.buyerIdPrefix &&
+    !out.buyerIdSuffix &&
+    !out.excludeBuyerIdPrefix &&
+    !out.excludeBuyerIdSuffix &&
+    req.query['buyerIdContains'] !== undefined &&
+    req.query['buyerIdContains'] !== ''
+  ) {
+    out.buyerIdContains = String(req.query['buyerIdContains']).slice(0, 64);
+  }
+  if (
+    !out.status &&
+    !out.statusPrefix &&
+    !out.statusSuffix &&
+    !out.excludeStatus &&
+    !out.excludeStatusPrefix &&
+    !out.excludeStatusSuffix &&
+    !out.excludeStatusContains &&
+    req.query['statusContains'] !== undefined &&
+    req.query['statusContains'] !== ''
+  ) {
+    out.statusContains = String(req.query['statusContains']).slice(0, 64);
+  }
+  // Stage 451/461
+  if (
+    !out.storeId &&
+    !out.storeIdPrefix &&
+    !out.storeIdSuffix &&
+    !out.storeIdContains &&
+    req.query['excludeStoreIdContains'] !== undefined &&
+    req.query['excludeStoreIdContains'] !== ''
+  ) {
+    out.excludeStoreIdContains = String(req.query['excludeStoreIdContains']).slice(0, 64);
+  }
+  // Stage 511/513/514
+  if (
+    !out.storeId &&
+    !out.storeIdPrefix &&
+    !out.storeIdSuffix &&
+    !out.storeIdContains &&
+    !out.excludeStoreIdContains &&
+    req.query['excludeStoreId'] !== undefined &&
+    req.query['excludeStoreId'] !== ''
+  ) {
+    out.excludeStoreId = String(req.query['excludeStoreId']).slice(0, 64);
+  }
+  if (
+    !out.storeId &&
+    !out.excludeStoreId &&
+    !out.storeIdPrefix &&
+    req.query['excludeStoreIdPrefix'] !== undefined &&
+    req.query['excludeStoreIdPrefix'] !== ''
+  ) {
+    out.excludeStoreIdPrefix = String(req.query['excludeStoreIdPrefix']).slice(0, 64);
+  }
+  if (
+    !out.storeId &&
+    !out.excludeStoreId &&
+    !out.storeIdPrefix &&
+    !out.excludeStoreIdPrefix &&
+    !out.storeIdSuffix &&
+    req.query['excludeStoreIdSuffix'] !== undefined &&
+    req.query['excludeStoreIdSuffix'] !== ''
+  ) {
+    out.excludeStoreIdSuffix = String(req.query['excludeStoreIdSuffix']).slice(0, 64);
+  }
+  if (
+    !out.buyerIdPrefix &&
+    !out.buyerIdSuffix &&
+    !out.buyerIdContains &&
+    !out.excludeBuyerIdPrefix &&
+    !out.excludeBuyerIdSuffix &&
+    req.query['excludeBuyerIdContains'] !== undefined &&
+    req.query['excludeBuyerIdContains'] !== ''
+  ) {
+    out.excludeBuyerIdContains = String(req.query['excludeBuyerIdContains']).slice(0, 64);
+  }
+  // Stage 512
+  if (
+    !out.buyerIdPrefix &&
+    !out.buyerIdSuffix &&
+    !out.buyerIdContains &&
+    !out.excludeBuyerIdContains &&
+    !out.excludeBuyerIdPrefix &&
+    !out.excludeBuyerIdSuffix &&
+    req.query['excludeBuyerId'] !== undefined &&
+    req.query['excludeBuyerId'] !== ''
+  ) {
+    out.excludeBuyerId = String(req.query['excludeBuyerId']).slice(0, 64);
+  }
+  return out;
+}
 
-orderRoutes.post('/', requireAuth, validate(createOrderSchema), async (req, res) => {
-  const order = await service.createOrder(req.body);
-  res.status(201).json(order);
-});
+export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof Router> {
+  // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
+  const orderRoutes: ReturnType<typeof Router> = Router();
 
-orderRoutes.get('/:id', requireAuth, async (req, res) => {
-  const order = await service.getOrder(req.params['id'] as string);
-  if (!order) throw notFound('Order');
-  res.json(order);
-});
+  orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const input = { ...req.body, buyerId: user.sub };
+    const order = await service.createOrder(input, deps);
+    res.status(201).json(order);
+  }));
 
-orderRoutes.get('/', requireAuth, async (req, res) => {
-  const orders = await service.listOrders(String(req.query['buyerId'] ?? ''));
-  res.json(orders);
-});
+  orderRoutes.get('/:id/events', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const order = await service.getOrder(id);
+    if (!order || !canAccessOrder(user, order)) throw notFound('Order');
+    // Stage 74: optional ?limit=
+    let limit: number | undefined;
+    if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+      const n = Number(req.query['limit']);
+      if (!Number.isInteger(n) || n < 1 || n > 200) {
+        throw badRequest('limit must be an integer 1–200');
+      }
+      limit = n;
+    }
+    // Stage 89: optional ?offset=
+    let offset: number | undefined;
+    if (req.query['offset'] !== undefined && req.query['offset'] !== '') {
+      const n = Number(req.query['offset']);
+      if (!Number.isInteger(n) || n < 0 || n > 10_000) {
+        throw badRequest('offset must be an integer 0–10000');
+      }
+      offset = n;
+    }
+    const events = await service.listOrderEvents(id, { limit, offset });
+    res.json(events);
+  }));
 
-orderRoutes.patch('/:id/status', requireAuth, validate(updateStatusSchema), async (req, res) => {
-  const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-  const order = await service.transitionOrder(req.params['id'] as string, req.body.status, user.sub);
-  if (!order) throw notFound('Order');
-  res.json(order);
-});
+  /** Stage 12–13: status + events + action flags + ETA. Stage 17: rating. */
+  orderRoutes.get(
+    '/:id/timeline',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      // Stage 112: optional ?eventsLimit=
+      let eventsLimit: number | undefined;
+      if (req.query['eventsLimit'] !== undefined && req.query['eventsLimit'] !== '') {
+        const n = Number(req.query['eventsLimit']);
+        if (!Number.isInteger(n) || n < 1 || n > 200) {
+          throw badRequest('eventsLimit must be an integer 1–200');
+        }
+        eventsLimit = n;
+      }
+      res.json(await service.getOrderTimeline(id, user, deps, { eventsLimit }));
+    }),
+  );
+
+  /** Stage 17 lite: submit order rating (buyer, post-delivery, once). */
+  orderRoutes.post(
+    '/:id/rating',
+    requireAuth,
+    validate(rateOrderSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may rate an order');
+      }
+      const body = req.body as { stars: number; comment?: string };
+      const rating = await service.rateOrder(id, user.sub, body, deps);
+      res.status(201).json(rating);
+    }),
+  );
+
+  /** Stage 17 lite: read order rating. */
+  orderRoutes.get(
+    '/:id/rating',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const rating = await service.getOrderRating(id, user, deps);
+      if (!rating) throw notFound('Rating');
+      res.json(rating);
+    }),
+  );
+
+  /** Stage 37 lite: buyer deletes own rating (re-rate allowed after). */
+  orderRoutes.delete(
+    '/:id/rating',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may delete a rating');
+      }
+      res.json(await service.deleteOrderRating(id, user.sub, deps));
+    }),
+  );
+
+  /** Stage 51 lite: buyer edits existing rating stars/comment. */
+  orderRoutes.patch(
+    '/:id/rating',
+    requireAuth,
+    validate(rateOrderSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may edit a rating');
+      }
+      const body = req.body as { stars: number; comment?: string };
+      res.json(await service.updateOrderRating(id, user.sub, body, deps));
+    }),
+  );
+
+  /** Stage 33 lite: buyer edits delivery note pre-dispatch (empty clears). */
+  orderRoutes.patch(
+    '/:id/note',
+    requireAuth,
+    validate(updateDeliveryNoteSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may edit the delivery note');
+      }
+      const body = req.body as { deliveryNote?: string; code?: string };
+      const result = await service.updateDeliveryNote(
+        id,
+        user.sub,
+        body.deliveryNote ?? '',
+        deps,
+        { code: body.code },
+      );
+      res.status(200).json(result);
+    }),
+  );
+
+  /** Stage 40 lite: post-delivery tip add-on (Redis; no PSP recapture). */
+  orderRoutes.post(
+    '/:id/tip',
+    requireAuth,
+    validate(addTipExtraSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may add a tip');
+      }
+      const body = req.body as { tipPaisa: number };
+      const result = await service.addOrderTipExtra(id, user.sub, body.tipPaisa, deps);
+      res.status(201).json(result);
+    }),
+  );
+
+  /** Stage 55 lite: replace post-delivery tip amount. */
+  orderRoutes.patch(
+    '/:id/tip',
+    requireAuth,
+    validate(addTipExtraSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may edit a tip');
+      }
+      const body = req.body as { tipPaisa: number };
+      res.json(await service.updateOrderTipExtra(id, user.sub, body.tipPaisa, deps));
+    }),
+  );
+
+  /** Stage 56 lite: remove post-delivery tip. */
+  orderRoutes.delete(
+    '/:id/tip',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      if (user.role !== 'buyer') {
+        throw forbidden('Only the buyer may remove a tip');
+      }
+      res.json(await service.deleteOrderTipExtra(id, user.sub, deps));
+    }),
+  );
+
+  /** Stage 4 lite: add items within 5 min of PAYMENT_CONFIRMED (buyer only). */
+  orderRoutes.post(
+    '/:id/items',
+    requireAuth,
+    validate(addItemsSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+      if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
+        throw forbidden('Only the buyer may add items after checkout');
+      }
+      const order = await service.addItemsToPaidOrder(
+        id,
+        (req.body as { items: { productId: string; quantity: number }[] }).items,
+        user.sub,
+        deps,
+      );
+      res.status(200).json(order);
+    }),
+  );
+
+  /** Stage 6 lite: buyer requests return within 24h of DELIVERED. */
+  orderRoutes.post(
+    '/:id/return',
+    requireAuth,
+    validate(requestReturnSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing) throw notFound('Order');
+      if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
+        throw forbidden('Only the buyer may request a return');
+      }
+      const body = (req.body ?? {}) as { reason?: string; code?: string };
+      const order = await service.requestReturn(id, user.sub, body.reason, deps, undefined, {
+        code: body.code,
+      });
+      res.status(200).json(order);
+    }),
+  );
+
+  /** Stage 6 lite: ops completes return (restock). Admin/support/partner/manager/rider. */
+  orderRoutes.post(
+    '/:id/return/complete',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!canRequestTransition(user, existing.status, 'RETURNED', existing)) {
+        throw forbidden('Not allowed to complete return');
+      }
+      const order = await service.completeReturn(id, user.sub, deps);
+      res.status(200).json(order);
+    }),
+  );
+
+  orderRoutes.get('/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const order = await service.getOrder(id);
+    if (!order || !canAccessOrder(user, order)) throw notFound('Order');
+    // Stage 111: optional ?includeEvents=true
+    const raw = String(req.query['includeEvents'] ?? '').toLowerCase();
+    if (raw === 'true' || raw === '1' || raw === 'yes') {
+      const events = await service.listOrderEvents(id, { limit: 100 });
+      res.json({ ...order, events });
+      return;
+    }
+    res.json(order);
+  }));
+
+  orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const filter = listFilter(req as { query: Record<string, unknown> });
+    // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
+    if (listsStoreOrders(user.role)) {
+      if (!user.storeId) {
+        res.json([]);
+        return;
+      }
+      const orders = await service.listOrdersByStore(user.storeId, filter);
+      res.json(orders);
+      return;
+    }
+    const buyerId = listsAllOrders(user.role)
+      ? req.query['buyerId']
+        ? String(req.query['buyerId'])
+        : null
+      : user.sub;
+    const orders = await service.listOrders(buyerId, filter);
+    res.json(orders);
+  }));
+
+  /** Stage 10 lite: cancel + optional auto-refund (buyer / ops when ACL allows). */
+  /** Stage 29: optional body `{ reason }` stored in Redis. */
+  orderRoutes.post(
+    '/:id/cancel',
+    requireAuth,
+    validate(cancelOrderSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
+        throw forbidden('Not allowed to cancel this order');
+      }
+      const body = (req.body ?? {}) as { reason?: string; code?: string };
+      // Buyer may only cancel own orders (canAccessOrder already); ACL edge is CANCELLED
+      const order = await service.cancelOrder(id, user.sub, deps, {
+        reason: body.reason,
+        code: body.code,
+      });
+      res.status(200).json(order);
+    }),
+  );
+
+  /** Stage 11 lite: ops settle RETURNED / REFUNDED → SETTLED. */
+  orderRoutes.post(
+    '/:id/settle',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      const role = user.role;
+      if (role !== 'admin' && role !== 'support' && role !== 'manager') {
+        throw forbidden('Only admin/support/manager may settle orders');
+      }
+      if (role === 'manager' && user.storeId && existing.storeId !== user.storeId) {
+        throw forbidden('Manager store mismatch');
+      }
+      const order = await service.settleOrder(id, user.sub, deps);
+      res.status(200).json(order);
+    }),
+  );
+
+  orderRoutes.patch('/:id/status', requireAuth, validate(updateStatusSchema), asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const existing = await service.getOrder(id);
+    if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+    if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+      throw forbidden('Transition not allowed for this role');
+    }
+    const order = await service.transitionOrder(id, req.body.status, user.sub, deps);
+    if (!order) throw notFound('Order');
+    res.json(order);
+  }));
+
+  return orderRoutes;
+}
+
+/** Default mount without stock hooks (tests / standalone). Prefer createOrderRoutes at composition root. */
+export const orderRoutes: ReturnType<typeof Router> = createOrderRoutes();

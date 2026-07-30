@@ -1,6 +1,10 @@
 # EV Fleet Transition Plan
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > Regulatory mandates, TCO analysis, and phased transition strategy for converting WerOne's delivery fleet to electric vehicles.
 

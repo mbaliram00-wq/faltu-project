@@ -1,6 +1,10 @@
 # Fraud Detection Service (:3023)
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > Real-time fraud detection across order, payment, rider, and account surfaces. Every transaction scored in under 200ms.
 > False positives reviewed and fed back into the training loop.

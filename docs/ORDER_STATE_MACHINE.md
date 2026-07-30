@@ -1,9 +1,31 @@
 # Order State Machine
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Status: Implemented (core graph + return/cancel/settle)** — Stages 6–11 financial close path
 
-> The WerOne order lifecycle is modeled as a formal directed graph. Every transition validates preconditions, executes
-> side effects, and appends to the immutable `order_events` table.
+> **Live code:** `packages/modules/order/src/state-machine.ts` + `repository.updateOrderStatus` (appends `OrderEvent`).
+> **HTTP:** `PATCH /orders/:id/status` with body `{ "status": "<NEXT>" }` — owner or admin only; see [API.md](./API.md).
+> Missing order, wrong owner, or illegal transition → **404** `NOT_FOUND` (not 409).
+> Side effects (notifications, dispatch, sagas) described below may be **Planned** beyond the event row write.
+
+## Stage 1 create → pay sequence
+
+```mermaid
+sequenceDiagram
+  participant C as Client (JWT)
+  participant O as POST /orders
+  participant P as POST /payments/*
+  participant DB as PostgreSQL
+  C->>O: create order + items
+  O->>DB: Order CREATED + OrderItems
+  O-->>C: Order
+  C->>P: checkout { orderId, amountPaisa }
+  P->>DB: Payment PENDING
+  P-->>C: Payment
+  C->>P: confirm { gatewayTxId }
+  P->>DB: Payment CONFIRMED (idempotent)
+  Note over C,O: Status transitions via PATCH /orders/:id/status + OrderEvent
+```
 
 ## State Graph
 

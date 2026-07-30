@@ -1,6 +1,10 @@
 # A/B Testing & Experimentation
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 Experimentation platform for product, growth, and operations teams to run controlled experiments across all 11 apps.
 Integrated with the analytics pipeline and feature flag system.

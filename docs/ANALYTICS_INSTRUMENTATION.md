@@ -1,6 +1,10 @@
 # Analytics Instrumentation
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 Cross-cutting analytics layer spanning all 9 mobile apps and 25 backend services. Defines SDK choice, event taxonomy,
 funnel definitions, and dashboard requirements.

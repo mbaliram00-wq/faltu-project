@@ -1,0 +1,277 @@
+/**
+ * Rider delivery UI — Stage 1.
+ * JWT: pnpm mint-token rider
+ */
+import {
+  createApiClient,
+  type AuthUser,
+  type Order,
+  type DispatchQueueItem,
+} from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_rider_token') ?? '';
+let me: AuthUser | null = null;
+let orders: Order[] = [];
+let dispatchQueue: DispatchQueueItem[] = [];
+let myJobs: DispatchQueueItem[] = [];
+let statusMsg = '';
+
+function client() {
+  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function assignmentFor(orderId: string): DispatchQueueItem | undefined {
+  return dispatchQueue.find((q) => String(q.id) === String(orderId));
+}
+
+async function refresh() {
+  const api = client();
+  me = await api.me();
+  orders = await api.listOrders();
+  try {
+    dispatchQueue = await api.listDispatchQueue();
+  } catch {
+    dispatchQueue = [];
+  }
+  try {
+    myJobs = await api.listMyDispatchAssignments();
+  } catch {
+    myJobs = [];
+  }
+  render();
+}
+
+function render() {
+  const active = orders.filter((o) =>
+    ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status)),
+  );
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Rider</h1>
+      <p class="muted">Delivery · ${escapeHtml(API_BASE)} · <code>pnpm mint-token rider</code></p>
+
+      <section class="card">
+        <label>Rider JWT</label>
+        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <div class="row">
+          <button type="button" id="save">Save & load</button>
+          <button type="button" id="reload" class="ghost">Reload</button>
+          <button type="button" id="ping-loc" class="ghost" title="Demo Gurgaon coords">Share location</button>
+        </div>
+        ${
+          me
+            ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span>
+               store <code>${escapeHtml(String(me.storeId ?? '—'))}</code>
+               · my jobs <span class="badge">${myJobs.length}</span></p>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">My jobs (${myJobs.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/my-assignments</code> · ASSIGNED / PICKED_UP / IN_TRANSIT</p>
+        <table>
+          <thead><tr><th>Order</th><th>Status</th><th>Total</th></tr></thead>
+          <tbody>
+            ${
+              myJobs.length
+                ? myJobs
+                    .map(
+                      (j) => `
+              <tr>
+                <td><code>${short(String(j.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(j.status))}</span></td>
+                <td>${j.totalPaisa ?? '—'}</td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="3" class="muted">No active jobs</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Dispatch board (${dispatchQueue.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">PACKED / ASSIGNED from <code>/dispatch/queue</code></p>
+        <table>
+          <thead><tr><th>Order</th><th>Status</th><th>Rider</th></tr></thead>
+          <tbody>
+            ${
+              dispatchQueue.length
+                ? dispatchQueue
+                    .map((q) => {
+                      const rid = q.assignment?.riderId
+                        ? short(String(q.assignment.riderId))
+                        : '—';
+                      const mineRow = me?.sub && q.assignment?.riderId === me.sub;
+                      return `
+              <tr>
+                <td><code>${short(String(q.id))}</code>${mineRow ? ' <span class="badge">you</span>' : ''}</td>
+                <td><span class="badge">${escapeHtml(String(q.status))}</span></td>
+                <td class="muted">${escapeHtml(rid)}</td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="3" class="muted">No packed/assigned jobs</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Active (${active.length}) · all store (${orders.length})</h2>
+        <table>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Asg</th><th></th></tr></thead>
+          <tbody>
+            ${
+              orders.length
+                ? orders
+                    .map((o) => {
+                      const st = String(o.status);
+                      const asg = assignmentFor(String(o.id));
+                      const asgLabel = asg?.assignment?.riderId
+                        ? short(String(asg.assignment.riderId))
+                        : '—';
+                      let actions = '';
+                      if (st === 'ASSIGNED') {
+                        actions = `<button type="button" data-pickup="${o.id}">Pick up</button>`;
+                      } else if (st === 'PICKED_UP') {
+                        actions = `<button type="button" data-transit="${o.id}">In transit</button>`;
+                      } else if (st === 'IN_TRANSIT') {
+                        actions = `
+                          <button type="button" data-deliver="${o.id}">Delivered</button>
+                          <button type="button" class="danger" data-fail="${o.id}">Failed</button>`;
+                      } else if (st === 'FAILED_DELIVERY') {
+                        actions = `
+                          <button type="button" data-return="${o.id}">Returned</button>
+                          <button type="button" class="ghost" data-reattempt="${o.id}">Re-attempt</button>`;
+                      } else if (st === 'DELIVERED' || st === 'RETURNED') {
+                        actions = `<span class="badge">done</span>`;
+                      }
+                      return `
+              <tr>
+                <td><code title="${o.id}">${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(st)}</span></td>
+                <td>${o.totalPaisa ?? '—'}</td>
+                <td class="muted">${escapeHtml(asgLabel)}</td>
+                <td class="row">${actions}</td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="5" class="muted">No store orders</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#save')?.addEventListener('click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    localStorage.setItem('werone_rider_token', token);
+    void refresh()
+      .then(() => setStatus('Loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void refresh()
+      .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#ping-loc')?.addEventListener('click', () => {
+    // Demo coords near store (Gurgaon Sec 29)
+    void client()
+      .updateDispatchLocation(28.461, 77.028)
+      .then((loc) => setStatus(`Location ${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)}`))
+      .catch((e) => setStatus(String(e)));
+  });
+
+  document.querySelectorAll('[data-pickup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['pickup']!;
+      void client()
+        .transitionOrderStatus(id, 'PICKED_UP')
+        .then(() => refresh())
+        .then(() => setStatus(`Picked up ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-transit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['transit']!;
+      void client()
+        .transitionOrderStatus(id, 'IN_TRANSIT')
+        .then(() => refresh())
+        .then(() => setStatus(`In transit ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-deliver]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['deliver']!;
+      void client()
+        .transitionOrderStatus(id, 'DELIVERED')
+        .then(() => refresh())
+        .then(() => setStatus(`Delivered ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-fail]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['fail']!;
+      void client()
+        .transitionOrderStatus(id, 'FAILED_DELIVERY')
+        .then(() => refresh())
+        .then(() => setStatus(`Failed delivery ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-return]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['return']!;
+      void client()
+        .transitionOrderStatus(id, 'RETURNED')
+        .then(() => refresh())
+        .then(() => setStatus(`Returned ${short(id)} (stock released)`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-reattempt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['reattempt']!;
+      void client()
+        .transitionOrderStatus(id, 'RE_ATTEMPT')
+        .then(() => refresh())
+        .then(() => setStatus(`Re-attempt ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+render();
+if (token) void refresh().catch((e) => setStatus(String(e)));

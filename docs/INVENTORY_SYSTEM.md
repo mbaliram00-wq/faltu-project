@@ -1,9 +1,12 @@
 # Hyperlocal Inventory System
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-The WerOne inventory architecture is strictly hyperlocal. Stock is not managed at a global warehouse level but is siloed
-within individual dark stores (vendors).
+> **Stage 1 HTTP:** `GET /inventory/:storeId/:productId` returns `{ available, reserved }` from `StockSlot` aggregates.
+> Internal `reserve()` exists in the module but is **not** exposed as HTTP. Domain design below includes Planned
+> hyperlocal reservation / FEFO flows. Live: [API.md](./API.md), `packages/modules/inventory/`.
+> Tests: [TEST_CATALOG.md](./TEST_CATALOG.md) · Errors: [ERROR_HANDLING.md](./ERROR_HANDLING.md).
 
 ## Data Model
 

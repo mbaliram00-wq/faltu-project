@@ -1,9 +1,11 @@
 # Incident Management
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Partial** (process)
 
-The human process that makes on-call effective at 2 AM with ₹40L in flight. This document defines the on-call schedule,
-escalation tree, incident commander protocol, communication templates, and blameless postmortem process.
+> Process guidance is valid regardless of stage. Technical probes for Stage 1: `GET /health` on `:3000`, WS gateway
+> `:3001`, `pnpm eco health`, Docker Compose for Postgres/Redis. Prefer [RUNBOOK.md](./RUNBOOK.md) for Stage 1 curl
+> paths; multi-service port maps elsewhere are **Planned**.
 
 ---
 

@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Redis } from 'ioredis';
 
@@ -6,12 +7,16 @@ const redisUrl = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const pub = new Redis(redisUrl);
 const sub = new Redis(redisUrl);
 
-const wss = new WebSocketServer({ port: PORT });
-
 interface Subscription {
   userId: string;
   channels: Set<string>;
   ws: WebSocket;
+}
+
+interface EventPayload {
+  channel: string;
+  event: string;
+  data: unknown;
 }
 
 const subs = new Map<string, Subscription>();
@@ -28,6 +33,24 @@ sub.on('message', (channel: string, message: string) => {
   }
 });
 
+const server = createServer((req, res) => {
+  if (req.url === '/health' || req.url?.startsWith('/health?')) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        connections: subs.size,
+        uptime: String(process.uptime()),
+      }),
+    );
+    return;
+  }
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }));
+});
+
+const wss = new WebSocketServer({ server });
+
 wss.on('connection', (ws, req) => {
   const userId = parseUserId(req.url ?? '');
   if (!userId) {
@@ -38,7 +61,7 @@ wss.on('connection', (ws, req) => {
   const subState: Subscription = { userId, channels: new Set(), ws };
 
   ws.on('message', (event) => {
-    const msg = JSON.parse(event.toString());
+    const msg = JSON.parse(event.toString()) as { type?: string; channel?: string };
     if (msg.type === 'subscribe' && msg.channel) {
       subState.channels.add(msg.channel);
     }
@@ -57,19 +80,8 @@ function parseUserId(url: string): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
-interface EventPayload {
-  channel: string;
-  event: string;
-  data: unknown;
-}
-
 export function broadcast(payload: EventPayload): void {
   void pub.publish('ws:broadcast', JSON.stringify(payload));
-  for (const s of subs.values()) {
-    if (s.channels.has(payload.channel)) {
-      s.ws.send(JSON.stringify(payload));
-    }
-  }
 }
 
 export function sendToUser(userId: string, payload: EventPayload): void {
@@ -77,4 +89,6 @@ export function sendToUser(userId: string, payload: EventPayload): void {
   if (s) s.ws.send(JSON.stringify(payload));
 }
 
-console.log(`ws-gateway :${PORT}`);
+server.listen(PORT, () => {
+  console.log(`ws-gateway :${PORT} (GET /health, WebSocket)`);
+});

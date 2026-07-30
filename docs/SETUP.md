@@ -1,10 +1,13 @@
 # Local Development Setup
 
-> Clone to running system in 5 commands. This guide covers prerequisites, environment configuration, service orchestration, and troubleshooting — everything needed to run WerOne locally.
+**Last Updated:** 2026-07-25
+**Status: Implemented (Stage 1)**
 
-**Last Updated:** 2026-07-22 (added Prisma 7 notes)
-
-> **⚠️ Stage 1 monolith:** The architecture blueprint documents ~30 microservices for Stage 2+. For Stage 1 (MVP), all 8 domain modules ship as a single TypeScript monolith at `apps/backend/monolith/`. Individual services are extracted only when measured extraction thresholds are crossed. See [ADR-043](adr/043-single-language-mvp.md).
+> Clone to running system in a handful of commands.
+>
+> Prefer the short path first: [ONBOARDING.md](./ONBOARDING.md). Env details: [ENV.md](./ENV.md). Stuck: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).
+>
+> **Stage 1 monolith:** HTTP API at `apps/backend/monolith/` mounting **order**, **payment**, and **inventory** (unversioned paths). WS gateway on `:3001`. Multi-service topology is **Planned**. See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md), [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md), [API.md](./API.md).
 
 ---
 
@@ -124,11 +127,14 @@ cd werone
 # 2. Full setup (tools check, infra start, schema push, seed)
 make setup
 
-# 3. Start the monolith (all 8 modules)
+# 3. Start monolith + WS gateway (order, payment, inventory modules)
 make dev
+# or: pnpm eco dev
 
 # 4. Verify
 curl http://localhost:3000/health
+curl http://localhost:3001/health
+curl http://localhost:3000/openapi.json | head -c 80
 
 # Or use VS Code dev container:
 #   Reopen in Container → Ctrl/Cmd+Shift+P → "Dev Containers: Reopen in Container"
@@ -252,7 +258,17 @@ make setup  # pushes schema + seeds in one step
 make db-reset  # wipes volumes, recreates DB, re-seeds
 ```
 
-The `make setup` command automatically pushes the Prisma schema and seeds test data.
+The `make setup` command automatically pushes the Prisma schema and seeds **demo data aligned with [API.md](./API.md)**:
+
+| Entity | Seed ID |
+| --- | --- |
+| Buyer | `11111111-1111-4111-8111-111111111111` |
+| Admin | `99999999-9999-4999-8999-999999999999` |
+| Store | `22222222-2222-4222-8222-222222222222` |
+| Product (Amul Butter, 4500 paisa) | `33333333-3333-4333-8333-333333333333` |
+| Inventory | available **42**, reserved **3** |
+
+Constants: `packages/db/prisma/seed-ids.ts`. Re-seed anytime: `pnpm eco db:seed`.
 
 > **Schema changes:** After modifying any `schema.prisma` file, run `pnpm --filter @faltu/db prisma generate` to regenerate the Prisma client (outputs to `packages/db/src/generated/prisma/`). Then `pnpm --filter @faltu/db prisma db push` to apply.
 > **Prisma 7:** Configuration is in `packages/db/prisma.config.ts`. The generated client uses `@prisma/adapter-pg` for PostgreSQL connectivity — no Rust binary is bundled.
@@ -260,19 +276,22 @@ The `make setup` command automatically pushes the Prisma schema and seeds test d
 ### 5.5 Start Services
 
 ```bash
-# Start the monolith (all 8 modules on :3000)
-make dev
-
-# Start the WebSocket gateway (separate process, :3001)
-pnpm --filter @faltu/ws-gateway dev
-
-# Or start both
-pnpm eco dev monolith,ws-gateway
+# Start monolith (:3000) + WebSocket gateway (:3001)
+pnpm eco dev
+# or: make dev
 ```
 
-The monolith starts all 8 modules (order, payment, dispatch, inventory, picker, notification, user, catalog) in a single process on port 3000 with hot-reload.
+**Stage 1 monolith** mounts three domain modules in one Express process on port 3000:
 
-The WebSocket gateway runs on port 3001 and handles real-time push for order status, rider location, and stock updates.
+| Mount | Module |
+| --- | --- |
+| `/orders` | `@faltu/modules/order` |
+| `/payments` | `@faltu/modules/payment` |
+| `/inventory` | `@faltu/modules/inventory` |
+
+Also: `GET /health`, `GET /openapi.json`, `GET /openapi.yaml`.
+
+The WebSocket gateway runs on port 3001 (`GET /health` + WebSocket `?userId=`).
 
 Each starts with:
 - Hot-reload (file changes restart automatically)
@@ -284,7 +303,7 @@ Each starts with:
 
 ```bash
 # Start specific app
-pnpm eco dev buyer
+pnpm --filter buyer-app start
 
 # Start on iOS simulator
 pnpm --filter buyer-app ios
@@ -524,7 +543,7 @@ Error: ConnectorError: Query pool P0 has been closed or pool is full
 
 ```bash
 # Check logs
-pnpm eco logs order-service --tail 50
+pnpm eco logs monolith
 
 # Verify dependencies: is PostgreSQL running?
 pnpm eco db:status
@@ -533,8 +552,8 @@ pnpm eco db:status
 #### Cross-service timeout
 
 ```bash
-# Check circuit breaker status
-pnpm eco health --verbose
+# Check service health
+pnpm eco health
 
 # Verify target service is running
 curl http://localhost:<port>/health
@@ -550,7 +569,7 @@ curl http://localhost:<port>/health
 **Fix:**
 ```bash
 # Restart the service
-pnpm eco dev catalog
+pnpm eco dev
 
 # Clear Metro cache
 pnpm --filter buyer-app start --clear
@@ -563,10 +582,10 @@ pnpm --filter @faltu/types build
 
 | Scenario | Debug Command |
 |---|---|
-| Service not starting | `pnpm eco logs order-service --tail 50` |
+| Service not starting | `pnpm eco logs monolith` |
 | Database not responding | `pnpm eco db:status` |
 | Slow queries | Enable Prisma logging: `DATABASE_URL?debug=true` |
-| Cross-service timeout | Check circuit breaker: `pnpm eco health --verbose` |
+| Cross-service timeout | `pnpm eco health` |
 | Mobile app not connecting | `curl http://localhost:3000/health` (gateway must be running) |
 | Event bus issues | `docker logs werone-redpanda-1 --tail 50` |
 | Type error after pull | `pnpm typecheck` to identify the break |
@@ -577,7 +596,7 @@ pnpm --filter @faltu/types build
 
 **Q: Do I need to start all services and apps?**
 
-No. The monolith (`make dev`) runs all 8 backend modules in one process. Start only the mobile apps you need separately.
+No. The monolith runs Stage 1 domain modules (order, payment, inventory) in one process. Start only the mobile apps you need separately.
 
 **Q: Why pnpm and not npm/yarn?**
 

@@ -1,9 +1,14 @@
 # API Versioning & Deprecation Policy
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Planned**
 
-Defines how WerOne versions its 25 backend service APIs, what constitutes a breaking change, how deprecation is
-communicated, and how 9 mobile apps coordinate with evolving APIs.
+> This document defines the **planned** multi-version policy. The modular monolith does **not** enforce `Accept-Version`,
+> `Deprecation`, or `Sunset` headers today. Public paths are unversioned (`/orders`, `/payments`, `/inventory`).
+> Live contract: [API.md](./API.md).
+
+Defines how WerOne **will** version APIs once header negotiation ships: what constitutes a breaking change, how
+deprecation is communicated, and how clients coordinate upgrades.
 
 ---
 

@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Buyer",
+    "slug": "werone-buyer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.buyer"
+    },
+    "android": {
+      "package": "app.werone.buyer"
+    }
+  }
+}

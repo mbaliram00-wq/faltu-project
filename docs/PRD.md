@@ -1,8 +1,10 @@
 # Product Requirements Document
 
-**Last Updated:** 2026-07-19 (refined: compliance, returns, EV, add-after-checkout)
+**Last Updated:** 2026-07-24
+**Status: Planned** (product intent — not a runtime contract)
 
-> WerOne — Hyperlocal q-commerce. Ultra-fast delivery. Dark-store & Restaurant partners.
+> WerOne — Hyperlocal q-commerce. Ultra-fast delivery. Dark-store & restaurant partners.
+> Engineering live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 ## Product Thesis
 

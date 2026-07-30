@@ -1,0 +1,337 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getLevelParamsSchema } from './validators.js';
+import { sumAvailable, sumReserved, sumConsumed, toInventoryLevel, type StockGroupRow } from './aggregate.js';
+
+describe('getLevelParamsSchema', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  it('accepts valid UUIDs', () => {
+    const result = getLevelParamsSchema.safeParse({ storeId, productId });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects non-uuid storeId', () => {
+    const result = getLevelParamsSchema.safeParse({ storeId: 'store_abc', productId });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects non-uuid productId', () => {
+    const result = getLevelParamsSchema.safeParse({ storeId, productId: 'prod_1' });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects missing fields', () => {
+    expect(getLevelParamsSchema.safeParse({ storeId }).success).toBe(false);
+    expect(getLevelParamsSchema.safeParse({ productId }).success).toBe(false);
+    expect(getLevelParamsSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('aggregate inventory levels', () => {
+  it('returns zeros for empty rows', () => {
+    const level = toInventoryLevel('s1', 'p1', []);
+    expect(level).toEqual({ storeId: 's1', productId: 'p1', available: 0, reserved: 0, consumed: 0 });
+  });
+
+  it('sums AVAILABLE quantity', () => {
+    const rows: StockGroupRow[] = [{ status: 'AVAILABLE', _sum: { quantity: 42 } }];
+    expect(sumAvailable(rows)).toBe(42);
+    expect(sumReserved(rows)).toBe(0);
+  });
+
+  it('sums SOFT and HARD as reserved; CONSUMED separate', () => {
+    const rows: StockGroupRow[] = [
+      { status: 'AVAILABLE', _sum: { quantity: 10 } },
+      { status: 'SOFT', _sum: { quantity: 2 } },
+      { status: 'HARD', _sum: { quantity: 3 } },
+      { status: 'CONSUMED', _sum: { quantity: 99 } },
+    ];
+    expect(sumAvailable(rows)).toBe(10);
+    expect(sumReserved(rows)).toBe(5);
+    expect(sumConsumed(rows)).toBe(99);
+    expect(toInventoryLevel('s', 'p', rows)).toEqual({
+      storeId: 's',
+      productId: 'p',
+      available: 10,
+      reserved: 5,
+      consumed: 99,
+    });
+  });
+
+  it('treats null _sum.quantity as 0', () => {
+    const rows: StockGroupRow[] = [
+      { status: 'AVAILABLE', _sum: { quantity: null } },
+      { status: 'HARD', _sum: { quantity: null } },
+    ];
+    expect(sumAvailable(rows)).toBe(0);
+    expect(sumReserved(rows)).toBe(0);
+  });
+
+  it('ignores EXPIRED, RELEASED for available/reserved; tracks CONSUMED', () => {
+    const rows: StockGroupRow[] = [
+      { status: 'EXPIRED', _sum: { quantity: 7 } },
+      { status: 'RELEASED', _sum: { quantity: 8 } },
+      { status: 'CONSUMED', _sum: { quantity: 9 } },
+    ];
+    expect(sumAvailable(rows)).toBe(0);
+    expect(sumReserved(rows)).toBe(0);
+    expect(sumConsumed(rows)).toBe(9);
+  });
+});
+
+const storeId = crypto.randomUUID();
+const productId = crypto.randomUUID();
+
+vi.mock('@faltu/db', () => {
+  const stockSlot = {
+    groupBy: vi.fn(),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+    create: vi.fn(),
+    upsert: vi.fn(),
+  };
+  return {
+    prisma: {
+      stockSlot,
+      $transaction: vi.fn(async (fn: (tx: typeof stockSlot extends never ? never : { stockSlot: typeof stockSlot }) => Promise<void>) => {
+        await fn({ stockSlot });
+      }),
+    },
+  };
+});
+
+import { prisma } from '@faltu/db';
+import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock } from './service.js';
+
+describe('getLevel (service)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('maps groupBy rows via aggregate helper', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([
+      { status: 'AVAILABLE', _sum: { quantity: 12 } },
+      { status: 'HARD', _sum: { quantity: 4 } },
+    ] as never);
+
+    const level = await getLevel(storeId, productId);
+    expect(level).toEqual({ storeId, productId, available: 12, reserved: 4, consumed: 0 });
+    expect(prisma.stockSlot.groupBy).toHaveBeenCalledWith({
+      by: ['status'],
+      where: { storeId, productId },
+      _sum: { quantity: true },
+    });
+  });
+
+  it('returns zeros when no stock rows', async () => {
+    vi.mocked(prisma.stockSlot.groupBy).mockResolvedValue([] as never);
+    const level = await getLevel(storeId, productId);
+    expect(level).toEqual({ storeId, productId, available: 0, reserved: 0, consumed: 0 });
+  });
+});
+
+describe('reserve (service)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns false for non-positive quantity without hitting DB', async () => {
+    expect(await reserve(productId, storeId, 0)).toBe(false);
+    expect(await reserve(productId, storeId, -1)).toBe(false);
+    expect(await reserve(productId, storeId, 1.5)).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('returns true when AVAILABLE slot has enough quantity', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'slot-1',
+      storeId,
+      productId,
+      quantity: 10,
+      status: 'AVAILABLE',
+    } as never);
+    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    const ok = await reserve(productId, storeId, 3);
+    expect(ok).toBe(true);
+    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
+      where: { id: 'slot-1' },
+      data: { quantity: { decrement: 3 } },
+    });
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
+      create: { storeId, productId, quantity: 3, status: 'HARD' },
+      update: { quantity: { increment: 3 } },
+    });
+  });
+
+  it('returns false when no AVAILABLE slot', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue(null);
+    expect(await reserve(productId, storeId, 1)).toBe(false);
+  });
+
+  it('returns false when AVAILABLE quantity is insufficient', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'slot-1',
+      quantity: 2,
+      status: 'AVAILABLE',
+    } as never);
+    expect(await reserve(productId, storeId, 5)).toBe(false);
+    expect(prisma.stockSlot.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('reserveLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+  const p2 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('merges duplicate product lines and reserves once', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'slot-1',
+      storeId,
+      productId: p1,
+      quantity: 10,
+      status: 'AVAILABLE',
+    } as never);
+    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    const ok = await reserveLines(storeId, [
+      { productId: p1, quantity: 2 },
+      { productId: p1, quantity: 3 },
+    ]);
+    expect(ok).toBe(true);
+    expect(prisma.stockSlot.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
+      where: { id: 'slot-1' },
+      data: { quantity: { decrement: 5 } },
+    });
+  });
+
+  it('fails all-or-nothing when second product lacks stock', async () => {
+    vi.mocked(prisma.stockSlot.findFirst)
+      .mockResolvedValueOnce({
+        id: 'a',
+        quantity: 10,
+        status: 'AVAILABLE',
+      } as never)
+      .mockResolvedValueOnce(null);
+
+    // $transaction rethrows → reserveLines returns false
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn) => {
+      await fn({
+        stockSlot: {
+          findFirst: prisma.stockSlot.findFirst,
+          update: prisma.stockSlot.update,
+          upsert: prisma.stockSlot.upsert,
+        },
+      } as never);
+    });
+
+    expect(await reserveLines(storeId, [
+      { productId: p1, quantity: 1 },
+      { productId: p2, quantity: 1 },
+    ])).toBe(false);
+  });
+});
+
+describe('releaseLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves HARD back to AVAILABLE', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'hard-1',
+      storeId,
+      productId,
+      quantity: 5,
+      status: 'HARD',
+    } as never);
+    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await releaseLines(storeId, [{ productId, quantity: 3 }])).toBe(true);
+    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
+      where: { id: 'hard-1' },
+      data: { quantity: { decrement: 3 } },
+    });
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+      create: { storeId, productId, quantity: 3, status: 'AVAILABLE' },
+      update: { quantity: { increment: 3 } },
+    });
+  });
+
+  it('returns false when HARD insufficient', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'hard-1',
+      quantity: 1,
+      status: 'HARD',
+    } as never);
+    expect(await releaseLines(storeId, [{ productId, quantity: 5 }])).toBe(false);
+  });
+});
+
+describe('consumeLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves HARD to CONSUMED', async () => {
+    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
+      id: 'hard-1',
+      storeId,
+      productId,
+      quantity: 4,
+      status: 'HARD',
+    } as never);
+    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await consumeLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'CONSUMED' } },
+      create: { storeId, productId, quantity: 2, status: 'CONSUMED' },
+      update: { quantity: { increment: 2 } },
+    });
+  });
+});
+
+describe('restock (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('upserts AVAILABLE quantity', async () => {
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+    expect(await restock(productId, storeId, 10)).toBe(true);
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+      create: { storeId, productId, quantity: 10, status: 'AVAILABLE' },
+      update: { quantity: { increment: 10 } },
+    });
+  });
+
+  it('rejects non-positive quantity', async () => {
+    expect(await restock(productId, storeId, 0)).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+

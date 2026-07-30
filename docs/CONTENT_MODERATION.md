@@ -1,9 +1,10 @@
 # Content Moderation Service (:3025)
 
-**Last Updated:** 2026-07-18 **Status:** Design Proposal
+**Last Updated:** 2026-07-25
+**Status: Planned**
 
-> Automated moderation of product descriptions, images, reviews, and support tickets. Flag → human review → action. No
-> objectionable content reaches the buyer app without screening.
+> Automated moderation of product descriptions, images, reviews, and support tickets. Flag → human review → action.
+> **Not implemented in Stage 1.** Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 ## Scope
 

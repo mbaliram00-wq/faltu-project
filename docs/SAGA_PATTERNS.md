@@ -1,6 +1,10 @@
 # Saga Patterns & Workflow Orchestration
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > WerOne uses two saga approaches: **choreography** (via Redpanda event bus) for simple fire-and-forget flows, and
 > **orchestration** (via Temporal) for complex multi-step flows requiring retries, timeouts, and human-in-loop.

@@ -1,6 +1,10 @@
 # Crash Reporting & Monitoring
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 Cross-cutting crash reporting framework for all 9 mobile apps. Uses Sentry (`@sentry/react-native`) for error tracking,
 symbolication, and release health monitoring.

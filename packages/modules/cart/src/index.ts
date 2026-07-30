@@ -1,0 +1,82 @@
+export { createCartRoutes, cartRoutes } from './routes.js';
+export type { CartRouteDeps } from './routes.js';
+export { createFavoritesRoutes, favoritesRoutes } from './favorites-routes.js';
+export type { FavoritesRouteDeps } from './favorites-routes.js';
+export { addFavoriteBodySchema } from './favorites-routes.js';
+export {
+  getCart,
+  addItem,
+  removeItem,
+  setItemQuantity,
+  setItemQuantities,
+  favoritesToCart,
+  replaceCart,
+  clearCart,
+  checkout,
+  reorderFromOrder,
+  checkCartStock,
+  evaluateCartStock,
+  trimCartToStock,
+} from './service.js';
+export type {
+  CartServiceDeps,
+  CreateOrderFromCart,
+  GetOrderLinesForReorder,
+  GetCityDeliveryFees,
+  CityDeliveryFees,
+  CheckoutResult,
+  FavoritesToCartResult,
+  GetAvailableForCart,
+  CartStockCheck,
+  CartStockLine,
+  TrimCartStockResult,
+} from './service.js';
+export type { Cart, CartLine } from './types.js';
+export type {
+  FavoriteLine,
+  FavoritesList,
+  FavoritesKv,
+  ProductNameResolver,
+} from './favorites.js';
+export {
+  listFavorites,
+  listFavoritesWithNames,
+  addFavorite,
+  removeFavorite,
+  clearFavorites,
+  configureFavoritesKv,
+  _resetFavoritesForTests,
+  MAX_FAVORITES,
+} from './favorites.js';
+export {
+  addItemBodySchema,
+  setItemQuantityBodySchema,
+  setItemQuantitiesBodySchema,
+  replaceCartBodySchema,
+  reorderBodySchema,
+  checkoutBodySchema,
+  deliveryPinBodySchema,
+} from './validators.js';
+export { configureCartKv, _resetCartsForTests } from './store.js';
+export type { CartKv } from './store.js';
+export type { DeliveryPin, PinKv } from './pin.js';
+export {
+  getDeliveryPin,
+  setDeliveryPin,
+  clearDeliveryPin,
+  configurePinKv,
+  _resetPinsForTests,
+  MAX_PIN_LABEL_LEN,
+} from './pin.js';
+export type { SavedAddress, AddressBook } from './pin-book.js';
+export {
+  listAddresses,
+  addAddress,
+  removeAddress,
+  updateAddress,
+  clearAddresses,
+  useAddress,
+  configurePinBookKv,
+  _resetPinBookForTests,
+  MAX_SAVED_ADDRESSES,
+} from './pin-book.js';

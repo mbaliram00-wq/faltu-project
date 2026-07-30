@@ -1,20 +1,314 @@
 import * as repo from './repository.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { assessRefund, type RefundAssessment } from './refund-engine.js';
+import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import type { Payment, CreateCheckoutInput } from './types.js';
 
-export async function createCheckout(input: CreateCheckoutInput): Promise<Payment> {
-  return repo.create(input);
+export interface OrderCheckoutView {
+  id: string;
+  buyerId: string;
+  totalPaisa: number;
+  status: string;
+}
+
+export interface PaymentServiceDeps {
+  /** Load order for checkout validation (injected — no order package dep). */
+  getOrder?: (orderId: string) => Promise<OrderCheckoutView | null>;
+  /** After payment CONFIRMED (injected). */
+  onConfirmed?: (orderId: string, actorId: string) => Promise<void>;
+  /** After payment REFUNDED (injected — e.g. advance order to REFUNDED). */
+  onRefunded?: (orderId: string, actorId: string) => Promise<void>;
+  /** Shared secret for POST /payments/webhook (Stage 1 sim / future PSP). */
+  webhookSecret?: string;
+}
+
+const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+
+export interface CheckoutBody {
+  orderId: string;
+  userId: string;
+  amountPaisa?: number;
+  provider?: string;
+}
+
+export async function createCheckout(
+  input: CheckoutBody,
+  deps: PaymentServiceDeps = {},
+): Promise<Payment> {
+  let amountPaisa = input.amountPaisa;
+  const provider = input.provider?.trim() || 'razorpay';
+
+  if (deps.getOrder) {
+    const order = await deps.getOrder(input.orderId);
+    if (!order) throw notFound('Order');
+    if (order.buyerId !== input.userId) throw forbidden('Not order owner');
+    if (!CHECKOUT_STATUSES.has(order.status)) {
+      throw conflict(`Order not payable in status ${order.status}`, {
+        code: 'ORDER_NOT_PAYABLE',
+        status: order.status,
+      });
+    }
+    if (amountPaisa === undefined) {
+      amountPaisa = order.totalPaisa;
+    } else if (order.totalPaisa !== amountPaisa) {
+      throw badRequest('amountPaisa must match order totalPaisa', {
+        expected: order.totalPaisa,
+        received: amountPaisa,
+      });
+    }
+  }
+
+  if (amountPaisa === undefined || !Number.isInteger(amountPaisa) || amountPaisa <= 0) {
+    throw badRequest('amountPaisa is required when order lookup is not available');
+  }
+
+  const full: CreateCheckoutInput = {
+    orderId: input.orderId,
+    userId: input.userId,
+    amountPaisa,
+    provider,
+  };
+  return repo.create(full);
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
   return repo.findById(id);
 }
 
-export async function confirmPayment(id: string, gatewayTxId: string): Promise<Payment | null> {
+/**
+ * Stage 4 lite: after add-items, sync payment.amountPaisa up to order.totalPaisa.
+ * Only increases; never decreases. No PSP capture call.
+ */
+export async function syncAmountToOrderTotal(
+  orderId: string,
+  orderTotalPaisa: number,
+): Promise<Payment | null> {
+  const payment = await repo.findByOrderId(orderId);
+  if (!payment) return null;
+  if (payment.status === 'REFUNDED' || payment.status === 'FAILED') {
+    return payment;
+  }
+  if (orderTotalPaisa <= payment.amountPaisa) return payment;
+  return repo.updateAmount(payment.id, orderTotalPaisa);
+}
+
+export async function confirmPayment(
+  id: string,
+  gatewayTxId: string,
+  actorId: string,
+  deps: PaymentServiceDeps = {},
+): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
-  if (existing) return existing;
-  return repo.updateStatus(id, 'CONFIRMED', gatewayTxId);
+  if (existing) {
+    if (deps.onConfirmed && existing.status === 'CONFIRMED') {
+      await deps.onConfirmed(existing.orderId, actorId);
+    }
+    return existing;
+  }
+
+  const confirmed = await repo.updateStatus(id, 'CONFIRMED', gatewayTxId);
+  if (!confirmed) return null;
+
+  if (deps.onConfirmed) {
+    await deps.onConfirmed(confirmed.orderId, actorId);
+  }
+  return confirmed;
+}
+
+/** Webhook path: shared secret or Razorpay HMAC + confirm by paymentId (no JWT). */
+export async function confirmFromWebhook(
+  paymentId: string,
+  gatewayTxId: string,
+  auth: WebhookAuthInput | string | undefined,
+  deps: PaymentServiceDeps = {},
+): Promise<Payment> {
+  // Back-compat: string = shared secret only
+  const authInput: WebhookAuthInput =
+    typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
+
+  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+    throw unauthorized('Invalid webhook authentication');
+  }
+  const payment = await repo.findById(paymentId);
+  if (!payment) throw notFound('Payment');
+  if (payment.status === 'CONFIRMED') {
+    if (deps.onConfirmed) await deps.onConfirmed(payment.orderId, 'webhook');
+    return payment;
+  }
+  const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
+  if (!confirmed) throw notFound('Payment');
+  return confirmed;
 }
 
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
+}
+
+export async function getPaymentByOrderId(orderId: string): Promise<Payment | null> {
+  return repo.findByOrderId(orderId);
+}
+
+export async function listPayments(
+  filter: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+    provider?: string;
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'amount_asc'
+      | 'amount_desc'
+      | 'status_asc'
+      | 'status_desc'
+      | 'provider_asc'
+      | 'provider_desc'
+      | 'userId_asc'
+      | 'userId_desc'
+      | 'orderId_asc'
+      | 'orderId_desc'
+      | 'gatewayTxId_asc'
+      | 'gatewayTxId_desc';
+    minAmountPaisa?: number;
+    maxAmountPaisa?: number;
+    /** Stage 532 */
+    exactAmountPaisa?: number;
+    userId?: string;
+    /** Stage 131 */
+    since?: string;
+    until?: string;
+    /** Stage 141 */
+    orderId?: string;
+    /** Stage 159 */
+    providerPrefix?: string;
+    /** Stage 168 */
+    hasGatewayTx?: boolean;
+    /** Stage 172 */
+    statusPrefix?: string;
+    /** Stage 188 */
+    orderIdPrefix?: string;
+    /** Stage 192 */
+    userIdPrefix?: string;
+    /** Stage 202 */
+    gatewayTxIdPrefix?: string;
+    /** Stage 212 */
+    providerSuffix?: string;
+    /** Stage 222 */
+    statusSuffix?: string;
+    /** Stage 462 */
+    statusContains?: string;
+    /** Stage 471 */
+    excludeStatusContains?: string;
+    /** Stage 488 */
+    excludeStatusSuffix?: string;
+    /** Stage 498 */
+    gatewayTxId?: string;
+    /** Stage 504 */
+    excludeGatewayTxId?: string;
+    /** Stage 232 */
+    updatedSince?: string;
+    updatedUntil?: string;
+    /** Stage 242 */
+    userIdSuffix?: string;
+    /** Stage 252 */
+    orderIdSuffix?: string;
+    /** Stage 261 */
+    excludeStatus?: string;
+    /** Stage 262 */
+    gatewayTxIdSuffix?: string;
+    /** Stage 272 */
+    excludeProvider?: string;
+    /** Stage 292 */
+    excludeProviderPrefix?: string;
+    /** Stage 302 */
+    excludeStatusPrefix?: string;
+    /** Stage 312 */
+    excludeProviderSuffix?: string;
+    /** Stage 322 */
+    excludeUserId?: string;
+    /** Stage 332 */
+    excludeOrderIdPrefix?: string;
+    /** Stage 515 */
+    excludeOrderId?: string;
+    /** Stage 342 */
+    excludeGatewayTxIdPrefix?: string;
+    /** Stage 352 */
+    excludeOrderIdSuffix?: string;
+    /** Stage 362 */
+    excludeGatewayTxIdSuffix?: string;
+    /** Stage 372 */
+    excludeProviderContains?: string;
+    /** Stage 381 */
+    excludeOrderIdContains?: string;
+    /** Stage 382 */
+    excludeUserIdPrefix?: string;
+    /** Stage 392 */
+    excludeUserIdSuffix?: string;
+    /** Stage 402 */
+    excludeUserIdContains?: string;
+    /** Stage 421 */
+    excludeGatewayTxIdContains?: string;
+    /** Stage 432 */
+    providerContains?: string;
+    /** Stage 442 */
+    orderIdContains?: string;
+    userIdContains?: string;
+    gatewayTxIdContains?: string;
+  } = {},
+): Promise<Payment[]> {
+  return repo.listPayments(filter);
+}
+
+export function canListPayments(user: { role: string }): boolean {
+  return user.role === 'admin' || user.role === 'support';
+}
+
+/** Stage 1 ledger refund — no PSP call. Only CONFIRMED → REFUNDED (idempotent). */
+export async function markRefunded(
+  id: string,
+  actorId: string,
+  deps: PaymentServiceDeps = {},
+): Promise<Payment> {
+  const payment = await repo.findById(id);
+  if (!payment) throw notFound('Payment');
+  if (payment.status === 'REFUNDED') {
+    if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
+    return payment;
+  }
+  if (payment.status !== 'CONFIRMED') {
+    throw conflict(`Cannot refund payment in status ${payment.status}`, {
+      code: 'PAYMENT_NOT_REFUNDABLE',
+      status: payment.status,
+    });
+  }
+  const updated = await repo.updateStatus(id, 'REFUNDED');
+  if (!updated) throw notFound('Payment');
+  if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
+  return updated;
+}
+
+export function canViewPayment(
+  user: { sub: string; role: string },
+  payment: { userId: string },
+): boolean {
+  return user.role === 'admin' || user.role === 'support' || payment.userId === user.sub;
+}
+
+export function canRefundPayment(user: { role: string }): boolean {
+  return user.role === 'admin' || user.role === 'support';
+}
+
+/** Stage 1 advice from pure assessRefund rules (no account history yet). */
+export function adviseRefund(payment: Payment, reason = 'Customer request'): RefundAssessment {
+  return assessRefund({
+    userId: payment.userId,
+    orderId: payment.orderId,
+    amountPaisa: payment.amountPaisa,
+    reason,
+    daysSinceLastRefund: 999,
+    refundCount90d: 0,
+    orderCount90d: 5,
+    accountAgeDays: 90,
+    isFirstOrder: false,
+  });
 }

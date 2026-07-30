@@ -11,4 +11,6 @@ export interface InventoryLevel {
   storeId: string;
   available: number;
   reserved: number;
+  /** Fulfilled HARD stock (not available for sale). */
+  consumed: number;
 }

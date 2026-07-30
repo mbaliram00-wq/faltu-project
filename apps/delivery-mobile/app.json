@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Delivery",
+    "slug": "werone-delivery",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.delivery"
+    },
+    "android": {
+      "package": "app.werone.delivery"
+    }
+  }
+}

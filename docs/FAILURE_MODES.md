@@ -1,9 +1,11 @@
 # Failure Modes
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Partial**
 
-> Everything that can go wrong, how to detect it, and how it's mitigated. Extracted from AGENTS.md production failure
-> taxonomy, expanded for operational use.
+> Taxonomy for production thinking. Stage 1 mitigations that **exist in code**: global rate limit, JWT auth on domain
+> routes, payment `gatewayTxId` idempotency, order state machine + OrderEvent, health checks (DB/Redis), structured
+> logging with `requestId`. Multi-service circuit breakers, saga compensations, and PSP webhooks are largely **Planned**.
 
 ```mermaid
 graph TB

@@ -1,0 +1,331 @@
+/**
+ * Partner dark-store UI — Stage 1.
+ * JWT: pnpm mint-token partner  (includes storeId)
+ * Assign uses POST /dispatch/assign (DispatchAssignment + order ASSIGNED).
+ */
+import {
+  createApiClient,
+  type AuthUser,
+  type InventoryLevel,
+  type Order,
+  type StoreProduct,
+  type DispatchQueueItem,
+  type RiderLoad,
+} from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_partner_token') ?? '';
+let me: AuthUser | null = null;
+let orders: Order[] = [];
+let products: StoreProduct[] = [];
+let inventory: InventoryLevel[] = [];
+let dispatchQueue: DispatchQueueItem[] = [];
+let riderLoads: RiderLoad[] = [];
+let statusMsg = '';
+
+function client() {
+  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+}
+
+function storeId(): string {
+  return (me?.storeId as string | undefined) || DEMO_STORE;
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+async function refresh() {
+  const api = client();
+  me = await api.me();
+  const sid = storeId();
+  orders = await api.listOrders();
+  products = await api.listStoreProducts(sid);
+  inventory = await api.listStoreInventory(sid);
+  try {
+    dispatchQueue = await api.listDispatchQueue();
+  } catch {
+    dispatchQueue = [];
+  }
+  try {
+    riderLoads = await api.listDispatchLoads();
+  } catch {
+    riderLoads = [];
+  }
+  render();
+}
+
+function invFor(productId: string): InventoryLevel | undefined {
+  return inventory.find((i) => i.productId === productId);
+}
+
+function render() {
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Partner</h1>
+      <p class="muted">Store ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token partner</code></p>
+
+      <section class="card">
+        <label>Partner JWT</label>
+        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <div class="row">
+          <button type="button" id="save">Save & load</button>
+          <button type="button" id="reload" class="ghost">Reload</button>
+        </div>
+        ${
+          me
+            ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span>
+               store <code>${escapeHtml(String(me.storeId ?? storeId()))}</code></p>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Store orders (${orders.length})</h2>
+        <table>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th></th></tr></thead>
+          <tbody>
+            ${
+              orders.length
+                ? orders
+                    .map(
+                      (o) => `
+              <tr>
+                <td><code title="${o.id}">${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td>${o.totalPaisa ?? '—'}</td>
+                <td class="row">
+                  ${
+                    o.status === 'PAYMENT_CONFIRMED'
+                      ? `<button type="button" data-accept="${o.id}">Accept</button>`
+                      : ''
+                  }
+                  ${
+                    o.status === 'STORE_ACCEPTED' || o.status === 'PACKED'
+                      ? `<button type="button" class="ghost" data-assign="${o.id}">Assign</button>`
+                      : ''
+                  }
+                  ${
+                    o.status === 'RETURN_REQUESTED'
+                      ? `<button type="button" data-complete-return="${o.id}">Complete return</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No store orders</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km to store when GPS known</p>
+        <table>
+          <thead><tr><th>Rider</th><th>Active</th><th>km</th></tr></thead>
+          <tbody>
+            ${
+              riderLoads.length
+                ? riderLoads
+                    .map(
+                      (r) => `
+              <tr>
+                <td><code>${short(r.riderId)}</code></td>
+                <td><span class="badge">${r.active}</span></td>
+                <td class="muted">${r.distanceKm != null ? r.distanceKm : '—'}</td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="3" class="muted">—</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0;font-size:1rem">Dispatch queue (${dispatchQueue.length})</h2>
+          <button type="button" id="auto-assign" class="ghost" title="FIFO assign all PACKED">Auto-assign</button>
+        </div>
+        <p class="muted" style="margin:0 0 .5rem">PACKED / ASSIGNED from <code>GET /dispatch/queue</code></p>
+        <table>
+          <thead><tr><th>Order</th><th>Status</th><th>Rider</th><th></th></tr></thead>
+          <tbody>
+            ${
+              dispatchQueue.length
+                ? dispatchQueue
+                    .map((q) => {
+                      const rider = q.assignment?.riderId
+                        ? short(String(q.assignment.riderId))
+                        : '—';
+                      const canAssign = String(q.status) === 'PACKED';
+                      return `
+              <tr>
+                <td><code>${short(String(q.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(q.status))}</span></td>
+                <td class="muted">${escapeHtml(rider)}</td>
+                <td>
+                  ${
+                    canAssign
+                      ? `<button type="button" data-dispatch="${q.id}">Dispatch</button>`
+                      : q.assignment
+                        ? `<span class="badge">assigned</span>`
+                        : ''
+                  }
+                </td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4" class="muted">Empty (pack orders first)</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory / restock</h2>
+        <table>
+          <thead><tr><th>Product</th><th>Avail</th><th>Reserved</th><th></th></tr></thead>
+          <tbody>
+            ${
+              products.length
+                ? products
+                    .map((p) => {
+                      const inv = invFor(String(p.id));
+                      return `
+              <tr>
+                <td>${escapeHtml(p.name)}<br/><code class="muted">${short(String(p.id))}</code></td>
+                <td>${inv?.available ?? 0}</td>
+                <td>${inv?.reserved ?? 0}</td>
+                <td>
+                  <button type="button" data-restock="${p.id}">+10</button>
+                </td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No products</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#save')?.addEventListener('click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    localStorage.setItem('werone_partner_token', token);
+    void refresh()
+      .then(() => setStatus('Loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void refresh()
+      .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-accept]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['accept']!;
+      void client()
+        .transitionOrderStatus(id, 'STORE_ACCEPTED')
+        .then(() => refresh())
+        .then(() => setStatus(`Accepted ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-complete-return]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['completeReturn']!;
+      void client()
+        .completeOrderReturn(id)
+        .then((o) => {
+          const refund =
+            o.refund?.paymentStatus === 'REFUNDED'
+              ? ` · refunded ${o.refund.amountPaisa}p`
+              : '';
+          return refresh().then(() =>
+            setStatus(`Return complete ${short(id)} · ${o.status}${refund}`),
+          );
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-assign]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['assign']!;
+      void (async () => {
+        const api = client();
+        let o = await api.getOrder(id);
+        // walk prep → PACKED, then dispatch assign (creates DispatchAssignment + ASSIGNED)
+        for (const s of ['PICKING', 'PACKED'] as const) {
+          if (o.status === 'PACKED' || o.status === 'ASSIGNED') break;
+          try {
+            o = await api.transitionOrderStatus(id, s);
+          } catch {
+            /* skip illegal edge */
+          }
+        }
+        if (String(o.status) === 'PACKED' || String(o.status) === 'ASSIGNED') {
+          const a = await api.assignDispatch(id);
+          await refresh();
+          setStatus(`Dispatched · rider ${short(String(a.riderId ?? '—'))}`);
+          return;
+        }
+        await refresh();
+        setStatus(`Cannot dispatch from ${String(o.status)}`);
+      })().catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-restock]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const productId = (btn as HTMLElement).dataset['restock']!;
+      void client()
+        .restockInventory(storeId(), productId, 10)
+        .then(() => refresh())
+        .then(() => setStatus(`Restocked +10 ${short(productId)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#auto-assign')?.addEventListener('click', () => {
+    void client()
+      .autoAssignDispatch()
+      .then((r) => refresh().then(() => r))
+      .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-dispatch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['dispatch']!;
+      void client()
+        .assignDispatch(id)
+        .then((a) => refresh().then(() => a))
+        .then((a) => setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+render();
+if (token) void refresh().catch((e) => setStatus(String(e)));

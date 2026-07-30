@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Supplier",
+    "slug": "werone-supplier",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.supplier"
+    },
+    "android": {
+      "package": "app.werone.supplier"
+    }
+  }
+}

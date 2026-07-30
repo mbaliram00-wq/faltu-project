@@ -1,0 +1,1347 @@
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
+import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
+import type {
+  CityConfig,
+  CityConfigKv,
+  FeatureFlag,
+  PromoCode,
+  PromoKind,
+  ServiceabilityHit,
+  ServiceabilityResult,
+  UpdateFlagInput,
+  UpdatePromoInput,
+} from './types.js';
+
+const REDIS_CITY_KEY = (slug: string) => `werone:city:${slug}`;
+/** Single JSON map of flag key → boolean | partial FeatureFlag. */
+export const REDIS_FLAGS_KEY = 'werone:flags';
+/** Stage 15: map of promo code → partial PromoCode. */
+export const REDIS_PROMOS_KEY = 'werone:promos';
+
+export type ConfigServiceDeps = {
+  /** Optional Redis JSON overlay (city keys + werone:flags). */
+  kv?: CityConfigKv;
+};
+
+function cloneCityDefaults(): CityConfig[] {
+  return DEFAULT_CITIES.map((c) => ({ ...c }));
+}
+
+function cloneFlagDefaults(): FeatureFlag[] {
+  return DEFAULT_FLAGS.map((f) => ({ ...f }));
+}
+
+function mergeCity(base: CityConfig, overlay: Partial<CityConfig>): CityConfig {
+  return {
+    ...base,
+    ...overlay,
+    slug: base.slug,
+    currency: 'INR',
+  };
+}
+
+function applyKillSwitch(flag: FeatureFlag): FeatureFlag {
+  if (flag.killSwitch) return { ...flag, enabled: false };
+  return flag;
+}
+
+function mergeFlag(
+  base: FeatureFlag,
+  overlay: boolean | Partial<FeatureFlag> | undefined,
+): FeatureFlag {
+  if (overlay === undefined) return applyKillSwitch({ ...base });
+  if (typeof overlay === 'boolean') {
+    return applyKillSwitch({ ...base, enabled: overlay });
+  }
+  return applyKillSwitch({
+    ...base,
+    ...overlay,
+    key: base.key,
+  });
+}
+
+export type ListCitiesOpts = {
+  /** Stage 67: filter slug/name contains (case-insensitive). */
+  q?: string;
+  /** Stage 77: max cities (1–50, default all). */
+  limit?: number;
+  /** Stage 96: skip N cities. */
+  offset?: number;
+  /** Stage 116: max slaMinutes inclusive. */
+  maxSlaMinutes?: number;
+  /** Stage 136: min slaMinutes inclusive. */
+  minSlaMinutes?: number;
+  /** Stage 130: radiusKm bounds. */
+  minRadiusKm?: number;
+  maxRadiusKm?: number;
+  /** Stage 146/246/256 */
+  sort?:
+    | 'name_asc'
+    | 'name_desc'
+    | 'sla_asc'
+    | 'sla_desc'
+    | 'radius_asc'
+    | 'radius_desc'
+    | 'fee_asc'
+    | 'fee_desc'
+    | 'slug_asc'
+    | 'slug_desc'
+    | 'currency_asc'
+    | 'currency_desc'
+    | 'timezone_asc'
+    | 'timezone_desc'
+    | 'freeDelivery_asc'
+    | 'freeDelivery_desc';
+  /** Stage 155: only cities with defaultStoreId set. */
+  hasDefaultStore?: boolean;
+  /** Stage 165 */
+  maxDeliveryFeePaisa?: number;
+  /** Stage 176 */
+  minDeliveryFeePaisa?: number;
+  /** Stage 185: freeDeliveryAbovePaisa ≤ */
+  maxFreeDeliveryAbovePaisa?: number;
+  /** Stage 196: freeDeliveryAbovePaisa ≥ */
+  minFreeDeliveryAbovePaisa?: number;
+  /** Stage 206 */
+  slugPrefix?: string;
+  /** Stage 216 */
+  namePrefix?: string;
+  /** Stage 226 */
+  slugSuffix?: string;
+  /** Stage 236 */
+  nameSuffix?: string;
+  /** Stage 266: freeDeliveryAbovePaisa > 0 */
+  hasFreeDelivery?: boolean;
+  /** Stage 276 */
+  timezone?: string;
+  /** Stage 285 */
+  currency?: string;
+  /** Stage 296 */
+  excludeTimezone?: string;
+  /** Stage 305 */
+  excludeCurrency?: string;
+  /** Stage 316 */
+  excludeSlugPrefix?: string;
+  /** Stage 325 */
+  excludeSlug?: string;
+  /** Stage 336 */
+  excludeSlugSuffix?: string;
+  /** Stage 345 */
+  excludeTimezonePrefix?: string;
+  /** Stage 356 */
+  excludeNamePrefix?: string;
+  /** Stage 365 */
+  excludeNameSuffix?: string;
+  /** Stage 376 */
+  excludeSlugContains?: string;
+  /** Stage 385 */
+  excludeTimezoneSuffix?: string;
+  /** Stage 396 */
+  excludeNameContains?: string;
+  /** Stage 405 */
+  excludeCurrencyPrefix?: string;
+  /** Stage 416 */
+  slugContains?: string;
+  /** Stage 425 */
+  nameContains?: string;
+  /** Stage 489: exact name (case-insensitive) */
+  name?: string;
+  /** Stage 495: exclude exact name */
+  excludeName?: string;
+  /** Stage 505: freeDeliveryAbovePaisa === N */
+  exactFreeDeliveryAbovePaisa?: number;
+  /** Stage 527: exact slug */
+  slug?: string;
+  /** Stage 518 */
+  exactSlaMinutes?: number;
+  /** Stage 519 */
+  exactRadiusKm?: number;
+  /** Stage 520 */
+  exactDeliveryFeePaisa?: number;
+  /** Stage 430 */
+  currencyContains?: string;
+  /** Stage 436 */
+  timezoneContains?: string;
+  /** Stage 445 */
+  excludeCurrencySuffix?: string;
+  excludeTimezoneContains?: string;
+  /** Stage 465/466 */
+  timezonePrefix?: string;
+  timezoneSuffix?: string;
+  /** Stage 467/468 */
+  currencyPrefix?: string;
+  currencySuffix?: string;
+};
+
+export async function listCities(
+  deps: ConfigServiceDeps = {},
+  opts: ListCitiesOpts = {},
+): Promise<CityConfig[]> {
+  let out: CityConfig[] = [];
+  for (const base of cloneCityDefaults()) {
+    out.push(await resolveCity(base, deps));
+  }
+  const q = opts.q?.trim().toLowerCase() ?? '';
+  if (q) {
+    out = out.filter(
+      (c) => c.slug.toLowerCase().includes(q) || c.name.toLowerCase().includes(q),
+    );
+  }
+  // Stage 527
+  if (opts.slug) {
+    const s = opts.slug.trim().toLowerCase();
+    if (s) out = out.filter((c) => c.slug.toLowerCase() === s);
+  }
+  // Stage 206
+  if (opts.slugPrefix) {
+    const pref = opts.slugPrefix.trim().toLowerCase();
+    if (pref) {
+      out = out.filter((c) => c.slug.toLowerCase().startsWith(pref));
+    }
+  }
+  // Stage 216
+  if (opts.namePrefix) {
+    const pref = opts.namePrefix.trim().toLowerCase();
+    if (pref) {
+      out = out.filter((c) => c.name.toLowerCase().startsWith(pref));
+    }
+  }
+  // Stage 226
+  if (opts.slugSuffix) {
+    const suf = opts.slugSuffix.trim().toLowerCase();
+    if (suf) {
+      out = out.filter((c) => c.slug.toLowerCase().endsWith(suf));
+    }
+  }
+  // Stage 236
+  if (opts.nameSuffix) {
+    const suf = opts.nameSuffix.trim().toLowerCase();
+    if (suf) {
+      out = out.filter((c) => c.name.toLowerCase().endsWith(suf));
+    }
+  }
+  // Stage 266
+  if (opts.hasFreeDelivery === true) {
+    out = out.filter((c) => c.freeDeliveryAbovePaisa > 0);
+  } else if (opts.hasFreeDelivery === false) {
+    out = out.filter((c) => !(c.freeDeliveryAbovePaisa > 0));
+  }
+  // Stage 276
+  if (opts.timezone) {
+    const tz = opts.timezone.trim();
+    if (tz) out = out.filter((c) => c.timezone === tz);
+  }
+  // Stage 285
+  if (opts.currency) {
+    const cur = opts.currency.trim().toUpperCase();
+    if (cur) out = out.filter((c) => c.currency === cur);
+  }
+  // Stage 296
+  if (!opts.timezone && opts.excludeTimezone) {
+    const tz = opts.excludeTimezone.trim();
+    if (tz) out = out.filter((c) => c.timezone !== tz);
+  }
+  // Stage 305
+  if (!opts.currency && opts.excludeCurrency) {
+    const cur = opts.excludeCurrency.trim().toUpperCase();
+    if (cur) out = out.filter((c) => c.currency !== cur);
+  }
+  // Stage 325
+  if (opts.excludeSlug) {
+    const s = opts.excludeSlug.trim().toLowerCase();
+    if (s) out = out.filter((c) => c.slug.toLowerCase() !== s);
+  }
+  // Stage 316
+  if (!opts.excludeSlug && opts.excludeSlugPrefix) {
+    const pref = opts.excludeSlugPrefix.trim().toLowerCase();
+    if (pref) out = out.filter((c) => !c.slug.toLowerCase().startsWith(pref));
+  }
+  // Stage 336
+  if (!opts.excludeSlug && !opts.excludeSlugPrefix && opts.excludeSlugSuffix) {
+    const suf = opts.excludeSlugSuffix.trim().toLowerCase();
+    if (suf) out = out.filter((c) => !c.slug.toLowerCase().endsWith(suf));
+  }
+  // Stage 345
+  if (!opts.timezone && !opts.excludeTimezone && opts.excludeTimezonePrefix) {
+    const pref = opts.excludeTimezonePrefix.trim();
+    if (pref) out = out.filter((c) => !c.timezone.startsWith(pref));
+  }
+  // Stage 356
+  if (!opts.namePrefix && opts.excludeNamePrefix) {
+    const pref = opts.excludeNamePrefix.trim().toLowerCase();
+    if (pref) out = out.filter((c) => !c.name.toLowerCase().startsWith(pref));
+  }
+  // Stage 365
+  if (!opts.namePrefix && !opts.nameSuffix && !opts.excludeNamePrefix && opts.excludeNameSuffix) {
+    const suf = opts.excludeNameSuffix.trim().toLowerCase();
+    if (suf) out = out.filter((c) => !c.name.toLowerCase().endsWith(suf));
+  }
+  // Stage 376
+  if (
+    !opts.excludeSlug &&
+    !opts.excludeSlugPrefix &&
+    !opts.excludeSlugSuffix &&
+    opts.excludeSlugContains
+  ) {
+    const sub = opts.excludeSlugContains.trim().toLowerCase();
+    if (sub) out = out.filter((c) => !c.slug.toLowerCase().includes(sub));
+  }
+  // Stage 385
+  if (!opts.timezone && !opts.excludeTimezone && !opts.excludeTimezonePrefix && opts.excludeTimezoneSuffix) {
+    const suf = opts.excludeTimezoneSuffix.trim();
+    if (suf) out = out.filter((c) => !c.timezone.endsWith(suf));
+  }
+  // Stage 396
+  if (
+    !opts.namePrefix &&
+    !opts.nameSuffix &&
+    !opts.excludeNamePrefix &&
+    !opts.excludeNameSuffix &&
+    opts.excludeNameContains
+  ) {
+    const sub = opts.excludeNameContains.trim().toLowerCase();
+    if (sub) out = out.filter((c) => !c.name.toLowerCase().includes(sub));
+  }
+  // Stage 405
+  if (!opts.currency && !opts.excludeCurrency && opts.excludeCurrencyPrefix) {
+    const pref = opts.excludeCurrencyPrefix.trim().toUpperCase();
+    if (pref) out = out.filter((c) => !c.currency.startsWith(pref));
+  }
+  // Stage 416
+  if (!opts.slugPrefix && !opts.slugSuffix && opts.slugContains) {
+    const sub = opts.slugContains.trim().toLowerCase();
+    if (sub) out = out.filter((c) => c.slug.toLowerCase().includes(sub));
+  }
+  // Stage 425
+  if (!opts.namePrefix && !opts.nameSuffix && opts.nameContains) {
+    const sub = opts.nameContains.trim().toLowerCase();
+    if (sub) out = out.filter((c) => c.name.toLowerCase().includes(sub));
+  }
+  // Stage 489
+  if (!opts.namePrefix && !opts.nameSuffix && !opts.nameContains && opts.name) {
+    const d = opts.name.trim().toLowerCase();
+    if (d) out = out.filter((c) => c.name.toLowerCase() === d);
+  }
+  // Stage 495
+  if (opts.excludeName) {
+    const d = opts.excludeName.trim().toLowerCase();
+    if (d) out = out.filter((c) => c.name.toLowerCase() !== d);
+  }
+  // Stage 505
+  if (opts.exactFreeDeliveryAbovePaisa !== undefined) {
+    const n = Math.floor(Number(opts.exactFreeDeliveryAbovePaisa));
+    if (Number.isFinite(n) && n >= 0) {
+      out = out.filter((c) => c.freeDeliveryAbovePaisa === n);
+    }
+  }
+  // Stage 518–520
+  if (opts.exactSlaMinutes !== undefined) {
+    const n = Math.floor(Number(opts.exactSlaMinutes));
+    if (Number.isFinite(n) && n >= 0) out = out.filter((c) => c.slaMinutes === n);
+  }
+  if (opts.exactRadiusKm !== undefined) {
+    const n = Number(opts.exactRadiusKm);
+    if (Number.isFinite(n) && n >= 0) out = out.filter((c) => c.radiusKm === n);
+  }
+  if (opts.exactDeliveryFeePaisa !== undefined) {
+    const n = Math.floor(Number(opts.exactDeliveryFeePaisa));
+    if (Number.isFinite(n) && n >= 0) out = out.filter((c) => c.deliveryFeePaisa === n);
+  }
+  // Stage 425b currencyContains
+  if (!opts.currency && opts.currencyContains) {
+    const sub = opts.currencyContains.trim().toUpperCase();
+    if (sub) out = out.filter((c) => c.currency.includes(sub));
+  }
+  // Stage 436
+  if (!opts.timezone && !opts.excludeTimezone && opts.timezoneContains) {
+    const sub = opts.timezoneContains.trim();
+    if (sub) out = out.filter((c) => c.timezone.includes(sub));
+  }
+  // Stage 445
+  if (!opts.currency && !opts.excludeCurrency && !opts.excludeCurrencyPrefix && opts.excludeCurrencySuffix) {
+    const suf = opts.excludeCurrencySuffix.trim().toUpperCase();
+    if (suf) out = out.filter((c) => !c.currency.endsWith(suf));
+  }
+  if (!opts.timezone && !opts.excludeTimezone && !opts.excludeTimezonePrefix && !opts.excludeTimezoneSuffix && opts.excludeTimezoneContains) {
+    const sub = opts.excludeTimezoneContains.trim();
+    if (sub) out = out.filter((c) => !c.timezone.includes(sub));
+  }
+  // Stage 465/466
+  if (!opts.timezone && !opts.excludeTimezone && opts.timezonePrefix) {
+    const pref = opts.timezonePrefix.trim();
+    if (pref) out = out.filter((c) => c.timezone.startsWith(pref));
+  }
+  if (!opts.timezone && !opts.excludeTimezone && !opts.timezonePrefix && opts.timezoneSuffix) {
+    const suf = opts.timezoneSuffix.trim();
+    if (suf) out = out.filter((c) => c.timezone.endsWith(suf));
+  }
+  // Stage 467/468
+  if (!opts.currency && !opts.excludeCurrency && opts.currencyPrefix) {
+    const pref = opts.currencyPrefix.trim().toUpperCase();
+    if (pref) out = out.filter((c) => c.currency.startsWith(pref));
+  }
+  if (!opts.currency && !opts.excludeCurrency && !opts.currencyPrefix && opts.currencySuffix) {
+    const suf = opts.currencySuffix.trim().toUpperCase();
+    if (suf) out = out.filter((c) => c.currency.endsWith(suf));
+  }
+  // Stage 116: SLA ceiling
+  if (opts.maxSlaMinutes !== undefined) {
+    const max = Math.floor(Number(opts.maxSlaMinutes));
+    if (Number.isFinite(max) && max >= 0) {
+      out = out.filter((c) => c.slaMinutes <= max);
+    }
+  }
+  // Stage 136: SLA floor
+  if (opts.minSlaMinutes !== undefined) {
+    const min = Math.floor(Number(opts.minSlaMinutes));
+    if (Number.isFinite(min) && min >= 0) {
+      out = out.filter((c) => c.slaMinutes >= min);
+    }
+  }
+  // Stage 130: radius bounds
+  if (opts.minRadiusKm !== undefined) {
+    const min = Number(opts.minRadiusKm);
+    if (Number.isFinite(min)) {
+      out = out.filter((c) => c.radiusKm >= min);
+    }
+  }
+  if (opts.maxRadiusKm !== undefined) {
+    const max = Number(opts.maxRadiusKm);
+    if (Number.isFinite(max)) {
+      out = out.filter((c) => c.radiusKm <= max);
+    }
+  }
+  // Stage 155
+  if (opts.hasDefaultStore === true) {
+    out = out.filter((c) => !!c.defaultStoreId);
+  } else if (opts.hasDefaultStore === false) {
+    out = out.filter((c) => !c.defaultStoreId);
+  }
+  // Stage 165
+  if (opts.maxDeliveryFeePaisa !== undefined) {
+    const max = Math.floor(Number(opts.maxDeliveryFeePaisa));
+    if (Number.isFinite(max) && max >= 0) {
+      out = out.filter((c) => c.deliveryFeePaisa <= max);
+    }
+  }
+  // Stage 176
+  if (opts.minDeliveryFeePaisa !== undefined) {
+    const min = Math.floor(Number(opts.minDeliveryFeePaisa));
+    if (Number.isFinite(min) && min >= 0) {
+      out = out.filter((c) => c.deliveryFeePaisa >= min);
+    }
+  }
+  // Stage 185
+  if (opts.maxFreeDeliveryAbovePaisa !== undefined) {
+    const max = Math.floor(Number(opts.maxFreeDeliveryAbovePaisa));
+    if (Number.isFinite(max) && max >= 0) {
+      out = out.filter((c) => c.freeDeliveryAbovePaisa <= max);
+    }
+  }
+  // Stage 196
+  if (opts.minFreeDeliveryAbovePaisa !== undefined) {
+    const min = Math.floor(Number(opts.minFreeDeliveryAbovePaisa));
+    if (Number.isFinite(min) && min >= 0) {
+      out = out.filter((c) => c.freeDeliveryAbovePaisa >= min);
+    }
+  }
+  // Stage 146
+  if (opts.sort === 'name_asc') {
+    out = [...out].sort((a, b) => a.name.localeCompare(b.name));
+  } else if (opts.sort === 'name_desc') {
+    out = [...out].sort((a, b) => b.name.localeCompare(a.name));
+  } else if (opts.sort === 'sla_asc') {
+    out = [...out].sort((a, b) => a.slaMinutes - b.slaMinutes);
+  } else if (opts.sort === 'sla_desc') {
+    out = [...out].sort((a, b) => b.slaMinutes - a.slaMinutes);
+  } else if (opts.sort === 'radius_asc') {
+    out = [...out].sort((a, b) => a.radiusKm - b.radiusKm);
+  } else if (opts.sort === 'radius_desc') {
+    out = [...out].sort((a, b) => b.radiusKm - a.radiusKm);
+  } else if (opts.sort === 'fee_asc') {
+    out = [...out].sort((a, b) => a.deliveryFeePaisa - b.deliveryFeePaisa);
+  } else if (opts.sort === 'fee_desc') {
+    out = [...out].sort((a, b) => b.deliveryFeePaisa - a.deliveryFeePaisa);
+  } else if (opts.sort === 'slug_asc') {
+    out = [...out].sort((a, b) => a.slug.localeCompare(b.slug));
+  } else if (opts.sort === 'slug_desc') {
+    out = [...out].sort((a, b) => b.slug.localeCompare(a.slug));
+  } else if (opts.sort === 'currency_asc') {
+    out = [...out].sort((a, b) => a.currency.localeCompare(b.currency));
+  } else if (opts.sort === 'currency_desc') {
+    out = [...out].sort((a, b) => b.currency.localeCompare(a.currency));
+  } else if (opts.sort === 'timezone_asc') {
+    out = [...out].sort((a, b) => a.timezone.localeCompare(b.timezone));
+  } else if (opts.sort === 'timezone_desc') {
+    out = [...out].sort((a, b) => b.timezone.localeCompare(a.timezone));
+  } else if (opts.sort === 'freeDelivery_asc') {
+    // Stage 477
+    out = [...out].sort((a, b) => a.freeDeliveryAbovePaisa - b.freeDeliveryAbovePaisa);
+  } else if (opts.sort === 'freeDelivery_desc') {
+    out = [...out].sort((a, b) => b.freeDeliveryAbovePaisa - a.freeDeliveryAbovePaisa);
+  }
+  if (opts.offset !== undefined) {
+    const off = Math.floor(Number(opts.offset));
+    if (Number.isFinite(off) && off > 0) {
+      out = out.slice(Math.min(10_000, off));
+    }
+  }
+  if (opts.limit !== undefined) {
+    const n = Math.floor(Number(opts.limit));
+    if (Number.isFinite(n) && n >= 1) {
+      out = out.slice(0, Math.min(50, n));
+    }
+  }
+  return out;
+}
+
+export async function getCity(
+  slug: string,
+  deps: ConfigServiceDeps = {},
+): Promise<CityConfig> {
+  const key = slug.trim().toLowerCase();
+  const base = DEFAULT_CITIES.find((c) => c.slug === key);
+  if (!base) throw notFound('City');
+  return resolveCity({ ...base }, deps);
+}
+
+async function resolveCity(base: CityConfig, deps: ConfigServiceDeps): Promise<CityConfig> {
+  if (!deps.kv) return base;
+  try {
+    const raw = await deps.kv.get(REDIS_CITY_KEY(base.slug));
+    if (!raw) return base;
+    const partial = JSON.parse(raw) as Partial<CityConfig>;
+    return mergeCity(base, partial);
+  } catch {
+    return base;
+  }
+}
+
+type FlagOverlayMap = Record<string, boolean | Partial<FeatureFlag>>;
+
+async function loadFlagOverlay(deps: ConfigServiceDeps): Promise<FlagOverlayMap> {
+  if (!deps.kv) return {};
+  try {
+    const raw = await deps.kv.get(REDIS_FLAGS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as FlagOverlayMap;
+  } catch {
+    return {};
+  }
+}
+
+export type ListFlagsOpts = {
+  /** Stage 70: when set, filter by enabled state. */
+  enabled?: boolean;
+  /** Stage 72: key/description contains (case-insensitive). */
+  q?: string;
+  /** Stage 104: max flags (1–100). */
+  limit?: number;
+  /** Stage 114: skip N flags. */
+  offset?: number;
+  /** Stage 129: filter by killSwitch. */
+  killSwitch?: boolean;
+  /** Stage 135/235/255: sort by key, description, or enabled. */
+  sort?:
+    | 'key_asc'
+    | 'key_desc'
+    | 'description_asc'
+    | 'description_desc'
+    | 'enabled_asc'
+    | 'enabled_desc';
+  /** Stage 145: key startsWith. */
+  keyPrefix?: string;
+  /** Stage 181: key endsWith. */
+  keySuffix?: string;
+  /** Stage 195: description startsWith (case-insensitive). */
+  descriptionPrefix?: string;
+  /** Stage 215: description endsWith. */
+  descriptionSuffix?: string;
+  /** Stage 275: exact key match */
+  key?: string;
+  /** Stage 295: exclude exact key */
+  excludeKey?: string;
+  /** Stage 315 */
+  excludeKeyPrefix?: string;
+  /** Stage 335 */
+  excludeKeySuffix?: string;
+  /** Stage 355 */
+  excludeKeyContains?: string;
+  /** Stage 375 */
+  excludeDescriptionContains?: string;
+  /** Stage 395 */
+  excludeDescriptionPrefix?: string;
+  /** Stage 405 for cities currency - flags: excludeDescriptionSuffix */
+  excludeDescriptionSuffix?: string;
+  /** Stage 415 */
+  keyContains?: string;
+  /** Stage 435 */
+  descriptionContains?: string;
+  /** Stage 455: exact description match */
+  description?: string;
+  /** Stage 516: exclude exact description */
+  excludeDescription?: string;
+};
+
+export async function listFlags(
+  deps: ConfigServiceDeps = {},
+  opts: ListFlagsOpts = {},
+): Promise<FeatureFlag[]> {
+  const overlay = await loadFlagOverlay(deps);
+  let all = cloneFlagDefaults().map((base) => mergeFlag(base, overlay[base.key]));
+  if (opts.enabled !== undefined) {
+    all = all.filter((f) => f.enabled === opts.enabled);
+  }
+  // Stage 275
+  if (opts.key) {
+    const k = opts.key.trim();
+    if (k) all = all.filter((f) => f.key === k);
+  }
+  // Stage 295
+  if (!opts.key && opts.excludeKey) {
+    const k = opts.excludeKey.trim();
+    if (k) all = all.filter((f) => f.key !== k);
+  }
+  // Stage 315
+  if (!opts.key && !opts.excludeKey && opts.excludeKeyPrefix) {
+    const pref = opts.excludeKeyPrefix.trim().toLowerCase();
+    if (pref) all = all.filter((f) => !f.key.toLowerCase().startsWith(pref));
+  }
+  // Stage 335
+  if (!opts.key && !opts.excludeKey && !opts.excludeKeyPrefix && opts.excludeKeySuffix) {
+    const suf = opts.excludeKeySuffix.trim().toLowerCase();
+    if (suf) all = all.filter((f) => !f.key.toLowerCase().endsWith(suf));
+  }
+  // Stage 355
+  if (
+    !opts.key &&
+    !opts.excludeKey &&
+    !opts.excludeKeyPrefix &&
+    !opts.excludeKeySuffix &&
+    opts.excludeKeyContains
+  ) {
+    const sub = opts.excludeKeyContains.trim().toLowerCase();
+    if (sub) all = all.filter((f) => !f.key.toLowerCase().includes(sub));
+  }
+  // Stage 375
+  if (opts.excludeDescriptionContains) {
+    const sub = opts.excludeDescriptionContains.trim().toLowerCase();
+    if (sub) all = all.filter((f) => !f.description.toLowerCase().includes(sub));
+  }
+  // Stage 395
+  if (!opts.descriptionPrefix && opts.excludeDescriptionPrefix) {
+    const pref = opts.excludeDescriptionPrefix.trim().toLowerCase();
+    if (pref) all = all.filter((f) => !f.description.toLowerCase().startsWith(pref));
+  }
+  // Stage 405-flags
+  if (!opts.descriptionPrefix && !opts.descriptionSuffix && !opts.excludeDescriptionPrefix && opts.excludeDescriptionSuffix) {
+    const suf = opts.excludeDescriptionSuffix.trim().toLowerCase();
+    if (suf) all = all.filter((f) => !f.description.toLowerCase().endsWith(suf));
+  }
+  // Stage 415
+  if (!opts.key && !opts.keyPrefix && !opts.keySuffix && opts.keyContains) {
+    const sub = opts.keyContains.trim().toLowerCase();
+    if (sub) all = all.filter((f) => f.key.toLowerCase().includes(sub));
+  }
+  // Stage 435
+  if (
+    !opts.descriptionPrefix &&
+    !opts.descriptionSuffix &&
+    opts.descriptionContains
+  ) {
+    const sub = opts.descriptionContains.trim().toLowerCase();
+    if (sub) all = all.filter((f) => f.description.toLowerCase().includes(sub));
+  }
+  // Stage 455
+  if (opts.description) {
+    const d = opts.description.trim().toLowerCase();
+    if (d) all = all.filter((f) => f.description.toLowerCase() === d);
+  }
+  // Stage 516
+  if (opts.excludeDescription) {
+    const d = opts.excludeDescription.trim().toLowerCase();
+    if (d) all = all.filter((f) => f.description.toLowerCase() !== d);
+  }
+  // Stage 129
+  if (opts.killSwitch !== undefined) {
+    all = all.filter((f) => f.killSwitch === opts.killSwitch);
+  }
+  const q = opts.q?.trim().toLowerCase() ?? '';
+  if (q) {
+    all = all.filter(
+      (f) =>
+        f.key.toLowerCase().includes(q) || f.description.toLowerCase().includes(q),
+    );
+  }
+  // Stage 145
+  if (opts.keyPrefix) {
+    const pref = opts.keyPrefix.trim().toLowerCase();
+    if (pref) {
+      all = all.filter((f) => f.key.toLowerCase().startsWith(pref));
+    }
+  }
+  // Stage 181
+  if (opts.keySuffix) {
+    const suf = opts.keySuffix.trim().toLowerCase();
+    if (suf) {
+      all = all.filter((f) => f.key.toLowerCase().endsWith(suf));
+    }
+  }
+  // Stage 195
+  if (opts.descriptionPrefix) {
+    const pref = opts.descriptionPrefix.trim().toLowerCase();
+    if (pref) {
+      all = all.filter((f) => f.description.toLowerCase().startsWith(pref));
+    }
+  }
+  // Stage 215
+  if (opts.descriptionSuffix) {
+    const suf = opts.descriptionSuffix.trim().toLowerCase();
+    if (suf) {
+      all = all.filter((f) => f.description.toLowerCase().endsWith(suf));
+    }
+  }
+  // Stage 135/235
+  if (opts.sort === 'key_asc') {
+    all = [...all].sort((a, b) => a.key.localeCompare(b.key));
+  } else if (opts.sort === 'key_desc') {
+    all = [...all].sort((a, b) => b.key.localeCompare(a.key));
+  } else if (opts.sort === 'description_asc') {
+    all = [...all].sort((a, b) => a.description.localeCompare(b.description));
+  } else if (opts.sort === 'description_desc') {
+    all = [...all].sort((a, b) => b.description.localeCompare(a.description));
+  } else if (opts.sort === 'enabled_asc') {
+    all = [...all].sort((a, b) => Number(a.enabled) - Number(b.enabled));
+  } else if (opts.sort === 'enabled_desc') {
+    all = [...all].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  }
+  if (opts.offset !== undefined) {
+    const off = Math.floor(Number(opts.offset));
+    if (Number.isFinite(off) && off > 0) {
+      all = all.slice(Math.min(10_000, off));
+    }
+  }
+  if (opts.limit !== undefined) {
+    const n = Math.floor(Number(opts.limit));
+    if (Number.isFinite(n) && n >= 1) {
+      all = all.slice(0, Math.min(100, n));
+    }
+  }
+  return all;
+}
+
+export async function getFlag(
+  key: string,
+  deps: ConfigServiceDeps = {},
+): Promise<FeatureFlag> {
+  const k = key.trim();
+  const base = DEFAULT_FLAGS.find((f) => f.key === k);
+  if (!base) throw notFound('Feature flag');
+  const overlay = await loadFlagOverlay(deps);
+  return mergeFlag({ ...base }, overlay[base.key]);
+}
+
+/** Convenience for server-side checks. */
+export async function isFlagEnabled(
+  key: string,
+  deps: ConfigServiceDeps = {},
+): Promise<boolean> {
+  try {
+    const f = await getFlag(key, deps);
+    return f.enabled;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stage 5 admin: merge patch into Redis `werone:flags` overlay and return effective flag.
+ * Requires `kv.set`. Unknown keys 404. Empty patch 400.
+ */
+export async function updateFlag(
+  key: string,
+  patch: UpdateFlagInput,
+  deps: ConfigServiceDeps = {},
+): Promise<FeatureFlag> {
+  const k = key.trim();
+  if (!DEFAULT_FLAGS.some((f) => f.key === k)) throw notFound('Feature flag');
+  if (patch.enabled === undefined && patch.killSwitch === undefined) {
+    throw badRequest('enabled or killSwitch required');
+  }
+  if (!deps.kv?.set) {
+    throw conflict('Flag writes not configured', { code: 'FLAGS_NOT_WRITABLE' });
+  }
+
+  const overlay = await loadFlagOverlay(deps);
+  const prev = overlay[k];
+  const prevObj: Partial<FeatureFlag> =
+    typeof prev === 'boolean' ? { enabled: prev } : prev && typeof prev === 'object' ? { ...prev } : {};
+
+  const next: Partial<FeatureFlag> = { ...prevObj };
+  if (patch.enabled !== undefined) next.enabled = patch.enabled;
+  if (patch.killSwitch !== undefined) next.killSwitch = patch.killSwitch;
+
+  overlay[k] = next;
+  await deps.kv.set(REDIS_FLAGS_KEY, JSON.stringify(overlay));
+  return getFlag(k, deps);
+}
+
+function clonePromoDefaults(): PromoCode[] {
+  return DEFAULT_PROMOS.map((p) => ({ ...p }));
+}
+
+type PromoOverlayMap = Record<string, Partial<PromoCode> | boolean>;
+
+async function loadPromoOverlay(deps: ConfigServiceDeps): Promise<PromoOverlayMap> {
+  if (!deps.kv) return {};
+  try {
+    const raw = await deps.kv.get(REDIS_PROMOS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as PromoOverlayMap;
+  } catch {
+    return {};
+  }
+}
+
+const PROMO_KINDS = new Set<PromoKind>([
+  'free_delivery',
+  'fixed_discount',
+  'percent_discount',
+]);
+
+function mergePromo(
+  base: PromoCode,
+  overlay: boolean | Partial<PromoCode> | undefined,
+): PromoCode {
+  if (overlay === undefined) return { ...base };
+  if (typeof overlay === 'boolean') return { ...base, enabled: overlay };
+  const kind =
+    overlay.kind && PROMO_KINDS.has(overlay.kind as PromoKind)
+      ? (overlay.kind as PromoKind)
+      : base.kind;
+  return {
+    ...base,
+    ...overlay,
+    code: base.code,
+    kind,
+    discountPercent: Math.max(0, Math.min(100, overlay.discountPercent ?? base.discountPercent)),
+    discountPaisa: Math.max(0, overlay.discountPaisa ?? base.discountPaisa),
+  };
+}
+
+export type ListPromosOpts = {
+  /**
+   * Stage 66: when true, include disabled promos.
+   * Default false — only enabled (Stage 15 behavior).
+   */
+  includeDisabled?: boolean;
+  /** Stage 73: code/description contains (case-insensitive). */
+  q?: string;
+  /** Stage 78: filter by promo kind. */
+  kind?: PromoKind;
+  /** Stage 105: max promos (1–100). */
+  limit?: number;
+  /** Stage 115: skip N promos. */
+  offset?: number;
+  /** Stage 134/265: sort by code or kind. */
+  sort?: 'code_asc' | 'code_desc' | 'kind_asc' | 'kind_desc';
+  /** Stage 144: fixed discount floor (discountPaisa ≥). */
+  minDiscountPaisa?: number;
+  /** Stage 154: discountPaisa ≤. */
+  maxDiscountPaisa?: number;
+  /** Stage 164: discountPercent ≥ */
+  minDiscountPercent?: number;
+  /** Stage 175: code startsWith (case-insensitive) */
+  codePrefix?: string;
+  /** Stage 491: exact code (case-insensitive) */
+  code?: string;
+  /** Stage 501 */
+  excludeCode?: string;
+  /** Stage 184 */
+  maxDiscountPercent?: number;
+  /** Stage 205 */
+  codeSuffix?: string;
+  /** Stage 225: discountPercent > 0 */
+  hasPercentDiscount?: boolean;
+  /** Stage 245: discountPaisa > 0 */
+  hasFixedDiscount?: boolean;
+  /** Stage 284 */
+  excludeKind?: PromoKind;
+  /** Stage 304: kind startsWith (ignored when kind/excludeKind set) */
+  kindPrefix?: string;
+  /** Stage 324 */
+  excludeCodePrefix?: string;
+  /** Stage 344 */
+  excludeCodeSuffix?: string;
+  /** Stage 364 */
+  excludeKindPrefix?: string;
+  /** Stage 384 */
+  excludeKindSuffix?: string;
+  /** Stage 404 */
+  excludeCodeContains?: string;
+  /** Stage 424 */
+  codeContains?: string;
+  kindContains?: string;
+  /** Stage 444 */
+  descriptionContains?: string;
+  /** Stage 482 */
+  description?: string;
+};
+
+export async function listPromos(
+  deps: ConfigServiceDeps = {},
+  opts: ListPromosOpts = {},
+): Promise<PromoCode[]> {
+  const overlay = await loadPromoOverlay(deps);
+  let all = clonePromoDefaults().map((base) =>
+    mergePromo(base, overlay[base.code] ?? overlay[base.code.toUpperCase()]),
+  );
+  if (!opts.includeDisabled) {
+    all = all.filter((p) => p.enabled);
+  }
+  const q = opts.q?.trim().toLowerCase() ?? '';
+  if (q) {
+    all = all.filter(
+      (p) =>
+        p.code.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
+    );
+  }
+  if (opts.kind) {
+    all = all.filter((p) => p.kind === opts.kind);
+  }
+  // Stage 491
+  if (opts.code) {
+    const c = opts.code.trim().toLowerCase();
+    if (c) all = all.filter((p) => p.code.toLowerCase() === c);
+  }
+  // Stage 501
+  if (opts.excludeCode) {
+    const c = opts.excludeCode.trim().toLowerCase();
+    if (c) all = all.filter((p) => p.code.toLowerCase() !== c);
+  }
+  // Stage 284
+  if (opts.excludeKind) {
+    all = all.filter((p) => p.kind !== opts.excludeKind);
+  }
+  // Stage 304
+  if (!opts.kind && !opts.excludeKind && opts.kindPrefix) {
+    const pref = opts.kindPrefix.trim().toLowerCase();
+    if (pref) all = all.filter((p) => p.kind.toLowerCase().startsWith(pref));
+  }
+  // Stage 364
+  if (!opts.kind && !opts.excludeKind && !opts.kindPrefix && opts.excludeKindPrefix) {
+    const pref = opts.excludeKindPrefix.trim().toLowerCase();
+    if (pref) all = all.filter((p) => !p.kind.toLowerCase().startsWith(pref));
+  }
+  // Stage 384
+  if (
+    !opts.kind &&
+    !opts.excludeKind &&
+    !opts.kindPrefix &&
+    !opts.excludeKindPrefix &&
+    opts.excludeKindSuffix
+  ) {
+    const suf = opts.excludeKindSuffix.trim().toLowerCase();
+    if (suf) all = all.filter((p) => !p.kind.toLowerCase().endsWith(suf));
+  }
+  // Stage 404
+  if (
+    !opts.codePrefix &&
+    !opts.codeSuffix &&
+    !opts.excludeCodePrefix &&
+    !opts.excludeCodeSuffix &&
+    opts.excludeCodeContains
+  ) {
+    const sub = opts.excludeCodeContains.trim().toUpperCase();
+    if (sub) all = all.filter((p) => !p.code.toUpperCase().includes(sub));
+  }
+  // Stage 424
+  if (!opts.codePrefix && !opts.codeSuffix && opts.codeContains) {
+    const sub = opts.codeContains.trim().toUpperCase();
+    if (sub) all = all.filter((p) => p.code.toUpperCase().includes(sub));
+  }
+  if (!opts.kind && !opts.kindPrefix && opts.kindContains) {
+    const sub = opts.kindContains.trim().toLowerCase();
+    if (sub) all = all.filter((p) => p.kind.toLowerCase().includes(sub));
+  }
+  // Stage 444
+  if (opts.descriptionContains) {
+    const sub = opts.descriptionContains.trim().toLowerCase();
+    if (sub) all = all.filter((p) => p.description.toLowerCase().includes(sub));
+  }
+  // Stage 175
+  if (opts.codePrefix) {
+    const pref = opts.codePrefix.trim().toUpperCase();
+    if (pref) {
+      all = all.filter((p) => p.code.toUpperCase().startsWith(pref));
+    }
+  // Stage 482
+  if (opts.description) {
+    const d = opts.description.trim().toLowerCase();
+    if (d) all = all.filter((p) => p.description.toLowerCase() === d);
+  }
+  }
+  // Stage 324
+  if (!opts.codePrefix && opts.excludeCodePrefix) {
+    const pref = opts.excludeCodePrefix.trim().toUpperCase();
+    if (pref) all = all.filter((p) => !p.code.toUpperCase().startsWith(pref));
+  }
+  // Stage 344
+  if (!opts.codePrefix && !opts.excludeCodePrefix && !opts.codeSuffix && opts.excludeCodeSuffix) {
+    const suf = opts.excludeCodeSuffix.trim().toUpperCase();
+    if (suf) all = all.filter((p) => !p.code.toUpperCase().endsWith(suf));
+  }
+  // Stage 205
+  if (opts.codeSuffix) {
+    const suf = opts.codeSuffix.trim().toUpperCase();
+    if (suf) {
+      all = all.filter((p) => p.code.toUpperCase().endsWith(suf));
+    }
+  }
+  // Stage 225
+  if (opts.hasPercentDiscount === true) {
+    all = all.filter((p) => p.discountPercent > 0);
+  } else if (opts.hasPercentDiscount === false) {
+    all = all.filter((p) => !(p.discountPercent > 0));
+  }
+  // Stage 245
+  if (opts.hasFixedDiscount === true) {
+    all = all.filter((p) => p.discountPaisa > 0);
+  } else if (opts.hasFixedDiscount === false) {
+    all = all.filter((p) => !(p.discountPaisa > 0));
+  }
+  // Stage 144
+  if (opts.minDiscountPaisa !== undefined) {
+    const min = Math.floor(Number(opts.minDiscountPaisa));
+    if (Number.isFinite(min) && min >= 0) {
+      all = all.filter((p) => p.discountPaisa >= min);
+    }
+  }
+  // Stage 154
+  if (opts.maxDiscountPaisa !== undefined) {
+    const max = Math.floor(Number(opts.maxDiscountPaisa));
+    if (Number.isFinite(max) && max >= 0) {
+      all = all.filter((p) => p.discountPaisa <= max);
+    }
+  }
+  // Stage 164
+  if (opts.minDiscountPercent !== undefined) {
+    const min = Number(opts.minDiscountPercent);
+    if (Number.isFinite(min) && min >= 0) {
+      all = all.filter((p) => p.discountPercent >= min);
+    }
+  }
+  // Stage 184
+  if (opts.maxDiscountPercent !== undefined) {
+    const max = Number(opts.maxDiscountPercent);
+    if (Number.isFinite(max) && max >= 0) {
+      all = all.filter((p) => p.discountPercent <= max);
+    }
+  }
+  // Stage 134/265
+  if (opts.sort === 'code_asc') {
+    all = [...all].sort((a, b) => a.code.localeCompare(b.code));
+  } else if (opts.sort === 'code_desc') {
+    all = [...all].sort((a, b) => b.code.localeCompare(a.code));
+  } else if (opts.sort === 'kind_asc') {
+    all = [...all].sort((a, b) => a.kind.localeCompare(b.kind));
+  } else if (opts.sort === 'kind_desc') {
+    all = [...all].sort((a, b) => b.kind.localeCompare(a.kind));
+  }
+  if (opts.offset !== undefined) {
+    const off = Math.floor(Number(opts.offset));
+    if (Number.isFinite(off) && off > 0) {
+      all = all.slice(Math.min(10_000, off));
+    }
+  }
+  if (opts.limit !== undefined) {
+    const n = Math.floor(Number(opts.limit));
+    if (Number.isFinite(n) && n >= 1) {
+      all = all.slice(0, Math.min(100, n));
+    }
+  }
+  return all;
+}
+
+export async function getPromo(
+  code: string,
+  deps: ConfigServiceDeps = {},
+): Promise<PromoCode> {
+  const k = code.trim().toUpperCase();
+  if (!k) throw badRequest('promo code required');
+  const base = DEFAULT_PROMOS.find((p) => p.code === k);
+  if (!base) throw notFound('Promo');
+  const overlay = await loadPromoOverlay(deps);
+  const promo = mergePromo({ ...base }, overlay[k] ?? overlay[base.code]);
+  if (!promo.enabled) throw notFound('Promo');
+  return promo;
+}
+
+export type ResolvedPromo = {
+  code: string;
+  kind: PromoCode['kind'];
+  description: string;
+  /** Paisa off subtotal (0 for free_delivery; computed for percent). */
+  discountPaisa: number;
+  /** Stage 16: percent 0–100 (0 if not percent kind). */
+  discountPercent: number;
+  freeDelivery: boolean;
+  minSubtotalPaisa: number;
+};
+
+/**
+ * Stage 15–16: validate promo against subtotal; throw 409 if invalid/min not met.
+ */
+export async function resolvePromo(
+  code: string,
+  subtotalPaisa: number,
+  deps: ConfigServiceDeps = {},
+): Promise<ResolvedPromo> {
+  const promo = await getPromo(code, deps);
+  if (subtotalPaisa < promo.minSubtotalPaisa) {
+    throw conflict(
+      `Promo ${promo.code} requires minimum subtotal ${promo.minSubtotalPaisa} paisa`,
+      {
+        code: 'PROMO_MIN_SUBTOTAL',
+        promoCode: promo.code,
+        minSubtotalPaisa: promo.minSubtotalPaisa,
+        subtotalPaisa,
+      },
+    );
+  }
+  if (promo.kind === 'free_delivery') {
+    return {
+      code: promo.code,
+      kind: promo.kind,
+      description: promo.description,
+      discountPaisa: 0,
+      discountPercent: 0,
+      freeDelivery: true,
+      minSubtotalPaisa: promo.minSubtotalPaisa,
+    };
+  }
+  if (promo.kind === 'percent_discount') {
+    const pct = Math.max(0, Math.min(100, promo.discountPercent));
+    const discountPaisa = Math.min(
+      Math.max(0, subtotalPaisa),
+      Math.floor((Math.max(0, subtotalPaisa) * pct) / 100),
+    );
+    return {
+      code: promo.code,
+      kind: promo.kind,
+      description: promo.description,
+      discountPaisa,
+      discountPercent: pct,
+      freeDelivery: false,
+      minSubtotalPaisa: promo.minSubtotalPaisa,
+    };
+  }
+  const discountPaisa = Math.min(
+    Math.max(0, promo.discountPaisa),
+    Math.max(0, subtotalPaisa),
+  );
+  return {
+    code: promo.code,
+    kind: promo.kind,
+    description: promo.description,
+    discountPaisa,
+    discountPercent: 0,
+    freeDelivery: false,
+    minSubtotalPaisa: promo.minSubtotalPaisa,
+  };
+}
+
+/**
+ * Stage 16 admin: merge patch into Redis `werone:promos` for a known code.
+ */
+export async function updatePromo(
+  code: string,
+  patch: UpdatePromoInput,
+  deps: ConfigServiceDeps = {},
+): Promise<PromoCode> {
+  const k = code.trim().toUpperCase();
+  if (!DEFAULT_PROMOS.some((p) => p.code === k)) throw notFound('Promo');
+  if (
+    patch.enabled === undefined &&
+    patch.description === undefined &&
+    patch.discountPaisa === undefined &&
+    patch.discountPercent === undefined &&
+    patch.minSubtotalPaisa === undefined &&
+    patch.kind === undefined
+  ) {
+    throw badRequest('at least one promo field required');
+  }
+  if (patch.kind !== undefined && !PROMO_KINDS.has(patch.kind)) {
+    throw badRequest('invalid promo kind');
+  }
+  if (
+    patch.discountPercent !== undefined &&
+    (!Number.isInteger(patch.discountPercent) ||
+      patch.discountPercent < 0 ||
+      patch.discountPercent > 100)
+  ) {
+    throw badRequest('discountPercent must be integer 0–100');
+  }
+  if (
+    patch.discountPaisa !== undefined &&
+    (!Number.isInteger(patch.discountPaisa) || patch.discountPaisa < 0)
+  ) {
+    throw badRequest('discountPaisa must be non-negative integer');
+  }
+  if (!deps.kv?.set) {
+    throw conflict('Promo writes not configured', { code: 'PROMOS_NOT_WRITABLE' });
+  }
+
+  const overlay = await loadPromoOverlay(deps);
+  const prev = overlay[k];
+  const prevObj: Partial<PromoCode> =
+    typeof prev === 'boolean' ? { enabled: prev } : prev && typeof prev === 'object' ? { ...prev } : {};
+  const next: Partial<PromoCode> = { ...prevObj, ...patch };
+  overlay[k] = next;
+  await deps.kv.set(REDIS_PROMOS_KEY, JSON.stringify(overlay));
+  // getPromo hides disabled as 404 — for admin update, merge and return even if disabled
+  const base = DEFAULT_PROMOS.find((p) => p.code === k)!;
+  return mergePromo({ ...base }, overlay[k]);
+}
+
+/** Great-circle distance km (WGS84 sphere). */
+export function haversineKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Local HH:MM in city timezone (24h). */
+export function localTimeHm(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  // en-GB midnight can be "24" in some environments — normalize
+  const h = hour === '24' ? '00' : hour.padStart(2, '0');
+  return `${h}:${minute.padStart(2, '0')}`;
+}
+
+function hmToMinutes(hm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** Inclusive open, exclusive close; handles overnight windows (close < open). */
+export function isOpenAt(
+  openLocal: string,
+  closeLocal: string,
+  now: Date,
+  timeZone: string,
+): boolean {
+  const openM = hmToMinutes(openLocal);
+  const closeM = hmToMinutes(closeLocal);
+  if (openM == null || closeM == null) return true;
+  const nowM = hmToMinutes(localTimeHm(now, timeZone));
+  if (nowM == null) return true;
+  if (openM === closeM) return true; // 24h
+  if (closeM > openM) return nowM >= openM && nowM < closeM;
+  // overnight e.g. 22:00–06:00
+  return nowM >= openM || nowM < closeM;
+}
+
+export type CheckServiceabilityOpts = {
+  lat: number;
+  lng: number;
+  /** Optional filter to one city slug. */
+  citySlug?: string;
+  /** Optional filter to city whose defaultStoreId matches. */
+  storeId?: string;
+  now?: Date;
+};
+
+/**
+ * Stage 7 lite: which cities can deliver to lat/lng (haversine ≤ radiusKm).
+ * No GeoHash / Redis geo index — pure distance against city anchors.
+ */
+export async function checkServiceability(
+  opts: CheckServiceabilityOpts,
+  deps: ConfigServiceDeps = {},
+): Promise<ServiceabilityResult> {
+  const { lat, lng } = opts;
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    throw badRequest('lat must be between -90 and 90');
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    throw badRequest('lng must be between -180 and 180');
+  }
+
+  const now = opts.now ?? new Date();
+  let cities = await listCities(deps);
+  if (opts.citySlug?.trim()) {
+    const slug = opts.citySlug.trim().toLowerCase();
+    cities = cities.filter((c) => c.slug === slug);
+  }
+  if (opts.storeId?.trim()) {
+    const sid = opts.storeId.trim();
+    cities = cities.filter((c) => c.defaultStoreId === sid);
+  }
+
+  const point = { lat, lng };
+  const hits: ServiceabilityHit[] = cities.map((c) => {
+    const distanceKm = Math.round(haversineKm(point, { lat: c.lat, lng: c.lng }) * 1000) / 1000;
+    const inRange = distanceKm <= c.radiusKm;
+    const openNow = isOpenAt(c.openLocal, c.closeLocal, now, c.timezone);
+    const serviceable = inRange && openNow;
+    return {
+      citySlug: c.slug,
+      cityName: c.name,
+      storeId: c.defaultStoreId,
+      distanceKm,
+      radiusKm: c.radiusKm,
+      serviceable,
+      etaMinutes: serviceable ? c.slaMinutes : null,
+      openNow,
+      openLocal: c.openLocal,
+      closeLocal: c.closeLocal,
+    };
+  });
+
+  hits.sort((a, b) => a.distanceKm - b.distanceKm);
+  const best = hits.find((h) => h.serviceable) ?? null;
+
+  return {
+    lat,
+    lng,
+    serviceable: best != null,
+    best,
+    hits,
+  };
+}
+
+/** Test helper */
+export function defaultCitySlugs(): string[] {
+  return DEFAULT_CITIES.map((c) => c.slug);
+}
+
+/** Test helper */
+export function defaultFlagKeys(): string[] {
+  return DEFAULT_FLAGS.map((f) => f.key);
+}

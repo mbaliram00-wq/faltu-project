@@ -1,6 +1,10 @@
 # Multi-City Configuration Architecture
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Partial** — Stage 3 lite runtime: `GET /config/cities` (see [modules/config.md](./modules/config.md)). Full hierarchy below remains target design.
+
+> Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > Externalized per-city configuration enabling rapid expansion without code changes. Every city parameter is hot-reloadable, Redis-backed, and versioned.
 

@@ -1,9 +1,26 @@
 # Serviceability Service
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-25  
+**Status: Partial** — Stage 7 **lite** runtime: `GET /config/serviceability` (see [STAGE7_CHECKLIST.md](./STAGE7_CHECKLIST.md)). Full GeoHash design below remains target.
 
-> Redis-backed GeoHash index for O(1) resolution of which stores can serve a given Buyer location. Never queries
-> PostgreSQL at runtime on the hot path.
+> Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
+
+## Stage 7 lite (shipped)
+
+| Piece | Behavior |
+| --- | --- |
+| HTTP | `GET /config/serviceability?lat=&lng=` (+ optional `citySlug`, `storeId`) JWT |
+| Distance | Haversine to city `lat`/`lng` vs `radiusKm` |
+| Hours | City `openLocal`/`closeLocal` in `timezone` (closed → not serviceable) |
+| Response | `{ serviceable, best, hits[] }` with ETA = city `slaMinutes` when open+in range |
+| Client / UI | `checkServiceability` · buyer-web pin check |
+| Checkout gate (Stage 8) | `POST /cart/checkout` enforces hours; optional pin range (`serviceability_enforcement` flag) |
+
+**Not yet:** GeoHash tiles, Redis geo index, CDC rebuild, require pin always.
+
+---
+
+> Target: Redis-backed GeoHash index for O(1) resolution of which stores can serve a given Buyer location.
 
 ## Problem
 

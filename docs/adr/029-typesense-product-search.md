@@ -1,7 +1,10 @@
 # ADR-029: Typesense for Product Search
 
-**Status:** Proposed **Date:** 2026-07-18 **Last Updated:** 2026-07-18 **Cross-reference:**
-[SEARCH_ARCHITECTURE.md](../SEARCH_ARCHITECTURE.md), [ADR-034](034-microservice-decomposition.md)
+**Status:** Accepted (implementation deferred — Stage 3)
+**Date:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Supersedes:** [ADR-017](017-typesense-search.md)
+**Cross-reference:** [SEARCH_ARCHITECTURE.md](../SEARCH_ARCHITECTURE.md), [ADR-034](034-microservice-decomposition.md), [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)
 
 ## Context
 

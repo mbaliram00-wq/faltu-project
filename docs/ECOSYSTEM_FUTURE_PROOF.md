@@ -1,18 +1,22 @@
 # Ecosystem Future-Proof Analysis — 2026 (Refined)
 
-**Last Updated:** 2026-07-19 (refined: compliance pulled to Phase 2, new doc references added)
+**Last Updated:** 2026-07-24
+**Status: Planned**
 
-> **IMPORTANT CONTEXT:** This is a greenfield project (zero code, zero commits, AI-generated docs starting 2026-07-17).
-> The analysis below is a BUILD ORDER guide — what to scaffold first, what to add at scale, and what to skip.
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
+
+> **Context (updated):** Stage 1 **code exists** (monolith + order/payment/inventory + WS gateway). This document remains a
+> **build-order / prioritization guide** for what to scaffold next — not a claim that the product is complete.
+> Live reality: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 >
-> Analysis synthesised from web, GitHub, HN, Reddit, X, and industry reports (Blinkit, Zepto, Swiggy Instamart,
-> Amazon Now, Flipkart Minutes, Grab, DoorDash, GoPuff, Getir, Meituan, Ocado, Zomato Hyperpure, Instacart).
+> Analysis synthesised from industry reports (Blinkit, Zepto, Swiggy Instamart, DoorDash, etc.).
 
 ---
 
 ## 0. Executive Summary — The 5 Convictions
 
-1. **Build the core order flow first — not the ecosystem.** MVP is buyer-app + delivery-app + picker-app + order/payment/dispatch services. Everything else is noise until you have a working 10-min delivery in one city.
+1. **Build the core order flow first — not the ecosystem.** Stage 1 backend already has order/payment/inventory HTTP. Next: real client apps and remaining domains. Everything else is noise until you have a working 10-min delivery in one city.
 
 2. **Retail media is the #1 revenue lever after core — but only after you have order volume.** Blinkit/Zepto generate ₹4,900 Cr in ads. But ads only work at scale. Build the ad platform when you hit 100K orders/month, not before.
 

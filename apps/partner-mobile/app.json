@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Partner",
+    "slug": "werone-partner",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.partner"
+    },
+    "android": {
+      "package": "app.werone.partner"
+    }
+  }
+}

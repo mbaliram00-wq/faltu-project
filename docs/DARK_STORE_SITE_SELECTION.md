@@ -1,6 +1,10 @@
 # Dark Store Site Selection Strategy
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > Data-driven approach for selecting dark store locations, optimizing SKU assortment, and determining store viability thresholds. References: Darkstori Huff's Gravity Model, MILP optimization, DBSCAN clustering.
 

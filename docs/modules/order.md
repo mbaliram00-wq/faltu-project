@@ -1,0 +1,178 @@
+# Order Module
+
+**Last Updated:** 2026-07-25
+**Status: Implemented**
+**Package:** `@faltu/modules/order` · **Path:** `packages/modules/order`
+**Mount:** `/orders` on `@faltu/monolith`
+**HTTP SSOT:** [../API.md](../API.md) · **State graph:** [../ORDER_STATE_MACHINE.md](../ORDER_STATE_MACHINE.md)
+
+---
+
+## Fit in Stage 1
+
+Owns the **buyer order** as the commercial spine of WerOne’s 10‑minute delivery flow. Payment and dispatch hang off this record. Stock HARD-reserve is **injected** at the monolith composition root (`reserveLines` from inventory) — order never depends on `@faltu/modules/inventory`. Mounted by:
+
+```ts
+// apps/backend/monolith/src/server.ts
+app.use('/orders', createOrderRoutes({ reserveLines, releaseLines, consumeLines }));
+```
+
+## Responsibilities
+
+| Does | Does not |
+| --- | --- |
+| Create order + line items; price from `Product.pricePaisa` | Own inventory tables (injected `reserveLines`) |
+| List/get with owner-or-admin rules | Charge money (see payment module) |
+| Transition status via pure state machine | Emit Redpanda events |
+| Append `OrderEvent` on each status write | Role-gated ops transitions (picker/rider) |
+
+## Code map
+
+```text
+packages/modules/order/src/
+  routes.ts          Express + auth + Zod
+  access.ts          canAccessOrder(user, order)
+  service.ts         create / get / list / transition
+  repository.ts      Prisma Order, OrderItem, OrderEvent, Product
+  state-machine.ts   TRANSITIONS map (pure)
+  validators.ts      createOrderSchema, updateStatusSchema, rateOrderSchema
+  rating.ts          Stage 17 Redis/memory order ratings
+  types.ts           Order, OrderItem, CreateOrderInput
+  index.ts           orderRoutes, types
+```
+
+## Public exports
+
+```typescript
+export { orderRoutes } from './routes.js';
+export type { Order, CreateOrderInput } from './types.js';
+```
+
+## HTTP surface
+
+| Method | Path | AuthZ | Success |
+| --- | --- | --- | --- |
+| `POST` | `/orders` | Any JWT; `buyerId` forced from `sub` | `201` Order (`CREATED`) |
+| `GET` | `/orders` | Buyer → own; admin → optional `?buyerId=` / Stage 52 `?limit=` | `200` Order[] |
+| `GET` | `/orders/:id` | Owner or admin | `200` / `404` |
+| `GET` | `/orders/:id/timeline` | Same ACL | Stages 12–13 + 17 + 33 + 37 + 51: status, events, actions, ETA/phase, rating flags |
+| `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
+| `DELETE` | `/orders/:id/rating` | Buyer owner | Stage 37: delete rating (re-rate allowed) |
+| `PATCH` | `/orders/:id/note` | Buyer owner | Stage 33/38: edit note + optional structured `code` |
+| `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
+| `POST` | `/orders/:id/rating` | Buyer owner · post-delivery · once | `201` OrderRating (Redis) |
+| `GET` | `/orders/:id/rating` | Same ACL | `200` / `404` |
+| `PATCH` | `/orders/:id/status` | Owner or admin; buyers only `CANCELLED` / `RETURN_REQUESTED`; body `{ status }` | `200` / `403` / `404` |
+| `POST` | `/orders/:id/return` | Buyer owner · DELIVERED · 24h | `200` RETURN_REQUESTED + window meta |
+| `POST` | `/orders/:id/return/complete` | Ops · RETURN_REQUESTED | `200` RETURNED + restock + optional `refund` |
+| `POST` | `/orders/:id/cancel` | Buyer/ops when CANCELLED allowed | `200` CANCELLED/REFUNDED/SETTLED + optional `refund` |
+| `POST` | `/orders/:id/settle` | admin/support/manager | `200` SETTLED |
+| `GET` | `/orders` | Admin omit `buyerId` → all (cap 200) | `200` |
+
+Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING.md](../ONBOARDING.md).
+
+## Domain rules
+
+1. **Paisa only** — `totalPaisa`, `unitPricePaisa` are integers.
+2. **Create:** ≥1 line item; UUIDs for storeId/productId; prices looked up server-side.
+2b. **Stock (when wired):** after pricing, `reserveLines(storeId, items)` — fail → **409** `INSUFFICIENT_STOCK`.
+2b′. **Create failure after reserve:** if `repo.createOrder` throws after a successful reserve, service best-effort `releaseLines` so HARD stock does not leak.
+2c. **Cancel (when wired):** `CANCELLED` → `releaseLines` HARD→AVAILABLE; fail → **409** `STOCK_RELEASE_FAILED`.
+2c′. **Returned (when wired):** `RETURNED` → `releaseLines` HARD→AVAILABLE (reverse logistics); `FAILED_DELIVERY` keeps HARD until re-attempt or return.
+2d. **Delivered (when wired):** `DELIVERED` → `consumeLines` HARD→CONSUMED; fail → **409** `STOCK_CONSUME_FAILED`.
+2d′. **Post-delivery return (Stage 6):** `DELIVERED` → `RETURN_REQUESTED` (buyer, 24h); complete → `RETURNED` + `restockLines` AVAILABLE. RTO `RETURNED` still `releaseLines` HARD.
+2d″. **Auto-refund return (Stage 9):** complete post-delivery return → ledger `markRefunded` when flag `auto_refund_on_return` on; response includes `refund` meta.
+2d‴. **Auto-refund cancel (Stage 10):** `POST /orders/:id/cancel` or CANCELLED transition → release stock + `markRefunded` when flag `auto_refund_on_cancel` on; order often advances to `REFUNDED`.
+2d⁗. **Auto-settle (Stage 11):** after ledger refund, flag `auto_settle_on_refund` advances `RETURNED`/`REFUNDED` → `SETTLEMENT_PENDING` → `SETTLED`. Manual: `POST /orders/:id/settle`.
+2d⁙. **Rating (Stage 17):** buyer may `POST /orders/:id/rating` once after delivery (Redis `werone:order:rating:{id}`); timeline exposes `rating` + `actions.canRate`.
+2d₅b. **Edit rating (Stage 51):** `PATCH /orders/:id/rating` updates stars/comment; `canEditRating`; re-folds store aggregate.
+2d₆. **Store aggregate (Stage 18):** each successful rate bumps Redis `werone:store:rating:{storeId}`; catalog embeds on `GET /stores`.
+2d₇. **Delivery note (Stage 20/38):** optional `deliveryNote` + `deliveryNoteCode` → Redis JSON meta; timeline display + code.
+2d₇b. **Edit note (Stage 33/38):** `PATCH /orders/:id/note` while CREATED…PACKED; optional `code`; empty clears; `actions.canEditNote`.
+2d₈. **Cancel reason (Stage 29–31):** optional `{ reason?, code? }` on cancel → Redis JSON; timeline `cancelReason` + `cancelCode`.
+2d₉. **Return reason (Stage 32):** optional `{ reason?, code? }` on return → Redis JSON; timeline `returnReason` + `returnCode`.
+2e. **Payment confirm (monolith):** `advanceToPaymentConfirmed` steps CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED.
+3. **Missing product / wrong store** → **400** `BAD_REQUEST` (`Product not found in store: …`).
+4. **Transitions** only if `canTransition(from, to)` in `state-machine.ts`.
+5. **Illegal transition / missing / wrong owner** → service `null` → HTTP **404** `NOT_FOUND` (not 409).
+6. **Audit:** every successful status change inserts `OrderEvent` `{ fromStatus, toStatus, actorId }` in the same transaction as the status update.
+
+Primary edges for a happy path:
+
+`CREATED` → `PENDING_PAYMENT` → `PAYMENT_CONFIRMED` → … → `DELIVERED`
+(Full table in ORDER_STATE_MACHINE / `state-machine.ts`.)
+
+## Data (Prisma)
+
+| Model | Role |
+| --- | --- |
+| `Order` | buyerId, storeId, status, totalPaisa |
+| `OrderItem` | productId, quantity, unitPricePaisa |
+| `OrderEvent` | append-only transition log |
+| `Product` | read `pricePaisa` on create |
+
+Schema owner: [@faltu/db](./db.md).
+
+## Cross-module behavior
+
+| Interaction | Stage 1 reality |
+| --- | --- |
+| Payment | Independent. Confirming payment **does not** call this module. Client should PATCH status toward `PAYMENT_CONFIRMED`. |
+| Inventory | Independent package. Monolith injects `reserveLines` / `releaseLines` / `consumeLines` at route mount. |
+| WS gateway | No direct publish from this package. |
+
+## AuthN / AuthZ
+
+- All routes: `requireAuth` ([utils](./utils.md)).
+- Get + status: `canAccessOrder` → `role === 'admin' \|\| buyerId === sub`.
+- See [AUTHORIZATION.md](../AUTHORIZATION.md).
+
+## Errors
+
+| HTTP | When |
+| --- | --- |
+| 401 | No JWT |
+| 400 | Zod validation (`VALIDATION_ERROR`) |
+| 404 | Missing order, not owner, or illegal transition |
+
+Envelope: [ERROR_HANDLING.md](../ERROR_HANDLING.md).
+
+## Tests
+
+| File | What |
+| --- | --- |
+| `state-machine.test.ts` | Transition graph |
+| `access.test.ts` | Owner/admin |
+| `order.test.ts` | Zod schemas |
+
+`pnpm test` from repo root.
+
+## How to change this module
+
+1. Prefer pure logic in `state-machine` / `access` / `service` with unit tests.
+2. HTTP changes → update OpenAPI + API.md + matrix → `pnpm check:api-contract`.
+3. Schema changes → `@faltu/db` + [DATA_MIGRATION.md](../DATA_MIGRATION.md).
+4. Do not import `@faltu/modules/payment` or inventory (keep boundaries).
+
+## Known limitations
+
+- No stock validation on create.
+- Rejects unknown product or product not in order store (400).
+- Any owner can PATCH any legal edge (no “only admin can settle”).
+- No domain events bus.
+- Admin list with empty `buyerId` query yields empty list.
+
+## Planned (not live)
+
+Notifications on transition, Temporal saga, multi-store carts — see ROADMAP / SAGA_PATTERNS. Not implemented in this package.
+
+## References
+
+- [API.md](../API.md) · [ORDER_STATE_MACHINE.md](../ORDER_STATE_MACHINE.md) · [BACKEND_CANONICAL.md](../BACKEND_CANONICAL.md)
+- [ADR-002](../adr/002-order-state-machine.md) · [ADR-005](../adr/005-paisa-arithmetic.md) · [ADR-010](../adr/010-order-status-codec.md) · [ADR-015](../adr/015-modular-monolith-first.md)
+
+## Changelog
+
+| Date | Notes |
+| --- | --- |
+| 2026-07-25 | Module doc; status PATCH owner-or-admin; refined for WerOne Stage 1 |

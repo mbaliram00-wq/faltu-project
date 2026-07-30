@@ -1,17 +1,46 @@
 # Environment Variables
 
-> Reference for all documented environment variables across the WerOne monorepo.
+**Last Updated:** 2026-07-25
+**Status: Partial** — Stage 1 runtime vars are validated in `@faltu/utils/env`; the long table below includes many
+Planned / client / historical entries.
 
-**Last Updated:** 2026-07-21
+> Reference for environment variables across the WerOne monorepo.
+>
+> **Security:** `.env.example` must never contain real credentials. Rotation and inventory:
+> [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md). Auth vars: [AUTHENTICATION.md](./AUTHENTICATION.md).
+
+## Stage 1 — Monolith runtime (`getEnv()`)
+
+These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/env.ts`):
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `NODE_ENV` | No | `development` | `development` \| `production` \| `test` |
+| `PORT` | No | `3000` | HTTP listen port |
+| `DATABASE_URL` | No* | local Postgres URL | Prisma connection (*required in real deploys) |
+| `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `werone:cart:*` (7d TTL) |
+| `TYPESENSE_URL` | No | (unset) | Optional product search; omit → Postgres only |
+| `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
+| `REDIS_FALLBACK_URL` | No | `redis://localhost:6380` | Declared; not primary store path |
+| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (**set ≥32 chars in production**) |
+| `LOG_LEVEL` | No | `info` | Pino level |
+| `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
+| `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
+| `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
+| `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
+| `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
+| `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` for `POST /payments/webhook` (**change in production**) |
+| `OPENAPI_SPEC_DIR` | No | — | Optional directory containing `openapi.json` / `openapi.yml` |
+
+Copy [`.env.example`](../.env.example) to `.env` for local development.
+
+---
+
+## Full inventory (includes Planned / client)
 
 <!-- AUTO-GENERATED:BEGIN env-vars -->
 
-> Regenerate: `pnpm docs:update`
-
-Copy [`.env.example`](../.env.example) to `.env` and fill in secrets. Service-specific examples live under
-`apps/backend/**/.env.example` and `apps/**/.env.example` when present.
-
-> **⚠️ Security warning:** The `.env.example` file must NEVER contain real credentials, API keys, or secrets. All values must be placeholder strings. Secrets go in CI/CD environment variables or Vault.
+> Historical auto-generated inventory. Prefer the Stage 1 table above for running the monolith.
 
 **Categories:** Auth / Identity, Cache / Messaging, Database, Expo / Client, Firebase, General, Payment (Razorpay),
 Runtime / Security, Service Ports & URLs

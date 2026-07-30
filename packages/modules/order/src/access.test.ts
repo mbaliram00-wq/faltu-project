@@ -1,0 +1,149 @@
+import { describe, it, expect } from 'vitest';
+import { canAccessOrder, canRequestTransition, listsStoreOrders } from './access.js';
+
+describe('canAccessOrder', () => {
+  const order = { buyerId: 'buyer-1', storeId: 'store-1' };
+
+  it('allows the owner, admin, and support', () => {
+    expect(canAccessOrder({ sub: 'buyer-1', role: 'buyer' }, order)).toBe(true);
+    expect(canAccessOrder({ sub: 'admin-1', role: 'admin' }, order)).toBe(true);
+    expect(canAccessOrder({ sub: 's1', role: 'support' }, order)).toBe(true);
+  });
+
+  it('allows store staff for matching store', () => {
+    for (const role of ['partner', 'picker', 'rider', 'kitchen', 'manager'] as const) {
+      expect(canAccessOrder({ sub: 's1', role, storeId: 'store-1' }, order)).toBe(true);
+    }
+  });
+
+  it('denies wrong store / other buyer', () => {
+    expect(canAccessOrder({ sub: 'buyer-2', role: 'buyer' }, order)).toBe(false);
+    expect(canAccessOrder({ sub: 'p1', role: 'picker', storeId: 'store-2' }, order)).toBe(false);
+  });
+});
+
+describe('listsStoreOrders', () => {
+  it('covers store staff roles', () => {
+    expect(listsStoreOrders('kitchen')).toBe(true);
+    expect(listsStoreOrders('manager')).toBe(true);
+    expect(listsStoreOrders('buyer')).toBe(false);
+  });
+});
+
+describe('canRequestTransition', () => {
+  const order = { storeId: 'store-1' };
+
+  it('kitchen may accept and pack', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'k', role: 'kitchen', storeId: 'store-1' },
+        'PAYMENT_CONFIRMED',
+        'STORE_ACCEPTED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 'k', role: 'kitchen', storeId: 'store-1' },
+        'PICKING',
+        'PACKED',
+        order,
+      ),
+    ).toBe(true);
+  });
+
+  it('manager may cancel and deliver', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'm', role: 'manager', storeId: 'store-1' },
+        'CREATED',
+        'CANCELLED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 'm', role: 'manager', storeId: 'store-1' },
+        'IN_TRANSIT',
+        'DELIVERED',
+        order,
+      ),
+    ).toBe(true);
+  });
+
+  it('rider and manager may mark RETURNED after failed delivery', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'r', role: 'rider', storeId: 'store-1' },
+        'FAILED_DELIVERY',
+        'RETURNED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 'm', role: 'manager', storeId: 'store-1' },
+        'FAILED_DELIVERY',
+        'RETURNED',
+        order,
+      ),
+    ).toBe(true);
+  });
+
+  it('buyer may request return after DELIVERED', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'b', role: 'buyer' },
+        'DELIVERED',
+        'RETURN_REQUESTED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 'b', role: 'buyer' },
+        'RETURN_REQUESTED',
+        'RETURNED',
+        order,
+      ),
+    ).toBe(false);
+  });
+
+  it('partner/support may complete post-delivery return', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'p', role: 'partner', storeId: 'store-1' },
+        'RETURN_REQUESTED',
+        'RETURNED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 's', role: 'support' },
+        'RETURN_REQUESTED',
+        'RETURNED',
+        order,
+      ),
+    ).toBe(true);
+  });
+
+  it('kitchen cannot deliver', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'k', role: 'kitchen', storeId: 'store-1' },
+        'IN_TRANSIT',
+        'DELIVERED',
+        order,
+      ),
+    ).toBe(false);
+  });
+
+  it('support may cancel and refund status', () => {
+    expect(canRequestTransition({ sub: 's', role: 'support' }, 'CREATED', 'CANCELLED')).toBe(true);
+    expect(canRequestTransition({ sub: 's', role: 'support' }, 'CANCELLED', 'REFUNDED')).toBe(true);
+    expect(
+      canRequestTransition({ sub: 's', role: 'support' }, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED'),
+    ).toBe(false);
+  });
+});

@@ -23,9 +23,13 @@ function toOrder(row: {
   };
 }
 
-export async function lookupProductPrice(productId: string): Promise<number> {
-  const product = await prisma.product.findUnique({ where: { id: productId }, select: { pricePaisa: true } });
-  return product?.pricePaisa ?? 0;
+/** Price for product in store, or null if missing / wrong store. */
+export async function lookupProductPrice(productId: string, storeId: string): Promise<number | null> {
+  const product = await prisma.product.findFirst({
+    where: { id: productId, storeId },
+    select: { pricePaisa: true },
+  });
+  return product ? product.pricePaisa : null;
 }
 
 export async function findOrderById(id: string): Promise<Order | null> {
@@ -34,13 +38,298 @@ export async function findOrderById(id: string): Promise<Order | null> {
   return toOrder(row);
 }
 
-export async function findOrdersByBuyer(buyerId: string): Promise<Order[]> {
+export type OrderListFilter = {
+  status?: string;
+  /** Stage 52: max rows (1–200, default 200). */
+  limit?: number;
+  /** Stage 58: skip N rows (0–10000, default 0). */
+  offset?: number;
+  /** Stage 87/139/201: createdAt, totalPaisa, or updatedAt sort. */
+  sort?:
+    | 'created_asc'
+    | 'created_desc'
+    | 'total_asc'
+    | 'total_desc'
+    | 'updated_asc'
+    | 'updated_desc'
+    | 'status_asc'
+    | 'status_desc'
+    | 'buyerId_asc'
+    | 'buyerId_desc'
+    | 'storeId_asc'
+    | 'storeId_desc';
+  /** Stage 93: totalPaisa inclusive bounds. */
+  minTotalPaisa?: number;
+  maxTotalPaisa?: number;
+  /** Stage 103: filter by store (admin/support all-list). */
+  storeId?: string;
+  /** Stage 124: createdAt bounds (ISO). */
+  since?: string;
+  until?: string;
+  /** Stage 149: status startsWith (ignored when status exact set). */
+  statusPrefix?: string;
+  /** Stage 171: updatedAt bounds (ISO). */
+  updatedSince?: string;
+  updatedUntil?: string;
+  /** Stage 191: storeId startsWith (ignored when storeId set). */
+  storeIdPrefix?: string;
+  /** Stage 211: buyerId startsWith (admin all-list when buyerId scope null). */
+  buyerIdPrefix?: string;
+  /** Stage 221: status endsWith (ignored when status/statusPrefix set). */
+  statusSuffix?: string;
+  /** Stage 231: storeId endsWith (ignored when storeId/storeIdPrefix set). */
+  storeIdSuffix?: string;
+  /** Stage 241: buyerId endsWith (admin list). */
+  buyerIdSuffix?: string;
+  /** Stage 251: exclude one status (ignored when status set). */
+  excludeStatus?: string;
+  /** Stage 291: exclude status startsWith (ignored when status/excludeStatus set). */
+  excludeStatusPrefix?: string;
+  /** Stage 311: exclude status endsWith */
+  excludeStatusSuffix?: string;
+  /** Stage 331: exclude buyerId startsWith (admin all-list) */
+  excludeBuyerIdPrefix?: string;
+  /** Stage 351 */
+  excludeBuyerIdSuffix?: string;
+  /** Stage 371: status does not contain */
+  excludeStatusContains?: string;
+  /** Stage 431 */
+  storeIdContains?: string;
+  /** Stage 441 */
+  buyerIdContains?: string;
+  /** Stage 450 */
+  statusContains?: string;
+  /** Stage 451 */
+  excludeStoreIdContains?: string;
+  /** Stage 511 */
+  excludeStoreId?: string;
+  /** Stage 513 */
+  excludeStoreIdPrefix?: string;
+  /** Stage 514 */
+  excludeStoreIdSuffix?: string;
+  /** Stage 461 */
+  excludeBuyerIdContains?: string;
+  /** Stage 512 */
+  excludeBuyerId?: string;
+  /** Stage 531 */
+  exactTotalPaisa?: number;
+};
+
+function listTake(filter: OrderListFilter): number {
+  const n = filter.limit === undefined ? 200 : Math.floor(Number(filter.limit));
+  if (!Number.isFinite(n)) return 200;
+  return Math.min(200, Math.max(1, n));
+}
+
+function listSkip(filter: OrderListFilter): number {
+  const n = filter.offset === undefined ? 0 : Math.floor(Number(filter.offset));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(10_000, n);
+}
+
+function listOrderBy(
+  filter: OrderListFilter,
+):
+  | { createdAt: 'asc' | 'desc' }
+  | { totalPaisa: 'asc' | 'desc' }
+  | { updatedAt: 'asc' | 'desc' }
+  | { status: 'asc' | 'desc' }
+  | { buyerId: 'asc' | 'desc' }
+  | { storeId: 'asc' | 'desc' } {
+  if (filter.sort === 'created_asc') return { createdAt: 'asc' };
+  if (filter.sort === 'total_asc') return { totalPaisa: 'asc' };
+  if (filter.sort === 'total_desc') return { totalPaisa: 'desc' };
+  if (filter.sort === 'updated_asc') return { updatedAt: 'asc' };
+  if (filter.sort === 'updated_desc') return { updatedAt: 'desc' };
+  if (filter.sort === 'status_asc') return { status: 'asc' };
+  if (filter.sort === 'status_desc') return { status: 'desc' };
+  if (filter.sort === 'buyerId_asc') return { buyerId: 'asc' };
+  if (filter.sort === 'buyerId_desc') return { buyerId: 'desc' };
+  if (filter.sort === 'storeId_asc') return { storeId: 'asc' };
+  if (filter.sort === 'storeId_desc') return { storeId: 'desc' };
+  return { createdAt: 'desc' };
+}
+
+function totalWhere(
+  filter: OrderListFilter,
+): { gte?: number; lte?: number } | number | undefined {
+  // Stage 531
+  if (filter.exactTotalPaisa !== undefined) {
+    const n = Math.floor(Number(filter.exactTotalPaisa));
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  const w: { gte?: number; lte?: number } = {};
+  if (filter.minTotalPaisa !== undefined) w.gte = filter.minTotalPaisa;
+  if (filter.maxTotalPaisa !== undefined) w.lte = filter.maxTotalPaisa;
+  return w.gte !== undefined || w.lte !== undefined ? w : undefined;
+}
+
+function createdWhere(
+  filter: OrderListFilter,
+): { gte?: Date; lte?: Date } | undefined {
+  const w: { gte?: Date; lte?: Date } = {};
+  if (filter.since) {
+    const d = new Date(filter.since);
+    if (!Number.isNaN(d.getTime())) w.gte = d;
+  }
+  if (filter.until) {
+    const d = new Date(filter.until);
+    if (!Number.isNaN(d.getTime())) w.lte = d;
+  }
+  return w.gte !== undefined || w.lte !== undefined ? w : undefined;
+}
+
+function updatedWhere(
+  filter: OrderListFilter,
+): { gte?: Date; lte?: Date } | undefined {
+  const w: { gte?: Date; lte?: Date } = {};
+  if (filter.updatedSince) {
+    const d = new Date(filter.updatedSince);
+    if (!Number.isNaN(d.getTime())) w.gte = d;
+  }
+  if (filter.updatedUntil) {
+    const d = new Date(filter.updatedUntil);
+    if (!Number.isNaN(d.getTime())) w.lte = d;
+  }
+  return w.gte !== undefined || w.lte !== undefined ? w : undefined;
+}
+
+/** buyerId null/undefined → all orders (admin list). */
+export async function findOrdersByBuyer(
+  buyerId: string | null | undefined,
+  filter: OrderListFilter = {},
+): Promise<Order[]> {
+  const total = totalWhere(filter);
+  const createdAt = createdWhere(filter);
+  const updatedAt = updatedWhere(filter);
   const rows = await prisma.order.findMany({
-    where: { buyerId },
+    where: {
+      ...(buyerId
+        ? { buyerId }
+        : filter.excludeBuyerId
+          ? { buyerId: { not: filter.excludeBuyerId } }
+        : filter.buyerIdPrefix
+          ? { buyerId: { startsWith: filter.buyerIdPrefix } }
+          : filter.buyerIdSuffix
+            ? { buyerId: { endsWith: filter.buyerIdSuffix } }
+            : filter.excludeBuyerIdPrefix
+              ? { NOT: { buyerId: { startsWith: filter.excludeBuyerIdPrefix } } }
+              : filter.excludeBuyerIdSuffix
+                ? { NOT: { buyerId: { endsWith: filter.excludeBuyerIdSuffix } } }
+                : filter.buyerIdContains
+                  ? { buyerId: { contains: filter.buyerIdContains } }
+                  : filter.excludeBuyerIdContains
+                    ? { NOT: { buyerId: { contains: filter.excludeBuyerIdContains } } }
+                    : {}),
+      ...(filter.storeId
+        ? { storeId: filter.storeId }
+        : filter.excludeStoreId
+          ? { storeId: { not: filter.excludeStoreId } }
+        : filter.storeIdPrefix
+          ? { storeId: { startsWith: filter.storeIdPrefix } }
+          : filter.storeIdSuffix
+            ? { storeId: { endsWith: filter.storeIdSuffix } }
+            : filter.excludeStoreIdPrefix
+              ? { NOT: { storeId: { startsWith: filter.excludeStoreIdPrefix } } }
+              : filter.excludeStoreIdSuffix
+                ? { NOT: { storeId: { endsWith: filter.excludeStoreIdSuffix } } }
+            : filter.storeIdContains
+              ? { storeId: { contains: filter.storeIdContains } }
+              : filter.excludeStoreIdContains
+                ? { NOT: { storeId: { contains: filter.excludeStoreIdContains } } }
+                : {}),
+      ...(filter.status
+        ? { status: filter.status }
+        : filter.statusPrefix
+          ? { status: { startsWith: filter.statusPrefix } }
+          : filter.statusSuffix
+            ? { status: { endsWith: filter.statusSuffix } }
+            : filter.excludeStatus
+              ? { status: { not: filter.excludeStatus } }
+              : filter.excludeStatusPrefix
+                ? { NOT: { status: { startsWith: filter.excludeStatusPrefix } } }
+                : filter.excludeStatusSuffix
+                  ? { NOT: { status: { endsWith: filter.excludeStatusSuffix } } }
+                  : filter.excludeStatusContains
+                    ? { NOT: { status: { contains: filter.excludeStatusContains } } }
+                    : filter.statusContains
+                      ? { status: { contains: filter.statusContains } }
+                      : {}),
+      ...(total ? { totalPaisa: total } : {}),
+      ...(createdAt ? { createdAt } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+    },
     include: { items: true },
-    orderBy: { createdAt: 'desc' },
+    orderBy: listOrderBy(filter),
+    take: listTake(filter),
+    skip: listSkip(filter),
   });
   return rows.map(toOrder);
+}
+
+export async function findOrdersByStore(
+  storeId: string,
+  filter: OrderListFilter = {},
+): Promise<Order[]> {
+  const total = totalWhere(filter);
+  const createdAt = createdWhere(filter);
+  const updatedAt = updatedWhere(filter);
+  const rows = await prisma.order.findMany({
+    where: {
+      storeId,
+      ...(filter.status
+        ? { status: filter.status }
+        : filter.statusPrefix
+          ? { status: { startsWith: filter.statusPrefix } }
+          : filter.statusSuffix
+            ? { status: { endsWith: filter.statusSuffix } }
+            : filter.excludeStatus
+              ? { status: { not: filter.excludeStatus } }
+              : filter.excludeStatusPrefix
+                ? { NOT: { status: { startsWith: filter.excludeStatusPrefix } } }
+                : filter.excludeStatusSuffix
+                  ? { NOT: { status: { endsWith: filter.excludeStatusSuffix } } }
+                  : filter.excludeStatusContains
+                    ? { NOT: { status: { contains: filter.excludeStatusContains } } }
+                    : {}),
+      ...(total ? { totalPaisa: total } : {}),
+      ...(createdAt ? { createdAt } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+    },
+    include: { items: true },
+    orderBy: listOrderBy(filter),
+    take: listTake(filter),
+    skip: listSkip(filter),
+  });
+  return rows.map(toOrder);
+}
+
+export async function findOrderEvents(
+  orderId: string,
+  opts: { limit?: number; offset?: number } = {},
+): Promise<
+  { id: string; orderId: string; fromStatus: string; toStatus: string; actorId: string; createdAt: string }[]
+> {
+  // Stage 74: optional limit (1–200, default 100)
+  const n = opts.limit === undefined ? 100 : Math.floor(Number(opts.limit));
+  const take = Number.isFinite(n) ? Math.min(200, Math.max(1, n)) : 100;
+  // Stage 89: optional offset
+  const off = opts.offset === undefined ? 0 : Math.floor(Number(opts.offset));
+  const skip = Number.isFinite(off) && off > 0 ? Math.min(10_000, off) : 0;
+  const rows = await prisma.orderEvent.findMany({
+    where: { orderId },
+    orderBy: { createdAt: 'asc' },
+    take,
+    skip,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    orderId: r.orderId,
+    fromStatus: r.fromStatus,
+    toStatus: r.toStatus,
+    actorId: r.actorId,
+    createdAt: r.createdAt.toISOString(),
+  }));
 }
 
 export async function createOrder(
@@ -65,4 +354,66 @@ export async function updateOrderStatus(id: string, status: string, actorId: str
   });
   if (!row) return null;
   return toOrder(row);
+}
+
+/** Time when order first reached PAYMENT_CONFIRMED (null if never). */
+export async function findPaymentConfirmedAt(orderId: string): Promise<Date | null> {
+  const ev = await prisma.orderEvent.findFirst({
+    where: { orderId, toStatus: 'PAYMENT_CONFIRMED' },
+    orderBy: { createdAt: 'asc' },
+  });
+  return ev?.createdAt ?? null;
+}
+
+/** Time when order first reached DELIVERED (null if never). */
+export async function findDeliveredAt(orderId: string): Promise<Date | null> {
+  const ev = await prisma.orderEvent.findFirst({
+    where: { orderId, toStatus: 'DELIVERED' },
+    orderBy: { createdAt: 'asc' },
+  });
+  return ev?.createdAt ?? null;
+}
+
+/**
+ * Append or merge line items and bump totalPaisa.
+ * pricedLines must already include unitPricePaisa.
+ */
+export async function appendOrderItems(
+  orderId: string,
+  pricedLines: { productId: string; quantity: number; unitPricePaisa: number }[],
+  addTotalPaisa: number,
+): Promise<Order | null> {
+  const row = await prisma.$transaction(async (tx) => {
+    const current = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    });
+    if (!current) return null;
+
+    for (const line of pricedLines) {
+      const existing = current.items.find((i) => i.productId === line.productId);
+      if (existing) {
+        await tx.orderItem.update({
+          where: { id: existing.id },
+          data: { quantity: existing.quantity + line.quantity },
+        });
+      } else {
+        await tx.orderItem.create({
+          data: {
+            orderId,
+            productId: line.productId,
+            quantity: line.quantity,
+            unitPricePaisa: line.unitPricePaisa,
+          },
+        });
+      }
+    }
+
+    return tx.order.update({
+      where: { id: orderId },
+      data: { totalPaisa: current.totalPaisa + addTotalPaisa },
+      include: { items: true },
+    });
+  });
+  return row ? toOrder(row) : null;
 }

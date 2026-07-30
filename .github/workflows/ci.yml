@@ -26,6 +26,10 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - name: API contract sync
+        run: pnpm check:api-contract
+      - name: Documentation quality
+        run: pnpm check:docs
 
   integration:
     needs: [gate]
@@ -60,15 +64,18 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: 24
           cache: pnpm
       - run: pnpm install
       - run: pnpm --filter @faltu/db exec prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
       - run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
       - name: Start server
         run: |
+          pnpm --filter @faltu/monolith build
           pnpm --filter @faltu/monolith start &
           sleep 3
           for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && break; sleep 1; done
@@ -78,6 +85,9 @@ jobs:
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent
       - run: pnpm vitest run --config vitest.integration.ts
+        env:
+          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
+          REDIS_URL: redis://localhost:6379
         env:
           DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
           REDIS_URL: redis://localhost:6379

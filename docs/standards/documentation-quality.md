@@ -1,156 +1,108 @@
-# Enterprise Documentation Quality Standard
+# Documentation Quality Standard (Checklist)
 
-**Effective:** 2026-07-22
-**Applies to:** All project documentation
+**Last Updated:** 2026-07-25
+**Status: Implemented**
+**Effective:** 2026-07-24
+**Normative framework:** [documentation-excellence.md](./documentation-excellence.md)
+**API specialty:** [api-documentation.md](./api-documentation.md)
+**Status enum:** `Implemented` · `Partial` · `Planned` · `Historical` · `Superseded` (avoid free-form “Design proposal”)
 
----
-
-## Quality Pillars
-
-Every document must demonstrate:
-
-- **Accuracy** — facts, code, and descriptions match the implementation
-- **Completeness** — covers what, why, how, when, where, and who
-- **Clarity** — unambiguous terminology, active voice, concise sentences
-- **Consistency** — uniform terminology, naming, formatting across the doc set
-- **Correctness** — technically and logically sound
-- **Readability** — logical heading hierarchy, focused paragraphs, descriptive headings
-- **Actionability** — provides implementation guidance, examples, configuration
-- **Maintainability** — modular, minimal duplication, version-controlled, easy to update
-- **Reliability** — stable behavior vs future plans clearly distinguished
-- **Traceability** — architectural decisions include rationale and trade-offs
-- **Scalability** — performance and scalability concerns documented where relevant
-- **Security Awareness** — security considerations documented at trust boundaries
-- **Performance Awareness** — performance characteristics documented for hot paths
-- **Production Readiness** — deployment, monitoring, recovery procedures documented
-- **Enterprise Readiness** — designed for long-term use by teams of varying experience
-- **Future Compatibility** — upgrade paths, deprecation plans, known limitations
-
-No section should be incomplete, ambiguous, contradictory, or speculative without being explicitly identified as such.
+This page is the short operational checklist. The full mission, philosophy, lifecycle, and definition of done live in the excellence framework.
 
 ---
 
-## Content Requirements
+## Quality Pillars (quick reference)
 
-### Must Explain
-- Purpose, scope, assumptions, constraints, dependencies, limitations
-- Normal workflows, edge cases, failure scenarios, recovery procedures, exception handling
-- Architectural decisions and their rationale
-- Trade-offs and alternative approaches when decisions are significant
+| Pillar | Check |
+| --- | --- |
+| Accurate | Matches implementation; Planned content labeled |
+| Complete | What / why / how / when / where / who as needed |
+| Clear | Active voice, short paragraphs, defined terms |
+| Consistent | Same vocabulary as CONTEXT.md and sibling docs |
+| Correct | Technically sound |
+| Concise | No marketing, filler, or duplicate essays |
+| Actionable | Reader can execute a procedure or integrate |
+| Maintainable | Modular; links instead of copy-paste |
+| Traceable | ADRs / code paths cited for decisions |
+| Production-ready | Ops, security, failure modes when relevant |
 
-### Must Separate
-- Mandatory requirements
-- Recommendations
-- Optional configurations
-- Implementation notes
+---
 
-### Must Avoid
-- Redundant information and unnecessary repetition
-- Filler content, marketing language, vague statements
-- Unexplained acronyms and excessive jargon
-- Overly complex sentences
+## Status label (required near top)
+
+```markdown
+> **Status: Implemented | Partial | Planned | Historical** — one-line scope.
+> **Last Updated:** YYYY-MM-DD
+```
 
 ---
 
 ## Structure
 
-Include where appropriate:
+Include only relevant sections. Prefer the ordered list in [documentation-excellence.md](./documentation-excellence.md#information-architecture). Omit placeholders.
 
-| Section | Purpose |
-|---|---|
-| Title | Document name and project context |
-| Executive Summary | Concise overview of the document's purpose and key conclusions |
-| Table of Contents | Navigation aid for documents exceeding 100 lines |
-| Overview | Purpose, scope, audience, prerequisites |
-| Main Content | Structured by topic with logical heading hierarchy |
-| References | Links to external docs, specs, issues |
-| Appendix | Supplementary material (configs, schemas, etc.) |
-| Changelog | Date, author, change description |
+Minimum for most engineering docs:
 
-Omit irrelevant sections rather than leaving placeholders.
+1. Title + status + last updated
+2. Purpose / scope / audience (brief)
+3. Main content (logical hierarchy)
+4. Limitations or Planned work (if any)
+5. References
+
+---
+
+## Must explain
+
+- Assumptions, constraints, dependencies, limitations
+- Normal path + failure + recovery where ops matter
+- Decision rationale for non-obvious design
+- Stable vs experimental vs deprecated
+
+## Must avoid
+
+- Claiming live behavior that does not exist in code
+- Undocumented `/v1/*` or multi-service paths as current Stage 1 API
+- Secrets in examples
+- Unexplained acronyms
+- Speculative “will” language without Planned label
 
 ---
 
 ## Visuals
 
-Use visuals only when they improve comprehension. Recommended types:
-
-- Architecture diagrams (Mermaid)
-- Component diagrams
-- Sequence diagrams
-- Flowcharts
-- State diagrams
-- Entity relationship diagrams
-- Deployment diagrams
-- Data flow diagrams
-- Decision trees
-- Tables
-- Timelines
-
-Use callouts consistently:
-
-- **Note** — supplementary information
-- **Tip** — best practice or optimization
-- **Warning** — risk of data loss or incorrect behavior
-- **Important** — critical information
-- **Best Practice** — recommended approach
+Use Mermaid/tables only when they clarify. Keep synchronized with implementation or mark Planned.
 
 ---
 
-## Technical Depth
+## Practical guidance
 
-Document where applicable:
+Prefer copy-paste examples aligned with Stage 1:
 
-- System architecture and design decisions
-- Technology selection rationale
-- Component responsibilities and boundaries
-- Data models and schemas
-- Request lifecycle and data flow
-- State management
-- Security model
-- Performance characteristics
-- Scalability strategy
-- Reliability strategy
-- Operational considerations
-- Failure modes and recovery procedures
-- Known limitations
+- Local: `http://localhost:3000`
+- Auth: `Authorization: Bearer <JWT>` (HS256 / `JWT_SECRET`)
+- Money: integer paisa
+- IDs: UUIDs
 
-Focus on why decisions were made, not only what exists.
+Authoritative HTTP contract: [API.md](../API.md) + [openapi.yml](../openapi.yml).
 
 ---
 
-## Practical Guidance
+## Review checklist (before merge)
 
-Provide implementation-focused guidance:
-
-- Installation and setup instructions
-- Configuration (environment variables, flags)
-- Usage examples (CLI, API, code)
-- Deployment procedures
-- Upgrade and migration guides
-- Rollback procedures
-- Troubleshooting and common pitfalls
-
-Examples should be realistic, tested where possible, and aligned with current stable engineering practices.
-
----
-
-## Review Checklist
-
-Before publishing, verify:
-
-- [ ] Technically accurate and factually correct
-- [ ] Complete and self-contained
-- [ ] No contradictions
+- [ ] Technically accurate vs code
+- [ ] Status label correct
+- [ ] No contradictions with API.md / IMPLEMENTATION_STATUS.md for live claims
 - [ ] Consistent terminology and formatting
-- [ ] Explains both implementation and rationale
-- [ ] Includes relevant diagrams where beneficial
-- [ ] Provides practical, production-ready examples
-- [ ] Documents assumptions, constraints, dependencies, and limitations
-- [ ] Covers edge cases and failure scenarios
-- [ ] Explains significant design decisions and trade-offs
-- [ ] Accessible to new contributors; valuable to experienced engineers
-- [ ] Maintainable and ready for version control
-- [ ] Requires no additional editing before publication
+- [ ] Rationale for important decisions
+- [ ] Examples work or are clearly illustrative
+- [ ] Assumptions, constraints, limitations stated
+- [ ] Edge cases / failure notes where relevant
+- [ ] No placeholders or obsolete paths
+- [ ] Cross-links valid
 
-If any criterion is not satisfied, revise until compliant.
+```bash
+pnpm check:api-contract   # if API surface touched
+pnpm check:docs           # hygiene
+```
+
+If any item fails, revise until compliant with [documentation-excellence.md](./documentation-excellence.md).

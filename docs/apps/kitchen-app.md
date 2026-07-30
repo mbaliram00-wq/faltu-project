@@ -1,6 +1,13 @@
 # Kitchen App
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-25
+**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/kitchen-web`; Expo shell in `apps/kitchen-mobile`.
+
+> App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
+
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
 **Platform:** Web (React) — KDS runs on fixed/mounted tablets in the kitchen. Web PWA eliminates app store friction,
 auto-updates without review, and works on any screen size.

@@ -1,6 +1,23 @@
 # Reverse Logistics & Returns Architecture
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-25  
+**Status: Partial** — Stage 6 **lite** runtime: post-delivery `RETURN_REQUESTED` (see [STAGE6_CHECKLIST.md](./STAGE6_CHECKLIST.md)). Full design below remains target.
+
+> Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
+
+## Stage 6 lite (shipped)
+
+| Piece | Behavior |
+| --- | --- |
+| Graph | `DELIVERED → RETURN_REQUESTED → RETURNED` |
+| Request | `POST /orders/:id/return` buyer · 24h after DELIVERED · optional `reason` |
+| Complete | `POST /orders/:id/return/complete` ops · restocks AVAILABLE |
+| RTO path | Existing `FAILED_DELIVERY → RETURNED` still releases HARD |
+| Flag | `buyer_returns` |
+| Auto-refund (Stage 9) | Complete return → payment ledger `REFUNDED` (`auto_refund_on_return`) |
+
+**Not yet:** pickup scheduling, inspection, partial lines, PSP refund, FSSAI pipeline.
+
 
 > Returns management, FSSAI claims processing, RTO handling, and quality assurance for WerOne's q-commerce platform.
 

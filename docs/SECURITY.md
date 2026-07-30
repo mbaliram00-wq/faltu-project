@@ -1,9 +1,38 @@
 # Security Architecture
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-Comprehensive security model spanning all 9 mobile apps, 25 backend services, and the infrastructure layer. Addresses
-all 8 critical security issues from AUDIT_REPORT.md.
+> **Stage 1 (implemented):** Modular monolith HTTP on `:3000` with Helmet, CORS (`API_URL`), JSON body limit 1mb,
+> global rate limit (`RATE_LIMIT_MAX` / 60s), HS256 JWT (`JWT_SECRET`), owner-or-admin checks on orders/payments.
+> Live API auth/errors: [API.md](./API.md). Live layout: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
+>
+> **Digests (prefer for day-to-day work):**
+> [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) · [PRIVACY.md](./PRIVACY.md) ·
+> [COMPLIANCE_MATRIX.md](./COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) ·
+> [ERROR_HANDLING.md](./ERROR_HANDLING.md) · root [SECURITY.md](../SECURITY.md) (vulnerability disclosure).
+>
+> **Much of this document describes target multi-app / multi-service security** (Firebase, Vault, mTLS, multi-service).
+> Treat those sections as **Planned** unless listed as live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+
+---
+
+## Stage 1 — Implemented controls
+
+| Control | Implementation |
+| --- | --- |
+| Transport (local) | HTTP; TLS expected at edge in production (not terminated in monolith) |
+| HTTP hardening | `helmet()`, CORS origin = `API_URL`, methods GET/POST/PATCH/DELETE |
+| Body limits | `express.json({ limit: '1mb' })` |
+| AuthN | Bearer JWT HS256 via `@faltu/utils/auth` (`JWT_SECRET` ≥ 32 chars in production) — [AUTHENTICATION.md](./AUTHENTICATION.md) |
+| AuthZ | Role claim (`buyer`/`admin`); ownership on order get/list/**status** and payments — [AUTHORIZATION.md](./AUTHORIZATION.md) |
+| Webhook | `POST /payments/webhook` via `x-webhook-secret` = `PAYMENT_WEBHOOK_SECRET` (not JWT) |
+| Rate limiting | Global `express-rate-limit` + Redis store when ready |
+| Secrets | Env-based; never commit real `JWT_SECRET` / `PAYMENT_WEBHOOK_SECRET` — [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) |
+| Error leakage | Generic `INTERNAL_ERROR` for unhandled — [ERROR_HANDLING.md](./ERROR_HANDLING.md) |
+| Logging | Pino JSON + PII redaction — [OBSERVABILITY.md](./OBSERVABILITY.md) |
+
+Public endpoints (no JWT): `GET /health`, `GET /openapi.json`, `GET /openapi.yaml`, `POST /payments/webhook` (shared secret).
 
 ---
 
@@ -50,6 +79,11 @@ all 8 critical security issues from AUDIT_REPORT.md.
 ---
 
 ## Authentication
+
+### Stage 1 payment webhook
+
+`POST /payments/webhook` authenticates with header `x-webhook-secret` matching env `PAYMENT_WEBHOOK_SECRET` (not JWT). Change the default before any shared deploy.
+
 
 ### Auth Flow (Stage 2+)
 
@@ -781,6 +815,78 @@ IdP (Okta / Entra ID / Google Workspace)
 
 ---
 
+## Logging & Audit Trails
+
+### Security Events
+
+Every security-sensitive action across the platform is logged as an immutable audit event:
+
+| Event | Payload | Retention | Source |
+|-------|---------|-----------|--------|
+| `auth.login` | `{userId, method, deviceFingerprint, geo, ip, riskScore}` | 1 year | Auth Service |
+| `auth.logout` | `{userId, sessionId}` | 1 year | Auth Service |
+| `auth.failed` | `{identifier, method, reason, ip}` | 1 year | Auth Service |
+| `auth.token_refreshed` | `{userId, tokenFamilyId, oldTokenFingerprint}` | 1 year | Auth Service |
+| `auth.recovery_used` | `{userId, recoveryMethod}` | 2 years | Auth Service |
+| `order.created` | `{orderId, userId, amountPaisa, storeId}` | 7 years | Order Service |
+| `order.status_changed` | `{orderId, fromStatus, toStatus, actorId}` | 7 years | Order Service |
+| `payment.initiated` | `{paymentId, orderId, amountPaisa, provider}` | 7 years | Payment Service |
+| `payment.confirmed` | `{paymentId, gatewayTxId, method}` | 7 years | Payment Service |
+| `payment.refunded` | `{paymentId, reason, riskScore}` | 7 years | Payment Service |
+| `admin.action` | `{adminId, action, targetType, targetId, changes}` | 7 years | Admin Service |
+| `api.key_rotated` | `{keyId, rotatedBy, reason}` | 2 years | Secrets Manager |
+| `permission.denied` | `{userId, resource, requiredRole, actualRole}` | 90 days | Auth Middleware |
+
+### Audit Trail Implementation
+
+- **OrderEvent table:** Immutable append-only log of all order state transitions. Used for dispute resolution, refund audit, and operations analytics. No UPDATE, no DELETE — only INSERT.
+- **Application logs:** Structured JSON via Pino with `X-Correlation-ID` for distributed tracing. Shipped to OpenSearch via Fluentd (Stage 2+).
+- **Security events:** Published to `audit.events` Redpanda topic (Stage 3+). Consumed by SIEM for correlation and alerting.
+- **Database audit:** PostgreSQL `pgaudit` extension enabled on `users`, `payments`, `orders` tables (Stage 2+).
+
+### PII Masking in Logs
+
+| Field | Masked Format | Implemented |
+|-------|--------------|-------------|
+| Phone | `+91 98765 *****` | Stage 1 |
+| Email | `u***@example.com` | Stage 1 |
+| Address | Street name only, house number redacted | Stage 1 |
+| IP address | First 3 octets only (`192.168.1.x`) | Stage 2 |
+| Payment token | `pay_****` | Stage 2 |
+| Device ID | SHA-256 hash | Stage 2 |
+
+---
+
+## CI/CD Security
+
+| Stage | Control | Enforcement | Status |
+|-------|---------|-------------|--------|
+| Commit | Secret scanning pre-commit (`truffleHog` via Husky) | Blocks commit on match | ✅ Stage 1 |
+| Commit | Lint-staged runs ESLint security plugin | Blocks commit on error | ✅ Stage 1 |
+| Install | `pnpm install --frozen-lockfile` | Blocks CI if lockfile differs | ✅ Stage 1 |
+| Install | `ignore-scripts=true` with explicit allowlist | Prevents arbitrary postinstall code | ✅ Stage 1 |
+| Build | SAST (SonarQube) | Quality Gate must pass | ❌ Stage 2 |
+| Build | SBOM generation (`syft` / `trivy sbom`) | Stored with image digest | ❌ Stage 2 |
+| Build | Container scanning (Trivy) | Blocks build on critical/high CVEs | ❌ Stage 2 |
+| Build | Image signing (Cosign / Sigstore) | Verified at admission | ❌ Stage 3 |
+| PR | Dependabot alerts reviewed | Manual gate before merge | ✅ Stage 1 |
+| PR | Dependency audit (`pnpm audit`) | Warning in CI | ✅ Stage 1 |
+| Deploy | WAF enabled in front of Gateway | Blocks OWASP CRS patterns | ❌ Stage 2 |
+| Deploy | PostgreSQL `pgaudit` enabled | Audit trail for data access | ❌ Stage 2 |
+| Post-deploy | DAST (OWASP ZAP active scan) | Non-blocking info stage | ❌ Stage 2 |
+
+### Supply Chain Defenses
+
+| Threat | Mitigation |
+|--------|-----------|
+| Malicious npm package | `pnpm install --frozen-lockfile`, `ignore-scripts=true`, Dependabot auto-merge disabled for minor/patch |
+| Dependency confusion | `pnpm.packageExtensions` allowlist in `package.json`. No unscoped package names. |
+| Lockfile poisoning | Lockfile version pinned in CI. `pnpm-lock.yaml` reviewed on PR. |
+| Compromised CI runner | Short-lived OIDC tokens (no static CI secrets). Ephemeral runners. |
+| Tag hijacking | `pnpm publish --no-git-tag-version` prevents tag-based supply chain attacks. |
+
+---
+
 ## Mobile App Security Hardening
 
 ### Android
@@ -957,11 +1063,23 @@ Current claims structure: 9 roles + per-store permissions + org context estimate
 | 26 | **No cluster-compromise DR playbook.** DR plan covers data stores only. A compromised kubelet or RBAC escalation has no recovery procedure. | Ransomware defense 2026 | Add cluster-compromise playbook: isolate namespace, rotate all SA tokens, revoke kubeconfigs, rebuild nodes. | SRE | Stage 3 |
 | 27 | **No post-quantum readiness.** No plan for PQ TLS or hybrid JWT signatures. NIST PQC standards are published (ML-KEM, ML-DSA). | NIST PQC standards 2024-2026 | Monitor PQC adoption in cloud providers. Plan hybrid certs (ECDSA + ML-DSA) in Stage 4. | Architecture | Stage 4 |
 
+---
+
+## Changelog
+
+| Date | Change |
+|------|--------|
+| 2026-07-25 | Added CI/CD Security, Logging & Audit Trails, Changelog sections |
+| 2026-07-24 | Updated Stage 1 controls to include ownership checks on orders/payments |
+| 2026-07-19 | Initial audit findings and threat model |
+
+---
+
 ### 2026 Threat Patterns
 
 | Pattern | Relevance to WerOne | Mitigation |
 |---------|-------------------|------------|
-| **npm worm attacks** (Shai-Hulud: 180→800 packages) | High — monorepo with 8 domain modules, heavy npm dependency tree | `ignore-scripts=true`, pinned lockfile, `minimumReleaseAge` (pnpm 11+) |
+| **npm worm attacks** (Shai-Hulud: 180→800 packages) | High — monorepo with workspace packages and heavy npm tree | `ignore-scripts=true`, pinned lockfile, `minimumReleaseAge` (pnpm 11+) |
 | **AI coding tool credential theft** (Amazon Q CVE-2026-12957/8, Cursor, Mastra) | Medium — MCP ops-server and AI Shopping Assistant use similar patterns | Review all MCP server configs in `packages/ops-mcp-server`. No automatic execution of untrusted workspace configs. |
 | **Firebase misconfiguration cascade** (4.8% of apps affected) | High — Firestore is the real-time layer for all 9 mobile apps | Automated rules testing in CI. Quarterly audit of all collections. |
 | **OAuth 2.1 enforcement** (Spotify 2025 cutover, PKCE mandatory) | Medium — BFF pattern handles OAuth server-side | Verify PKCE is enforced on all OAuth flows through the BFF. DPoP validation covers sender-constraining. |

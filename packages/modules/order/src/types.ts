@@ -23,4 +23,25 @@ export interface CreateOrderInput {
   buyerId: string;
   storeId: string;
   items: { productId: string; quantity: number }[];
+  /**
+   * Stage 3 lite — city delivery fee (paisa). Applied after free-delivery threshold.
+   * Omitted / 0 = no fee (direct POST /orders behavior).
+   */
+  deliveryFeePaisa?: number;
+  freeDeliveryAbovePaisa?: number;
+  citySlug?: string;
+  /** Stage 14 lite — rider tip in paisa (0–50000). */
+  tipPaisa?: number;
+  /** Stage 15 lite — paisa off subtotal (clamped to subtotal). */
+  discountPaisa?: number;
+  /** Stage 16 — percent 0–100 off subtotal (computed after pricing if set). */
+  discountPercent?: number;
+  /** Stage 15 — minimum subtotal required for promo (validated after pricing). */
+  promoMinSubtotalPaisa?: number;
+  /** Stage 15 — applied promo code for audit (not persisted separately). */
+  promoCode?: string;
+  /** Stage 20 lite — buyer delivery instruction (stored in Redis, not Prisma). */
+  deliveryNote?: string;
+  /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
+  deliveryNoteCode?: string;
 }

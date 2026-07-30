@@ -1,29 +1,1473 @@
 import * as repo from './repository.js';
 import { canTransition } from './state-machine.js';
+import { canAccessOrder, canRequestTransition } from './access.js';
+import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import type { AuthPayload } from '@faltu/utils/auth';
 import type { Order, CreateOrderInput } from './types.js';
+import {
+  applyStoreRating,
+  deleteRating,
+  isRateableStatus,
+  readRating,
+  readStoreRating,
+  reverseStoreRating,
+  saveRating,
+  type OrderRating,
+  type RatingKv,
+  type StoreRatingSummary,
+} from './rating.js';
+import {
+  MAX_CANCEL_REASON_LEN,
+  MAX_DELIVERY_NOTE_LEN,
+  MAX_RETURN_REASON_LEN,
+  formatCancelReason,
+  formatReturnReason,
+  normalizeCancelMeta,
+  normalizeDeliveryNote,
+  normalizeReturnMeta,
+  clearDeliveryNote,
+  formatDeliveryNote,
+  isNoteEditableStatus,
+  normalizeDeliveryNoteMeta,
+  readCancelMeta,
+  readDeliveryNoteMeta,
+  readReturnMeta,
+  clearTipExtra,
+  readTipExtra,
+  saveCancelMeta,
+  saveDeliveryNoteMeta,
+  saveReturnMeta,
+  saveTipExtra,
+  type CancelReasonCode,
+  type CancelReasonMeta,
+  type DeliveryNoteCode,
+  type DeliveryNoteMeta,
+  type NoteKv,
+  type ReturnReasonCode,
+  type ReturnReasonMeta,
+} from './note.js';
 
-export async function createOrder(input: CreateOrderInput): Promise<Order> {
+export type { OrderRating, RatingKv, StoreRatingSummary } from './rating.js';
+export type {
+  NoteKv,
+  CancelReasonCode,
+  CancelReasonMeta,
+  ReturnReasonCode,
+  ReturnReasonMeta,
+} from './note.js';
+export {
+  MAX_DELIVERY_NOTE_LEN,
+  MAX_CANCEL_REASON_LEN,
+  MAX_RETURN_REASON_LEN,
+  CANCEL_REASON_CODES,
+  RETURN_REASON_CODES,
+  DELIVERY_NOTE_CODES,
+  NOTE_EDITABLE_STATUSES,
+  normalizeDeliveryNote,
+  normalizeDeliveryNoteMeta,
+  normalizeCancelReason,
+  normalizeCancelMeta,
+  normalizeReturnMeta,
+  formatCancelReason,
+  formatReturnReason,
+  formatDeliveryNote,
+  cancelReasonLabel,
+  returnReasonLabel,
+  deliveryNoteLabel,
+  isCancelReasonCode,
+  isReturnReasonCode,
+  isDeliveryNoteCode,
+  isNoteEditableStatus,
+  clearDeliveryNote,
+} from './note.js';
+
+/** Injected at composition root (monolith) — keeps order free of inventory package dep. */
+export type StockLines = (
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+) => Promise<boolean>;
+
+/** @deprecated use StockLines */
+export type ReserveLines = StockLines;
+
+export interface OrderServiceDeps {
+  reserveLines?: StockLines;
+  releaseLines?: StockLines;
+  consumeLines?: StockLines;
+  /**
+   * Stage 6 lite: post-delivery return complete → put sellable stock back
+   * (CONSUMED path already closed HARD; restock increments AVAILABLE).
+   */
+  restockLines?: StockLines;
+  /** Fired after a successful status transition (stock hooks already applied). */
+  onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
+  /**
+   * Stage 4 lite: after add-items increases total, sync payment ledger amount.
+   * Returns new payment amount when updated.
+   */
+  onOrderTotalIncreased?: (
+    orderId: string,
+    totalPaisa: number,
+  ) => Promise<{ amountPaisa: number } | null>;
+  /** Stage 5 lite — feature flag gate (missing = allow). */
+  isFeatureEnabled?: (key: string) => Promise<boolean>;
+  /**
+   * Stage 13 lite: city/store SLA minutes for ETA estimate on timeline.
+   * Missing → default 10.
+   */
+  getSlaMinutes?: (storeId: string) => Promise<number | null>;
+  /**
+   * Stage 9 lite: after post-delivery RETURN_REQUESTED → RETURNED, refund payment ledger.
+   * Best-effort — must not roll back order/stock if refund fails.
+   */
+  onReturnCompleted?: (
+    orderId: string,
+    actorId: string,
+  ) => Promise<{
+    paymentId: string;
+    paymentStatus: string;
+    amountPaisa: number;
+  } | null>;
+  /**
+   * Stage 10 lite: after CANCELLED (pre-ship), refund CONFIRMED payment ledger.
+   * Best-effort — order/stock already committed. May advance order to REFUNDED.
+   */
+  onOrderCancelled?: (
+    orderId: string,
+    actorId: string,
+  ) => Promise<{
+    paymentId: string;
+    paymentStatus: string;
+    amountPaisa: number;
+  } | null>;
+  /** Stage 17 lite: Redis (or memory) for order ratings (+ Stage 18 store agg). */
+  ratingKv?: RatingKv;
+  /**
+   * Stage 20 lite: delivery notes KV. Falls back to `ratingKv` when omitted
+   * (same Redis adapter at composition root).
+   */
+  noteKv?: NoteKv;
+}
+
+/** Shared refund meta on cancel / return complete. */
+export type OrderRefundMeta = {
+  paymentId: string;
+  paymentStatus: string;
+  amountPaisa: number;
+};
+
+export type CreateOrderDeps = OrderServiceDeps;
+
+/** Stage 3 lite: free delivery when subtotal ≥ threshold (threshold 0 disables free). */
+export function applyDeliveryFee(
+  subtotalPaisa: number,
+  feeBasePaisa: number,
+  freeDeliveryAbovePaisa: number,
+): { subtotalPaisa: number; appliedDeliveryFeePaisa: number; totalPaisa: number } {
+  const feeBase = Math.max(0, feeBasePaisa);
+  const freeAbove = Math.max(0, freeDeliveryAbovePaisa);
+  const appliedDeliveryFeePaisa =
+    feeBase > 0 && freeAbove > 0 && subtotalPaisa >= freeAbove ? 0 : feeBase;
+  return {
+    subtotalPaisa,
+    appliedDeliveryFeePaisa,
+    totalPaisa: subtotalPaisa + appliedDeliveryFeePaisa,
+  };
+}
+
+/** Stage 14: max tip ₹500. */
+export const MAX_TIP_PAISA = 50_000;
+
+export type CreatedOrder = Order & {
+  subtotalPaisa: number;
+  appliedDeliveryFeePaisa: number;
+  tipPaisa: number;
+  discountPaisa: number;
+  promoCode: string | null;
+  /** Stage 20/38: delivery instruction display when set. */
+  deliveryNote: string | null;
+  /** Stage 38: structured note code when set. */
+  deliveryNoteCode: DeliveryNoteCode | null;
+};
+
+export function normalizeTipPaisa(raw: number | undefined): number {
+  if (raw === undefined || raw === null) return 0;
+  if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) {
+    throw badRequest('tipPaisa must be a non-negative integer');
+  }
+  if (raw > MAX_TIP_PAISA) {
+    throw badRequest(`tipPaisa must be ≤ ${MAX_TIP_PAISA}`, { maxTipPaisa: MAX_TIP_PAISA });
+  }
+  return raw;
+}
+
+function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined {
+  return deps.noteKv ?? deps.ratingKv;
+}
+
+export async function createOrder(
+  input: CreateOrderInput,
+  deps: CreateOrderDeps = {},
+): Promise<CreatedOrder> {
+  const tipPaisa = normalizeTipPaisa(input.tipPaisa);
+  let noteMeta: DeliveryNoteMeta | null = null;
+  try {
+    noteMeta = normalizeDeliveryNoteMeta({
+      note: input.deliveryNote,
+      code: input.deliveryNoteCode,
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'invalid delivery note';
+    if (msg.includes('code')) throw badRequest(msg);
+    throw badRequest(`deliveryNote must be ≤ ${MAX_DELIVERY_NOTE_LEN} characters`, {
+      maxLength: MAX_DELIVERY_NOTE_LEN,
+    });
+  }
+  const deliveryNote = formatDeliveryNote(noteMeta);
+  const deliveryNoteCode = noteMeta?.code ?? null;
   const items = await Promise.all(
     input.items.map(async (item) => {
-      const price = await repo.lookupProductPrice(item.productId);
+      const price = await repo.lookupProductPrice(item.productId, input.storeId);
+      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
       return { ...item, unitPricePaisa: price };
     }),
   );
-  const totalPaisa = items.reduce((sum, i) => sum + i.unitPricePaisa * i.quantity, 0);
-  return repo.createOrder(input, items, totalPaisa);
+
+  const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
+  let reserved = false;
+  if (deps.reserveLines) {
+    const ok = await deps.reserveLines(input.storeId, lines);
+    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
+    reserved = true;
+  }
+
+  try {
+    const subtotalPaisa = items.reduce((sum, i) => sum + i.unitPricePaisa * i.quantity, 0);
+    const minPromo = input.promoMinSubtotalPaisa ?? 0;
+    if (minPromo > 0 && subtotalPaisa < minPromo) {
+      throw conflict(
+        `Promo requires minimum subtotal ${minPromo} paisa (got ${subtotalPaisa})`,
+        {
+          code: 'PROMO_MIN_SUBTOTAL',
+          minSubtotalPaisa: minPromo,
+          subtotalPaisa,
+          promoCode: input.promoCode ?? null,
+        },
+      );
+    }
+    const priced = applyDeliveryFee(
+      subtotalPaisa,
+      input.deliveryFeePaisa ?? 0,
+      input.freeDeliveryAbovePaisa ?? 0,
+    );
+    const rawDiscount = input.discountPaisa ?? 0;
+    if (
+      rawDiscount !== 0 &&
+      (!Number.isFinite(rawDiscount) || !Number.isInteger(rawDiscount) || rawDiscount < 0)
+    ) {
+      throw badRequest('discountPaisa must be a non-negative integer');
+    }
+    const rawPct = input.discountPercent ?? 0;
+    if (
+      rawPct !== 0 &&
+      (!Number.isFinite(rawPct) || !Number.isInteger(rawPct) || rawPct < 0 || rawPct > 100)
+    ) {
+      throw badRequest('discountPercent must be integer 0–100');
+    }
+    const fromPercent =
+      rawPct > 0 ? Math.floor((subtotalPaisa * rawPct) / 100) : 0;
+    const discountPaisa = Math.min(
+      Math.max(0, rawDiscount > 0 ? rawDiscount : fromPercent),
+      subtotalPaisa,
+    );
+    const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
+    const order = await repo.createOrder(input, items, totalPaisa);
+    // Stage 20/38: best-effort note after durable order row exists
+    if (noteMeta) {
+      try {
+        await saveDeliveryNoteMeta(order.id, noteMeta, noteStore(deps));
+      } catch {
+        /* order still created */
+      }
+    }
+    return {
+      ...order,
+      subtotalPaisa: priced.subtotalPaisa,
+      appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
+      tipPaisa,
+      discountPaisa,
+      promoCode: input.promoCode?.trim() ? input.promoCode.trim().toUpperCase() : null,
+      deliveryNote,
+      deliveryNoteCode,
+    };
+  } catch (err) {
+    // Compensating release so HARD stock does not leak when DB create fails after reserve.
+    if (reserved && deps.releaseLines) {
+      try {
+        await deps.releaseLines(input.storeId, lines);
+      } catch {
+        // best-effort; surface original create error
+      }
+    }
+    throw err;
+  }
 }
 
 export async function getOrder(id: string): Promise<Order | null> {
   return repo.findOrderById(id);
 }
 
-export async function listOrders(buyerId: string): Promise<Order[]> {
-  return repo.findOrdersByBuyer(buyerId);
+/** Stage 4 lite — minutes after PAYMENT_CONFIRMED to allow add-items. */
+export const ADD_ITEMS_WINDOW_MS = 5 * 60 * 1000;
+
+/** Stage 6 lite — hours after DELIVERED to request a return. */
+export const RETURN_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export type AddItemsResult = Order & {
+  addItemsWindowMsRemaining: number;
+  addItemsExpiresAt: string;
+  /** Payment ledger amount after sync (null if no payment row). */
+  paymentAmountPaisa: number | null;
+  addedPaisa: number;
+};
+
+/**
+ * Add items to a paid order within ADD_ITEMS_WINDOW_MS of PAYMENT_CONFIRMED.
+ * Reserves stock; bumps payment.amountPaisa via onOrderTotalIncreased when wired.
+ */
+export async function addItemsToPaidOrder(
+  orderId: string,
+  lines: { productId: string; quantity: number }[],
+  actorId: string,
+  deps: OrderServiceDeps = {},
+  now: Date = new Date(),
+): Promise<AddItemsResult> {
+  void actorId;
+  if (
+    deps.isFeatureEnabled &&
+    !(await deps.isFeatureEnabled('add_items_after_checkout'))
+  ) {
+    throw conflict('Feature disabled: add_items_after_checkout', {
+      code: 'FEATURE_DISABLED',
+      flag: 'add_items_after_checkout',
+    });
+  }
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'PAYMENT_CONFIRMED') {
+    throw conflict(`Can only add items when PAYMENT_CONFIRMED (got ${order.status})`, {
+      code: 'ADD_ITEMS_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+
+  const paidAt = await repo.findPaymentConfirmedAt(orderId);
+  const anchor = paidAt ?? new Date(order.updatedAt);
+  const elapsed = now.getTime() - anchor.getTime();
+  if (elapsed > ADD_ITEMS_WINDOW_MS) {
+    throw conflict('Add-items window expired (5 minutes after payment confirmed)', {
+      code: 'ADD_ITEMS_WINDOW_EXPIRED',
+      windowMs: ADD_ITEMS_WINDOW_MS,
+    });
+  }
+  const windowMsRemaining = Math.max(0, ADD_ITEMS_WINDOW_MS - elapsed);
+  const expiresAt = new Date(anchor.getTime() + ADD_ITEMS_WINDOW_MS).toISOString();
+
+  const priced = await Promise.all(
+    lines.map(async (item) => {
+      const price = await repo.lookupProductPrice(item.productId, order.storeId);
+      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
+      return { ...item, unitPricePaisa: price };
+    }),
+  );
+
+  const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
+  let reserved = false;
+  if (deps.reserveLines) {
+    const ok = await deps.reserveLines(order.storeId, reserveLines);
+    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
+    reserved = true;
+  }
+
+  const addTotal = priced.reduce((s, i) => s + i.unitPricePaisa * i.quantity, 0);
+  try {
+    const updated = await repo.appendOrderItems(orderId, priced, addTotal);
+    if (!updated) throw notFound('Order');
+
+    let paymentAmountPaisa: number | null = null;
+    if (deps.onOrderTotalIncreased) {
+      try {
+        const pay = await deps.onOrderTotalIncreased(orderId, updated.totalPaisa);
+        paymentAmountPaisa = pay?.amountPaisa ?? null;
+      } catch {
+        paymentAmountPaisa = null;
+      }
+    }
+
+    return {
+      ...updated,
+      addItemsWindowMsRemaining: windowMsRemaining,
+      addItemsExpiresAt: expiresAt,
+      paymentAmountPaisa,
+      addedPaisa: addTotal,
+    };
+  } catch (err) {
+    if (reserved && deps.releaseLines) {
+      try {
+        await deps.releaseLines(order.storeId, reserveLines);
+      } catch {
+        /* best-effort */
+      }
+    }
+    throw err;
+  }
 }
 
-export async function transitionOrder(id: string, status: string, actorId: string): Promise<Order | null> {
+export type RequestReturnResult = Order & {
+  returnWindowMsRemaining: number;
+  returnExpiresAt: string;
+  /** Stage 6 free-text / Stage 32 display string. */
+  reason: string | null;
+  /** Stage 32 structured return code. */
+  returnCode: ReturnReasonCode | null;
+};
+
+/**
+ * Stage 6 lite: buyer requests return within RETURN_WINDOW_MS of DELIVERED.
+ * Stock unchanged until ops completes → RETURNED (restock).
+ * Stage 32: optional reason text + structured code (Redis).
+ */
+export async function requestReturn(
+  orderId: string,
+  buyerId: string,
+  reason: string | undefined,
+  deps: OrderServiceDeps = {},
+  now: Date = new Date(),
+  opts: { code?: string } = {},
+): Promise<RequestReturnResult> {
+  if (deps.isFeatureEnabled && !(await deps.isFeatureEnabled('buyer_returns'))) {
+    throw conflict('Feature disabled: buyer_returns', {
+      code: 'FEATURE_DISABLED',
+      flag: 'buyer_returns',
+    });
+  }
+
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) throw notFound('Order');
+  if (order.status !== 'DELIVERED') {
+    throw conflict(`Can only request return when DELIVERED (got ${order.status})`, {
+      code: 'RETURN_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+
+  const deliveredAt = (await repo.findDeliveredAt(orderId)) ?? new Date(order.updatedAt);
+  const elapsed = now.getTime() - deliveredAt.getTime();
+  if (elapsed > RETURN_WINDOW_MS) {
+    throw conflict('Return window expired (24 hours after delivery)', {
+      code: 'RETURN_WINDOW_EXPIRED',
+      windowMs: RETURN_WINDOW_MS,
+    });
+  }
+  const windowMsRemaining = Math.max(0, RETURN_WINDOW_MS - elapsed);
+  const expiresAt = new Date(deliveredAt.getTime() + RETURN_WINDOW_MS).toISOString();
+
+  let returnMeta: ReturnReasonMeta | null = null;
+  try {
+    returnMeta = normalizeReturnMeta({ reason, code: opts.code });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'invalid return reason';
+    if (msg.includes('invalid return code')) {
+      throw badRequest(msg, { code: 'INVALID_RETURN_CODE' });
+    }
+    throw badRequest(`return reason must be ≤ ${MAX_RETURN_REASON_LEN} characters`, {
+      maxLength: MAX_RETURN_REASON_LEN,
+    });
+  }
+
+  const updated = await transitionOrder(orderId, 'RETURN_REQUESTED', buyerId, deps);
+  if (!updated) throw notFound('Order');
+
+  if (returnMeta) {
+    try {
+      await saveReturnMeta(orderId, returnMeta, noteStore(deps));
+    } catch {
+      /* order already RETURN_REQUESTED */
+    }
+  }
+
+  return {
+    ...updated,
+    returnWindowMsRemaining: windowMsRemaining,
+    returnExpiresAt: expiresAt,
+    reason: formatReturnReason(returnMeta),
+    returnCode: returnMeta?.code ?? null,
+  };
+}
+
+export type CompleteReturnResult = Order & {
+  /** Stage 9 lite — ledger refund after complete (null if skipped/none). */
+  refund: OrderRefundMeta | null;
+};
+
+export type CancelOrderResult = Order & {
+  /** Stage 10 lite — ledger refund after cancel (null if skipped/none). */
+  refund: OrderRefundMeta | null;
+  /** Stage 29 lite — display cancel reason (free text or code label). */
+  cancelReason: string | null;
+  /** Stage 31 lite — structured cancel code. */
+  cancelCode: CancelReasonCode | null;
+};
+
+/**
+ * Stage 6 lite: ops completes return → RETURNED + restock AVAILABLE.
+ * Stage 9: optional auto-refund via onReturnCompleted (flag-gated at composition root).
+ * Also reachable via PATCH status when ACL allows.
+ */
+export async function completeReturn(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<CompleteReturnResult> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'RETURN_REQUESTED') {
+    throw conflict(`Can only complete return when RETURN_REQUESTED (got ${order.status})`, {
+      code: 'RETURN_COMPLETE_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  // Capture refund from transition path (onReturnCompleted)
+  let refund: CompleteReturnResult['refund'] = null;
+  const depsWithCapture: OrderServiceDeps = {
+    ...deps,
+    onReturnCompleted: deps.onReturnCompleted
+      ? async (oid, aid) => {
+          const r = await deps.onReturnCompleted!(oid, aid);
+          refund = r;
+          return r;
+        }
+      : undefined,
+  };
+  const updated = await transitionOrder(orderId, 'RETURNED', actorId, depsWithCapture);
+  if (!updated) throw notFound('Order');
+  // Stage 11: composition root may have advanced to SETTLED after refund — re-fetch
+  const final = (await repo.findOrderById(orderId)) ?? updated;
+  return { ...final, refund };
+}
+
+export type ListOrdersFilter = {
+  status?: string;
+  limit?: number;
+  offset?: number;
+  sort?:
+    | 'created_asc'
+    | 'created_desc'
+    | 'total_asc'
+    | 'total_desc'
+    | 'updated_asc'
+    | 'updated_desc'
+    | 'status_asc'
+    | 'status_desc'
+    | 'buyerId_asc'
+    | 'buyerId_desc'
+    | 'storeId_asc'
+    | 'storeId_desc';
+  minTotalPaisa?: number;
+  maxTotalPaisa?: number;
+  /** Stage 531 */
+  exactTotalPaisa?: number;
+  storeId?: string;
+  since?: string;
+  until?: string;
+  /** Stage 149 */
+  statusPrefix?: string;
+  /** Stage 171 */
+  updatedSince?: string;
+  updatedUntil?: string;
+  /** Stage 191 */
+  storeIdPrefix?: string;
+  /** Stage 211 */
+  buyerIdPrefix?: string;
+  /** Stage 221 */
+  statusSuffix?: string;
+  /** Stage 231 */
+  storeIdSuffix?: string;
+  /** Stage 241 */
+  buyerIdSuffix?: string;
+  /** Stage 251 */
+  excludeStatus?: string;
+  /** Stage 291 */
+  excludeStatusPrefix?: string;
+  /** Stage 311 */
+  excludeStatusSuffix?: string;
+  /** Stage 331 */
+  excludeBuyerIdPrefix?: string;
+  /** Stage 351 */
+  excludeBuyerIdSuffix?: string;
+  /** Stage 371 */
+  excludeStatusContains?: string;
+  /** Stage 431 */
+  storeIdContains?: string;
+  /** Stage 441 */
+  buyerIdContains?: string;
+  /** Stage 450 */
+  statusContains?: string;
+  /** Stage 451 */
+  excludeStoreIdContains?: string;
+  /** Stage 511 */
+  excludeStoreId?: string;
+  /** Stage 513 */
+  excludeStoreIdPrefix?: string;
+  /** Stage 514 */
+  excludeStoreIdSuffix?: string;
+  /** Stage 461 */
+  excludeBuyerIdContains?: string;
+  /** Stage 512 */
+  excludeBuyerId?: string;
+};
+
+/** Pass null for admin “list all” (capped in repository). */
+export async function listOrders(buyerId: string | null, filter: ListOrdersFilter = {}): Promise<Order[]> {
+  return repo.findOrdersByBuyer(buyerId, filter);
+}
+
+export async function listOrdersByStore(
+  storeId: string,
+  filter: ListOrdersFilter = {},
+): Promise<Order[]> {
+  return repo.findOrdersByStore(storeId, filter);
+}
+
+export async function listOrderEvents(
+  orderId: string,
+  opts: { limit?: number; offset?: number } = {},
+) {
+  return repo.findOrderEvents(orderId, opts);
+}
+
+export type OrderTimelineActions = {
+  canCancel: boolean;
+  canReturn: boolean;
+  canCompleteReturn: boolean;
+  canSettle: boolean;
+  /** Stage 17: buyer may submit a first-time rating. */
+  canRate: boolean;
+  /** Stage 37: buyer may delete their existing rating. */
+  canDeleteRating: boolean;
+  /** Stage 51: buyer may edit existing rating stars/comment. */
+  canEditRating: boolean;
+  /** Stage 33: buyer may edit delivery note (pre-dispatch). */
+  canEditNote: boolean;
+  /** Stage 40: buyer may add post-delivery tip. */
+  canAddTip: boolean;
+  /** Stage 55: buyer may change post-delivery tip amount. */
+  canEditTip: boolean;
+  /** Stage 56: buyer may remove post-delivery tip. */
+  canDeleteTip: boolean;
+};
+
+export type OrderTimeline = {
+  orderId: string;
+  status: string;
+  storeId: string;
+  buyerId: string;
+  totalPaisa: number;
+  updatedAt: string;
+  events: {
+    id: string;
+    fromStatus: string;
+    toStatus: string;
+    actorId: string;
+    createdAt: string;
+  }[];
+  /** Role-aware actions for the requesting user (Stage 12 lite). */
+  actions: OrderTimelineActions;
+  /**
+   * Stage 13 lite: rough remaining minutes until delivery (null when terminal / post-delivery).
+   * Heuristic from city SLA + status — not live GPS ETA.
+   */
+  etaMinutes: number | null;
+  /** Human phase label for UI chips. */
+  phase: string;
+  /** Stage 17: existing rating if any. */
+  rating: OrderRating | null;
+  /** Stage 20/38: buyer delivery instruction display if any. */
+  deliveryNote: string | null;
+  /** Stage 38: structured delivery note code if set. */
+  deliveryNoteCode: DeliveryNoteCode | null;
+  /** Stage 40: post-delivery tip add-on (paisa); null if none. */
+  tipExtraPaisa: number | null;
+  /** Stage 29: cancel reason display string if set. */
+  cancelReason: string | null;
+  /** Stage 31: structured cancel code if set. */
+  cancelCode: CancelReasonCode | null;
+  /** Stage 32: return reason display string if set. */
+  returnReason: string | null;
+  /** Stage 32: structured return code if set. */
+  returnCode: ReturnReasonCode | null;
+};
+
+const DEFAULT_SLA_MINUTES = 10;
+
+/** Pure Stage 13 ETA heuristic (exported for unit tests). */
+export function estimateEtaMinutes(
+  status: string,
+  slaMinutes: number = DEFAULT_SLA_MINUTES,
+): number | null {
+  const sla = Math.max(1, Math.floor(slaMinutes));
+  switch (status) {
+    case 'CREATED':
+    case 'PENDING_PAYMENT':
+    case 'PAYMENT_CONFIRMED':
+      return sla + 8;
+    case 'STORE_ACCEPTED':
+    case 'PICKING':
+      return sla + 5;
+    case 'PACKED':
+    case 'ASSIGNED':
+      return sla;
+    case 'PICKED_UP':
+    case 'IN_TRANSIT':
+      return Math.max(1, Math.ceil(sla / 2));
+    case 'RE_ATTEMPT':
+      return sla;
+    default:
+      // DELIVERED, FAILED_DELIVERY, RETURN_*, CANCELLED, REFUNDED, SETTLED, …
+      return null;
+  }
+}
+
+export function orderPhase(status: string): string {
+  switch (status) {
+    case 'CREATED':
+    case 'PENDING_PAYMENT':
+      return 'awaiting_payment';
+    case 'PAYMENT_CONFIRMED':
+    case 'STORE_ACCEPTED':
+    case 'PICKING':
+    case 'PACKED':
+      return 'preparing';
+    case 'ASSIGNED':
+    case 'PICKED_UP':
+    case 'IN_TRANSIT':
+      return 'out_for_delivery';
+    case 'DELIVERED':
+      return 'delivered';
+    case 'FAILED_DELIVERY':
+    case 'RE_ATTEMPT':
+      return 'delivery_issue';
+    case 'RETURN_REQUESTED':
+    case 'RETURNED':
+      return 'return';
+    case 'CANCELLED':
+    case 'REFUNDED':
+      return 'cancelled';
+    case 'SETTLEMENT_PENDING':
+    case 'SETTLED':
+      return 'settled';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * Stage 12–13: order snapshot + events + action flags + ETA estimate.
+ */
+export async function getOrderTimeline(
+  orderId: string,
+  user: AuthPayload,
+  deps: OrderServiceDeps = {},
+  opts: { eventsLimit?: number } = {},
+): Promise<OrderTimeline> {
+  const order = await repo.findOrderById(orderId);
+  if (!order || !canAccessOrder(user, order)) {
+    throw notFound('Order');
+  }
+  // Stage 112: optional cap on timeline events
+  const events = await repo.findOrderEvents(orderId, {
+    limit: opts.eventsLimit,
+  });
+  const canSettleRole =
+    user.role === 'admin' || user.role === 'support' || user.role === 'manager';
+  const managerStoreOk =
+    user.role !== 'manager' || !user.storeId || user.storeId === order.storeId;
+  const settleStatusOk =
+    order.status === 'RETURNED' ||
+    order.status === 'REFUNDED' ||
+    order.status === 'SETTLEMENT_PENDING' ||
+    order.status === 'SETTLED';
+
+  let sla = DEFAULT_SLA_MINUTES;
+  if (deps.getSlaMinutes) {
+    try {
+      const v = await deps.getSlaMinutes(order.storeId);
+      if (typeof v === 'number' && v > 0) sla = v;
+    } catch {
+      /* keep default */
+    }
+  }
+
+  const rating = await readRating(orderId, deps.ratingKv);
+  const canRate =
+    user.role === 'buyer' &&
+    user.sub === order.buyerId &&
+    isRateableStatus(order.status) &&
+    rating == null;
+  const canDeleteRating =
+    user.role === 'buyer' && user.sub === order.buyerId && rating != null;
+  const canEditRating = canDeleteRating;
+  const canEditNote =
+    user.role === 'buyer' &&
+    user.sub === order.buyerId &&
+    isNoteEditableStatus(order.status);
+  const tipExtra = await readTipExtra(orderId, noteStore(deps));
+  const canAddTip =
+    user.role === 'buyer' &&
+    user.sub === order.buyerId &&
+    isRateableStatus(order.status) &&
+    tipExtra == null;
+  const canEditTip =
+    user.role === 'buyer' &&
+    user.sub === order.buyerId &&
+    isRateableStatus(order.status) &&
+    tipExtra != null;
+  const canDeleteTip = canEditTip;
+  const noteMeta = await readDeliveryNoteMeta(orderId, noteStore(deps));
+  const cancelMeta = await readCancelMeta(orderId, noteStore(deps));
+  const returnMeta = await readReturnMeta(orderId, noteStore(deps));
+
+  return {
+    orderId: order.id,
+    status: order.status,
+    storeId: order.storeId,
+    buyerId: order.buyerId,
+    totalPaisa: order.totalPaisa,
+    updatedAt: order.updatedAt,
+    events: events.map((e) => ({
+      id: e.id,
+      fromStatus: e.fromStatus,
+      toStatus: e.toStatus,
+      actorId: e.actorId,
+      createdAt: e.createdAt,
+    })),
+    actions: {
+      canCancel: canRequestTransition(user, order.status, 'CANCELLED', order),
+      canReturn: canRequestTransition(user, order.status, 'RETURN_REQUESTED', order),
+      canCompleteReturn: canRequestTransition(user, order.status, 'RETURNED', order),
+      canSettle: Boolean(canSettleRole && managerStoreOk && settleStatusOk),
+      canRate,
+      canDeleteRating,
+      canEditRating,
+      canEditNote,
+      canAddTip,
+      canEditTip,
+      canDeleteTip,
+    },
+    etaMinutes: estimateEtaMinutes(order.status, sla),
+    phase: orderPhase(order.status),
+    rating,
+    deliveryNote: formatDeliveryNote(noteMeta),
+    deliveryNoteCode: noteMeta?.code ?? null,
+    tipExtraPaisa: tipExtra,
+    cancelReason: formatCancelReason(cancelMeta),
+    cancelCode: cancelMeta?.code ?? null,
+    returnReason: formatReturnReason(returnMeta),
+    returnCode: returnMeta?.code ?? null,
+  };
+}
+
+/**
+ * Stage 40 lite: buyer adds post-delivery tip (Redis only; no order total / PSP change).
+ * Once per order. Status must be post-delivery (same gate as rating).
+ */
+export async function addOrderTipExtra(
+  orderId: string,
+  buyerId: string,
+  tipPaisa: number,
+  deps: OrderServiceDeps = {},
+): Promise<{ orderId: string; tipExtraPaisa: number }> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may tip this order');
+  }
+  if (!isRateableStatus(order.status)) {
+    throw conflict('Tips can only be added after delivery', {
+      code: 'TIP_NOT_ALLOWED',
+      status: order.status,
+    });
+  }
+  const amount = normalizeTipPaisa(tipPaisa);
+  if (amount <= 0) {
+    throw badRequest('tipPaisa must be a positive integer');
+  }
+  const existing = await readTipExtra(orderId, noteStore(deps));
+  if (existing != null) {
+    throw conflict('Post-delivery tip already set', {
+      code: 'TIP_ALREADY_SET',
+      tipExtraPaisa: existing,
+    });
+  }
+  const saved = await saveTipExtra(orderId, amount, noteStore(deps));
+  return { orderId, tipExtraPaisa: saved };
+}
+
+/**
+ * Stage 55 lite: replace post-delivery tip amount (must already exist).
+ * Still Redis-only — no PSP / order.total change.
+ */
+export async function updateOrderTipExtra(
+  orderId: string,
+  buyerId: string,
+  tipPaisa: number,
+  deps: OrderServiceDeps = {},
+): Promise<{ orderId: string; tipExtraPaisa: number }> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may tip this order');
+  }
+  if (!isRateableStatus(order.status)) {
+    throw conflict('Tips can only be edited after delivery', {
+      code: 'TIP_NOT_ALLOWED',
+      status: order.status,
+    });
+  }
+  const amount = normalizeTipPaisa(tipPaisa);
+  if (amount <= 0) {
+    throw badRequest('tipPaisa must be a positive integer');
+  }
+  const existing = await readTipExtra(orderId, noteStore(deps));
+  if (existing == null) {
+    throw notFound('Tip');
+  }
+  const saved = await saveTipExtra(orderId, amount, noteStore(deps));
+  return { orderId, tipExtraPaisa: saved };
+}
+
+/**
+ * Stage 56 lite: remove post-delivery tip. Buyer may re-add afterward.
+ * Redis/memory only — no PSP.
+ */
+export async function deleteOrderTipExtra(
+  orderId: string,
+  buyerId: string,
+  deps: OrderServiceDeps = {},
+): Promise<{ deleted: true; orderId: string }> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may remove a tip');
+  }
+  if (!isRateableStatus(order.status)) {
+    throw conflict('Tips can only be removed after delivery', {
+      code: 'TIP_NOT_ALLOWED',
+      status: order.status,
+    });
+  }
+  const existing = await readTipExtra(orderId, noteStore(deps));
+  if (existing == null) throw notFound('Tip');
+  await clearTipExtra(orderId, noteStore(deps));
+  return { deleted: true, orderId };
+}
+
+export type UpdateDeliveryNoteResult = {
+  orderId: string;
+  status: string;
+  deliveryNote: string | null;
+  deliveryNoteCode: DeliveryNoteCode | null;
+};
+
+/**
+ * Stage 33/38 lite: buyer updates delivery note while order is pre-dispatch
+ * (CREATED … PACKED). Empty note + no code clears. Optional structured code.
+ */
+export async function updateDeliveryNote(
+  orderId: string,
+  buyerId: string,
+  rawNote: string | undefined | null,
+  deps: OrderServiceDeps = {},
+  opts: { code?: string | null } = {},
+): Promise<UpdateDeliveryNoteResult> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may edit the delivery note');
+  }
+  if (!isNoteEditableStatus(order.status)) {
+    throw conflict('Delivery note can only be edited before rider dispatch', {
+      code: 'NOTE_NOT_EDITABLE',
+      status: order.status,
+    });
+  }
+
+  let meta: DeliveryNoteMeta | null = null;
+  try {
+    meta = normalizeDeliveryNoteMeta({
+      note: rawNote ?? '',
+      code: opts.code,
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'invalid delivery note';
+    if (msg.includes('code')) throw badRequest(msg);
+    throw badRequest(`deliveryNote must be ≤ ${MAX_DELIVERY_NOTE_LEN} characters`, {
+      maxLength: MAX_DELIVERY_NOTE_LEN,
+    });
+  }
+
+  const store = noteStore(deps);
+  if (meta) {
+    await saveDeliveryNoteMeta(orderId, meta, store);
+  } else {
+    await clearDeliveryNote(orderId, store);
+  }
+
+  return {
+    orderId: order.id,
+    status: order.status,
+    deliveryNote: formatDeliveryNote(meta),
+    deliveryNoteCode: meta?.code ?? null,
+  };
+}
+
+export type RateOrderInput = {
+  stars: number;
+  comment?: string;
+};
+
+/**
+ * Stage 17 lite: buyer rates a delivered order (1–5 stars). One rating per order.
+ */
+export async function rateOrder(
+  orderId: string,
+  buyerId: string,
+  input: RateOrderInput,
+  deps: OrderServiceDeps = {},
+): Promise<OrderRating> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may rate this order');
+  }
+  if (!isRateableStatus(order.status)) {
+    throw conflict('Order is not rateable yet', {
+      code: 'ORDER_NOT_RATEABLE',
+      status: order.status,
+    });
+  }
+  const stars = input.stars;
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+    throw badRequest('stars must be an integer 1–5');
+  }
+  const existing = await readRating(orderId, deps.ratingKv);
+  if (existing) {
+    throw conflict('Order already rated', { code: 'ALREADY_RATED', orderId });
+  }
+  let comment: string | null = null;
+  if (input.comment !== undefined && input.comment !== null) {
+    const c = String(input.comment).trim();
+    if (c.length > 500) throw badRequest('comment must be ≤ 500 characters');
+    comment = c.length ? c : null;
+  }
+  const rating = await saveRating(
+    {
+      orderId,
+      buyerId,
+      stars,
+      comment,
+      createdAt: new Date().toISOString(),
+    },
+    deps.ratingKv,
+  );
+  // Stage 18: bump store running average (best-effort; order rating already saved).
+  try {
+    await applyStoreRating(order.storeId, stars, deps.ratingKv);
+  } catch {
+    /* aggregate lag is acceptable */
+  }
+  return rating;
+}
+
+export async function getOrderRating(
+  orderId: string,
+  user: AuthPayload,
+  deps: OrderServiceDeps = {},
+): Promise<OrderRating | null> {
+  const order = await repo.findOrderById(orderId);
+  if (!order || !canAccessOrder(user, order)) throw notFound('Order');
+  return readRating(orderId, deps.ratingKv);
+}
+
+/**
+ * Stage 37 lite: buyer deletes their rating; reverses store aggregate best-effort.
+ * After delete, timeline `canRate` becomes true again.
+ */
+export async function deleteOrderRating(
+  orderId: string,
+  buyerId: string,
+  deps: OrderServiceDeps = {},
+): Promise<{ deleted: true; orderId: string }> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may delete this rating');
+  }
+  const existing = await deleteRating(orderId, deps.ratingKv);
+  if (!existing) throw notFound('Rating');
+  try {
+    await reverseStoreRating(order.storeId, existing.stars, deps.ratingKv);
+  } catch {
+    /* aggregate lag is acceptable */
+  }
+  return { deleted: true, orderId };
+}
+
+/**
+ * Stage 51 lite: buyer updates stars/comment on an existing rating.
+ * Adjusts store aggregate by (newStars - oldStars).
+ */
+export async function updateOrderRating(
+  orderId: string,
+  buyerId: string,
+  input: RateOrderInput,
+  deps: OrderServiceDeps = {},
+): Promise<OrderRating> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) {
+    throw forbidden('Only the buyer may edit this rating');
+  }
+  const existing = await readRating(orderId, deps.ratingKv);
+  if (!existing) throw notFound('Rating');
+  const stars = input.stars;
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+    throw badRequest('stars must be an integer 1–5');
+  }
+  let comment = existing.comment;
+  if (input.comment !== undefined) {
+    if (input.comment === null || input.comment === '') {
+      comment = null;
+    } else {
+      const c = String(input.comment).trim();
+      if (c.length > 500) throw badRequest('comment must be ≤ 500 characters');
+      comment = c.length ? c : null;
+    }
+  }
+  const rating = await saveRating(
+    {
+      orderId,
+      buyerId,
+      stars,
+      comment,
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    },
+    deps.ratingKv,
+  );
+  const delta = stars - existing.stars;
+  if (delta !== 0) {
+    try {
+      // Re-fold: reverse old stars then apply new (count stays stable if reverse then apply)
+      await reverseStoreRating(order.storeId, existing.stars, deps.ratingKv);
+      await applyStoreRating(order.storeId, stars, deps.ratingKv);
+    } catch {
+      /* aggregate lag is acceptable */
+    }
+  }
+  return rating;
+}
+
+/** Stage 18: store rating summary (public aggregate; no order ACL). */
+export async function getStoreRatingSummary(
+  storeId: string,
+  deps: OrderServiceDeps = {},
+): Promise<StoreRatingSummary | null> {
+  return readStoreRating(storeId, deps.ratingKv);
+}
+
+function lineItems(order: Order) {
+  return order.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
+}
+
+export async function transitionOrder(
+  id: string,
+  status: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
-  return repo.updateOrderStatus(id, status, actorId);
+
+  const updated = await repo.updateOrderStatus(id, status, actorId);
+  if (!updated) return null;
+
+  // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
+  // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).
+  if (status === 'CANCELLED' && deps.releaseLines && current.items.length > 0) {
+    const ok = await deps.releaseLines(current.storeId, lineItems(current));
+    if (!ok) {
+      throw conflict('Order cancelled but stock release failed', {
+        code: 'STOCK_RELEASE_FAILED',
+        orderId: id,
+        storeId: current.storeId,
+      });
+    }
+  }
+
+  if (status === 'RETURNED' && current.items.length > 0) {
+    if (current.status === 'RETURN_REQUESTED') {
+      if (deps.restockLines) {
+        const ok = await deps.restockLines(current.storeId, lineItems(current));
+        if (!ok) {
+          throw conflict('Order returned but stock restock failed', {
+            code: 'STOCK_RESTOCK_FAILED',
+            orderId: id,
+            storeId: current.storeId,
+          });
+        }
+      }
+    } else if (deps.releaseLines) {
+      // FAILED_DELIVERY / RE_ATTEMPT — HARD still held
+      const ok = await deps.releaseLines(current.storeId, lineItems(current));
+      if (!ok) {
+        throw conflict('Order returned but stock release failed', {
+          code: 'STOCK_RELEASE_FAILED',
+          orderId: id,
+          storeId: current.storeId,
+        });
+      }
+    }
+  }
+
+  // Stage 9 lite: post-delivery return complete → refund payment (best-effort)
+  if (
+    status === 'RETURNED' &&
+    current.status === 'RETURN_REQUESTED' &&
+    deps.onReturnCompleted
+  ) {
+    const autoRefund =
+      !deps.isFeatureEnabled ||
+      (await deps.isFeatureEnabled('auto_refund_on_return'));
+    if (autoRefund) {
+      try {
+        await deps.onReturnCompleted(id, actorId);
+      } catch {
+        // stock + status already committed; support can refund manually
+      }
+    }
+  }
+
+  // Stage 10 lite: cancel after pay → refund payment (best-effort; may advance to REFUNDED)
+  if (status === 'CANCELLED' && deps.onOrderCancelled) {
+    const autoRefund =
+      !deps.isFeatureEnabled ||
+      (await deps.isFeatureEnabled('auto_refund_on_cancel'));
+    if (autoRefund) {
+      try {
+        await deps.onOrderCancelled(id, actorId);
+      } catch {
+        // stock + CANCELLED already committed
+      }
+    }
+  }
+
+  if (status === 'DELIVERED' && deps.consumeLines && current.items.length > 0) {
+    const ok = await deps.consumeLines(current.storeId, lineItems(current));
+    if (!ok) {
+      throw conflict('Order delivered but stock consume failed', {
+        code: 'STOCK_CONSUME_FAILED',
+        orderId: id,
+        storeId: current.storeId,
+      });
+    }
+  }
+
+  if (deps.onStatusChange) {
+    try {
+      await deps.onStatusChange(updated, current.status);
+    } catch {
+      // notification/realtime must not roll back order transition
+    }
+  }
+
+  return updated;
+}
+
+/** CREATED → PENDING_PAYMENT → PAYMENT_CONFIRMED (no-op if already past). */
+export async function advanceToPaymentConfirmed(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
+  let order = await repo.findOrderById(orderId);
+  if (!order) return null;
+
+  if (order.status === 'CREATED') {
+    order = (await transitionOrder(orderId, 'PENDING_PAYMENT', actorId, deps)) ?? order;
+  }
+  if (order.status === 'PENDING_PAYMENT') {
+    order = (await transitionOrder(orderId, 'PAYMENT_CONFIRMED', actorId, deps)) ?? order;
+  }
+  return order;
+}
+
+/** Quiet deps: no re-entrant cancel/return refund hooks. */
+function quietDeps(deps: OrderServiceDeps): OrderServiceDeps {
+  return {
+    ...deps,
+    onOrderCancelled: undefined,
+    onReturnCompleted: undefined,
+  };
+}
+
+/**
+ * After payment refund: cancel if still cancellable, then CANCELLED → REFUNDED.
+ * No-op if already REFUNDED / past cancel window.
+ * Note: when called from onOrderCancelled, order is already CANCELLED — only steps to REFUNDED.
+ * Disable nested auto-refund hooks while advancing.
+ */
+export async function advanceToRefunded(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
+  let order = await repo.findOrderById(orderId);
+  if (!order) return null;
+  if (order.status === 'REFUNDED') return order;
+
+  const quiet = quietDeps(deps);
+
+  if (order.status !== 'CANCELLED') {
+    const cancelled = await transitionOrder(orderId, 'CANCELLED', actorId, quiet);
+    if (cancelled) order = cancelled;
+    else {
+      // cannot cancel (e.g. DELIVERED / RETURNED) — leave order status; payment still REFUNDED
+      return order;
+    }
+  }
+  if (order.status === 'CANCELLED') {
+    order = (await transitionOrder(orderId, 'REFUNDED', actorId, quiet)) ?? order;
+  }
+  return order;
+}
+
+/**
+ * Stage 11 lite: close financial lifecycle after refund.
+ * RETURNED | REFUNDED → SETTLEMENT_PENDING → SETTLED (idempotent if SETTLED).
+ */
+export async function advanceToSettled(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
+  let order = await repo.findOrderById(orderId);
+  if (!order) return null;
+  if (order.status === 'SETTLED') return order;
+
+  const quiet = quietDeps(deps);
+
+  if (order.status === 'RETURNED' || order.status === 'REFUNDED') {
+    const next = await transitionOrder(orderId, 'SETTLEMENT_PENDING', actorId, quiet);
+    if (next) order = next;
+    else return order;
+  }
+  if (order.status === 'SETTLEMENT_PENDING') {
+    order = (await transitionOrder(orderId, 'SETTLED', actorId, quiet)) ?? order;
+  }
+  return order;
+}
+
+/**
+ * Stage 11 lite: ops manual settle (same edges as advanceToSettled).
+ */
+export async function settleOrder(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (
+    order.status !== 'RETURNED' &&
+    order.status !== 'REFUNDED' &&
+    order.status !== 'SETTLEMENT_PENDING' &&
+    order.status !== 'SETTLED'
+  ) {
+    throw conflict(`Cannot settle from status ${order.status}`, {
+      code: 'SETTLE_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  const updated = await advanceToSettled(orderId, actorId, deps);
+  if (!updated) throw notFound('Order');
+  return updated;
+}
+
+/**
+ * Stage 10 lite: cancel order + optional ledger refund (flag auto_refund_on_cancel).
+ * Final status often REFUNDED when payment was CONFIRMED.
+ * Stage 29–31: optional cancel reason text + structured code (Redis).
+ */
+export async function cancelOrder(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+  opts: { reason?: string; code?: string } = {},
+): Promise<CancelOrderResult> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (!canTransition(order.status, 'CANCELLED')) {
+    throw conflict(`Cannot cancel from status ${order.status}`, {
+      code: 'CANCEL_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+
+  let cancelMeta: CancelReasonMeta | null = null;
+  try {
+    cancelMeta = normalizeCancelMeta({ reason: opts.reason, code: opts.code });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'invalid cancel reason';
+    if (msg.includes('invalid cancel code')) {
+      throw badRequest(msg, { code: 'INVALID_CANCEL_CODE' });
+    }
+    throw badRequest(`cancel reason must be ≤ ${MAX_CANCEL_REASON_LEN} characters`, {
+      maxLength: MAX_CANCEL_REASON_LEN,
+    });
+  }
+
+  let refund: OrderRefundMeta | null = null;
+  const depsWithCapture: OrderServiceDeps = {
+    ...deps,
+    onOrderCancelled: deps.onOrderCancelled
+      ? async (oid, aid) => {
+          const r = await deps.onOrderCancelled!(oid, aid);
+          refund = r;
+          return r;
+        }
+      : undefined,
+  };
+
+  const updated = await transitionOrder(orderId, 'CANCELLED', actorId, depsWithCapture);
+  if (!updated) throw notFound('Order');
+  // Refund path may have advanced CANCELLED → REFUNDED
+  const final = (await repo.findOrderById(orderId)) ?? updated;
+
+  if (cancelMeta) {
+    try {
+      await saveCancelMeta(orderId, cancelMeta, noteStore(deps));
+    } catch {
+      /* order already cancelled */
+    }
+  }
+
+  return {
+    ...final,
+    refund,
+    cancelReason: formatCancelReason(cancelMeta),
+    cancelCode: cancelMeta?.code ?? null,
+  };
 }

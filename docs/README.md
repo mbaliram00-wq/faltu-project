@@ -1,10 +1,35 @@
 # Documentation Index
 
-> Navigation hub for the WerOne monorepo — 93 documents across 8 directories.
->
-> **For project overview, quick start, and architectural summary, start with [`../README.md`](../README.md).**
+**Last Updated:** 2026-07-25 (ops/security docs + header/cross-link refinement)
+**Status: Implemented** (navigation hub)
 
-**Last Updated:** 2026-07-19
+> **For project overview and quick start, start with [`../README.md`](../README.md).**
+> **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
+> **Gap analysis:** [audit/documentation-gap-analysis-2026-07-25.md](audit/documentation-gap-analysis-2026-07-25.md).
+
+### Truth hierarchy (read this first)
+
+| Priority | Document | Use for |
+| --- | --- | --- |
+| 1 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is live vs planned |
+| 2 | [API.md](API.md) + [openapi.yml](openapi.yml) | Public HTTP contract |
+| 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
+| 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
+| 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work |
+
+If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_STATUS + API.md.
+
+---
+
+## Browse by intent
+
+| Bucket | Start here |
+| --- | --- |
+| **Stage 1 Live** | [STAGE1_READING_LIST](STAGE1_READING_LIST.md) · [STAGE1_CHECKLIST](STAGE1_CHECKLIST.md) · [STAGE2_CHECKLIST](STAGE2_CHECKLIST.md) · [ONBOARDING](ONBOARDING.md) · [API](API.md) · [BACKEND_CANONICAL](BACKEND_CANONICAL.md) · [MONOREPO](MONOREPO.md) · [TEST_CATALOG](TEST_CATALOG.md) |
+| **Operate** | [ON_CALL](ON_CALL.md) · [RUNBOOK](RUNBOOK.md) · [OBSERVABILITY](OBSERVABILITY.md) · [TROUBLESHOOTING](TROUBLESHOOTING.md) · [BACKUP_RESTORE](BACKUP_RESTORE.md) · [RELEASE_PROCESS](RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE](CI_CD_ARCHITECTURE.md) |
+| **Secure** | [AUTHENTICATION](AUTHENTICATION.md) · [AUTHORIZATION](AUTHORIZATION.md) · [SECURITY](SECURITY.md) · [PRIVACY](PRIVACY.md) · [COMPLIANCE_MATRIX](COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT](SECRETS_MANAGEMENT.md) |
+| **Planned product/domain** | Domain deep-dives below · [apps/](apps/) · [ROADMAP](ROADMAP.md) |
+| **Research & archive** | [research/](research/) · [archive/](archive/) · [audit/](audit/) |
 
 ---
 
@@ -12,27 +37,65 @@
 
 | Role | Start Here |
 | --- | --- |
-| **New engineer** | [`../README.md`](../README.md) → [`SETUP.md`](SETUP.md) → [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| **New engineer** | [`STAGE1_READING_LIST.md`](STAGE1_READING_LIST.md) → [`ONBOARDING.md`](ONBOARDING.md) → [`API.md`](API.md) → [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | **Product manager** | [`PRD.md`](PRD.md) → [`ROADMAP.md`](ROADMAP.md) → [`research/`](research/) |
-| **Architect** | [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`DECISIONS.md`](DECISIONS.md) → [`adr/`](adr/) → [`CONTEXT.md`](CONTEXT.md) |
-| **Operator / SRE** | [`RUNBOOK.md`](RUNBOOK.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`SLA_SLO.md`](SLA_SLO.md) → [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md) |
-| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`UI_UX_SYSTEM.md`](UI_UX_SYSTEM.md) → app-specific docs |
-| **Backend developer** | [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`API.md`](API.md) → [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md) |
+| **Architect** | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) → [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`DECISIONS.md`](DECISIONS.md) → [`adr/`](adr/) → [`CONTEXT.md`](CONTEXT.md) |
+| **Operator / SRE** | [`ON_CALL.md`](ON_CALL.md) → [`OBSERVABILITY.md`](OBSERVABILITY.md) → [`RUNBOOK.md`](RUNBOOK.md) → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) |
+| **Security** | [`AUTHENTICATION.md`](AUTHENTICATION.md) → [`AUTHORIZATION.md`](AUTHORIZATION.md) → [`SECURITY.md`](SECURITY.md) → [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) |
+| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`UI_UX_SYSTEM.md`](UI_UX_SYSTEM.md) *(specs — no app packages yet)* |
+| **Backend developer** | [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`modules/`](modules/) → [`API.md`](API.md) → [`DATA_MIGRATION.md`](DATA_MIGRATION.md) → [`TEST_CATALOG.md`](TEST_CATALOG.md) |
+| **Technical writer** | [`standards/`](standards/) → [`NAMING.md`](NAMING.md) → [`API.md`](API.md) → this index |
 
 ---
 
 ## Document Catalog
 
+### Standards
+
+| Document | Purpose |
+| --- | --- |
+| [`standards/README.md`](standards/README.md) | Standards index |
+| [`standards/documentation-excellence.md`](standards/documentation-excellence.md) | **Enterprise documentation excellence framework** |
+| [`standards/documentation-quality.md`](standards/documentation-quality.md) | Author/reviewer checklist |
+| [`standards/api-documentation.md`](standards/api-documentation.md) | Public API documentation standard |
+| [`standards/module-documentation.md`](standards/module-documentation.md) | Module documentation excellence framework |
+| [`NAMING.md`](NAMING.md) | WerOne vs `@faltu/*` naming |
+| [`GOVERNANCE.md`](GOVERNANCE.md) | Decision rights, CoC, disclosure |
+
+### Modules (Stage 1 packages)
+
+| Document | Purpose |
+| --- | --- |
+| [`modules/README.md`](modules/README.md) | **Module map** + composition rules + how to add modules |
+| [`standards/module-documentation.md`](standards/module-documentation.md) | WerOne module doc standard (monolith-first) |
+| [`modules/order.md`](modules/order.md) | `@faltu/modules/order` → `/orders` |
+| [`modules/payment.md`](modules/payment.md) | `@faltu/modules/payment` → `/payments` |
+| [`modules/inventory.md`](modules/inventory.md) | `@faltu/modules/inventory` → `/inventory` |
+| [`modules/notification.md`](modules/notification.md) | `@faltu/modules/notification` → `/notifications` |
+| [`modules/dispatch.md`](modules/dispatch.md) | `@faltu/modules/dispatch` → `/dispatch` |
+| [`modules/catalog.md`](modules/catalog.md) | `@faltu/modules/catalog` → `/stores`, `/catalog/search` |
+| [`modules/cart.md`](modules/cart.md) | `@faltu/modules/cart` → `/cart` |
+| [`modules/utils.md`](modules/utils.md) | `@faltu/utils` subpaths |
+| [`modules/db.md`](modules/db.md) | `@faltu/db` Prisma |
+| [`modules/types.md`](modules/types.md) | `@faltu/types` OrderStatus + paisa |
+
 ### Architecture & Design
 
 | Document | Purpose |
 | --- | --- |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | System architecture, service topology, data flow, deployment strategy |
-| [`DECISIONS.md`](DECISIONS.md) | Index of 23 Architecture Decision Records |
+| [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | **Live vs planned** bridge to the codebase |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | System architecture (Partial — verify against implementation status) |
+| [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) | Stage 1 backend layout and mounts |
+| [`MONOREPO.md`](MONOREPO.md) | Workspace packages, exports, verify commands |
+| [`DECISIONS.md`](DECISIONS.md) | Index of Architecture Decision Records |
 | [`CONTEXT.md`](CONTEXT.md) | Ubiquitous language — canonical glossary for every domain term |
-| [`SAGA_PATTERNS.md`](SAGA_PATTERNS.md) | Distributed transaction patterns via Temporal |
+| [`SAGA_PATTERNS.md`](SAGA_PATTERNS.md) | Distributed transaction patterns via Temporal (mostly Planned) |
 | [`ECOSYSTEM_FUTURE_PROOF.md`](ECOSYSTEM_FUTURE_PROOF.md) | Build-order corrections, phase priority analysis |
-| [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) | Backend service conventions and patterns |
+| [`CACHING_STRATEGY.md`](CACHING_STRATEGY.md) | Multi-layer caching strategy (Redis, HTTP, CDN) |
+| [`FEATURE_FLAGS.md`](FEATURE_FLAGS.md) | Feature flag system and rollout policies |
+| [`NETWORK_ARCHITECTURE.md`](NETWORK_ARCHITECTURE.md) | VPC / edge target topology (Planned) |
+| [`CONTAINER_ARCHITECTURE.md`](CONTAINER_ARCHITECTURE.md) | Dockerfile and image standards |
+| [`EXTERNAL_INTEGRATIONS.md`](EXTERNAL_INTEGRATIONS.md) | Third-party integration matrix |
 
 ### Product & Roadmap
 
@@ -42,58 +105,96 @@
 | [`ROADMAP.md`](ROADMAP.md) | Technical roadmap, phase breakdown, timeline Gantt |
 | [`CHANGELOG.md`](CHANGELOG.md) | Unified history of breaking changes and feature releases |
 | [`ECOSYSTEM_SERVICES.md`](ECOSYSTEM_SERVICES.md) | Cross-service dependency map and ownership |
+| [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Per-service implementation tracking |
 
 ### Setup & Development
 
 | Document | Purpose |
 | --- | --- |
-| [`SETUP.md`](SETUP.md) | Local development environment — clone to running in 5 commands |
-| [`ENV.md`](ENV.md) | Environment variable reference (80+ variables) |
+| [`STAGE1_READING_LIST.md`](STAGE1_READING_LIST.md) | **Short path** — only Stage 1 docs a new hire needs |
+| [`STAGE1_CHECKLIST.md`](STAGE1_CHECKLIST.md) | **Done enough** sign-off (smokes + gate + surface inventory) |
+| [`STAGE2_CHECKLIST.md`](STAGE2_CHECKLIST.md) | Stage 2 lite: Typesense + auto-dispatch + my-jobs/loads |
+| [`STAGE3_CHECKLIST.md`](STAGE3_CHECKLIST.md) | Stage 3 lite: cart reorder / Order again |
+| [`STAGE4_CHECKLIST.md`](STAGE4_CHECKLIST.md) | Stage 4 lite: add items after payment (5 min) |
+| [`ONBOARDING.md`](ONBOARDING.md) | **Clone → first API call** with seed-aligned examples |
+| [`SETUP.md`](SETUP.md) | Local development environment details |
+| [`ENV.md`](ENV.md) | Environment variable reference (Stage 1 table + inventory) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | PR workflow, code standards, testing requirements |
+| [`MONOREPO.md`](MONOREPO.md) | Workspace packages, exports, `pnpm verify` |
+| [`DATA_MIGRATION.md`](DATA_MIGRATION.md) | Prisma migrate workflow, expand/contract, rollback |
+| [`CI_CD_ARCHITECTURE.md`](CI_CD_ARCHITECTURE.md) | GitHub Actions gates, integration, deploy images |
+| [`RELEASE_PROCESS.md`](RELEASE_PROCESS.md) | Ship from main, hotfix, rollback, release notes |
+| [`DEPENDENCY_MANAGEMENT.md`](DEPENDENCY_MANAGEMENT.md) | pnpm policy, audits, lockfile |
+| [`ERROR_HANDLING.md`](ERROR_HANDLING.md) | AppError envelope and HTTP mapping |
+| [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Symptom → diagnosis → fix (Stage 1) |
 
 ### API & Data
 
 | Document | Purpose |
 | --- | --- |
-| [`API.md`](API.md) | Full API reference — all endpoints, headers, error codes |
+| [`API.md`](API.md) | **Authoritative human API reference** — Stage 1 implemented endpoints only |
+| [`openapi.yml`](openapi.yml) | **Authoritative machine contract** (OpenAPI 3.1) aligned to the monolith |
+| [`standards/api-documentation.md`](standards/api-documentation.md) | Enterprise API documentation excellence standard |
 | [`DATA_MODEL.md`](DATA_MODEL.md) | Entity-relationship model, engine responsibilities, data sovereignty |
-| [`API_CONTRACT_MATRIX.md`](API_CONTRACT_MATRIX.md) | Cross-service PACT contract inventory |
-| [`API_VERSIONING.md`](API_VERSIONING.md) | Date-based versioning policy and sunset schedule |
+| [`API_CONTRACT_MATRIX.md`](API_CONTRACT_MATRIX.md) | Stage 1 route matrix (IDs, sources, OpenAPI operationIds) |
+| [`API_VERSIONING.md`](API_VERSIONING.md) | Planned date-based versioning policy (not enforced in Stage 1) |
+| [`RATE_LIMITING.md`](RATE_LIMITING.md) | Stage 1 global limit + target per-endpoint design |
+| [`WEBHOOKS_REFERENCE.md`](WEBHOOKS_REFERENCE.md) | Payment confirm idempotency + planned PSP webhooks |
+| [`scripts/check-api-contract.mjs`](scripts/check-api-contract.mjs) | CI helper: OpenAPI ↔ Express routes ↔ matrix sync |
 
 ### Testing & Quality
 
 | Document | Purpose |
 | --- | --- |
-| [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md) | Testing pyramid, CI gates, quality requirements |
+| [`TEST_CATALOG.md`](TEST_CATALOG.md) | **Live** unit/integration test inventory |
+| [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md) | Testing pyramid, CI gates, quality requirements (includes Planned) |
 | [`LOAD_TESTING.md`](LOAD_TESTING.md) | Load test scenarios, baselines, k6 configurations |
+| [`PERFORMANCE_BUDGET.md`](PERFORMANCE_BUDGET.md) | API latency budgets and capacity triggers |
 | [`AB_TESTING.md`](AB_TESTING.md) | A/B experimentation platform, Statsig integration |
 
 ### Security & Compliance
 
 | Document | Purpose |
 | --- | --- |
-| [`SECURITY.md`](SECURITY.md) | Threat model, auth, encryption, compliance (DPDP/GDPR/PCI/FSSAI) |
-| [`FRAUD_DETECTION.md`](FRAUD_DETECTION.md) | Three-tier fraud pipeline: rules + ML + LLM |
-| [`CONTENT_MODERATION.md`](CONTENT_MODERATION.md) | Auto-moderation of reviews, images, seller content |
-| [`GIG_WORKER_COMPLIANCE.md`](GIG_WORKER_COMPLIANCE.md) | Gig worker registration, social security, state compliance |
+| [`AUTHENTICATION.md`](AUTHENTICATION.md) | Stage 1 JWT + planned identity |
+| [`AUTHORIZATION.md`](AUTHORIZATION.md) | Owner-or-admin matrix + planned roles |
+| [`SECURITY.md`](SECURITY.md) | Threat model, encryption, compliance deep dive |
+| [`PRIVACY.md`](PRIVACY.md) | Data inventory, retention, subject rights |
+| [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) | Control status table (DPDP/PCI/…) |
+| [`SECRETS_MANAGEMENT.md`](SECRETS_MANAGEMENT.md) | Secret inventory and rotation |
+| [`FRAUD_DETECTION.md`](FRAUD_DETECTION.md) | Three-tier fraud pipeline: rules + ML + LLM (Planned) |
+| [`CONTENT_MODERATION.md`](CONTENT_MODERATION.md) | Auto-moderation (Design proposal) |
+| [`GIG_WORKER_COMPLIANCE.md`](GIG_WORKER_COMPLIANCE.md) | Gig worker regulatory framework (Planned) |
+| Root [`../SECURITY.md`](../SECURITY.md) | Vulnerability disclosure policy |
+| Root [`../LICENSE`](../LICENSE) · [`../CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) | Legal / conduct |
 
 ### Operations & Reliability
 
 | Document | Purpose |
 | --- | --- |
+| [`ON_CALL.md`](ON_CALL.md) | Paging, first 15 minutes, handoff |
+| [`OBSERVABILITY.md`](OBSERVABILITY.md) | Logging, metrics, tracing, health, alerting SSOT |
 | [`RUNBOOK.md`](RUNBOOK.md) | Operational runbook — first response, escalation, service ownership |
+| [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Stage 1 troubleshooting |
 | [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) | Incident severity matrix, containment playbooks, post-mortem process |
 | [`SLA_SLO.md`](SLA_SLO.md) | Service-level objectives, error budgets, burn rate policy |
-| [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md) | DR plan, RTO/RPO targets, backup/restore procedures |
-| [`CRASH_REPORTING.md`](CRASH_REPORTING.md) | Sentry crash reporting for all 11 apps |
-| [`REALTIME_OPS_DASHBOARD.md`](REALTIME_OPS_DASHBOARD.md) | Fleet operations dashboard — live SLA monitoring |
+| [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md) | DR plan, RTO/RPO targets |
+| [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) | Executable backup/restore playbook |
+| [`SUPPORT_PLAYBOOK.md`](SUPPORT_PLAYBOOK.md) | L1/L2 order/payment support |
+| [`CRASH_REPORTING.md`](CRASH_REPORTING.md) | Sentry crash reporting (Planned) |
+| [`REALTIME_OPS_DASHBOARD.md`](REALTIME_OPS_DASHBOARD.md) | Fleet operations dashboard (Design proposal) |
 | [`FAILURE_MODES.md`](FAILURE_MODES.md) | Known failure modes, impact analysis, mitigations |
-| [`MCP_OPS_SERVER.md`](MCP_OPS_SERVER.md) | AI-assisted ops via MCP server (9 tools, 6 resources) |
+| [`MCP_OPS_SERVER.md`](MCP_OPS_SERVER.md) | AI-assisted ops via MCP server (Design proposal) |
+| [`DEPLOYMENT_TOPOLOGY.md`](DEPLOYMENT_TOPOLOGY.md) | Environment topology and deployment strategy |
+| [`NOTIFICATIONS.md`](NOTIFICATIONS.md) | Push/SMS/email architecture (Planned) |
 
 ### Domain Deep-Dives
 
 | Document | Purpose |
 | --- | --- |
+| [`modules/order.md`](modules/order.md) | **Order module** — creation, state machine, audit, access control, API docs |
+| [`modules/payment.md`](modules/payment.md) | **Payment module** — checkout, idempotent confirm, refund risk scoring |
+| [`modules/inventory.md`](modules/inventory.md) | **Inventory module** — slot-based stock levels, transactional reserve |
 | [`ORDER_STATE_MACHINE.md`](ORDER_STATE_MACHINE.md) | 18-state formal transition graph with append-only audit |
 | [`PAYMENT_ARCHITECTURE.md`](PAYMENT_ARCHITECTURE.md) | Multi-PSP payment flow, webhook idempotency, circuit breakers |
 | [`DISPATCH_ENGINE.md`](DISPATCH_ENGINE.md) | Fleet telemetry, Eagle Eye monitoring, demand clustering |
@@ -109,6 +210,7 @@
 | [`DYNAMIC_PRICING.md`](DYNAMIC_PRICING.md) | ML surge detection, zone-based multipliers |
 | [`MULTI_CITY_CONFIG.md`](MULTI_CITY_CONFIG.md) | Multi-city deployment configuration and per-city tuning |
 | [`EV_FLEET_TRANSITION.md`](EV_FLEET_TRANSITION.md) | EV fleet mandate compliance, TCO analysis |
+| [`LOCATION_INGESTION.md`](LOCATION_INGESTION.md) | Real-time location ingestion pipeline for rider GPS |
 
 ### AI & Intelligence
 
@@ -123,13 +225,19 @@
 | [`COST_OPTIMIZATION.md`](COST_OPTIMIZATION.md) | Infrastructure cost optimization strategy |
 | [`ANALYTICS_INSTRUMENTATION.md`](ANALYTICS_INSTRUMENTATION.md) | Analytics event taxonomy, instrumentation patterns |
 
-### Design System
+### Design System & Clients
 
 | Document | Purpose |
 | --- | --- |
-| [`UI_UX_SYSTEM.md`](UI_UX_SYSTEM.md) | Liquid Design System — tokens, components, glassmorphism |
+| [`UI_UX_SYSTEM.md`](UI_UX_SYSTEM.md) | Liquid Design System — tokens, typography, components, LEE states, accessibility, motion |
+| [`SCREEN_ARCHITECTURE.md`](SCREEN_ARCHITECTURE.md) | Screen taxonomy and architecture for all app surfaces |
+| [`APP_PERFORMANCE.md`](APP_PERFORMANCE.md) | Client performance budgets (Planned) |
+| [`ACCESSIBILITY.md`](ACCESSIBILITY.md) | WCAG targets and testing gates |
+| [`LOCALIZATION.md`](LOCALIZATION.md) | i18n strategy (English MVP → multi-locale) |
+| [`FRONTEND_ARCHITECTURE.md`](FRONTEND_ARCHITECTURE.md) | Web (Vite/React) architecture (Planned) |
+| [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) | Shared client internals (Planned) |
 
-### Apps (11 active)
+### Apps (specs — no client packages in monorepo yet)
 
 | Document | Purpose |
 | --- | --- |
@@ -145,31 +253,41 @@
 | [`apps/rider-onboarding-app.md`](apps/rider-onboarding-app.md) | Rider KYC, document upload, training |
 | [`apps/supplier-app.md`](apps/supplier-app.md) | B2B inventory management, fulfillment, settlements |
 | [`apps/ad-platform.md`](apps/ad-platform.md) | Retail media / ad platform for partners |
+| [`apps/supplier-onboarding-app.md`](apps/supplier-onboarding-app.md) | Supplier KYC and onboarding workflow |
 
 ### Research
 
 | Document | Purpose |
 | --- | --- |
-| [`research/ECOSYSTEM_ANALYSIS_2026-07-19.md`](research/ECOSYSTEM_ANALYSIS_2026-07-19.md) | Comprehensive doc analysis — consistency audit of all 93 docs |
+| [`research/ECOSYSTEM_ANALYSIS_2026-07-19.md`](research/ECOSYSTEM_ANALYSIS_2026-07-19.md) | Comprehensive doc analysis — consistency audit across 125+ files |
 | [`research/RESEARCH_FINDINGS_2026-07-17.md`](research/RESEARCH_FINDINGS_2026-07-17.md) | Industry pattern research (Swiggy, Zomato, Zepto, DoorDash) |
 | [`research/RESEARCH_FINDINGS_2026-07-18.md`](research/RESEARCH_FINDINGS_2026-07-18.md) | UX research — buyer, rider, picker patterns |
 | [`research/UX_RESEARCH_SYNTHESIS.md`](research/UX_RESEARCH_SYNTHESIS.md) | UX research synthesis and design recommendations |
 | [`research/UX_ACTION_PLAN.md`](research/UX_ACTION_PLAN.md) | UX improvement roadmap and prioritized actions |
 | [`research/UX_WEB_RESEARCH_SUPPLEMENT.md`](research/UX_WEB_RESEARCH_SUPPLEMENT.md) | Web-focused UX research supplement |
 | [`research/LANGUAGE_STRATEGY.md`](research/LANGUAGE_STRATEGY.md) | Multi-language service architecture strategy |
+| [`research/AI_USE_CASES_EXPLORATION_2026-07-19.md`](research/AI_USE_CASES_EXPLORATION_2026-07-19.md) | AI use case exploration and feasibility assessment |
+| [`research/AI_SDK_LANDSCAPE_2026-07-19.md`](research/AI_SDK_LANDSCAPE_2026-07-19.md) | AI SDK landscape survey and recommendation |
+| [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) | Voice commerce exploration for AI Shopping Assistant |
 
 ### Architecture Decision Records
 
 | Document | Purpose |
 | --- | --- |
-| [`adr/`](adr/) | 23 ADRs covering every major architectural decision |
+| [`adr/`](adr/) | 44 ADRs covering every major architectural decision |
 | [`adr/TEMPLATE.md`](adr/TEMPLATE.md) | ADR template with Context/Decision/Consequences/Migration Plan |
 
 ### Audit
 
 | Document | Purpose |
 | --- | --- |
+| [`audit/documentation-gap-analysis-2026-07-25.md`](audit/documentation-gap-analysis-2026-07-25.md) | **Full documentation gap analysis** — missing docs, duplicates, roadmap, priority matrix |
 | [`audit/AUDIT_REPORT.md`](audit/AUDIT_REPORT.md) | Security audit findings and remediation status |
+| [`audit/engineering-review-v2.md`](audit/engineering-review-v2.md) | Engineering review v2 — architecture and implementation |
+| [`audit/engineering-review-v2-implementation.md`](audit/engineering-review-v2-implementation.md) | Implementation report (Historical) |
+| [`audit/monorepo-audit.md`](audit/monorepo-audit.md) | Monorepo structure, tooling, and CI audit |
+
+Root paths `engineering-review-v2.md` / `engineering-review-v2-implementation.md` are **stubs** pointing here.
 
 ### Archive
 
@@ -182,6 +300,6 @@
 ## Quick Links
 
 - [Root README](../README.md) — project overview, architecture, installation, API reference
-- [ADR Index](DECISIONS.md) — index of all 23 architecture decisions
+- [ADR Index](DECISIONS.md) — index of all 44 architecture decisions
 - [Backend Canonical](BACKEND_CANONICAL.md) — service conventions and layering pattern
 - [App Architecture](apps/APP_ARCHITECTURE.md) — cross-app patterns and conventions

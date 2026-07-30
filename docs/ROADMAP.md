@@ -1,9 +1,11 @@
 # Technical Roadmap & Evolution
 
-**Last Updated:** 2026-07-19 (refined: compliance pulled to Phase 2, new docs added)
+**Last Updated:** 2026-07-24
+**Status: Planned** (product/engineering roadmap)
 
-> **⚠️ Context:** This project is greenfield (zero code). The phases below are aspirational build targets.
-> See [ECOSYSTEM_FUTURE_PROOF.md](ECOSYSTEM_FUTURE_PROOF.md) for the refined build order with corrected priorities:
+> **Context:** Stage 1 **code exists** (monolith + order/payment/inventory + WS gateway). Phases below remain
+> aspirational build targets beyond what is live today. Reality check: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+> See [ECOSYSTEM_FUTURE_PROOF.md](ECOSYSTEM_FUTURE_PROOF.md) for refined build-order corrections:
 >
 > **Key corrections:**
 > - Private labels moved from nowhere → **Phase 3 CRITICAL** (40-60% margins, #1 profitability lever)
@@ -15,7 +17,6 @@
 > - MCP Consumer Gateway moved from Phase 5 → **Phase 4** (protocol convergence makes it table-stakes by 2027)
 > - **Compliance Service moved from Phase 5 → Phase 2** (Karnataka HC order Jul 2026, Central Rules May 2026, FSSAI notices Jul 2026 — regulatory deadlines are immediate, not 18 months out)
 > - **Subscription stance updated** — Zepto Zepto Club (₹99/mo invite-only, Jul 2026) shows invite-only exclusivity may differ from blanket discounts. Keep Phase 5 but monitor.
-> - **New docs created:** [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md), [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md), [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md), [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md), [DARK_STORE_SITE_SELECTION.md](DARK_STORE_SITE_SELECTION.md)
 
 This document outlines the architectural milestones for the WerOne ecosystem, categorized by impact and implementation
 phase.

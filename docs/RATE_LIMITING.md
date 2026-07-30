@@ -1,20 +1,37 @@
 # Rate Limiting Strategy
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Partial** (Stage 1 global limit Implemented; per-endpoint tables Planned)
 
-## Per-Endpoint Rate Limits
+> **Stage 1 (implemented):** A single global limiter on the monolith applies to all routes after auth middleware.
+> Window = 60s, max = `RATE_LIMIT_MAX` (default **200**). Store = Redis when ready, else in-memory.
+> Library = `express-rate-limit` + `rate-limit-redis`. Standard rate-limit headers are enabled; legacy
+> `X-RateLimit-*` headers are disabled. See [API.md § Rate Limiting](./API.md#13-rate-limiting).
+>
+> The per-endpoint tables below are the **target design** for multi-service / gateway extraction. They are **not**
+> separate Redis buckets on Stage 1.
+
+## Stage 1 — Implemented
+
+| Scope | Limit | Window | Keying |
+|---|---|---|---|
+| Entire monolith | `RATE_LIMIT_MAX` (default 200) | 1 minute | Library default (IP-based when no custom key) |
+
+On limit exceeded: HTTP **429**. Clients should back off and retry after the window resets.
+
+## Target — Per-Endpoint Rate Limits (not Stage 1)
 
 | Endpoint Group | Limit | Window | Applies To |
 |---|---|---|---|
-| `/v1/auth/*` | 10 req/min per IP | 1 min sliding | All clients |
-| `/v1/orders` (POST) | 30 req/min per user | 1 min sliding | Buyer app |
-| `/v1/catalog/*` | 200 req/min per user | 1 min sliding | Buyer app |
-| `/v1/cart/*` | 100 req/min per user | 1 min sliding | Buyer app |
-| `/v1/location/*` | 60 req/min per rider | 1 min sliding | Delivery app |
-| `/v1/search/*` | 100 req/min per user | 1 min sliding | Buyer app |
-| `/v1/admin/*` | 30 req/min per admin | 1 min sliding | Admin app |
-| `/v1/support/*` | 20 req/min per agent | 1 min sliding | Support agent app |
-| Webhook endpoints | 100 req/min per provider | 1 min sliding | PSPs, SMS providers |
+| Auth endpoints | 10 req/min per IP | 1 min sliding | All clients |
+| `POST /orders` | 30 req/min per user | 1 min sliding | Buyer app |
+| Catalog (future) | 200 req/min per user | 1 min sliding | Buyer app |
+| Cart (future) | 100 req/min per user | 1 min sliding | Buyer app |
+| Location ingest (future) | 60 req/min per rider | 1 min sliding | Delivery app |
+| Search (future) | 100 req/min per user | 1 min sliding | Buyer app |
+| Admin (future) | 30 req/min per admin | 1 min sliding | Admin app |
+| Support (future) | 20 req/min per agent | 1 min sliding | Support agent app |
+| Webhook endpoints (future) | 100 req/min per provider | 1 min sliding | PSPs, SMS providers |
 | Public endpoints | 60 req/min per IP | 1 min sliding | Unauthenticated |
 
 ## Mobile-Specific Rate Limiting
@@ -29,6 +46,15 @@
 
 ## Architecture
 
+### Stage 1 (current)
+
+```text
+Monolith Express → express-rate-limit
+  └── store: rate-limit-redis (REDIS_URL) when Redis ready, else memory
+```
+
+### Target (gateway extraction)
+
 ```text
 API Gateway (Express) → Redis token bucket (sliding window)
   ├── Per-IP: unauthenticated endpoints
@@ -36,7 +62,8 @@ API Gateway (Express) → Redis token bucket (sliding window)
   └── Per-device: `X-Device-Id` header (rate limiter bypass for offline-synced requests)
 ```
 
-Rate limit state lives in Redis **state tier** (`allkeys-noeviction`). `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers returned on every response.
+Target design: rate limit state in Redis **state tier** (`allkeys-noeviction`); per-user/per-device buckets and
+`Retry-After` on 429.
 
 ## iOS/Android Push Notification Rate Limits
 

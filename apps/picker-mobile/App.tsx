@@ -1,0 +1,165 @@
+/**
+ * Minimal Expo picker shell — Stage 1 API via @faltu/api-client.
+ * Run: pnpm --filter @faltu/picker-mobile start
+ * Token: paste JWT from `pnpm mint-token picker` (dev only).
+ */
+import { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Button,
+  FlatList,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { createApiClient, type Order } from '@faltu/api-client';
+
+const API_BASE =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+  'http://localhost:3000';
+
+function nextAction(status: string): { label: string; to: string } | null {
+  if (status === 'STORE_ACCEPTED') return { label: 'Start picking', to: 'PICKING' };
+  if (status === 'PICKING') return { label: 'Mark packed', to: 'PACKED' };
+  return null;
+}
+
+export default function App() {
+  const [token, setToken] = useState('');
+  const [status, setStatus] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  const api = useMemo(
+    () =>
+      createApiClient({
+        baseUrl: API_BASE,
+        getToken: () => token || null,
+      }),
+    [token],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const me = await api.me();
+      setStatus(`role=${me.role} store=${String(me.storeId ?? '—').slice(0, 8)}…`);
+      setOrders(await api.listOrders());
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  const advance = useCallback(
+    async (orderId: string, to: string) => {
+      setLoading(true);
+      try {
+        await api.transitionOrderStatus(orderId, to);
+        setOrders(await api.listOrders());
+        setStatus(`${to} · ${orderId.slice(0, 8)}…`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api],
+  );
+
+  const actionable = orders.filter((o) =>
+    ['STORE_ACCEPTED', 'PICKING', 'PACKED', 'PAYMENT_CONFIRMED'].includes(String(o.status)),
+  );
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <StatusBar style="dark" />
+      <Text style={styles.title}>WerOne Picker</Text>
+      <Text style={styles.muted}>Stage 1 Expo · floor · {API_BASE}</Text>
+
+      <Text style={styles.label}>JWT (pnpm mint-token picker)</Text>
+      <TextInput
+        style={styles.input}
+        multiline
+        value={token}
+        onChangeText={setToken}
+        placeholder="eyJ…"
+        autoCapitalize="none"
+      />
+      <View style={styles.row}>
+        <Button title="Load queue" onPress={() => void load()} />
+      </View>
+
+      {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
+      <Text style={styles.status}>{status}</Text>
+
+      <Text style={styles.section}>
+        Queue · actionable {actionable.length} / {orders.length}
+      </Text>
+      <FlatList
+        data={orders}
+        keyExtractor={(o: Order) => String(o.id)}
+        ListEmptyComponent={
+          <Text style={styles.muted}>Load picker token to see store queue</Text>
+        }
+        renderItem={({ item }: { item: Order }) => {
+          const st = String(item.status);
+          const action = nextAction(st);
+          const itemCount = Array.isArray(item.items) ? item.items.length : '—';
+          return (
+            <View style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.orderId}>{String(item.id).slice(0, 8)}…</Text>
+                <Text style={styles.muted}>
+                  {st} · {itemCount} line(s)
+                </Text>
+              </View>
+              {action ? (
+                <Button
+                  title={action.label}
+                  onPress={() => void advance(String(item.id), action.to)}
+                />
+              ) : st === 'PACKED' ? (
+                <Text style={styles.badge}>ready</Text>
+              ) : null}
+            </View>
+          );
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
+  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
+  muted: { color: '#64748b', marginTop: 4, fontSize: 13 },
+  label: { marginTop: 12, fontWeight: '600', color: '#334155' },
+  input: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    padding: 8,
+    minHeight: 64,
+    marginTop: 4,
+    backgroundColor: '#fff',
+    fontSize: 12,
+  },
+  row: { marginTop: 8, alignItems: 'flex-start' },
+  status: { marginTop: 8, color: '#0f766e', minHeight: 20 },
+  section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: '#0f172a' },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#e2e8f0',
+  },
+  orderId: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
+  badge: { color: '#047857', fontWeight: '600', fontSize: 12 },
+});

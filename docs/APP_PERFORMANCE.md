@@ -1,6 +1,10 @@
 # App Performance Strategy
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 Centralized performance budgets and optimization strategy for all WerOne mobile apps.
 

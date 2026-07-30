@@ -1,7 +1,10 @@
 # MCP Server for AI-Assisted Operations — I1
 
-> **Status:** Design proposal **Priority:** HIGH — enables AI-assisted incident response and ops automation
-> **Infrastructure delta:** New `@faltu/ops-mcp-server` package **Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-25
+**Status: Planned**
+
+> Priority: HIGH when ops tooling is funded. Package target: `@faltu/ops-mcp-server` (not in workspace yet).
+> Stage 1 ops path: [ON_CALL.md](./ON_CALL.md) · [OBSERVABILITY.md](./OBSERVABILITY.md) · [RUNBOOK.md](./RUNBOOK.md).
 
 ## Problem
 

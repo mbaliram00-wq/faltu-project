@@ -1,6 +1,10 @@
 # Dynamic Pricing Engine
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > ML-based surge pricing and delivery fee optimization. Inspired by DoorDash's DeepRed engine and Uber's surge pricing.
 > Adjusts delivery fees in real-time based on supply/demand imbalance, competitor pricing, and inventory pressure.

@@ -1,7 +1,10 @@
 # ADR-033: pnpm Workspaces Monorepo
 
-**Status:** Proposed **Date:** 2026-07-18 **Last Updated:** 2026-07-18 **Cross-reference:** [SETUP.md](../SETUP.md),
-[CONTRIBUTING.md](../CONTRIBUTING.md)
+**Status:** Accepted (canonical monorepo tool decision)
+**Date:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Supersedes:** [ADR-003](003-pnpm-turborepo-monorepo.md)
+**Cross-reference:** [SETUP.md](../SETUP.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [MONOREPO.md](../MONOREPO.md)
 
 ## Context
 

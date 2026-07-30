@@ -5,29 +5,111 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
-import { getEnv } from '@faltu/utils/env';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
-import { expressAuth } from '@faltu/utils/auth';
-import { AppError } from '@faltu/utils/error';
+import { expressAuth, requireAuth } from '@faltu/utils/auth';
+import { AppError, asyncHandler } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
-import { orderRoutes } from '@faltu/modules/order';
-import { paymentRoutes } from '@faltu/modules/payment';
-import { dispatchRoutes } from '@faltu/modules/dispatch';
-import { inventoryRoutes } from '@faltu/modules/inventory';
-import { pickerRoutes } from '@faltu/modules/picker';
-import { notificationRoutes } from '@faltu/modules/notification';
-import { userRoutes } from '@faltu/modules/user';
-import { catalogRoutes } from '@faltu/modules/catalog';
+import {
+  createOrderRoutes,
+  createOrder,
+  getOrder,
+  listOrders,
+  transitionOrder,
+  advanceToPaymentConfirmed,
+  advanceToRefunded,
+  advanceToSettled,
+  readStoreRating,
+} from '@faltu/modules/order';
+import {
+  createPaymentRoutes,
+  syncAmountToOrderTotal,
+  getPaymentByOrderId,
+  markRefunded,
+} from '@faltu/modules/payment';
+import {
+  inventoryRoutes,
+  reserveLines,
+  releaseLines,
+  consumeLines,
+  restockLines,
+  listStoreLevels,
+} from '@faltu/modules/inventory';
+import {
+  createNotificationRoutes,
+  recordNotification,
+} from '@faltu/modules/notification';
+import { createDispatchRoutes } from '@faltu/modules/dispatch';
+import { createCatalogRoutes } from '@faltu/modules/catalog';
+import {
+  createCartRoutes,
+  createFavoritesRoutes,
+  configureCartKv,
+  configureFavoritesKv,
+  configurePinKv,
+  configurePinBookKv,
+} from '@faltu/modules/cart';
+import {
+  createConfigRoutes,
+  getCity,
+  listCities,
+  isFlagEnabled,
+  checkServiceability,
+  getPromo,
+} from '@faltu/modules/config';
+import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 
 const env = getEnv();
 const app = express();
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
+/** Resolve OpenAPI artifacts from monorepo, package cwd, or Docker image layout. */
+function resolveOpenApiFile(name: 'openapi.json' | 'openapi.yml'): string | null {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    process.env['OPENAPI_SPEC_DIR'] ? join(process.env['OPENAPI_SPEC_DIR'], name) : null,
+    join(process.cwd(), 'docs', name),
+    join(process.cwd(), '../../docs', name),
+    join(process.cwd(), name),
+    join(here, '../../../docs', name),
+    join(here, '../../../../docs', name),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const path of candidates) {
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
+const corsOrigins = getCorsOrigins(env);
 app.use(helmet());
-app.use(cors({ origin: env.API_URL, methods: ['GET', 'POST', 'PATCH', 'DELETE'] }));
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      // allow non-browser / same-origin tools (no Origin header)
+      if (!origin || corsOrigins.includes(origin)) {
+        cb(null, true);
+        return;
+      }
+      cb(null, false);
+    },
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+  }),
+);
 app.use(compression());
-app.use(express.json({ limit: '1mb' }));
+// Capture raw body for Razorpay-style HMAC webhook verification.
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   const id = (req.headers['x-request-id'] as string) ?? crypto.randomUUID();
@@ -95,14 +177,388 @@ app.get('/health', async (_req: Request, res: Response) => {
   res.json({ status: 'ok', checks });
 });
 
-app.use('/orders', orderRoutes);
-app.use('/payments', paymentRoutes);
-app.use('/dispatch', dispatchRoutes);
+app.get('/openapi.json', (_req: Request, res: Response) => {
+  const path = resolveOpenApiFile('openapi.json');
+  if (!path) {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'OpenAPI JSON not found' } });
+    return;
+  }
+  res.type('application/json').send(readFileSync(path, 'utf8'));
+});
+
+app.get('/openapi.yaml', (_req: Request, res: Response) => {
+  const path = resolveOpenApiFile('openapi.yml');
+  if (!path) {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'OpenAPI YAML not found' } });
+    return;
+  }
+  res.type('application/yaml').send(readFileSync(path, 'utf8'));
+});
+
+/** Shared Redis for city config + feature flags (`werone:city:*`, `werone:flags`). */
+const configKv = {
+  get: (k: string) => redis.get(k),
+  set: async (k: string, v: string) => {
+    await redis.set(k, v);
+  },
+};
+
+/** Stage 17 lite: order ratings (`werone:order:rating:{orderId}`). Stage 37: del. */
+const ratingKv = {
+  get: (k: string) => redis.get(k),
+  set: async (k: string, v: string, ttl: number) => {
+    await redis.set(k, v, 'EX', ttl);
+  },
+  del: async (k: string) => {
+    await redis.del(k);
+  },
+};
+
+/** Stage 5 lite — kill switches via GET /config/flags overlay. */
+const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
+
+const orderStock = {
+  reserveLines,
+  releaseLines,
+  consumeLines,
+  restockLines,
+  isFeatureEnabled,
+  ratingKv,
+  /** Stage 13: SLA from city config for store (default city when store unmatched). */
+  getSlaMinutes: async (storeId: string) => {
+    try {
+      const cities = await listCities({ kv: configKv });
+      const hit = cities.find((c) => c.defaultStoreId === storeId);
+      if (hit) return hit.slaMinutes;
+      const ggn = cities.find((c) => c.slug === 'gurgaon');
+      return ggn?.slaMinutes ?? 10;
+    } catch {
+      return 10;
+    }
+  },
+  onOrderTotalIncreased: async (orderId: string, totalPaisa: number) => {
+    const p = await syncAmountToOrderTotal(orderId, totalPaisa);
+    return p ? { amountPaisa: p.amountPaisa } : null;
+  },
+  /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */
+  onReturnCompleted: async (orderId: string, actorId: string) => {
+    const pay = await getPaymentByOrderId(orderId);
+    if (!pay) return null;
+    if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
+    const updated = await markRefunded(pay.id, actorId, {
+      // Order is already RETURNED — advanceToRefunded cannot cancel; payment still REFUNDED
+      onRefunded: async (oid, aid) => {
+        await advanceToRefunded(oid, aid, orderStock);
+      },
+    });
+    if (await isFeatureEnabled('auto_settle_on_refund')) {
+      try {
+        await advanceToSettled(orderId, actorId, orderStock);
+      } catch {
+        /* support can POST /orders/:id/settle */
+      }
+    }
+    return {
+      paymentId: updated.id,
+      paymentStatus: updated.status,
+      amountPaisa: updated.amountPaisa,
+    };
+  },
+  /** Stage 10–11: cancel refund → REFUNDED order, then optionally SETTLED. */
+  onOrderCancelled: async (orderId: string, actorId: string) => {
+    const pay = await getPaymentByOrderId(orderId);
+    if (!pay) return null;
+    if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
+    const updated = await markRefunded(pay.id, actorId, {
+      onRefunded: async (oid, aid) => {
+        await advanceToRefunded(oid, aid, orderStock);
+      },
+    });
+    if (await isFeatureEnabled('auto_settle_on_refund')) {
+      try {
+        await advanceToSettled(orderId, actorId, orderStock);
+      } catch {
+        /* support can POST /orders/:id/settle */
+      }
+    }
+    return {
+      paymentId: updated.id,
+      paymentStatus: updated.status,
+      amountPaisa: updated.amountPaisa,
+    };
+  },
+  onStatusChange: async (
+    order: { id: string; buyerId: string; status: string },
+    fromStatus: string,
+  ) => {
+    try {
+      const notif = await recordNotification({
+        userId: order.buyerId,
+        type: 'ORDER_STATUS',
+        title: `Order ${order.status}`,
+        body: `Status ${fromStatus} → ${order.status}`,
+        data: { orderId: order.id, from: fromStatus, to: order.status },
+      });
+      try {
+        await redis.publish(
+          'ws:broadcast',
+          JSON.stringify({
+            channel: `user:${order.buyerId}`,
+            event: 'order.status',
+            data: {
+              orderId: order.id,
+              from: fromStatus,
+              to: order.status,
+              notificationId: notif.id,
+            },
+          }),
+        );
+      } catch {
+        // Redis down: durable inbox still recorded
+      }
+    } catch {
+      // notification write must not roll back order transition
+    }
+  },
+};
+
+app.use('/orders', createOrderRoutes(orderStock));
+app.use(
+  '/payments',
+  createPaymentRoutes({
+    webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    getOrder: async (orderId) => {
+      const o = await getOrder(orderId);
+      if (!o) return null;
+      return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status };
+    },
+    onConfirmed: async (orderId, actorId) => {
+      await advanceToPaymentConfirmed(orderId, actorId, orderStock);
+    },
+    onRefunded: async (orderId, actorId) => {
+      await advanceToRefunded(orderId, actorId, orderStock);
+    },
+  }),
+);
 app.use('/inventory', inventoryRoutes);
-app.use('/picker', pickerRoutes);
-app.use('/notifications', notificationRoutes);
-app.use('/users', userRoutes);
-app.use('/catalog', catalogRoutes);
+app.use('/notifications', createNotificationRoutes());
+app.use(
+  '/dispatch',
+  createDispatchRoutes({
+    // Seed riders — least-load (+ distance when locations known) auto-assign
+    defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    riderPool: [
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
+    ],
+    // Demo store ~ Gurgaon Sector 29
+    storeAnchor: { lat: 28.4595, lng: 77.0266 },
+    locationKv: {
+      get: (k) => redis.get(k),
+      set: async (k, v, ttl) => {
+        await redis.set(k, v, 'EX', ttl);
+      },
+    },
+    isFeatureEnabled,
+    transitionOrder: async (orderId, status, actorId) => {
+      const o = await transitionOrder(orderId, status, actorId, orderStock);
+      if (!o) return null;
+      return { id: o.id, status: o.status };
+    },
+  }),
+);
+
+app.get('/me', requireAuth, (req: Request, res: Response) => {
+  const user = (req as unknown as Record<string, unknown>).user;
+  res.json(user);
+});
+
+// Catalog: /stores, /stores/:id/products, /catalog/search (Postgres; Typesense when allowed)
+// Stage 18: store rating aggregates; Stage 24: product available stock
+app.use(
+  createCatalogRoutes({
+    isFeatureEnabled,
+    getStoreRating: async (storeId) => {
+      const s = await readStoreRating(storeId, ratingKv);
+      if (!s) return null;
+      return { average: s.average, count: s.count };
+    },
+    getAvailableByProduct: async (storeId, productIds) => {
+      const levels = await listStoreLevels(storeId);
+      const byId = new Map(levels.map((l) => [l.productId, l.available]));
+      const out: Record<string, number> = {};
+      for (const id of productIds) {
+        out[id] = byId.get(id) ?? 0;
+      }
+      return out;
+    },
+  }),
+);
+
+// Cart + favorites: Redis-backed when REDIS_URL is up; in-process fallback if Redis fails
+const cartRedisKv = {
+  get: (k: string) => redis.get(k),
+  set: async (k: string, v: string, ttl: number) => {
+    await redis.set(k, v, 'EX', ttl);
+  },
+  del: async (k: string) => {
+    await redis.del(k);
+  },
+};
+configureCartKv(cartRedisKv);
+configureFavoritesKv(cartRedisKv);
+configurePinKv(cartRedisKv);
+configurePinBookKv(cartRedisKv);
+
+// City config + flags: built-in defaults + optional Redis overlay
+app.use(
+  '/config',
+  createConfigRoutes({
+    kv: configKv,
+  }),
+);
+
+const cartDeps = {
+  defaultCitySlug: 'gurgaon',
+  isFeatureEnabled,
+  /** Stage 25: pre-checkout AVAILABLE stock vs cart qty */
+  getAvailableForCart: async (storeId: string, productIds: string[]) => {
+    const levels = await listStoreLevels(storeId);
+    const byId = new Map(levels.map((l) => [l.productId, l.available]));
+    const out: Record<string, number> = {};
+    for (const id of productIds) {
+      out[id] = byId.get(id) ?? 0;
+    }
+    return out;
+  },
+  getCityDeliveryFees: async (citySlug: string) => {
+    try {
+      const city = await getCity(citySlug, { kv: configKv });
+      return {
+        deliveryFeePaisa: city.deliveryFeePaisa,
+        freeDeliveryAbovePaisa: city.freeDeliveryAbovePaisa,
+      };
+    } catch {
+      return null;
+    }
+  },
+  /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
+  resolvePromo: async ({ code }: { code: string }) => {
+    try {
+      const p = await getPromo(code, { kv: configKv });
+      return {
+        code: p.code,
+        freeDelivery: p.kind === 'free_delivery',
+        discountPaisa: p.kind === 'fixed_discount' ? p.discountPaisa : 0,
+        discountPercent: p.kind === 'percent_discount' ? p.discountPercent : 0,
+        minSubtotalPaisa: p.minSubtotalPaisa,
+        description: p.description,
+      };
+    } catch {
+      return null;
+    }
+  },
+  /** Stage 8 lite: closed city or pin outside radius → 409 */
+  assertCheckoutAllowed: async ({
+    citySlug,
+    lat,
+    lng,
+  }: {
+    citySlug: string;
+    lat?: number;
+    lng?: number;
+  }) => {
+    let city;
+    try {
+      city = await getCity(citySlug, { kv: configKv });
+    } catch {
+      throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+    }
+    // No pin → use city anchor so only open-hours is enforced
+    const pinLat = lat ?? city.lat;
+    const pinLng = lng ?? city.lng;
+    const result = await checkServiceability(
+      { lat: pinLat, lng: pinLng, citySlug },
+      { kv: configKv },
+    );
+    const hit = result.hits.find((h) => h.citySlug === citySlug) ?? result.best;
+    if (!hit) {
+      throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+    }
+    // Explicit pin first — range is independent of hours
+    if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {
+      throw conflict('Location is outside delivery range', {
+        code: 'NOT_SERVICEABLE',
+        citySlug,
+        distanceKm: hit.distanceKm,
+        radiusKm: hit.radiusKm,
+      });
+    }
+    if (!hit.openNow) {
+      throw conflict('Store is closed for delivery right now', {
+        code: 'STORE_CLOSED',
+        citySlug,
+        openLocal: hit.openLocal,
+        closeLocal: hit.closeLocal,
+      });
+    }
+  },
+  createOrder: (input: Parameters<typeof createOrder>[0]) => createOrder(input, orderStock),
+  getOrderLinesForReorder: async ({
+    buyerId,
+    orderId,
+  }: {
+    buyerId: string;
+    orderId?: string;
+  }) => {
+    if (orderId) {
+      const o = await getOrder(orderId);
+      if (!o || o.buyerId !== buyerId) return null;
+      return {
+        orderId: o.id,
+        storeId: o.storeId,
+        items: o.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      };
+    }
+    const history = await listOrders(buyerId);
+    const withItems = history.filter((o) => o.items.length > 0);
+    const preferred =
+      withItems.find((o) => o.status === 'DELIVERED') ??
+      withItems.find((o) => o.status === 'RETURNED') ??
+      withItems[0];
+    if (!preferred) return null;
+    return {
+      orderId: preferred.id,
+      storeId: preferred.storeId,
+      items: preferred.items.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+      })),
+    };
+  },
+};
+
+app.use('/cart', createCartRoutes(cartDeps));
+
+// Stage 19: buyer favorites (Redis `werone:favorites:{userId}`)
+// Stage 36: attach product names from catalog on list
+// Stage 48: stock-aware favorites→cart via cartDeps
+app.use(
+  '/favorites',
+  createFavoritesRoutes({
+    cartDeps,
+    resolveProductNames: async (productIds) => {
+      if (productIds.length === 0) return {};
+      const rows = await prisma.product.findMany({
+        where: { id: { in: productIds } },
+        select: { id: true, name: true },
+      });
+      const out: Record<string, string> = {};
+      for (const r of rows) out[r.id] = r.name;
+      return out;
+    },
+  }),
+);
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof AppError) {

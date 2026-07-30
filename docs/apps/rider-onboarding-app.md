@@ -1,6 +1,13 @@
 # Rider Onboarding App
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Partial** — TS shell + Stage 1 API (`createApp`); Expo/Vite UI not bundled yet.
+
+> App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
+
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
 **Platform:** Mobile (Expo/React Native) — lightweight single-purpose app for document upload, KYC, and verification.
 

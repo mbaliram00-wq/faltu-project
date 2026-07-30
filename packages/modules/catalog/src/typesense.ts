@@ -1,0 +1,160 @@
+import type { StoreProduct } from './types.js';
+
+const COLLECTION = 'products';
+
+export type TypesenseConfig = {
+  url: string;
+  apiKey: string;
+};
+
+/** Read from process env so catalog stays free of @faltu/utils env bootstrap. */
+export function getTypesenseConfig(): TypesenseConfig | null {
+  const raw = process.env['TYPESENSE_URL']?.trim();
+  if (!raw) return null;
+  const url = raw.replace(/\/$/, '');
+  const apiKey = process.env['TYPESENSE_API_KEY']?.trim() || 'xyz';
+  return { url, apiKey };
+}
+
+async function typesenseFetch(
+  cfg: TypesenseConfig,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'X-TYPESENSE-API-KEY': cfg.apiKey,
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (init.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return fetch(`${cfg.url}${path}`, { ...init, headers });
+}
+
+/** Ensure products collection exists (idempotent). */
+export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<boolean> {
+  const get = await typesenseFetch(cfg, `/collections/${COLLECTION}`);
+  if (get.ok) return true;
+  const create = await typesenseFetch(cfg, '/collections', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: COLLECTION,
+      fields: [
+        { name: 'id', type: 'string' },
+        { name: 'storeId', type: 'string', facet: true },
+        { name: 'name', type: 'string' },
+        { name: 'description', type: 'string', optional: true },
+        { name: 'pricePaisa', type: 'int32' },
+        { name: 'category', type: 'string', facet: true, optional: true },
+      ],
+      default_sorting_field: 'pricePaisa',
+    }),
+  });
+  return create.ok || create.status === 409;
+}
+
+/** Upsert product docs (JSONL import). */
+export async function upsertProducts(
+  cfg: TypesenseConfig,
+  products: StoreProduct[],
+): Promise<number> {
+  if (products.length === 0) return 0;
+  await ensureProductsCollection(cfg);
+  const lines = products
+    .map((p) =>
+      JSON.stringify({
+        id: p.id,
+        storeId: p.storeId,
+        name: p.name,
+        description: p.description ?? '',
+        pricePaisa: p.pricePaisa,
+        category: p.category ?? '',
+      }),
+    )
+    .join('\n');
+  const res = await typesenseFetch(
+    cfg,
+    `/collections/${COLLECTION}/documents/import?action=upsert`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: lines,
+    },
+  );
+  if (!res.ok) return 0;
+  const text = await res.text();
+  // each line is a JSON result; count successes
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .filter((line) => {
+      try {
+        return (JSON.parse(line) as { success?: boolean }).success !== false;
+      } catch {
+        return false;
+      }
+    }).length;
+}
+
+export type TypesenseSearchResult = {
+  products: StoreProduct[];
+  categories: Array<{ value: string; count: number }>;
+};
+
+/**
+ * Search products. Returns null if Typesense unavailable / errors (caller falls back to Postgres).
+ */
+export async function searchTypesenseProducts(
+  storeId: string,
+  opts: { q?: string; category?: string },
+  cfg: TypesenseConfig = getTypesenseConfig()!,
+): Promise<TypesenseSearchResult | null> {
+  if (!cfg) return null;
+  try {
+    const q = opts.q?.trim() || '*';
+    const params = new URLSearchParams({
+      q,
+      query_by: 'name,description,category',
+      filter_by: `storeId:=${storeId}`,
+      per_page: '200',
+      facet_by: 'category',
+      max_facet_values: '50',
+    });
+    if (opts.category?.trim()) {
+      // Escape nothing fancy Stage 2 — category values are plain seed strings
+      params.set('filter_by', `storeId:=${storeId} && category:=\`${opts.category.trim()}\``);
+    }
+    const res = await typesenseFetch(
+      cfg,
+      `/collections/${COLLECTION}/documents/search?${params.toString()}`,
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      hits?: Array<{ document?: Record<string, unknown> }>;
+      facet_counts?: Array<{
+        field_name?: string;
+        counts?: Array<{ value?: string; count?: number }>;
+      }>;
+    };
+    const hits = body.hits ?? [];
+    const products: StoreProduct[] = hits.map((h) => {
+      const d = h.document ?? {};
+      return {
+        id: String(d['id'] ?? ''),
+        storeId: String(d['storeId'] ?? storeId),
+        name: String(d['name'] ?? ''),
+        description: d['description'] != null ? String(d['description']) : null,
+        pricePaisa: Number(d['pricePaisa'] ?? 0),
+        category: d['category'] != null && d['category'] !== '' ? String(d['category']) : null,
+        available: null,
+      };
+    });
+    const catFacet = body.facet_counts?.find((f) => f.field_name === 'category');
+    const categories = (catFacet?.counts ?? [])
+      .filter((c) => c.value && c.value !== '')
+      .map((c) => ({ value: String(c.value), count: Number(c.count ?? 0) }));
+    return { products, categories };
+  } catch {
+    return null;
+  }
+}

@@ -1,11 +1,53 @@
 # Payment Architecture & Multi-PSP Resilience
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-> WerOne's payment architecture is designed for 100% financial consistency with automatic failover across providers.
-> Every transaction is accounted for, no order is double-settled, and PSP downtime never blocks revenue.
+> **Stage 1 (implemented):** TypeScript module `@faltu/modules/payment` mounted at `/payments` on the monolith.
+> Endpoints: `POST /payments/checkout`, `GET /payments/:id`, `POST /payments/:id/confirm`.
+> Confirm is idempotent on `gatewayTxId` (and `ProcessedWebhook` table). Money in **paisa** integers.
+> Live HTTP contract: [API.md](./API.md). Code: `packages/modules/payment/`.
+> Webhooks catalog: [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+>
+> **Below:** Target multi-PSP / Rust trait / circuit-breaker design is **Planned** unless cross-checked against Stage 1.
 
-## Design Principles
+## Stage 1 — Live payment flow
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API as Monolith /payments
+  participant DB as PostgreSQL
+  Client->>API: POST /checkout (JWT)
+  API->>DB: INSERT Payment PENDING
+  API-->>Client: payment id
+  Note over Client: External PSP (out of band)
+  Client->>API: POST /:id/confirm { gatewayTxId }
+  alt new gatewayTxId
+    API->>DB: CONFIRMED + record processed id
+  else duplicate gatewayTxId
+    API->>DB: idempotent no-op / same result
+  end
+  API-->>Client: Payment CONFIRMED
+```
+
+```text
+Client (JWT)
+  → POST /payments/checkout { orderId, amountPaisa, provider }
+  → Payment row status=PENDING
+  → (external PSP — not a public webhook route on Stage 1 monolith)
+  → POST /payments/:id/confirm { gatewayTxId }
+  → Payment status=CONFIRMED (idempotent if gatewayTxId already seen)
+```
+
+| Topic | Stage 1 reality |
+| --- | --- |
+| Language | TypeScript (not Rust payment-rs) |
+| Providers | Free-form `provider` string on checkout (e.g. `razorpay`) |
+| Webhook HTTP | Not mounted on monolith |
+| Multi-PSP failover | Not implemented |
+
+## Design Principles (target)
 
 1. **Multi-PSP by default** — No single provider is a single point of failure.
 2. **Idempotence is absolute** — Every payment event is idempotent at the application and database level.

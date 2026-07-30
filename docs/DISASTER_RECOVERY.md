@@ -1,6 +1,10 @@
 # Disaster Recovery & Backup Strategy
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Partial / Planned** for multi-region
+
+> Stage 1 local/dev: Postgres + Redis via Docker Compose; no multi-region failover implemented in-repo. Treat RPO/RTO
+> tables as **targets** until backup/restore is automated and verified in each environment.
 
 ## Recovery Objectives
 

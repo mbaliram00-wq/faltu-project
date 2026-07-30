@@ -1,22 +1,80 @@
 # Contributing to WerOne
 
-> Rules for code. Not suggestions. If your PR violates these, it gets rejected.
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-**Last Updated:** 2026-07-18
+> Rules for code and docs. Prefer linked live contracts when describing runtime behavior.
+> Gate: `pnpm verify` (typecheck, test, lint, build, `check:api-contract`, `check:docs`).
 
 ---
 
 ## Overview
 
-WerOne is a mission-critical q-commerce platform processing thousands of orders per hour. Every change has a blast
-radius that can affect orders, payments, and deliveries. This document defines the contribution standards — branch
-naming, commit hygiene, PR workflow, code style, testing expectations, and documentation requirements.
+WerOne is a mission-critical q-commerce platform. Stage 1 changes primarily affect the modular monolith
+(`order` / `payment` / `inventory`), shared packages, and ops runbooks.
 
-**If you only remember three things:**
+**Documentation is a first-class engineering artifact.** Follow
+[standards/documentation-excellence.md](./standards/documentation-excellence.md).
 
-1. **Always gate before push** — `make gate` or your PR gets rejected
+| Need | Doc |
+| --- | --- |
+| Live HTTP | [API.md](./API.md) · [openapi.yml](./openapi.yml) |
+| Live vs planned | [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
+| Ship / hotfix | [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) |
+| Schema change | [DATA_MIGRATION.md](./DATA_MIGRATION.md) |
+| Auth | [AUTHENTICATION.md](./AUTHENTICATION.md) · [AUTHORIZATION.md](./AUTHORIZATION.md) |
+| Naming | [NAMING.md](./NAMING.md) · [GOVERNANCE.md](./GOVERNANCE.md) |
+
+**If you only remember four things:**
+
+1. **Always gate before push** — `pnpm verify` (or `make gate` / `pnpm eco gate` if available)
 2. **Never use `any`, `console.log`, or empty catch blocks** — these fail CI
-3. **Document changes inline** — every endpoint, service, type, and env var must be documented
+3. **Same PR for code + docs when a behavior surface changes** — see [Code and documentation](#code-and-documentation-same-pr)
+4. **Never claim Planned features as live** — label `**Status:**` in the first 40 lines; keep API.md aligned with mounts
+
+---
+
+## Code and documentation (same PR)
+
+Documentation is not a follow-up task. Normative standards live in
+[standards/documentation-excellence.md](./standards/documentation-excellence.md) and
+[standards/documentation-quality.md](./standards/documentation-quality.md) — do not invent a parallel framework.
+
+### When docs are required (behavior-surface rule)
+
+Update docs in the **same PR** only when the change affects something outside the author’s head:
+
+- Public HTTP (routes, request/response contract, errors)
+- Environment variables
+- Schema / migrations (when operator- or integrator-facing)
+- Feature flags
+- Deploy / ops behavior
+- Authn / authz behavior
+- Claims already documented as **Status: Implemented** (or promoting Planned → Partial/Implemented)
+
+### Carve-outs (docs not required)
+
+- Test-only changes
+- Lockfile-only dependency bumps
+- Pure refactor / rename with **identical** public behavior (unless a documented name or path changes)
+- Comment-only or type-only changes with no runtime effect
+
+### Required map (gated surfaces)
+
+When these surfaces change, the minimum docs are fixed:
+
+| Surface changed | Minimum docs |
+| --- | --- |
+| Public HTTP / API contract | [API.md](./API.md) + [openapi.yml](./openapi.yml) — must pass `pnpm check:api-contract` |
+| Environment variables | [`.env.example`](../.env.example) + [ENV.md](./ENV.md) — Stage 1 `getEnv()` keys must pass `pnpm check:env-docs` (also run via `check:docs`) |
+
+All other surfaces under the behavior-surface rule use **judgment**: update the relevant truth doc (e.g. DATA_MODEL,
+FEATURE_FLAGS, AUTH*, runbooks, package README, IMPLEMENTATION_STATUS) so the claim stays accurate. “N/A” on the PR
+template is only valid when no behavior surface changed.
+
+**Do not:** claim Planned as live, fill ceremony sections for refactors, or add a second documentation manifesto.
+
+Gate: `pnpm verify` (includes `check:workspace`, `check:api-contract`, and `check:docs`).
 
 ---
 
@@ -57,14 +115,15 @@ graph TB
     end
 ```
 
-| Layer                  | Blast Radius                                 | What's Required                                           |
-| ---------------------- | -------------------------------------------- | --------------------------------------------------------- |
-| `packages/types`       | Every app, every service, every Prisma model | Migration plan before first commit                        |
-| `packages/db` (Prisma) | All services using `@faltu/db`               | `prisma generate` + `prisma migrate dev` + migration note |
-| `packages/ui`          | All 11 apps                                   | Test across all apps                                      |
-| `packages/api`         | All 11 apps + consuming services             | Verify cache tags everywhere                              |
-| Single service         | That service only                            | Service-layer tests                                       |
-| Single app             | That app only                                | App-level E2E tests                                       |
+| Layer | Blast Radius (Stage 1) | What's Required |
+| --- | --- | --- |
+| `packages/types` | Monolith + modules | Typecheck all consumers; no casual public type breaks |
+| `packages/db` (Prisma) | All DB users | Follow [DATA_MIGRATION.md](./DATA_MIGRATION.md); migrate note in PR |
+| `packages/utils` | Monolith + modules | Unit tests; auth/error/env changes need doc updates |
+| `packages/modules/*` | Mounted HTTP domain | Tests + OpenAPI/matrix/API.md if routes change |
+| `apps/backend/monolith` | Public HTTP edge | Integration path + contract checks |
+| `apps/backend/ws-gateway` | Realtime fan-out | Health + Redis pub/sub smoke |
+| Future apps (`docs/apps/*` only today) | N/A until packages exist | Specs stay **Planned** |
 
 ---
 
@@ -233,6 +292,7 @@ This checks AGENTS.md invariants. Violations must **not increase** vs baseline.
 #### Step 3: Self-Review Checklist
 
 - [ ] Zero `any`, zero `console.log`, zero empty catch blocks
+- [ ] Behavior-surface docs: [Code and documentation](#code-and-documentation-same-pr) (HTTP → API.md + OpenAPI; env → `.env.example` + ENV.md)
 - [ ] All new env vars documented in `.env.example`
 - [ ] New types added to `@faltu/types`
 - [ ] New endpoints added to `@faltu/api` with correct cache tags
@@ -304,15 +364,20 @@ All must be satisfied before merging:
 
 ```mermaid
 flowchart LR
-    A[1. Implement in service] --> B[2. Add RTK Query<br/>with cache tags]
-    B --> C[3. Update API.md]
-    C --> D[4. Add test]
+    A[1. Validators + routes] --> B[2. Mount on monolith]
+    B --> C[3. openapi.yml]
+    C --> D[4. API.md + matrix]
+    D --> E[5. Tests + check:api-contract]
 ```
 
-1. Implement the endpoint in the service (e.g., `apps/backend/order/src/app.ts`)
-2. Add RTK Query definition in `packages/api/` with correct cache tags
-3. Update `docs/API.md`
-4. Add test (unit + integration)
+1. Implement handlers and Zod validators in `packages/modules/<domain>/src/`
+2. Mount the router in `apps/backend/monolith/src/server.ts` if new
+3. Update **`docs/openapi.yml`** (paths, schemas, `operationId`, errors)
+4. Update **`docs/API.md`** (full endpoint section + examples) and **`docs/API_CONTRACT_MATRIX.md`**
+5. Add unit/integration tests
+6. Run `pnpm check:api-contract` (also runs in `pnpm eco gate`)
+
+Follow [standards/api-documentation.md](./standards/api-documentation.md). Do **not** document endpoints that are not mounted.
 
 ### New Shared Package
 
@@ -431,7 +496,9 @@ const order = buildOrder({ status: 'PAYMENT_CONFIRMED' });
 
 | Change Type            | Required Doc Update                                                        |
 | ---------------------- | -------------------------------------------------------------------------- |
-| New endpoint           | `docs/API.md`                                                              |
+| New endpoint           | `docs/openapi.yml` + `docs/API.md` + `docs/API_CONTRACT_MATRIX.md` + `pnpm check:api-contract` |
+| Docs quality           | [standards/documentation-excellence.md](./standards/documentation-excellence.md) |
+| Live vs planned claim  | [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
 | Architecture decision  | New file in `docs/adr/NNN-title.md` + numbering map in `docs/DECISIONS.md` |
 | New failure mode       | `docs/FAILURE_MODES.md`                                                    |
 | Setup change           | `docs/SETUP.md`                                                            |
@@ -486,7 +553,7 @@ Rebase. Linear history is required. `git rebase main` then force-push. Merge com
 
 **Q: How do I test a change that affects multiple services?**
 
-Start all affected services locally with `pnpm eco dev svc1,svc2,svc3`. Write integration tests that exercise the
+Start services locally with `pnpm eco dev` (monolith + WS gateway). Write integration tests that exercise the
 cross-service flow. PACT contract tests verify compatibility at the API level.
 
 **Q: Who reviews financial-path PRs?**

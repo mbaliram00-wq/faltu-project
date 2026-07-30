@@ -1,6 +1,10 @@
 # Design System & UI/UX
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-25 (added typography, spacing, elevation, radius, forms, notifications, search, offline)
+**Status: Design Reference — Stage 2+**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 WerOne uses a unified design system across all eleven apps (buyer, delivery, partner, admin, picker-packer, kitchen,
 support-agent, manager, rider-onboarding, supplier) to ensure visual consistency and development speed.
@@ -94,6 +98,69 @@ All primitives use OKLCH for perceptual uniformity. The neutral scale is zinc-ti
 **Key choices:**
 
 - Neutral 950 (`#09090B`) replaces pure black — deep enough for OLED but avoids the "void" feel of `#000000`
+
+### 2. Spacing Scale
+
+4px base grid. All spacing values are multiples of 4.
+
+| Token | px | rem | Usage |
+|-------|-----|-----|-------|
+| `space/2xs` | 4 | 0.25 | Icon padding, inline badge margin |
+| `space/xs` | 8 | 0.5 | Card inner padding (compact), icon-to-label gap |
+| `space/sm` | 12 | 0.75 | Card inner padding (default), button horizontal padding |
+| `space/md` | 16 | 1 | Section padding, card gap in lists |
+| `space/lg` | 24 | 1.5 | Page margin, bottom sheet padding |
+| `space/xl` | 32 | 2 | Between major sections, modal padding |
+| `space/2xl` | 48 | 3 | Page top/bottom padding, hero spacing |
+| `space/3xl` | 64 | 4 | Full-screen empty state padding |
+
+Spacing is exposed as CSS variables (`--space-{token}`) and React Native theme tokens (`theme.space.{token}`).
+Never use fixed pixel values outside the spacing scale.
+
+### 3. Typography
+
+Font stack: Inter (UI, Latin), Noto Sans (UI, Devanagari), Noto Naskh Arabic (UI, Arabic).
+
+| Token | Weight | Size (px) | Line Height | Usage |
+|-------|--------|-----------|-------------|-------|
+| `text/h1` | Bold (700) | 28 | 36 | Page title (buyer-app home heading) |
+| `text/h2` | SemiBold (600) | 22 | 28 | Section heading |
+| `text/h3` | SemiBold (600) | 18 | 24 | Card title |
+| `text/body/lg` | Regular (400) | 16 | 24 | Primary body text, order details |
+| `text/body` | Regular (400) | 14 | 20 | Default body, list items, descriptions |
+| `text/body/sm` | Regular (400) | 13 | 18 | Secondary text, metadata |
+| `text/caption` | Regular (400) | 12 | 16 | Labels, timestamps, badges |
+| `text/overline` | Medium (500) | 10 | 14 | Overline labels, table headers |
+| `text/price` | SemiBold (600) | 20 | 26 | Price display (always paisa → rupees) |
+| `text/price/lg` | Bold (700) | 28 | 36 | Large price (cart total, checkout) |
+
+Text hierarchy uses weight and size, not color. See Accessibility section for minimum contrast ratios.
+
+### 4. Elevation & Shadows
+
+| Token | Y offset | Blur | Spread | Opacity | Usage |
+|-------|---------|------|--------|---------|-------|
+| `shadow/xs` | 0 | 1 | 0 | 0.05 | Hairline divider, subtle separation |
+| `shadow/sm` | 1 | 2 | 0 | 0.1 | Card default, sheet header |
+| `shadow/md` | 2 | 6 | -1 | 0.15 | Elevated card, dropdown, bottom sheet |
+| `shadow/lg` | 4 | 12 | -2 | 0.2 | Modal, drawer, FAB |
+| `shadow/xl` | 8 | 24 | -4 | 0.25 | Full-screen overlay, alert dialog |
+
+Shadow color: neutral/900 (`#18181B`). Dark mode reduces opacity by 50% (shadows on dark backgrounds are less visible).
+
+### 5. Border Radius
+
+| Token | Value | Usage |
+|-------|-------|-------|
+| `radius/none` | 0 | Full-bleed images, edge-to-edge banners |
+| `radius/xs` | 4 | Input fields, badges, table cells |
+| `radius/sm` | 6 | Buttons, cards (default), list items |
+| `radius/md` | 10 | Bottom sheet, modal, dialog |
+| `radius/lg` | 14 | FAB, search bar, pill-style chips |
+| `radius/xl` | 20 | Large cards, hero sections |
+| `radius/full` | 9999 | Circular avatars, dot indicators |
+
+Cards (compact ops apps) use `radius/sm`. Buyer-facing cards may use `radius/md`.
 - Neutral 50 (`#FAFAFA`) replaces pure white — reduces eye strain vs `#FFFFFF`
 - Zinc undertone (cool) chosen over stone (warm) per SaaS/dashboard industry standard
 - All reference values use Tailwind Zinc/Teal/Emerald/Amber/Red scales for code parity
@@ -409,6 +476,107 @@ screen without documented LEE handling is rejected.
 5. **Empty ≠ Error** — Empty states are informative, not alarming. Use illustrations, never error icons.
 6. **Timeout handling** — Requests exceeding 15s (configurable per endpoint) show timeout state. Never let the user
    stare at a spinner indefinitely.
+
+---
+
+## Forms & Validation
+
+Forms follow a consistent pattern across all apps: label, input, hint (optional), error (as needed).
+
+### Layout
+
+| Pattern | Behavior |
+|---------|----------|
+| **Vertical stack** | Label above input, 8px gap. Default for all forms. |
+| **Inline** | Label and input on same row. Only for checkboxes, toggles, radio groups. |
+| **Floating label** | Label moves to placeholder position when empty, top of field when filled or focused. Reserved for checkout forms. |
+
+### Field States
+
+| State | Visual |
+|-------|--------|
+| Default | Border neutral/300, background surface |
+| Hover/focus | Border interactive/500, background surface. No outline — use border color change only. |
+| Filled | Border neutral/400, value in text/primary |
+| Error | Border error/500, error text below input in error/500 13px |
+| Disabled | Background neutral/100, text neutral/400, no pointer events |
+| Success | Brief green border flash (400ms) after async validation passes |
+
+### Validation Timing
+
+| Type | When | Example |
+|------|------|---------|
+| Inline | On blur, on keystroke after first blur | Email format, required field |
+| Async | On blur (debounced 400ms) | Phone OTP send, username availability |
+| Submit | On form submit — all fields validated | Missing required, server validation |
+
+### Error Messages
+
+```
+Format: What's wrong + how to fix it.
+Bad: "Invalid input"
+Good: "Enter a valid 10-digit phone number"
+```
+
+Show one error per field below the input. Show all field errors in a summary banner at form top on submit.
+
+### OTP Input
+
+6-digit single-use code. Each digit in its own box (48x48px). Auto-advance on input. Paste support (auto-fills all 6). Timer countdown for resend (30s). Error state (shake animation + red border on all boxes).
+
+---
+
+## Notifications
+
+### In-App
+
+| Type | Position | Duration | Dismiss | Icon | Color |
+|------|----------|----------|---------|------|-------|
+| Success | Top | 4s | Swipe + auto | Checkmark circle | emerald/500 |
+| Error | Top | Persistent | Swipe + tap action | X circle | red/500 |
+| Warning | Top | 6s | Swipe + auto | Alert triangle | amber/500 |
+| Info | Top | 4s | Swipe + auto | Info circle | interactive/500 |
+
+Component: `WToast`. Max one visible at a time (new toast queues behind current). Haptic feedback: success = `Impact(light)`, error = `Impact(warning)`, warning = `Notification`.
+
+### Push
+
+| Type | Priority | Sound | Category |
+|------|----------|-------|----------|
+| Order status | High | Default | `order_update` |
+| Rider assigned | High | Default | `dispatch` |
+| Payment | High | Default | `payment` |
+| Promotion | Low | None | `marketing` |
+| System alert | Critical | Alert | `system` |
+
+All pushes open the relevant screen on tap (deep link). Marketing pushes excluded from quiet hours (10pm–8am).
+
+---
+
+## Search Experience
+
+| Feature | Behavior |
+|---------|----------|
+| **Trigger** | Tap search bar at top of catalog/home. Keyboard opens immediately. |
+| **Debounce** | 300ms after last keystroke before API call |
+| **History** | Last 10 searches stored locally. Cleared manually or after 30 days. |
+| **Suggestions** | Top 5 results shown as user types — product name + category + price. Powered by Typesense (Stage 2+). |
+| **Empty** | "No results for [query]" + suggested categories. Never show an empty white page. |
+| **Recent searches** | Shown below search bar before user types. Tappable → re-execute search. |
+| **Clear** | X button in search bar when text exists. Clears input and resets to initial state. |
+
+---
+
+## Offline Experience
+
+| Scenario | Behavior |
+|----------|----------|
+| **No connectivity** | `WOfflineBanner` at top: "You're offline. Some features may be unavailable." |
+| **Cached data available** | Show cached content with offline banner. Non-critical controls disabled with "Unavailable offline" badge. |
+| **No cached data** | `WErrorState` with offline icon + "Connect to the internet to continue" + "Try Again" button |
+| **Reconnection** | Banner auto-hides. Pending operations retry. Stale data refreshes. |
+| **Background sync** | Queued writes (order placement, status transition) retry on reconnect with idempotency key dedup. |
+| **Partial connectivity** | Critical flows (orders, navigation) proceed. Non-critical (analytics, notifications) skip with silent failure. |
 
 ---
 

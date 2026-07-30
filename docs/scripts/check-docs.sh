@@ -70,19 +70,33 @@ while IFS= read -r file; do
   done < <(grep -oP '\[.*?\]\([^)]+\)' "$file" 2>/dev/null || true)
 done < <(MDFILES)
 
-# ── 2. Stale "Last Updated" Dates (ADRs only) ────────────────
+# ── 2. ADR date stamps ──────────────────────────────────────
 echo ""
-echo "▸ Checking Last Updated dates in ADRs..."
+echo "▸ Checking date stamps on ADRs..."
 
+# Accept either **Last Updated:** YYYY-MM-DD or **Date:** YYYY-MM-DD (ADR template).
+# Stale threshold: older than 18 months before "today" is too noisy for historical ADRs —
+# only warn when no date field exists at all. Historical ADRs are expected to keep original dates.
 while IFS= read -r file; do
   rel="${file#$DOCS_DIR/}"
-  last_updated=$(grep -oP '(?<=Last Updated:?)\s*\*{0,2}\s*\K\d{4}-\d{2}-\d{2}' "$file" | head -1 || true)
-  if [ -n "$last_updated" ]; then
-    if [[ "$last_updated" < "2026-06" ]]; then
-      check "$rel" "Stale date: $last_updated" "warn"
-    fi
+  date_field=$(
+    grep -oP '(?<=Last Updated:?)\s*\*{0,2}\s*\K\d{4}-\d{2}-\d{2}' "$file" 2>/dev/null | head -1 || true
+  )
+  if [ -z "$date_field" ]; then
+    date_field=$(
+      grep -oP '\*\*Date:\*\*\s*\K\d{4}-\d{2}-\d{2}' "$file" 2>/dev/null | head -1 || true
+    )
+  fi
+  if [ -z "$date_field" ]; then
+    # Fallback: Date: without bold, or Status line containing Date:
+    date_field=$(
+      grep -oP 'Date:\**\s*\K\d{4}-\d{2}-\d{2}' "$file" 2>/dev/null | head -1 || true
+    )
+  fi
+  if [ -n "$date_field" ]; then
+    check "$rel" "Has date stamp ($date_field)" "pass"
   else
-    check "$rel" "No Last Updated date" "warn"
+    check "$rel" "No Last Updated or Date stamp" "warn"
   fi
 done < <(find "$DOCS_DIR/adr" -name '*.md' -not -name 'TEMPLATE.md' | sort)
 
@@ -90,12 +104,17 @@ done < <(find "$DOCS_DIR/adr" -name '*.md' -not -name 'TEMPLATE.md' | sort)
 echo ""
 echo "▸ Checking trailing whitespace..."
 
+ws_count=0
 while IFS= read -r file; do
   rel="${file#$DOCS_DIR/}"
   if grep -q '[[:space:]]$' "$file"; then
     check "$rel" "Trailing whitespace" "warn"
+    ws_count=$((ws_count + 1))
   fi
 done < <(MDFILES)
+if [ "$ws_count" -eq 0 ]; then
+  check "trailing-whitespace" "No trailing whitespace in docs markdown" "pass"
+fi
 
 # ── 4. CRLF Line Endings ────────────────────────────────────
 echo ""
@@ -119,6 +138,91 @@ while IFS= read -r file; do
     check "$rel" "Unmatched code fence (odd count: $opens)" "fail"
   fi
 done < <(MDFILES)
+
+# ── 6. Required standards present ───────────────────────────
+echo ""
+echo "▸ Checking documentation standards files..."
+
+for std in \
+  "standards/documentation-excellence.md" \
+  "standards/documentation-quality.md" \
+  "standards/api-documentation.md" \
+  "standards/README.md"
+do
+  if [ -f "$DOCS_DIR/$std" ]; then
+    check "$std" "Standards file present" "pass"
+  else
+    check "$std" "Missing required standards file" "fail"
+  fi
+done
+
+# ── 7. Status labels (docs excellence) ───────────────────────
+echo ""
+echo "▸ Checking Status labels on primary docs..."
+
+# Require **Status: ...** within the first 40 lines of each markdown file under
+# docs/ (top-level), docs/apps/, and docs/standards/. Skip archive/research/adr
+# (historical bulk) and this scripts directory.
+while IFS= read -r file; do
+  rel="${file#$DOCS_DIR/}"
+  case "$rel" in
+    scripts/*|archive/*|research/*|adr/*|audit/*) continue ;;
+  esac
+  # Only enforce for top-level, apps/, standards/
+  case "$rel" in
+    */*/*) continue ;; # deeper than one subdir (e.g. already filtered)
+  esac
+  head_content=$(head -n 40 "$file")
+  if printf '%s\n' "$head_content" | grep -qE '\*\*Status:'; then
+    check "$rel" "Has Status label" "pass"
+  else
+    check "$rel" "Missing **Status:** label in first 40 lines" "fail"
+  fi
+done < <(
+  {
+    find "$DOCS_DIR" -maxdepth 1 -name '*.md' -print
+    find "$DOCS_DIR/apps" -maxdepth 1 -name '*.md' -print 2>/dev/null || true
+    find "$DOCS_DIR/standards" -maxdepth 1 -name '*.md' -print 2>/dev/null || true
+  } | sort
+)
+
+# ── 8. API Contract Sync (Stage 1) ───────────────────────────
+echo ""
+echo "▸ Checking API contract sync (OpenAPI ↔ routes ↔ matrix)..."
+if node "$DOCS_DIR/scripts/check-api-contract.mjs"; then
+  check "api-contract" "OpenAPI/routes/matrix in sync" "pass"
+else
+  check "api-contract" "OpenAPI/routes/matrix out of sync" "fail"
+fi
+
+# ── 9. Live API truth docs exist ─────────────────────────────
+echo ""
+echo "▸ Checking live-truth documents..."
+for f in API.md openapi.yml openapi.json API_CONTRACT_MATRIX.md IMPLEMENTATION_STATUS.md BACKEND_CANONICAL.md; do
+  if [ -f "$DOCS_DIR/$f" ]; then
+    check "$f" "Truth doc present" "pass"
+  else
+    check "$f" "Missing truth doc" "fail"
+  fi
+done
+
+# ── 10. Stage 1 env surface (schema ↔ .env.example ↔ ENV.md) ─
+echo ""
+echo "▸ Checking Stage 1 env docs (getEnv schema ↔ .env.example ↔ ENV.md)..."
+if node "$DOCS_DIR/scripts/check-env-docs.mjs"; then
+  check "env-docs" "Stage 1 env schema documented" "pass"
+else
+  check "env-docs" "Stage 1 env schema out of sync with docs" "fail"
+fi
+
+# ── 11. Workspace integrity ──────────────────────────────────
+echo ""
+echo "▸ Checking monorepo workspace integrity..."
+if node "$DOCS_DIR/scripts/check-workspace.mjs"; then
+  check "workspace" "Workspace package conventions OK" "pass"
+else
+  check "workspace" "Workspace integrity failed" "fail"
+fi
 
 # ── Summary ─────────────────────────────────────────────────
 echo ""

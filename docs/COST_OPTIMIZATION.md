@@ -1,6 +1,10 @@
 # Cost Optimization Strategy
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > At q-commerce scale, infrastructure cost is existential. This document defines the cost optimization strategy across
 > compute, storage, networking, and operations.

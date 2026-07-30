@@ -1,0 +1,1622 @@
+/**
+ * Minimal buyer web UI for Stage 1 API (no Expo).
+ * Paste a JWT from: pnpm mint-token
+ */
+import {
+  createApiClient,
+  type Store,
+  type StoreProduct,
+  type Order,
+  type Notification,
+  type Cart,
+  type CatalogCategoryFacet,
+  type CityConfig,
+  type ServiceabilityResult,
+  type OrderTimeline,
+  type FavoritesList,
+  CANCEL_REASON_CODES,
+  RETURN_REASON_CODES,
+} from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_token') ?? '';
+let stores: Store[] = [];
+let products: StoreProduct[] = [];
+let categories: CatalogCategoryFacet[] = [];
+let cities: CityConfig[] = [];
+let selectedCitySlug = 'gurgaon';
+let searchBackend = '';
+let selectedStoreId = '';
+let productQuery = '';
+/** Stage 35: only show products with available > 0. */
+let productInStockOnly = false;
+/** Stage 63: name | price_asc | price_desc */
+let productSort = 'name';
+let productCategory = '';
+let lastOrder: Order | null = null;
+let recentOrders: Order[] = [];
+let notifications: Notification[] = [];
+let notifUnread = 0;
+/** Stage 34: inbox filter — only unread when true. */
+let notifUnreadOnly = false;
+/** Stage 53: optional notification type filter (empty = all). */
+let notifTypeFilter = '';
+/** Stage 54: saved address book entries */
+let addressBook: Array<{
+  id: string;
+  lat: number;
+  lng: number;
+  citySlug: string | null;
+  label: string | null;
+}> = [];
+let cart: Cart | null = null;
+/** Stage 25: last stock-check for cart lines */
+let cartStock: {
+  ok: boolean;
+  lines: Array<{ productId: string; quantity: number; available: number; ok: boolean }>;
+} | null = null;
+let favorites: FavoritesList | null = null;
+let statusMsg = '';
+/** Stage 7 lite demo pin (Gurgaon Sector 29) */
+let pinLat = '28.46';
+let pinLng = '77.03';
+/** Stage 49: optional pin label */
+let pinLabel = '';
+let serviceability: ServiceabilityResult | null = null;
+/** Stage 13: selected order timeline */
+let orderTimeline: OrderTimeline | null = null;
+/** Stage 52: order list status filter (empty = all) */
+let orderStatusFilter = '';
+/** Stage 14 tip presets (paisa) */
+let tipPaisa = 0;
+/** Stage 15 promo code */
+let promoCode = '';
+/** Stage 20 delivery note */
+let deliveryNote = '';
+/** Stage 38 structured note type */
+let deliveryNoteCode = '';
+
+function client() {
+  return createApiClient({
+    baseUrl: API_BASE,
+    getToken: () => token || null,
+  });
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+async function loadNotifications() {
+  try {
+    const api = client();
+    const [list, count] = await Promise.all([
+      api.listNotifications({
+        limit: 20,
+        unreadOnly: notifUnreadOnly || undefined,
+        type: notifTypeFilter || undefined,
+      }),
+      api.getNotificationUnreadCount().catch(() => ({ unread: 0 })),
+    ]);
+    notifications = list;
+    notifUnread = count.unread ?? 0;
+  } catch {
+    notifications = [];
+    notifUnread = 0;
+  }
+}
+
+async function loadAddressBook() {
+  try {
+    const book = await client().listDeliveryPins();
+    addressBook = book.items ?? [];
+  } catch {
+    addressBook = [];
+  }
+}
+
+async function loadCart() {
+  try {
+    const api = client();
+    cart = await api.getCart();
+    if (cart?.items?.length) {
+      cartStock = await api.checkCartStock().catch(() => null);
+    } else {
+      cartStock = null;
+    }
+  } catch {
+    cart = null;
+    cartStock = null;
+  }
+}
+
+async function loadOrders() {
+  try {
+    recentOrders = await client().listOrders({
+      ...(orderStatusFilter ? { status: orderStatusFilter } : {}),
+      limit: 20,
+    });
+    if (!lastOrder && recentOrders[0]) lastOrder = recentOrders[0] ?? null;
+  } catch {
+    recentOrders = [];
+  }
+}
+
+async function reorderOrder(orderId?: string) {
+  const r = await client().reorderCart(orderId);
+  cart = r.cart;
+  if (r.cart.storeId) selectedStoreId = String(r.cart.storeId);
+  setStatus(`Reordered from ${short(r.sourceOrderId)} · ${r.cart.items.length} line(s)`);
+  await loadProducts();
+}
+
+function selectedCity(): CityConfig | undefined {
+  return cities.find((c) => c.slug === selectedCitySlug) ?? cities[0];
+}
+
+/** Paid order still in add-items window (client uses status only; API enforces 5 min). */
+function openPaidOrder(): Order | undefined {
+  return recentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
+}
+
+async function loadCities() {
+  try {
+    cities = await client().listCities();
+    if (!cities.some((c) => c.slug === selectedCitySlug) && cities[0]) {
+      selectedCitySlug = cities[0].slug;
+    }
+    const city = selectedCity();
+    if (city?.defaultStoreId) selectedStoreId = String(city.defaultStoreId);
+  } catch {
+    cities = [];
+  }
+}
+
+async function loadFavorites() {
+  try {
+    // Stage 47: optional filter to selected store when set
+    favorites = await client().listFavorites(
+      selectedStoreId ? { storeId: selectedStoreId } : undefined,
+    );
+  } catch {
+    favorites = null;
+  }
+}
+
+async function loadDeliveryPin() {
+  try {
+    const p = await client().getDeliveryPin();
+    pinLat = String(p.lat);
+    pinLng = String(p.lng);
+    pinLabel = p.label ? String(p.label) : '';
+    if (p.citySlug) selectedCitySlug = p.citySlug;
+  } catch {
+    /* 404 = no saved pin — keep defaults */
+  }
+}
+
+async function loadStores() {
+  stores = await client().listStores();
+  await loadCities();
+  await loadDeliveryPin();
+  if (!selectedStoreId && stores[0]) selectedStoreId = String(stores[0].id);
+  await Promise.all([
+    loadNotifications(),
+    loadCart(),
+    loadOrders(),
+    loadFavorites(),
+    loadAddressBook(),
+  ]);
+  if (selectedStoreId) await loadProducts();
+  else render();
+}
+
+async function loadProducts() {
+  if (!selectedStoreId) return;
+  const result = await client().searchCatalog(selectedStoreId, {
+    ...(productQuery ? { q: productQuery } : {}),
+    ...(productCategory ? { category: productCategory } : {}),
+    ...(productInStockOnly ? { inStock: true } : {}),
+    ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
+  });
+  products = result.products;
+  categories = result.categories ?? [];
+  searchBackend = result.backend ?? '';
+  render();
+}
+
+async function placeAndPay(productId: string) {
+  if (!selectedStoreId) return;
+  setStatus('Creating order…');
+  try {
+    const api = client();
+    const order = await api.createOrder({
+      storeId: selectedStoreId,
+      items: [{ productId, quantity: 1 }],
+    });
+    const payment = await api.createPaymentCheckout(order.id);
+    const confirmed = await api.confirmPayment(payment.id, `web_${crypto.randomUUID()}`);
+    lastOrder = await api.getOrder(order.id);
+    await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+    setStatus(`Paid ${confirmed.amountPaisa} paisa · order ${lastOrder.status}`);
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function addToCart(productId: string) {
+  if (!selectedStoreId) return;
+  try {
+    cart = await client().addCartItem(selectedStoreId, productId, 1);
+    setStatus(`Cart · ${cart.items.length} line(s)`);
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function checkoutCartAndPay() {
+  setStatus('Checking out cart…');
+  try {
+    const api = client();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
+    const { order, pricing } = await api.checkoutCart({
+      citySlug: selectedCitySlug,
+      ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
+      ...(tipPaisa > 0 ? { tipPaisa } : {}),
+      ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+      ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+      ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
+      // Stage 46: if stock short, auto-trim then pay
+      ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
+    });
+    const payment = await api.createPaymentCheckout(order.id);
+    const confirmed = await api.confirmPayment(payment.id, `web_cart_${crypto.randomUUID()}`);
+    lastOrder = await api.getOrder(order.id);
+    await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+    let feeNote = '';
+    if (pricing) {
+      feeNote = pricing.freeDeliveryApplied
+        ? ` · free delivery (sub ${pricing.subtotalPaisa}p ≥ ${pricing.freeDeliveryAbovePaisa}p)`
+        : ` · delivery ${pricing.appliedDeliveryFeePaisa}p (sub ${pricing.subtotalPaisa}p)`;
+      if (pricing.tipPaisa) feeNote += ` · tip ${pricing.tipPaisa}p`;
+      if (pricing.promoCode) {
+        feeNote += ` · promo ${pricing.promoCode}`;
+        if (pricing.discountPaisa) feeNote += ` (-${pricing.discountPaisa}p)`;
+      }
+      if (pricing.stockTrimmed) feeNote += ` · trimmed ${pricing.stockTrimmed}`;
+    }
+    if (order.deliveryNote) {
+      feeNote += ` · note “${String(order.deliveryNote).slice(0, 40)}”`;
+    }
+    setStatus(`Cart paid ${confirmed.amountPaisa}p · ${lastOrder.status}${feeNote}`);
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function render() {
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Buyer</h1>
+      <p class="muted">Stage 1 demo · API <code>${API_BASE}</code></p>
+
+      <section class="card">
+        <label>JWT (from <code>pnpm mint-token</code>)</label>
+        <textarea id="token" rows="3" placeholder="eyJ…">${token}</textarea>
+        <div class="row">
+          <button type="button" id="saveToken">Save token</button>
+          <button type="button" id="whoami" class="ghost">Who am I</button>
+          <button type="button" id="reload" class="ghost">Reload stores</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <label>City</label>
+        <select id="city">
+          ${
+            cities.length
+              ? cities
+                  .map(
+                    (c) =>
+                      `<option value="${escapeHtml(c.slug)}" ${c.slug === selectedCitySlug ? 'selected' : ''}>${escapeHtml(c.name)}</option>`,
+                  )
+                  .join('')
+              : '<option value="gurgaon">Gurgaon</option>'
+          }
+        </select>
+        ${
+          selectedCity()
+            ? `<p class="muted" style="margin:.5rem 0 0">
+               Delivery <strong>${selectedCity()!.deliveryFeePaisa}</strong> paisa
+               · <strong>free</strong> when cart ≥ ${selectedCity()!.freeDeliveryAbovePaisa} paisa
+               · SLA ${selectedCity()!.slaMinutes} min
+               · ${escapeHtml(selectedCity()!.openLocal)}–${escapeHtml(selectedCity()!.closeLocal)}
+             </p>`
+            : ''
+        }
+        <label style="margin-top:.75rem">Store</label>
+        <select id="store">
+          ${stores
+            .map((s) => {
+              const rate =
+                s.rating && s.rating.count > 0
+                  ? ` · ${s.rating.average}★ (${s.rating.count})`
+                  : '';
+              return `<option value="${s.id}" ${s.id === selectedStoreId ? 'selected' : ''}>${escapeHtml(String(s.name ?? s.id))}${rate}</option>`;
+            })
+            .join('')}
+        </select>
+        <div class="row" style="margin-top:.75rem;align-items:end;gap:.5rem;flex-wrap:wrap">
+          <div>
+            <label>Lat</label>
+            <input id="pinLat" value="${escapeHtml(pinLat)}" style="width:7rem" />
+          </div>
+          <div>
+            <label>Lng</label>
+            <input id="pinLng" value="${escapeHtml(pinLng)}" style="width:7rem" />
+          </div>
+          <div>
+            <label>Label</label>
+            <input id="pinLabel" value="${escapeHtml(pinLabel)}" placeholder="Home" style="width:8rem" maxlength="80" title="Stage 49 pin label" />
+          </div>
+          <button type="button" id="checkSvc" class="ghost">Check delivery</button>
+          <button type="button" id="savePin" class="ghost" title="Save pin for next visit">Save pin</button>
+          <button type="button" id="saveToBook" class="ghost" title="Stage 54: add to address book">Save to book</button>
+        </div>
+        ${
+          serviceability
+            ? `<p class="muted" style="margin:.5rem 0 0">
+                 ${
+                   serviceability.serviceable
+                     ? `<span class="badge">deliverable</span> ${escapeHtml(serviceability.best?.cityName ?? '')}
+                        · ${serviceability.best?.distanceKm} km
+                        · ETA ${serviceability.best?.etaMinutes ?? '—'} min
+                        · ${serviceability.best?.openNow ? 'open' : 'closed'}`
+                     : `<span class="badge">out of range / closed</span>
+                        nearest ${escapeHtml(serviceability.hits[0]?.cityName ?? '—')}
+                        ${serviceability.hits[0] != null ? `· ${serviceability.hits[0].distanceKm} km` : ''}`
+                 }
+               </p>`
+            : ''
+        }
+        ${
+          addressBook.length
+            ? `<div class="row" style="margin:.5rem 0 0;gap:.35rem;flex-wrap:wrap">
+                <span class="muted">Saved:</span>
+                ${addressBook
+                  .map(
+                    (a) =>
+                      `<button type="button" class="ghost" data-use-pin="${escapeHtml(a.id)}" title="${a.lat}, ${a.lng}">
+                        ${escapeHtml(a.label || `${a.lat.toFixed(2)},${a.lng.toFixed(2)}`)}
+                      </button>
+                      <button type="button" class="ghost" data-rm-pin="${escapeHtml(a.id)}" title="Remove">×</button>`,
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0">Products</h2>
+          ${
+            searchBackend
+              ? `<span class="badge" title="search backend">${escapeHtml(searchBackend)}</span>`
+              : ''
+          }
+        </div>
+        <div class="row" style="margin-bottom:.75rem">
+          <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" />
+          <button type="button" id="search">Search</button>
+          <button type="button" id="cycleSort" class="${productSort !== 'name' ? '' : 'ghost'}" title="Stage 63 sort">
+            Sort: ${productSort === 'price_asc' ? '₹↑' : productSort === 'price_desc' ? '₹↓' : 'A–Z'}
+          </button>
+          <button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" title="Stage 35 in-stock filter">
+            ${productInStockOnly ? 'In stock' : 'All stock'}
+          </button>
+        </div>
+        ${
+          categories.length
+            ? `<div class="row" style="margin:0 0 .75rem;flex-wrap:wrap;gap:.35rem">
+            <button type="button" class="ghost" data-cat="" ${!productCategory ? 'disabled' : ''}>All</button>
+            ${categories
+              .map(
+                (c) =>
+                  `<button type="button" class="${productCategory === c.value ? '' : 'ghost'}" data-cat="${escapeHtml(c.value)}">${escapeHtml(c.value)} (${c.count})</button>`,
+              )
+              .join('')}
+          </div>`
+            : ''
+        }
+        <ul class="list">
+          ${
+            products.length
+              ? products
+                  .map((p) => {
+                    const isFav = favorites?.items?.some((f) => f.productId === p.id);
+                    const stock =
+                      p.available == null
+                        ? ''
+                        : p.available <= 0
+                          ? ' · <span class="badge">out of stock</span>'
+                          : ` · <span class="muted">${p.available} left</span>`;
+                    return `
+            <li>
+              <div>
+                <strong>${escapeHtml(p.name)}</strong>
+                <span class="muted"> · ${p.pricePaisa} paisa${p.category ? ` · ${escapeHtml(String(p.category))}` : ''}</span>${stock}
+              </div>
+              <div class="row" style="margin:0;gap:.35rem">
+                <button type="button" class="ghost" data-cart="${p.id}" ${p.available === 0 ? 'disabled' : ''}>+ Cart</button>
+                <button type="button" class="ghost" data-fav="${p.id}" title="Save">${
+                  isFav ? '★ Saved' : '☆ Save'
+                }</button>
+                <button type="button" data-buy="${p.id}" ${p.available === 0 ? 'disabled' : ''}>Buy 1</button>
+                ${
+                  openPaidOrder()
+                    ? `<button type="button" class="ghost" data-add-order="${p.id}" title="Within 5 min of payment">Add to order</button>`
+                    : ''
+                }
+              </div>
+            </li>`;
+                  })
+                  .join('')
+              : '<li class="muted">No products (login + pick store)</li>'
+          }
+        </ul>
+        ${
+          favorites?.items?.length
+            ? `<div class="row" style="margin:.75rem 0 0;flex-wrap:wrap;gap:.35rem;align-items:center">
+            <span class="muted">Saved (${favorites.items.length}):</span>
+            ${favorites.items
+              .slice(0, 8)
+              .map(
+                (f) =>
+                  `<code title="${escapeHtml(f.productId)}">${escapeHtml(
+                    (f.name as string | null | undefined) || short(f.productId),
+                  )}</code>`,
+              )
+              .join(' · ')}
+            <button type="button" class="ghost" id="favsToCart" title="Add all saved to cart">Add saved → cart</button>
+            <button type="button" class="ghost" id="favsToCartClear" title="Add saved then clear list">Add → cart & clear</button>
+            <button type="button" class="ghost" id="clearFavs" title="Clear all saved">Clear saved</button>
+          </div>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0">
+            Cart (${cart?.items?.length ?? 0})
+            ${
+              cartStock && cart?.items?.length
+                ? cartStock.ok
+                  ? ' <span class="badge">stock ok</span>'
+                  : ' <span class="badge">stock short</span>'
+                : ''
+            }
+          </h2>
+          <div class="row" style="margin:0">
+            <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
+            ${
+              cartStock && !cartStock.ok
+                ? `<button type="button" id="trimStock" class="ghost" title="Reduce qtys to available">Trim stock</button>`
+                : ''
+            }
+            <button type="button" id="clearCart" class="ghost">Clear</button>
+            <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
+              ${cartStock && !cartStock.ok ? 'Trim & checkout' : 'Checkout & pay'}
+            </button>
+          </div>
+        </div>
+        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+          <span class="muted">Tip</span>
+          ${[0, 1000, 2000, 5000]
+            .map(
+              (t) =>
+                `<button type="button" class="${tipPaisa === t ? '' : 'ghost'}" data-tip="${t}">${t === 0 ? 'None' : `₹${t / 100}`}</button>`,
+            )
+            .join('')}
+          <label class="muted" style="margin:0 0 0 .5rem">Custom ₹</label>
+          <input
+            id="tipCustom"
+            type="number"
+            min="0"
+            max="500"
+            step="1"
+            value="${tipPaisa > 0 && ![0, 1000, 2000, 5000].includes(tipPaisa) ? String(tipPaisa / 100) : ''}"
+            placeholder="0–500"
+            style="width:5rem"
+            title="Stage 39 custom tip (rupees → paisa)"
+          />
+        </div>
+        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+          <label class="muted" style="margin:0">Note</label>
+          <input id="deliveryNote" value="${escapeHtml(deliveryNote)}" placeholder="Extra instruction" style="flex:1;min-width:12rem" maxlength="200" />
+          ${['', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']
+            .map(
+              (c) =>
+                `<button type="button" class="${deliveryNoteCode === c ? '' : 'ghost'}" data-note-code="${escapeHtml(c)}">${c === '' ? 'No type' : c.replaceAll('_', ' ').toLowerCase()}</button>`,
+            )
+            .join('')}
+        </div>
+        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+          <label class="muted" style="margin:0">Promo</label>
+          <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="FREEDEL" style="width:8rem" />
+          ${['', 'FREEDEL', 'WELCOME20', 'SAVE50', 'PCT10']
+            .map(
+              (c) =>
+                `<button type="button" class="${promoCode === c ? '' : 'ghost'}" data-promo="${escapeHtml(c)}">${c || 'None'}</button>`,
+            )
+            .join('')}
+        </div>
+        <ul class="list">
+          ${
+            cart?.items?.length
+              ? cart.items
+                  .map((i) => {
+                    const st = cartStock?.lines?.find((l) => l.productId === i.productId);
+                    const stockNote =
+                      st == null
+                        ? ''
+                        : st.ok
+                          ? ` · <span class="muted">${st.available} avail</span>`
+                          : ` · <span class="badge">need ${st.quantity}, have ${st.available}</span>`;
+                    return `
+            <li>
+              <div>
+                <code>${short(String(i.productId))}</code>
+                <span class="muted"> × ${i.quantity}</span>${stockNote}
+              </div>
+              <div class="row" style="margin:0;gap:.35rem">
+                <button type="button" class="ghost" data-qty-dec="${i.productId}" title="Decrease">−</button>
+                <button type="button" class="ghost" data-qty-inc="${i.productId}" title="Increase">+</button>
+                <button type="button" class="ghost" data-uncart="${i.productId}">Remove</button>
+              </div>
+            </li>`;
+                  })
+                  .join('')
+              : '<li class="muted">Empty — use + Cart on products</li>'
+          }
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0">Orders (${recentOrders.length})</h2>
+          <button type="button" id="reloadOrders" class="ghost">Refresh</button>
+        </div>
+        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem">
+          ${['', 'PAYMENT_CONFIRMED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED', 'RETURNED']
+            .map(
+              (s) =>
+                `<button type="button" class="${orderStatusFilter === s ? '' : 'ghost'}" data-order-status="${escapeHtml(s)}">${s || 'All'}</button>`,
+            )
+            .join('')}
+        </div>
+        <table>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Lines</th><th></th></tr></thead>
+          <tbody>
+            ${
+              recentOrders.length
+                ? recentOrders
+                    .slice(0, 20)
+                    .map((o) => {
+                      const n = o.items?.length ?? 0;
+                      const st = String(o.status);
+                      const canReorder = n > 0;
+                      const canReturn = st === 'DELIVERED';
+                      const canRate = [
+                        'DELIVERED',
+                        'RETURN_REQUESTED',
+                        'RETURNED',
+                        'SETTLEMENT_PENDING',
+                        'SETTLED',
+                      ].includes(st);
+                      const canCancel = [
+                        'CREATED',
+                        'PENDING_PAYMENT',
+                        'PAYMENT_CONFIRMED',
+                        'STORE_ACCEPTED',
+                        'PICKING',
+                        'PACKED',
+                      ].includes(st);
+                      return `
+              <tr>
+                <td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(st)}</span></td>
+                <td>${o.totalPaisa ?? '—'}</td>
+                <td class="muted">${n}</td>
+                <td class="row">
+                  <button type="button" class="ghost" data-timeline="${o.id}">Track</button>
+                  ${
+                    canCancel
+                      ? `<button type="button" class="ghost" data-cancel="${o.id}">Cancel</button>`
+                      : ''
+                  }
+                  ${
+                    canReturn
+                      ? `<button type="button" class="ghost" data-return="${o.id}">Return</button>`
+                      : ''
+                  }
+                  ${
+                    canRate
+                      ? `<button type="button" class="ghost" data-rate="${o.id}">Rate</button>`
+                      : ''
+                  }
+                  ${
+                    canReorder
+                      ? `<button type="button" class="ghost" data-reorder="${o.id}">Order again</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="5" class="muted">No orders yet — buy or checkout</td></tr>'
+            }
+          </tbody>
+        </table>
+        ${
+          orderTimeline
+            ? `<div style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid #e5e7eb">
+            <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .4rem">
+              <h3 style="margin:0;font-size:0.95rem">
+                Track <code>${short(orderTimeline.orderId)}</code>
+                <span class="badge">${escapeHtml(orderTimeline.phase)}</span>
+                <span class="badge">${escapeHtml(orderTimeline.status)}</span>
+              </h3>
+              <button type="button" class="ghost" id="closeTimeline">Close</button>
+            </div>
+            <p class="muted" style="margin:0 0 .5rem">
+              ${
+                orderTimeline.etaMinutes != null
+                  ? `ETA ~ <strong>${orderTimeline.etaMinutes}</strong> min`
+                  : 'No active ETA'
+              }
+              · ${orderTimeline.totalPaisa} paisa
+              ${
+                orderTimeline.deliveryNote || orderTimeline.deliveryNoteCode
+                  ? ` · note ${
+                      orderTimeline.deliveryNoteCode
+                        ? `<span class="badge">${escapeHtml(orderTimeline.deliveryNoteCode)}</span> `
+                        : ''
+                    }${
+                      orderTimeline.deliveryNote
+                        ? `“${escapeHtml(orderTimeline.deliveryNote)}”`
+                        : ''
+                    }`
+                  : ''
+              }
+              ${
+                orderTimeline.cancelReason || orderTimeline.cancelCode
+                  ? ` · cancel ${
+                      orderTimeline.cancelCode
+                        ? `<span class="badge">${escapeHtml(orderTimeline.cancelCode)}</span> `
+                        : ''
+                    }${
+                      orderTimeline.cancelReason
+                        ? `“${escapeHtml(orderTimeline.cancelReason)}”`
+                        : ''
+                    }`
+                  : ''
+              }
+              ${
+                orderTimeline.returnReason || orderTimeline.returnCode
+                  ? ` · return ${
+                      orderTimeline.returnCode
+                        ? `<span class="badge">${escapeHtml(orderTimeline.returnCode)}</span> `
+                        : ''
+                    }${
+                      orderTimeline.returnReason
+                        ? `“${escapeHtml(orderTimeline.returnReason)}”`
+                        : ''
+                    }`
+                  : ''
+              }
+              ${
+                orderTimeline.rating
+                  ? ` · rated <strong>${orderTimeline.rating.stars}★</strong>${
+                      orderTimeline.rating.comment
+                        ? ` “${escapeHtml(orderTimeline.rating.comment)}”`
+                        : ''
+                    }`
+                  : orderTimeline.actions?.canRate
+                    ? ' · not rated yet'
+                    : ''
+              }
+            </p>
+            ${
+              orderTimeline.actions?.canEditNote
+                ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
+                <button type="button" class="ghost" id="editNote" title="Edit delivery note">
+                  ${orderTimeline.deliveryNote ? 'Edit note' : 'Add note'}
+                </button>
+              </div>`
+                : ''
+            }
+            ${
+              orderTimeline.tipExtraPaisa
+                ? `<p class="muted" style="margin:0 0 .4rem">Extra tip: <strong>${orderTimeline.tipExtraPaisa}p</strong></p>`
+                : ''
+            }
+            ${
+              orderTimeline.actions?.canAddTip
+                ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
+                <span class="muted">Extra tip:</span>
+                ${[1000, 2000, 5000]
+                  .map(
+                    (t) =>
+                      `<button type="button" class="ghost" data-extra-tip="${t}" data-extra-tip-order="${orderTimeline!.orderId}">₹${t / 100}</button>`,
+                  )
+                  .join('')}
+              </div>`
+                : orderTimeline.actions?.canEditTip || orderTimeline.actions?.canDeleteTip
+                  ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
+                <span class="muted">Edit tip:</span>
+                ${[1000, 2000, 5000]
+                  .map(
+                    (t) =>
+                      `<button type="button" class="ghost" data-edit-tip="${t}" data-edit-tip-order="${orderTimeline!.orderId}">₹${t / 100}</button>`,
+                  )
+                  .join('')}
+                ${
+                  orderTimeline.actions?.canDeleteTip
+                    ? `<button type="button" class="ghost" id="deleteTip" title="Remove tip">Remove tip</button>`
+                    : ''
+                }
+              </div>`
+                  : ''
+            }
+            ${
+              orderTimeline.actions?.canRate
+                ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
+                <span class="muted">Rate:</span>
+                ${[1, 2, 3, 4, 5]
+                  .map(
+                    (s) =>
+                      `<button type="button" class="ghost" data-rate-stars="${s}" data-rate-order="${orderTimeline!.orderId}">${s}★</button>`,
+                  )
+                  .join('')}
+              </div>`
+                : orderTimeline.actions?.canEditRating || orderTimeline.actions?.canDeleteRating
+                  ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
+                ${
+                  orderTimeline.actions?.canEditRating
+                    ? `<span class="muted">Edit rate:</span>
+                ${[1, 2, 3, 4, 5]
+                  .map(
+                    (s) =>
+                      `<button type="button" class="ghost" data-edit-rate-stars="${s}" data-edit-rate-order="${orderTimeline!.orderId}">${s}★</button>`,
+                  )
+                  .join('')}`
+                    : ''
+                }
+                ${
+                  orderTimeline.actions?.canDeleteRating
+                    ? `<button type="button" class="ghost" id="deleteRating" title="Remove rating (can re-rate)">Remove rating</button>`
+                    : ''
+                }
+              </div>`
+                  : ''
+            }
+            <ul class="muted" style="margin:0;padding-left:1.1rem">
+              ${
+                orderTimeline.events.length
+                  ? orderTimeline.events
+                      .map(
+                        (e) =>
+                          `<li>${escapeHtml(e.fromStatus)} → <strong>${escapeHtml(e.toStatus)}</strong>
+                           <span class="muted">${escapeHtml(String(e.createdAt).slice(11, 19) || '')}</span></li>`,
+                      )
+                      .join('')
+                  : '<li>No events yet</li>'
+              }
+            </ul>
+          </div>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0">
+            Inbox (${notifications.length})
+            ${notifUnread > 0 ? `<span class="badge">${notifUnread} unread</span>` : ''}
+          </h2>
+          <div class="row" style="margin:0;gap:.35rem">
+            <button type="button" id="toggleUnreadOnly" class="${notifUnreadOnly ? '' : 'ghost'}" title="Stage 34 unread filter">
+              ${notifUnreadOnly ? 'Unread only' : 'All'}
+            </button>
+            <button type="button" id="toggleNotifType" class="${notifTypeFilter ? '' : 'ghost'}" title="Stage 53 type filter">
+              ${notifTypeFilter || 'Any type'}
+            </button>
+            <button type="button" id="markAllNotifs" class="ghost" ${notifUnread === 0 ? 'disabled' : ''}>Mark all read</button>
+            <button type="button" id="clearAllNotifs" class="ghost" title="Stage 65 clear inbox" ${notifications.length === 0 ? 'disabled' : ''}>Clear all</button>
+            <button type="button" id="reloadNotifs" class="ghost">Refresh</button>
+          </div>
+        </div>
+        <ul class="list">
+          ${
+            notifications.length
+              ? notifications
+                  .map(
+                    (n) => `
+            <li>
+              <div>
+                <strong>${escapeHtml(n.title)}</strong>
+                ${n.read ? '' : ' <span class="badge-new">new</span>'}
+                <div class="muted">${escapeHtml(n.body)}</div>
+              </div>
+              <div class="row" style="gap:.25rem;flex-wrap:wrap">
+              ${
+                n.read
+                  ? `<button type="button" class="ghost" data-unread="${n.id}">Mark unread</button>`
+                  : `<button type="button" class="ghost" data-read="${n.id}">Mark read</button>`
+              }
+              <button type="button" class="ghost" data-del-notif="${n.id}" title="Delete">×</button>
+              </div>
+            </li>`,
+                  )
+                  .join('')
+              : '<li class="muted">No notifications (order status changes appear here)</li>'
+          }
+        </ul>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#saveToken')?.addEventListener('click', () => {
+    const el = document.querySelector('#token') as HTMLTextAreaElement;
+    token = el.value.trim();
+    localStorage.setItem('werone_token', token);
+    setStatus('Token saved');
+    void loadStores().catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#whoami')?.addEventListener('click', () => {
+    void client()
+      .me()
+      .then((u) => setStatus(`sub=${u.sub} role=${u.role}`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void loadStores().catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#city')?.addEventListener('change', (ev) => {
+    selectedCitySlug = (ev.target as HTMLSelectElement).value;
+    const city = selectedCity();
+    if (city?.defaultStoreId) selectedStoreId = String(city.defaultStoreId);
+    render();
+    void loadProducts()
+      .then(() => setStatus(`City ${selectedCitySlug} · fee ${city?.deliveryFeePaisa ?? '—'}p`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#store')?.addEventListener('change', (ev) => {
+    selectedStoreId = (ev.target as HTMLSelectElement).value;
+    void loadProducts().catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#search')?.addEventListener('click', () => {
+    productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
+    void loadProducts()
+      .then(() =>
+        setStatus(
+          productQuery
+            ? `Search “${productQuery}” · ${searchBackend || '—'}`
+            : `All products · ${searchBackend || '—'}`,
+        ),
+      )
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#cycleSort')?.addEventListener('click', () => {
+    productSort =
+      productSort === 'name'
+        ? 'price_asc'
+        : productSort === 'price_asc'
+          ? 'price_desc'
+          : 'name';
+    void loadProducts()
+      .then(() => setStatus(`Sort · ${productSort}`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#toggleInStock')?.addEventListener('click', () => {
+    productInStockOnly = !productInStockOnly;
+    void loadProducts()
+      .then(() => {
+        setStatus(productInStockOnly ? 'Products · in stock only' : 'Products · all stock');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#q')?.addEventListener('keydown', (ev) => {
+    if ((ev as KeyboardEvent).key === 'Enter') {
+      productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
+      void loadProducts().catch((e) => setStatus(String(e)));
+    }
+  });
+  document.querySelectorAll('[data-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      productCategory = (btn as HTMLElement).dataset['cat'] ?? '';
+      void loadProducts()
+        .then(() =>
+          setStatus(productCategory ? `Category ${productCategory}` : 'All categories'),
+        )
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-buy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['buy'];
+      if (id) void placeAndPay(id);
+    });
+  });
+  document.querySelectorAll('[data-add-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const productId = (btn as HTMLElement).dataset['add-order']!;
+      const open = openPaidOrder();
+      if (!open) {
+        setStatus('No PAYMENT_CONFIRMED order in list');
+        return;
+      }
+      void client()
+        .addOrderItems(String(open.id), [{ productId, quantity: 1 }])
+        .then((o) => {
+          lastOrder = o;
+          const sec = Math.ceil((o.addItemsWindowMsRemaining ?? 0) / 1000);
+          const pay =
+            o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '';
+          setStatus(
+            `Added +${o.addedPaisa ?? '?'}p → total ${o.totalPaisa}p${pay} · window ${sec}s left`,
+          );
+          return loadOrders();
+        })
+        .then(() => render())
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-cart]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['cart'];
+      if (id) void addToCart(id);
+    });
+  });
+  document.querySelectorAll('[data-fav]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['fav']!;
+      if (!selectedStoreId) return;
+      const isFav = favorites?.items?.some((f) => f.productId === id);
+      void (isFav
+        ? client().removeFavorite(id)
+        : client().addFavorite(selectedStoreId, id)
+      )
+        .then((list) => {
+          favorites = list;
+          setStatus(isFav ? `Unsaved ${short(id)}` : `Saved ${short(id)} · ${list.items.length}`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#favsToCart')?.addEventListener('click', () => {
+    // Stage 45: prefer selected store when favorites span stores
+    void client()
+      .favoritesToCart(selectedStoreId ? { storeId: selectedStoreId } : undefined)
+      .then((r) => {
+        cart = r.cart;
+        if (r.storeId) selectedStoreId = r.storeId;
+        setStatus(
+          `Saved → cart +${r.added}${r.skipped ? ` · skipped ${r.skipped} other store` : ''}`,
+        );
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#favsToCartClear')?.addEventListener('click', () => {
+    void client()
+      .favoritesToCart({
+        clear: true,
+        ...(selectedStoreId ? { storeId: selectedStoreId } : {}),
+      })
+      .then((r) => loadFavorites().then(() => r))
+      .then((r) => {
+        cart = r.cart;
+        if (r.storeId) selectedStoreId = r.storeId;
+        setStatus(
+          `Saved → cart +${r.added} · cleared ${r.cleared ?? 0}${
+            r.skipped ? ` · skipped ${r.skipped}` : ''
+          }`,
+        );
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#clearFavs')?.addEventListener('click', () => {
+    // Stage 43: confirm before destructive clear-all
+    const n = favorites?.items?.length ?? 0;
+    if (n > 0 && !window.confirm(`Clear all ${n} saved product(s)?`)) {
+      return;
+    }
+    void client()
+      .clearFavorites()
+      .then((r) => {
+        favorites = r;
+        setStatus(`Cleared ${r.cleared} saved item(s)`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-uncart]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['uncart']!;
+      void client()
+        .removeCartItem(id)
+        .then(() => loadCart())
+        .then(() => {
+          setStatus('Removed from cart');
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-qty-inc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['qtyInc']!;
+      const line = cart?.items?.find((i) => i.productId === id);
+      const st = cartStock?.lines?.find((l) => l.productId === id);
+      // Stage 41: soft-block + when stock-check already shows maxed
+      if (st && typeof st.available === 'number' && (line?.quantity ?? 0) >= st.available) {
+        setStatus(`Max stock ${st.available} for ${short(id)}`);
+        return;
+      }
+      const next = Math.min(99, (line?.quantity ?? 0) + 1);
+      void client()
+        .setCartItemQuantity(id, next)
+        .then(() => loadCart())
+        .then(() => {
+          setStatus(`Qty ${short(id)} → ${next}`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-qty-dec]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['qtyDec']!;
+      const line = cart?.items?.find((i) => i.productId === id);
+      const next = Math.max(0, (line?.quantity ?? 1) - 1);
+      void client()
+        .setCartItemQuantity(id, next)
+        .then(() => loadCart())
+        .then(() => {
+          setStatus(next === 0 ? `Removed ${short(id)}` : `Qty ${short(id)} → ${next}`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#trimStock')?.addEventListener('click', () => {
+    void client()
+      .trimCartStock()
+      .then((r) => {
+        cart = r.cart;
+        cartStock = r.stock;
+        setStatus(
+          `Trimmed ${r.trimmed} line(s)${r.removed ? ` · removed ${r.removed}` : ''} · stock ${r.stock.ok ? 'ok' : 'still short'}`,
+        );
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#clearCart')?.addEventListener('click', () => {
+    void client()
+      .clearCart()
+      .then(() => loadCart())
+      .then(() => {
+        setStatus('Cart cleared');
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reorder')?.addEventListener('click', () => {
+    void reorderOrder().catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#checkSvc')?.addEventListener('click', () => {
+    pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
+    pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
+    void client()
+      .checkServiceability({ lat, lng, citySlug: selectedCitySlug })
+      .then(async (r) => {
+        serviceability = r;
+        if (r.serviceable) {
+          // Stage 28 lite: auto-save pin after successful check
+          try {
+            await client().setDeliveryPin({ lat, lng, citySlug: selectedCitySlug });
+          } catch {
+            /* non-fatal */
+          }
+        }
+        setStatus(
+          r.serviceable
+            ? `Deliverable · ${r.best?.cityName} · ${r.best?.distanceKm} km · ETA ${r.best?.etaMinutes}m · pin saved`
+            : `Not deliverable · nearest ${r.hits[0]?.cityName ?? '—'} ${r.hits[0]?.distanceKm ?? ''}km`,
+        );
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#savePin')?.addEventListener('click', () => {
+    pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
+    pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
+    pinLabel = (document.querySelector('#pinLabel') as HTMLInputElement).value.trim();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
+    void client()
+      .setDeliveryPin({
+        lat,
+        lng,
+        citySlug: selectedCitySlug,
+        ...(pinLabel ? { label: pinLabel } : { label: null }),
+      })
+      .then((p) => {
+        pinLabel = p.label ? String(p.label) : '';
+        setStatus(
+          `Pin saved · ${p.lat}, ${p.lng}${p.citySlug ? ` · ${p.citySlug}` : ''}${
+            p.label ? ` · “${p.label}”` : ''
+          }`,
+        );
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reloadOrders')?.addEventListener('click', () => {
+    void loadOrders()
+      .then(() => {
+        render();
+        setStatus(`Orders · ${recentOrders.length}`);
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-order-status]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      orderStatusFilter = (btn as HTMLElement).dataset['orderStatus'] ?? '';
+      void loadOrders()
+        .then(() => {
+          render();
+          setStatus(
+            orderStatusFilter
+              ? `Orders · ${orderStatusFilter} · ${recentOrders.length}`
+              : `Orders · all · ${recentOrders.length}`,
+          );
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-reorder]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['reorder']!;
+      void reorderOrder(id).catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-timeline]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['timeline']!;
+      void client()
+        .getOrderTimeline(id)
+        .then((tl) => {
+          orderTimeline = tl;
+          const eta =
+            tl.etaMinutes != null ? `ETA ~${tl.etaMinutes}m` : 'no ETA';
+          const rateNote = tl.rating
+            ? ` · ${tl.rating.stars}★`
+            : tl.actions?.canRate
+              ? ' · rate?'
+              : '';
+          setStatus(`Track ${short(id)} · ${tl.phase} · ${tl.status} · ${eta}${rateNote}`);
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#closeTimeline')?.addEventListener('click', () => {
+    orderTimeline = null;
+    render();
+  });
+  document.querySelector('#editNote')?.addEventListener('click', () => {
+    if (!orderTimeline) return;
+    const id = orderTimeline.orderId;
+    const next = window.prompt(
+      'Delivery note (empty clears)',
+      orderTimeline.deliveryNote ?? '',
+    );
+    if (next === null) return;
+    void client()
+      .updateOrderNote(id, next)
+      .then((r) => client().getOrderTimeline(id).then((tl) => ({ r, tl })))
+      .then(({ r, tl }) => {
+        orderTimeline = tl;
+        setStatus(
+          r.deliveryNote
+            ? `Note updated · “${String(r.deliveryNote).slice(0, 40)}”`
+            : 'Note cleared',
+        );
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#deleteRating')?.addEventListener('click', () => {
+    if (!orderTimeline) return;
+    const id = orderTimeline.orderId;
+    void client()
+      .deleteOrderRating(id)
+      .then(() => client().getOrderTimeline(id))
+      .then((tl) => {
+        orderTimeline = tl;
+        setStatus(`Rating removed · ${short(id)} — re-rate if you want`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-extra-tip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['extraTipOrder']!;
+      const tip = Number((btn as HTMLElement).dataset['extraTip'] ?? 0);
+      void client()
+        .addOrderTip(id, tip)
+        .then((r) => client().getOrderTimeline(id).then((tl) => ({ r, tl })))
+        .then(({ r, tl }) => {
+          orderTimeline = tl;
+          setStatus(`Extra tip ${r.tipExtraPaisa}p · ${short(id)}`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-edit-tip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['editTipOrder']!;
+      const tip = Number((btn as HTMLElement).dataset['editTip'] ?? 0);
+      void client()
+        .updateOrderTip(id, tip)
+        .then((r) => client().getOrderTimeline(id).then((tl) => ({ r, tl })))
+        .then(({ r, tl }) => {
+          orderTimeline = tl;
+          setStatus(`Tip updated ${r.tipExtraPaisa}p · ${short(id)}`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#deleteTip')?.addEventListener('click', () => {
+    if (!orderTimeline) return;
+    const id = orderTimeline.orderId;
+    void client()
+      .deleteOrderTip(id)
+      .then(() => client().getOrderTimeline(id))
+      .then((tl) => {
+        orderTimeline = tl;
+        setStatus(`Tip removed · ${short(id)}`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#saveToBook')?.addEventListener('click', () => {
+    pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
+    pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
+    pinLabel = (document.querySelector('#pinLabel') as HTMLInputElement).value.trim();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
+    void client()
+      .addDeliveryPin({
+        lat,
+        lng,
+        citySlug: selectedCitySlug,
+        ...(pinLabel ? { label: pinLabel } : {}),
+      })
+      .then((book) => {
+        addressBook = book.items ?? [];
+        setStatus(`Address book · ${addressBook.length} saved`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-use-pin]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['usePin']!;
+      void client()
+        .useDeliveryPin(id)
+        .then((r) => {
+          pinLat = String(r.pin.lat);
+          pinLng = String(r.pin.lng);
+          pinLabel = r.pin.label ? String(r.pin.label) : '';
+          setStatus(
+            `Using ${r.pin.label || `${r.pin.lat},${r.pin.lng}`} as primary pin`,
+          );
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-rm-pin]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['rmPin']!;
+      void client()
+        .removeDeliveryPin(id)
+        .then((book) => {
+          addressBook = book.items ?? [];
+          setStatus(`Address removed · ${addressBook.length} left`);
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-rate]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['rate']!;
+      void client()
+        .getOrderTimeline(id)
+        .then((tl) => {
+          orderTimeline = tl;
+          if (tl.rating) {
+            setStatus(`Already rated ${short(id)} · ${tl.rating.stars}★`);
+          } else if (tl.actions?.canRate) {
+            setStatus(`Rate ${short(id)} — pick stars below`);
+          } else {
+            setStatus(`Cannot rate ${short(id)} · ${tl.status}`);
+          }
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-rate-stars]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = btn as HTMLElement;
+      const id = el.dataset['rateOrder']!;
+      const stars = Number(el.dataset['rateStars'] ?? 0);
+      void client()
+        .rateOrder(id, { stars, comment: 'buyer-web' })
+        .then((r) => {
+          setStatus(`Rated ${short(id)} · ${r.stars}★`);
+          return client().getOrderTimeline(id);
+        })
+        .then((tl) => {
+          orderTimeline = tl;
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-edit-rate-stars]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = btn as HTMLElement;
+      const id = el.dataset['editRateOrder']!;
+      const stars = Number(el.dataset['editRateStars'] ?? 0);
+      void client()
+        .updateOrderRating(id, { stars, comment: 'buyer-web edit' })
+        .then((r) => {
+          setStatus(`Rating updated ${short(id)} · ${r.stars}★`);
+          return client().getOrderTimeline(id);
+        })
+        .then((tl) => {
+          orderTimeline = tl;
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-return]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['return']!;
+      const codePick =
+        window.prompt(
+          `Return code (optional):\n${RETURN_REASON_CODES.join(' | ')}`,
+          'QUALITY',
+        )?.trim() || undefined;
+      const reason =
+        window.prompt('Return free-text (optional)', 'quality issue')?.trim() ||
+        undefined;
+      const code =
+        codePick && (RETURN_REASON_CODES as readonly string[]).includes(codePick)
+          ? codePick
+          : undefined;
+      void client()
+        .requestOrderReturn(id, reason, code ? { code } : undefined)
+        .then((o) => {
+          const hrs = Math.ceil((o.returnWindowMsRemaining ?? 0) / 3_600_000);
+          const codeNote = o.returnCode ? ` · ${o.returnCode}` : '';
+          setStatus(
+            `Return requested ${short(id)} · ${o.status}${codeNote} · window ~${hrs}h`,
+          );
+          return loadOrders();
+        })
+        .then(() => render())
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-cancel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['cancel']!;
+      const codePick =
+        window.prompt(
+          `Cancel code (optional):\n${CANCEL_REASON_CODES.join(' | ')}`,
+          'CHANGED_MIND',
+        )?.trim() || undefined;
+      const reason =
+        window.prompt('Cancel free-text (optional)', '')?.trim() || undefined;
+      const code =
+        codePick && (CANCEL_REASON_CODES as readonly string[]).includes(codePick)
+          ? codePick
+          : undefined;
+      void client()
+        .cancelOrder(id, {
+          ...(reason ? { reason } : {}),
+          ...(code ? { code } : {}),
+        })
+        .then((o) => {
+          const refundNote =
+            o.refund?.paymentStatus === 'REFUNDED'
+              ? ` · refunded ${o.refund.amountPaisa}p`
+              : '';
+          const reasonNote = o.cancelReason
+            ? ` · ${o.cancelCode ?? ''} “${o.cancelReason}”`.trim()
+            : o.cancelCode
+              ? ` · ${o.cancelCode}`
+              : '';
+          setStatus(`Cancelled ${short(id)} · ${o.status}${refundNote}${reasonNote}`);
+          return loadOrders();
+        })
+        .then(() => render())
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#checkoutCart')?.addEventListener('click', () => {
+    promoCode =
+      (document.querySelector('#promoCode') as HTMLInputElement | null)?.value.trim() ??
+      promoCode;
+    deliveryNote =
+      (document.querySelector('#deliveryNote') as HTMLInputElement | null)?.value.trim() ??
+      deliveryNote;
+    void checkoutCartAndPay();
+  });
+  document.querySelectorAll('[data-tip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tipPaisa = Number((btn as HTMLElement).dataset['tip'] ?? 0) || 0;
+      render();
+    });
+  });
+  document.querySelector('#tipCustom')?.addEventListener('change', () => {
+    const rupees = Number((document.querySelector('#tipCustom') as HTMLInputElement).value);
+    if (!Number.isFinite(rupees) || rupees <= 0) {
+      tipPaisa = 0;
+    } else {
+      // Stage 39: rupees → paisa; clamp to API max (₹500 = 50000 paisa)
+      tipPaisa = Math.min(50_000, Math.max(0, Math.round(rupees * 100)));
+    }
+    render();
+  });
+  document.querySelector('#promoCode')?.addEventListener('change', () => {
+    promoCode = (document.querySelector('#promoCode') as HTMLInputElement).value.trim();
+  });
+  document.querySelector('#deliveryNote')?.addEventListener('change', () => {
+    deliveryNote = (document.querySelector('#deliveryNote') as HTMLInputElement).value.trim();
+  });
+  document.querySelectorAll('[data-note-code]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deliveryNoteCode = (btn as HTMLElement).dataset['noteCode'] ?? '';
+      render();
+    });
+  });
+  document.querySelectorAll('[data-promo]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      promoCode = (btn as HTMLElement).dataset['promo'] ?? '';
+      render();
+    });
+  });
+  document.querySelector('#reloadNotifs')?.addEventListener('click', () => {
+    void loadNotifications()
+      .then(() => {
+        render();
+        setStatus(`Inbox refreshed · ${notifUnread} unread`);
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#toggleUnreadOnly')?.addEventListener('click', () => {
+    notifUnreadOnly = !notifUnreadOnly;
+    void loadNotifications()
+      .then(() => {
+        render();
+        setStatus(notifUnreadOnly ? 'Inbox · unread only' : 'Inbox · all');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#toggleNotifType')?.addEventListener('click', () => {
+    notifTypeFilter = notifTypeFilter ? '' : 'ORDER_STATUS';
+    void loadNotifications()
+      .then(() => {
+        render();
+        setStatus(
+          notifTypeFilter
+            ? `Inbox · type ${notifTypeFilter}`
+            : 'Inbox · any type',
+        );
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#markAllNotifs')?.addEventListener('click', () => {
+    void client()
+      .markAllNotificationsRead()
+      .then((r) => {
+        setStatus(`Marked ${r.updated} notification(s) read`);
+        return loadNotifications();
+      })
+      .then(() => render())
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#clearAllNotifs')?.addEventListener('click', () => {
+    if (!window.confirm('Delete all notifications?')) return;
+    void client()
+      .clearAllNotifications()
+      .then((r) => {
+        setStatus(`Cleared ${r.deleted} notification(s)`);
+        return loadNotifications();
+      })
+      .then(() => render())
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-read]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['read']!;
+      void client()
+        .markNotificationRead(id)
+        .then(() => loadNotifications())
+        .then(() => setStatus(`Read ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-unread]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['unread']!;
+      void client()
+        .markNotificationUnread(id)
+        .then(() => loadNotifications())
+        .then(() => setStatus(`Unread ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-del-notif]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['delNotif']!;
+      void client()
+        .deleteNotification(id)
+        .then(() => loadNotifications())
+        .then(() => setStatus(`Deleted ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+render();
+if (token) {
+  void loadStores().catch((e) => setStatus(String(e)));
+}

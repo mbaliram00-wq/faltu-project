@@ -1,0 +1,56 @@
+# Stage 5 Lite Checklist
+
+**Last Updated:** 2026-07-25  
+**Status: Implemented** — Stage 5 **lite** done enough (flags read/write + Redis + domain kill switches + admin UI)
+
+> Complements Stage 1–4 checklists. Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)  
+> Target design: [FEATURE_FLAGS.md](./FEATURE_FLAGS.md)
+
+---
+
+## A. Feature flags (done enough)
+
+| # | Check | How |
+| --- | --- | --- |
+| A1 | List flags | `GET /config/flags` → built-in keys (`reorder`, `add_items_after_checkout`, …) |
+| A2 | Get flag | `GET /config/flags/reorder` → `{ key, description, enabled, killSwitch }` |
+| A3 | Redis overlay | Optional `SET werone:flags '{"reorder":false}'` or `{"reorder":{"killSwitch":true}}` |
+| A4 | Kill switch | `killSwitch: true` forces `enabled: false` |
+| A5 | Fail-open | Bad/missing Redis → code defaults |
+| A6 | Client | `@faltu/api-client` `listFlags` / `getFlag` / `updateFlag` |
+| A7 | Admin write | `PATCH /config/flags/:key` admin only → Redis `werone:flags` |
+| A8 | Admin UI | admin-web feature flags panel (On / Off / Kill / Unkill) |
+| A9 | Smoke | `pnpm demo:e2e` flags list + admin PATCH typesense_search off→on |
+
+---
+
+## B. Server-side enforcement (done enough)
+
+| Flag | Behavior when off | HTTP |
+| --- | --- | --- |
+| `reorder` | `POST /cart/reorder` → 409 `FEATURE_DISABLED` | 409 |
+| `add_items_after_checkout` | `POST /orders/:id/items` → 409 | 409 |
+| `auto_dispatch` | `POST /dispatch/auto-assign` → 409 | 409 |
+| `city_delivery_fees` | Checkout ignores city fee (fee 0) | soft |
+| `typesense_search` | Search forces Postgres backend | soft |
+
+Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
+
+---
+
+## C. Quality gate
+
+| # | Check | How |
+| --- | --- | --- |
+| C1 | `pnpm typecheck` | |
+| C2 | `pnpm test` | |
+| C3 | `pnpm check:api-contract` | |
+
+---
+
+## D. Deferred (full FEATURE_FLAGS.md)
+
+- PostgreSQL source of truth (Redis remains hot path)
+- Percentage / cohort / geo targeting
+- Local process cache + pub/sub invalidation
+- `@faltu/feature-flags` client SDK with analytics exposure

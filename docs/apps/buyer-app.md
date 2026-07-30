@@ -1,6 +1,13 @@
 # Buyer App
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-24
+**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/buyer-web`; Expo shell in `apps/buyer-mobile`.
+
+> App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
+
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
 **Platform:** Mobile (Expo/React Native) — consumer-facing, highest-traffic app in the ecosystem.
 
@@ -699,6 +706,11 @@ The buyer app is a consumer of these service contracts (verified at PR time):
 
 | Provider        | Endpoint                        | Contract                     |
 | --------------- | ------------------------------- | ---------------------------- |
+
+> **Stage 1 live HTTP (subset):** `POST /orders`, `GET /orders`, `GET /orders/:id`, `PATCH /orders/:id/status`,
+> `POST /payments/checkout`, `GET /payments/:id`, `POST /payments/:id/confirm`, `GET /inventory/:storeId/:productId`,
+> `GET /health`, `GET /openapi.json`. Catalog/cart/search/serviceability rows below are **target** only.
+
 | Catalog Service | `GET /v1/catalog/products`      | `buyer-catalog.json`         |
 | Order Service   | `POST /v1/orders`               | `buyer-order.json`           |
 | Payment Service | `POST /v1/payments/checkout`    | `buyer-payment.json`         |

@@ -1,0 +1,420 @@
+/**
+ * Support CS UI — Stage 1.
+ * JWT: pnpm mint-token support
+ */
+import {
+  createApiClient,
+  type AuthUser,
+  type Order,
+  type OrderEvent,
+  type Payment,
+  type Notification,
+  type DispatchQueueItem,
+  type RiderLoad,
+} from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_support_token') ?? '';
+let me: AuthUser | null = null;
+let orderIdInput = '';
+let order: Order | null = null;
+let events: OrderEvent[] = [];
+let payment: Payment | null = null;
+let advice: { score: number; verdict: string; triggeredRules: string[] } | null = null;
+let recent: Order[] = [];
+let notifications: Notification[] = [];
+let riderIdInput = DEMO_RIDER;
+let riderJobs: DispatchQueueItem[] = [];
+let riderLoads: RiderLoad[] = [];
+let statusMsg = '';
+
+function client() {
+  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+async function loadRecent() {
+  const api = client();
+  me = await api.me();
+  recent = await api.listOrders();
+  try {
+    notifications = await api.listNotifications({ limit: 30 });
+  } catch {
+    notifications = [];
+  }
+  try {
+    riderLoads = await api.listDispatchLoads();
+  } catch {
+    riderLoads = [];
+  }
+  render();
+}
+
+async function lookupRider(riderId: string) {
+  const id = riderId.trim();
+  riderIdInput = id;
+  if (!id) {
+    riderJobs = [];
+    render();
+    return;
+  }
+  riderJobs = await client().listMyDispatchAssignments(id);
+  render();
+}
+
+async function lookup(id: string) {
+  const api = client();
+  orderIdInput = id;
+  order = await api.getOrder(id);
+  events = await api.getOrderEvents(id);
+  try {
+    payment = await api.getPaymentByOrder(id);
+    if (payment.status === 'CONFIRMED' || payment.status === 'REFUNDED') {
+      advice = await api.getRefundAdvice(payment.id, 'Customer support case');
+    } else advice = null;
+  } catch {
+    payment = null;
+    advice = null;
+  }
+  render();
+}
+
+function render() {
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Support</h1>
+      <p class="muted">CS tools · ${escapeHtml(API_BASE)} · <code>pnpm mint-token support</code></p>
+
+      <section class="card">
+        <label>Support JWT</label>
+        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <div class="row">
+          <button type="button" id="save">Save & load</button>
+          <button type="button" id="reload" class="ghost">Recent orders</button>
+        </div>
+        ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span></p>` : ''}
+      </section>
+
+      <section class="card">
+        <label>Order UUID</label>
+        <input id="orderId" value="${escapeHtml(orderIdInput)}" placeholder="order uuid" />
+        <div class="row">
+          <button type="button" id="lookup">Lookup</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+          <button type="button" id="reloadLoads" class="ghost">Refresh loads</button>
+        </div>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
+        <table>
+          <thead><tr><th>Rider</th><th>Active</th><th>km</th></tr></thead>
+          <tbody>
+            ${
+              riderLoads.length
+                ? riderLoads
+                    .map(
+                      (r) => `
+              <tr>
+                <td><code title="${escapeHtml(r.riderId)}">${short(r.riderId)}</code>
+                  <button type="button" class="ghost" data-rider="${escapeHtml(r.riderId)}">Jobs</button>
+                </td>
+                <td><span class="badge">${r.active}</span></td>
+                <td class="muted">${r.distanceKm != null ? r.distanceKm : '—'}</td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="3" class="muted">Load support token</td></tr>'
+            }
+          </tbody>
+        </table>
+        <label style="margin-top:.75rem">Rider UUID (jobs)</label>
+        <input id="riderId" value="${escapeHtml(riderIdInput)}" placeholder="rider uuid" />
+        <div class="row">
+          <button type="button" id="lookupRider">Lookup jobs</button>
+        </div>
+        ${
+          riderJobs.length
+            ? `<table style="margin-top:.5rem">
+          <thead><tr><th>Order</th><th>Status</th><th>Total</th></tr></thead>
+          <tbody>
+            ${riderJobs
+              .map(
+                (j) => `
+              <tr>
+                <td><code>${short(String(j.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(j.status))}</span></td>
+                <td>${j.totalPaisa ?? '—'}</td>
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>`
+            : riderIdInput
+              ? '<p class="muted" style="margin:.5rem 0 0">No active jobs for that rider</p>'
+              : ''
+        }
+      </section>
+
+      ${
+        order
+          ? `<section class="card">
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Order <code>${short(String(order.id))}</code>
+          <span class="badge">${escapeHtml(String(order.status))}</span>
+          · ${order.totalPaisa ?? '—'} paisa
+        </h2>
+        <div class="row">
+          <button type="button" class="danger" id="cancel">Cancel order</button>
+          ${
+            String(order.status) === 'RETURN_REQUESTED'
+              ? `<button type="button" id="completeReturn">Complete return</button>`
+              : ''
+          }
+          ${
+            ['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status))
+              ? `<button type="button" id="settle">Settle</button>`
+              : ''
+          }
+          ${
+            payment
+              ? `<button type="button" class="danger" id="refund">Refund payment</button>
+                 <button type="button" id="cancelRefund">Cancel + refund</button>`
+              : ''
+          }
+        </div>
+        ${
+          payment
+            ? `<p class="muted">Payment <code>${short(String(payment.id))}</code>
+               <span class="badge">${escapeHtml(String(payment.status))}</span>
+               ${payment.amountPaisa} paisa</p>`
+            : '<p class="muted">No payment row</p>'
+        }
+        ${
+          advice
+            ? `<p class="muted">Refund advice: <strong>${escapeHtml(advice.verdict)}</strong>
+               (score ${advice.score}) ${advice.triggeredRules.join(', ') || 'no rules'}</p>`
+            : ''
+        }
+        <h3 style="margin:0.75rem 0 0.35rem;font-size:0.9rem">Events</h3>
+        <ul class="muted" style="margin:0;padding-left:1.1rem">
+          ${
+            events.length
+              ? events
+                  .map(
+                    (e) =>
+                      `<li>${escapeHtml(e.fromStatus)} → <strong>${escapeHtml(e.toStatus)}</strong>
+                       <span class="muted">by ${short(e.actorId)}</span></li>`,
+                  )
+                  .join('')
+              : '<li>none</li>'
+          }
+        </ul>
+      </section>`
+          : ''
+      }
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Recent orders</h2>
+        <table>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th></th></tr></thead>
+          <tbody>
+            ${
+              recent.length
+                ? recent
+                    .slice(0, 30)
+                    .map(
+                      (o) => `
+              <tr>
+                <td><code>${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td>${o.totalPaisa ?? '—'}</td>
+                <td><button type="button" class="ghost" data-open="${o.id}">Open</button></td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">Load token to list</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Notifications (global · ${notifications.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">Support sees newest system-wide (same buffer as admin).</p>
+        <table>
+          <thead><tr><th>User</th><th>Title</th><th>Body</th><th></th></tr></thead>
+          <tbody>
+            ${
+              notifications.length
+                ? notifications
+                    .map(
+                      (n) => `
+              <tr>
+                <td><code>${short(String(n.userId))}</code></td>
+                <td>${escapeHtml(n.title)}${n.read ? '' : ' <span class="badge">new</span>'}</td>
+                <td class="muted">${escapeHtml(n.body)}</td>
+                <td class="muted"><code>${short(String(n.id))}</code></td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No notifications yet</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#save')?.addEventListener('click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    localStorage.setItem('werone_support_token', token);
+    void client()
+      .me()
+      .then((u) => {
+        me = u;
+        return loadRecent();
+      })
+      .then(() => setStatus('Loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void loadRecent()
+      .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#lookup')?.addEventListener('click', () => {
+    const id = (document.querySelector('#orderId') as HTMLInputElement).value.trim();
+    void lookup(id)
+      .then(() => setStatus('Order loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#lookupRider')?.addEventListener('click', () => {
+    const id = (document.querySelector('#riderId') as HTMLInputElement).value.trim();
+    void lookupRider(id)
+      .then(() => setStatus(`Rider jobs · ${riderJobs.length}`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reloadLoads')?.addEventListener('click', () => {
+    void client()
+      .listDispatchLoads()
+      .then((rows) => {
+        riderLoads = rows;
+        render();
+        setStatus(`Loads · ${rows.length} riders`);
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-rider]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['rider']!;
+      void lookupRider(id)
+        .then(() => setStatus(`Rider ${short(id)} · ${riderJobs.length} jobs`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#cancel')?.addEventListener('click', () => {
+    if (!order) return;
+    void client()
+      .cancelOrder(String(order.id))
+      .then((o) => lookup(String(o.id)).then(() => o))
+      .then((o) =>
+        setStatus(
+          o.refund?.paymentStatus === 'REFUNDED'
+            ? `Cancelled · refunded ${o.refund.amountPaisa}p · ${o.status}`
+            : `Cancelled · ${o.status}`,
+        ),
+      )
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#completeReturn')?.addEventListener('click', () => {
+    if (!order) return;
+    void client()
+      .completeOrderReturn(String(order.id))
+      .then((o) => lookup(String(o.id)).then(() => o))
+      .then((o) =>
+        setStatus(
+          o.refund?.paymentStatus === 'REFUNDED'
+            ? `Return complete · refunded ${o.refund.amountPaisa}p · ${o.status}`
+            : `Return complete · ${o.status}`,
+        ),
+      )
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#settle')?.addEventListener('click', () => {
+    if (!order) return;
+    void client()
+      .settleOrder(String(order.id))
+      .then((o) => lookup(String(o.id)).then(() => o))
+      .then((o) => setStatus(`Settled · ${o.status}`))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#refund')?.addEventListener('click', () => {
+    if (!payment) return;
+    void client()
+      .refundPayment(String(payment.id))
+      .then(() => lookup(String(order!.id)))
+      .then(() => setStatus('Refunded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#cancelRefund')?.addEventListener('click', () => {
+    if (!order) return;
+    const id = String(order.id);
+    void (async () => {
+      try {
+        await client().transitionOrderStatus(id, 'CANCELLED');
+      } catch {
+        /* already cancelled or illegal */
+      }
+      const pay = await client().getPaymentByOrder(id);
+      if (pay.status === 'CONFIRMED' || pay.status === 'REFUNDED') {
+        await client().refundPayment(pay.id);
+      }
+      await lookup(id);
+      setStatus('Cancel + refund attempted');
+    })().catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['open']!;
+      void lookup(id)
+        .then(() => setStatus(`Opened ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+render();
+if (token) {
+  void client()
+    .me()
+    .then((u) => {
+      me = u;
+      return loadRecent();
+    })
+    .catch((e) => setStatus(String(e)));
+}

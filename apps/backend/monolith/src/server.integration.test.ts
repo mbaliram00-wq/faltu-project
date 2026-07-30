@@ -31,10 +31,11 @@ describe('server integration', () => {
     expect(body).toHaveProperty('status', 'ok');
   });
 
-  it('GET /catalog/products returns array', async () => {
-    const { status, body } = await fetchJson('/catalog/products');
+  it('GET /openapi.json returns OpenAPI document', async () => {
+    const { status, body } = await fetchJson('/openapi.json');
     expect(status).toBe(200);
-    expect(Array.isArray(body)).toBe(true);
+    expect(body).toHaveProperty('openapi');
+    expect(body).toHaveProperty('paths');
   });
 
   it('GET /orders requires auth', async () => {

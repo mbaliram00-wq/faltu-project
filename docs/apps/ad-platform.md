@@ -1,6 +1,13 @@
 # Ad Platform
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-24
+**Status: Partial** — TS shell + Stage 1 API (`createApp`); Expo/Vite UI not bundled yet.
+
+> App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
+
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
 The self-serve advertising platform for FMCG brands — campaign management, ad inventory, billing, and ROAS analytics.
 Phase 3 build, gated at 100K+ orders/month. Admin app shares the `admin` role for ad moderation and platform
@@ -191,24 +198,6 @@ Brand Advertiser (Web App)
 ```
 
 ---
-
-## Feature Flags
-
-| Flag                           | Default  | Description                                        |
-| ------------------------------ | -------- | -------------------------------------------------- |
-| `AD_PLATFORM_ENABLED`          | `false`  | Master toggle — only enable at 100K+ orders/month  |
-| `AD_CAMPAIGN_SELF_SERVE`       | `true`   | Brand self-serve campaign builder vs managed service|
-| `AD_CART_INJECTION`            | `false`  | Cart injection ad format (Phase 3.5)               |
-| `AD_PUSH_NOTIFICATION_ADS`     | `false`  | Push notification ad format (Phase 3.5)            |
-| `AD_BRAND_SHELF`               | `true`   | Brand shelf / premium visibility packages          |
-| `AD_BUDGET_RECOMMENDATION`     | `true`   | Auto-budget recommendation engine                  |
-| `AD_TRUE_ROAS_REPORTING`       | `true`   | True ROAS (net price) vs Platform ROAS (MRP)       |
-| `AD_COMPETITOR_CONQUESTING`    | `false`  | Brand showcase competitor conquesting               |
-| `AD_AUTO_PAUSE_ON_BUDGET`      | `true`   | Auto-pause campaign when budget exhausted           |
-
----
-
-## App-Specific Patterns
 
 ### Campaign Builder
 

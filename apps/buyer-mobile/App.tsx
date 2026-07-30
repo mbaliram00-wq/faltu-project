@@ -1,0 +1,529 @@
+/**
+ * Minimal Expo buyer shell — Stage 1 API via @faltu/api-client.
+ * Run: pnpm --filter @faltu/buyer-mobile start
+ * Token: paste JWT from `pnpm mint-token` (dev only).
+ */
+import { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Button,
+  FlatList,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import {
+  createApiClient,
+  type Store,
+  type StoreProduct,
+  type Order,
+  type Notification,
+  type Cart,
+  type CatalogCategoryFacet,
+  type CityConfig,
+} from '@faltu/api-client';
+
+const API_BASE =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+  'http://localhost:3000';
+
+export default function App() {
+  const [token, setToken] = useState('');
+  const [status, setStatus] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [storeId, setStoreId] = useState('');
+  const [cities, setCities] = useState<CityConfig[]>([]);
+  const [citySlug, setCitySlug] = useState('gurgaon');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [categories, setCategories] = useState<CatalogCategoryFacet[]>([]);
+  const [searchBackend, setSearchBackend] = useState('');
+  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [lastOrder, setLastOrder] = useState<Order | null>(null);
+  const [recentOrders, setRecentOrders] = useState<Order[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [cart, setCart] = useState<Cart | null>(null);
+
+  const api = useMemo(
+    () =>
+      createApiClient({
+        baseUrl: API_BASE,
+        getToken: () => token || null,
+      }),
+    [token],
+  );
+
+  const loadInbox = useCallback(async () => {
+    try {
+      setNotifications(await api.listNotifications({ limit: 20 }));
+    } catch {
+      setNotifications([]);
+    }
+  }, [api]);
+
+  const loadCart = useCallback(async () => {
+    try {
+      setCart(await api.getCart());
+    } catch {
+      setCart(null);
+    }
+  }, [api]);
+
+  const loadOrders = useCallback(async () => {
+    try {
+      const o = await api.listOrders();
+      setRecentOrders(o);
+      if (o[0]) setLastOrder(o[0] ?? null);
+    } catch {
+      setRecentOrders([]);
+    }
+  }, [api]);
+
+  const reorder = useCallback(
+    async (orderId?: string) => {
+      setLoading(true);
+      try {
+        const r = await api.reorderCart(orderId);
+        setCart(r.cart);
+        if (r.cart.storeId) setStoreId(String(r.cart.storeId));
+        setStatus(`Reordered ${r.sourceOrderId.slice(0, 8)}… · ${r.cart.items.length} line(s)`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api],
+  );
+
+  const loadProducts = useCallback(
+    async (sid: string, q: string, cat: string) => {
+      const result = await api.searchCatalog(sid, {
+        ...(q.trim() ? { q: q.trim() } : {}),
+        ...(cat ? { category: cat } : {}),
+      });
+      setProducts(result.products);
+      setCategories(result.categories ?? []);
+      setSearchBackend(result.backend ?? '');
+      return result;
+    },
+    [api],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const me = await api.me();
+      const [s, cityList] = await Promise.all([
+        api.listStores(),
+        api.listCities().catch(() => [] as CityConfig[]),
+      ]);
+      setStores(s);
+      setCities(cityList);
+      const city =
+        cityList.find((c) => c.slug === citySlug) ?? cityList[0] ?? null;
+      if (city) setCitySlug(city.slug);
+      const sid =
+        (city?.defaultStoreId as string | undefined) ||
+        storeId ||
+        (s[0] ? String(s[0].id) : '');
+      setStoreId(sid);
+      let backend = '';
+      if (sid) {
+        const r = await loadProducts(sid, query, category);
+        backend = r.backend ?? '';
+      }
+      await Promise.all([loadInbox(), loadCart(), loadOrders()]);
+      const fee = city ? ` · fee ${city.deliveryFeePaisa}p` : '';
+      setStatus(
+        `role=${me.role} · ${backend || 'catalog'}${category ? ` · ${category}` : ''}${fee}`,
+      );
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, storeId, citySlug, query, category, loadProducts, loadInbox, loadCart, loadOrders]);
+
+  const buy = useCallback(
+    async (productId: string) => {
+      if (!storeId) return;
+      setLoading(true);
+      try {
+        const order = await api.createOrder({
+          storeId,
+          items: [{ productId, quantity: 1 }],
+        });
+        const payment = await api.createPaymentCheckout(order.id);
+        await api.confirmPayment(payment.id, `mobile_${Date.now()}`);
+        const full = await api.getOrder(order.id);
+        setLastOrder(full);
+        await Promise.all([loadInbox(), loadCart(), loadOrders()]);
+        setStatus(`Ordered ${full.id.slice(0, 8)}… · ${full.status}`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, storeId, loadInbox, loadCart, loadOrders],
+  );
+
+  const addToCart = useCallback(
+    async (productId: string) => {
+      if (!storeId) return;
+      setLoading(true);
+      try {
+        setCart(await api.addCartItem(storeId, productId, 1));
+        setStatus(`Cart · +1 · ${productId.slice(0, 8)}…`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, storeId],
+  );
+
+  const removeFromCart = useCallback(
+    async (productId: string) => {
+      setLoading(true);
+      try {
+        setCart(await api.removeCartItem(productId));
+        setStatus('Removed from cart');
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api],
+  );
+
+  const clearCart = useCallback(async () => {
+    setLoading(true);
+    try {
+      setCart(await api.clearCart());
+      setStatus('Cart cleared');
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  const checkoutCart = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { order, pricing } = await api.checkoutCart({ citySlug });
+      const payment = await api.createPaymentCheckout(order.id);
+      await api.confirmPayment(payment.id, `mobile_cart_${Date.now()}`);
+      const full = await api.getOrder(order.id);
+      setLastOrder(full);
+      await Promise.all([loadInbox(), loadCart(), loadOrders()]);
+      setStatus(
+        `Cart paid · ${full.id.slice(0, 8)}… · ${full.status}` +
+          (pricing
+            ? pricing.freeDeliveryApplied
+              ? ` · free delivery (sub ${pricing.subtotalPaisa}p)`
+              : ` · delivery ${pricing.appliedDeliveryFeePaisa}p + sub ${pricing.subtotalPaisa}p`
+            : ''),
+      );
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, citySlug, loadInbox, loadCart, loadOrders]);
+
+  const markRead = useCallback(
+    async (id: string) => {
+      setLoading(true);
+      try {
+        await api.markNotificationRead(id);
+        await loadInbox();
+        setStatus(`Read ${id.slice(0, 8)}…`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, loadInbox],
+  );
+
+  const cartLines = cart?.items ?? [];
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <StatusBar style="dark" />
+      <Text style={styles.title}>WerOne Buyer</Text>
+      <Text style={styles.muted}>Stage 1 Expo · {API_BASE}</Text>
+
+      <Text style={styles.label}>JWT (pnpm mint-token)</Text>
+      <TextInput
+        style={styles.input}
+        multiline
+        value={token}
+        onChangeText={setToken}
+        placeholder="eyJ…"
+        autoCapitalize="none"
+      />
+      <Text style={styles.label}>Search products</Text>
+      <TextInput
+        style={[styles.input, { minHeight: 40 }]}
+        value={query}
+        onChangeText={setQuery}
+        placeholder="name…"
+        autoCapitalize="none"
+      />
+      <View style={styles.row}>
+        <Button title="Load / search" onPress={() => void load()} />
+      </View>
+
+      {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
+      <Text style={styles.status}>{status}</Text>
+
+      {cities.length ? (
+        <>
+          <Text style={styles.section}>City ({citySlug})</Text>
+          <View style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}>
+            {cities.map((c) => (
+              <Button
+                key={c.slug}
+                title={`${c.name} · ${c.deliveryFeePaisa}p`}
+                color={citySlug === c.slug ? undefined : '#64748b'}
+                onPress={() => {
+                  setCitySlug(c.slug);
+                  if (c.defaultStoreId) setStoreId(String(c.defaultStoreId));
+                  setStatus(
+                    `${c.name}: fee ${c.deliveryFeePaisa}p · SLA ${c.slaMinutes}m · free above ${c.freeDeliveryAbovePaisa}`,
+                  );
+                }}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+
+      <Text style={styles.section}>
+        Products {storeId ? `(store ${storeId.slice(0, 8)}…)` : ''}
+        {searchBackend ? ` · ${searchBackend}` : ''}
+      </Text>
+      {categories.length ? (
+        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginBottom: 8 }]}>
+          <Button
+            title="All"
+            color={category ? '#64748b' : undefined}
+            onPress={() => {
+              setCategory('');
+              if (storeId) {
+                void (async () => {
+                  setLoading(true);
+                  try {
+                    await loadProducts(storeId, query, '');
+                    setStatus('All categories');
+                  } catch (e) {
+                    setStatus(e instanceof Error ? e.message : String(e));
+                  } finally {
+                    setLoading(false);
+                  }
+                })();
+              }
+            }}
+          />
+          {categories.map((c: CatalogCategoryFacet) => (
+            <Button
+              key={c.value}
+              title={`${c.value} (${c.count})`}
+              color={category === c.value ? undefined : '#64748b'}
+              onPress={() => {
+                setCategory(c.value);
+                if (storeId) {
+                  void (async () => {
+                    setLoading(true);
+                    try {
+                      await loadProducts(storeId, query, c.value);
+                      setStatus(`Category ${c.value}`);
+                    } catch (e) {
+                      setStatus(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setLoading(false);
+                    }
+                  })();
+                }
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+      <FlatList
+        style={{ maxHeight: 180 }}
+        data={products}
+        keyExtractor={(p: StoreProduct) => String(p.id)}
+        ListEmptyComponent={<Text style={styles.muted}>Load token to fetch catalog</Text>}
+        renderItem={({ item }: { item: StoreProduct }) => (
+          <View style={styles.card}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.productName}>{item.name}</Text>
+              <Text style={styles.muted}>
+                {item.pricePaisa} paisa
+                {item.category ? ` · ${item.category}` : ''}
+              </Text>
+            </View>
+            <View style={styles.actions}>
+              <Button title="+ Cart" onPress={() => void addToCart(String(item.id))} />
+              <Button title="Buy 1" onPress={() => void buy(String(item.id))} />
+              {recentOrders.some((o) => String(o.status) === 'PAYMENT_CONFIRMED') ? (
+                <Button
+                  title="To order"
+                  color="#64748b"
+                  onPress={() => {
+                    const open = recentOrders.find(
+                      (o) => String(o.status) === 'PAYMENT_CONFIRMED',
+                    );
+                    if (!open) return;
+                    void (async () => {
+                      setLoading(true);
+                      try {
+                        const o = await api.addOrderItems(String(open.id), [
+                          { productId: String(item.id), quantity: 1 },
+                        ]);
+                        setLastOrder(o);
+                        await loadOrders();
+                        const sec = Math.ceil((o.addItemsWindowMsRemaining ?? 0) / 1000);
+                        setStatus(
+                          `Added +${o.addedPaisa ?? '?'}p · total ${o.totalPaisa}p` +
+                            (o.paymentAmountPaisa != null
+                              ? ` · pay ${o.paymentAmountPaisa}p`
+                              : '') +
+                            ` · ${sec}s left`,
+                        );
+                      } catch (e) {
+                        setStatus(e instanceof Error ? e.message : String(e));
+                      } finally {
+                        setLoading(false);
+                      }
+                    })();
+                  }}
+                />
+              ) : null}
+            </View>
+          </View>
+        )}
+      />
+
+      <Text style={styles.section}>Cart ({cartLines.length})</Text>
+      <View style={styles.row}>
+        <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
+        <Button title="Order again" color="#64748b" onPress={() => void reorder()} />
+        <Button title="Clear" color="#64748b" onPress={() => void clearCart()} />
+      </View>
+      <FlatList
+        style={{ maxHeight: 120 }}
+        data={cartLines}
+        keyExtractor={(i: { productId: string; quantity: number }) => String(i.productId)}
+        ListEmptyComponent={<Text style={styles.muted}>Empty — use + Cart</Text>}
+        renderItem={({ item }: { item: { productId: string; quantity: number } }) => (
+          <View style={styles.card}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.mono}>{String(item.productId).slice(0, 8)}…</Text>
+              <Text style={styles.muted}>× {item.quantity}</Text>
+            </View>
+            <Button
+              title="Remove"
+              color="#64748b"
+              onPress={() => void removeFromCart(String(item.productId))}
+            />
+          </View>
+        )}
+      />
+
+      <Text style={styles.section}>Orders ({recentOrders.length})</Text>
+      <FlatList
+        style={{ maxHeight: 160 }}
+        data={recentOrders.slice(0, 20)}
+        keyExtractor={(o: Order) => String(o.id)}
+        ListEmptyComponent={<Text style={styles.muted}>No orders yet</Text>}
+        renderItem={({ item }: { item: Order }) => {
+          const n = item.items?.length ?? 0;
+          return (
+            <View style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mono}>{String(item.id).slice(0, 8)}…</Text>
+                <Text style={styles.muted}>
+                  {String(item.status)} · {item.totalPaisa ?? '—'}p · {n} line(s)
+                </Text>
+              </View>
+              {n > 0 ? (
+                <Button title="Again" onPress={() => void reorder(String(item.id))} />
+              ) : null}
+            </View>
+          );
+        }}
+      />
+
+      <Text style={styles.section}>Inbox ({notifications.length})</Text>
+      <FlatList
+        data={notifications}
+        keyExtractor={(n: Notification) => String(n.id)}
+        ListEmptyComponent={
+          <Text style={styles.muted}>No notifications (order status changes appear here)</Text>
+        }
+        renderItem={({ item }: { item: Notification }) => (
+          <View style={styles.card}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.productName}>
+                {item.title}
+                {item.read ? '' : ' · new'}
+              </Text>
+              <Text style={styles.muted}>{item.body}</Text>
+            </View>
+            {!item.read ? (
+              <Button title="Read" onPress={() => void markRead(String(item.id))} />
+            ) : null}
+          </View>
+        )}
+      />
+
+      {stores.length ? (
+        <Text style={styles.muted}>{stores.length} store(s) loaded</Text>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
+  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
+  muted: { color: '#64748b', marginTop: 4, fontSize: 13 },
+  label: { marginTop: 12, fontWeight: '600', color: '#334155' },
+  input: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    padding: 8,
+    minHeight: 64,
+    marginTop: 4,
+    backgroundColor: '#fff',
+    fontSize: 12,
+  },
+  row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  status: { marginTop: 8, color: '#0f766e', minHeight: 20 },
+  section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: '#0f172a' },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#e2e8f0',
+  },
+  productName: { fontWeight: '600', color: '#0f172a' },
+  mono: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
+  actions: { gap: 4, alignItems: 'flex-end' },
+});

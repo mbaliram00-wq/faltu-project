@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import { conflict } from '@faltu/utils/error';
 import type { CreateCheckoutInput, Payment } from './types.js';
 
 function toPayment(row: {
@@ -37,17 +38,273 @@ export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | 
   return toPayment(row);
 }
 
-export async function create(input: CreateCheckoutInput): Promise<Payment> {
-  const row = await prisma.payment.create({
-    data: {
-      orderId: input.orderId,
-      userId: input.userId,
-      amountPaisa: input.amountPaisa,
-      provider: input.provider,
-      status: 'PENDING',
-    },
-  });
+export async function findByOrderId(orderId: string): Promise<Payment | null> {
+  const row = await prisma.payment.findUnique({ where: { orderId } });
+  if (!row) return null;
   return toPayment(row);
+}
+
+export async function listPayments(
+  filter: {
+    status?: string;
+    /** Stage 83 */
+    limit?: number;
+    offset?: number;
+    /** Stage 90 */
+    provider?: string;
+    /** Stage 94 */
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'amount_asc'
+      | 'amount_desc'
+      | 'status_asc'
+      | 'status_desc'
+      | 'provider_asc'
+      | 'provider_desc'
+      | 'userId_asc'
+      | 'userId_desc'
+      | 'orderId_asc'
+      | 'orderId_desc'
+      | 'gatewayTxId_asc'
+      | 'gatewayTxId_desc';
+    /** Stage 108 */
+    minAmountPaisa?: number;
+    maxAmountPaisa?: number;
+    /** Stage 532 */
+    exactAmountPaisa?: number;
+    /** Stage 117 */
+    userId?: string;
+    /** Stage 131: createdAt window (ISO). */
+    since?: string;
+    until?: string;
+    /** Stage 141 */
+    orderId?: string;
+    /** Stage 159: provider startsWith */
+    providerPrefix?: string;
+    /** Stage 168: require/exclude gatewayTxId */
+    hasGatewayTx?: boolean;
+    /** Stage 172: status startsWith (ignored when status exact set) */
+    statusPrefix?: string;
+    /** Stage 188 */
+    orderIdPrefix?: string;
+    /** Stage 192 */
+    userIdPrefix?: string;
+    /** Stage 202 */
+    gatewayTxIdPrefix?: string;
+    /** Stage 212 */
+    providerSuffix?: string;
+    /** Stage 222 */
+    statusSuffix?: string;
+    /** Stage 462 */
+    statusContains?: string;
+    /** Stage 471 */
+    excludeStatusContains?: string;
+    /** Stage 488 */
+    excludeStatusSuffix?: string;
+    /** Stage 498 */
+    gatewayTxId?: string;
+    /** Stage 504 */
+    excludeGatewayTxId?: string;
+    /** Stage 232 */
+    updatedSince?: string;
+    updatedUntil?: string;
+    /** Stage 242 */
+    userIdSuffix?: string;
+    /** Stage 252 */
+    orderIdSuffix?: string;
+    /** Stage 261 */
+    excludeStatus?: string;
+    /** Stage 262 */
+    gatewayTxIdSuffix?: string;
+    /** Stage 272 */
+    excludeProvider?: string;
+    /** Stage 292 */
+    excludeProviderPrefix?: string;
+    /** Stage 302 */
+    excludeStatusPrefix?: string;
+    /** Stage 312 */
+    excludeProviderSuffix?: string;
+    /** Stage 322 */
+    excludeUserId?: string;
+    /** Stage 332 */
+    excludeOrderIdPrefix?: string;
+    /** Stage 515 */
+    excludeOrderId?: string;
+    /** Stage 342 */
+    excludeGatewayTxIdPrefix?: string;
+    /** Stage 352 */
+    excludeOrderIdSuffix?: string;
+    /** Stage 362 */
+    excludeGatewayTxIdSuffix?: string;
+    /** Stage 372 */
+    excludeProviderContains?: string;
+    /** Stage 381 */
+    excludeOrderIdContains?: string;
+    /** Stage 382 */
+    excludeUserIdPrefix?: string;
+    /** Stage 392 */
+    excludeUserIdSuffix?: string;
+    /** Stage 402 */
+    excludeUserIdContains?: string;
+    /** Stage 421 */
+    excludeGatewayTxIdContains?: string;
+    /** Stage 432 */
+    providerContains?: string;
+    /** Stage 442 */
+    orderIdContains?: string;
+    userIdContains?: string;
+    gatewayTxIdContains?: string;
+  } = {},
+): Promise<Payment[]> {
+  const n = filter.limit === undefined ? 200 : Math.floor(Number(filter.limit));
+  const take = Number.isFinite(n) ? Math.min(200, Math.max(1, n)) : 200;
+  const off = filter.offset === undefined ? 0 : Math.floor(Number(filter.offset));
+  const skip = Number.isFinite(off) && off > 0 ? Math.min(10_000, off) : 0;
+  const orderBy =
+    filter.sort === 'created_asc'
+      ? { createdAt: 'asc' as const }
+      : filter.sort === 'amount_asc'
+        ? { amountPaisa: 'asc' as const }
+        : filter.sort === 'amount_desc'
+          ? { amountPaisa: 'desc' as const }
+          : filter.sort === 'status_asc'
+            ? { status: 'asc' as const }
+            : filter.sort === 'status_desc'
+              ? { status: 'desc' as const }
+              : filter.sort === 'provider_asc'
+                ? { provider: 'asc' as const }
+                : filter.sort === 'provider_desc'
+                  ? { provider: 'desc' as const }
+                  : filter.sort === 'userId_asc'
+                    ? { userId: 'asc' as const }
+                    : filter.sort === 'userId_desc'
+                      ? { userId: 'desc' as const }
+                      : filter.sort === 'orderId_asc'
+                        ? { orderId: 'asc' as const }
+                        : filter.sort === 'orderId_desc'
+                          ? { orderId: 'desc' as const }
+                          : filter.sort === 'gatewayTxId_asc'
+                            ? { gatewayTxId: 'asc' as const }
+                            : filter.sort === 'gatewayTxId_desc'
+                              ? { gatewayTxId: 'desc' as const }
+                              : { createdAt: 'desc' as const };
+  const createdAt: { gte?: Date; lte?: Date } = {};
+  if (filter.since) {
+    const d = new Date(filter.since);
+    if (!Number.isNaN(d.getTime())) createdAt.gte = d;
+  }
+  if (filter.until) {
+    const d = new Date(filter.until);
+    if (!Number.isNaN(d.getTime())) createdAt.lte = d;
+  }
+  const where: Record<string, unknown> = {};
+  // Stage 532
+  if (filter.exactAmountPaisa !== undefined) {
+    const n = Math.floor(Number(filter.exactAmountPaisa));
+    if (Number.isFinite(n) && n >= 0) where.amountPaisa = n;
+  } else {
+    const amount: { gte?: number; lte?: number } = {};
+    if (filter.minAmountPaisa !== undefined) amount.gte = filter.minAmountPaisa;
+    if (filter.maxAmountPaisa !== undefined) amount.lte = filter.maxAmountPaisa;
+    if (amount.gte !== undefined || amount.lte !== undefined) where.amountPaisa = amount;
+  }
+  // status
+  if (filter.status) where.status = filter.status;
+  else if (filter.statusPrefix) where.status = { startsWith: filter.statusPrefix };
+  else if (filter.statusSuffix) where.status = { endsWith: filter.statusSuffix };
+  else if (filter.statusContains) where.status = { contains: filter.statusContains };
+  else if (filter.excludeStatus) where.status = { not: filter.excludeStatus };
+  else if (filter.excludeStatusPrefix) where.NOT = { ...(where.NOT as object || {}), status: { startsWith: filter.excludeStatusPrefix } };
+  else if (filter.excludeStatusSuffix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), status: { endsWith: filter.excludeStatusSuffix } };
+  else if (filter.excludeStatusContains) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), status: { contains: filter.excludeStatusContains } };
+  // provider
+  if (filter.provider) where.provider = filter.provider;
+  else if (filter.providerPrefix) where.provider = { startsWith: filter.providerPrefix };
+  else if (filter.providerSuffix) where.provider = { endsWith: filter.providerSuffix };
+  else if (filter.excludeProvider) where.provider = { not: filter.excludeProvider };
+  else if (filter.excludeProviderPrefix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), provider: { startsWith: filter.excludeProviderPrefix } };
+  else if (filter.excludeProviderSuffix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), provider: { endsWith: filter.excludeProviderSuffix } };
+  else if (filter.excludeProviderContains) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), provider: { contains: filter.excludeProviderContains } };
+  else if (filter.providerContains) where.provider = { contains: filter.providerContains };
+  // userId
+  if (filter.userId) where.userId = filter.userId;
+  else if (filter.userIdPrefix) where.userId = { startsWith: filter.userIdPrefix };
+  else if (filter.userIdSuffix) where.userId = { endsWith: filter.userIdSuffix };
+  else if (filter.excludeUserId) where.userId = { not: filter.excludeUserId };
+  else if (filter.excludeUserIdPrefix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), userId: { startsWith: filter.excludeUserIdPrefix } };
+  else if (filter.excludeUserIdSuffix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), userId: { endsWith: filter.excludeUserIdSuffix } };
+  else if (filter.excludeUserIdContains) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), userId: { contains: filter.excludeUserIdContains } };
+  else if (filter.userIdContains) where.userId = { contains: filter.userIdContains };
+  // orderId
+  if (filter.orderId) where.orderId = filter.orderId;
+  else if (filter.excludeOrderId) where.orderId = { not: filter.excludeOrderId };
+  else if (filter.orderIdPrefix) where.orderId = { startsWith: filter.orderIdPrefix };
+  else if (filter.orderIdSuffix) where.orderId = { endsWith: filter.orderIdSuffix };
+  else if (filter.excludeOrderIdPrefix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), orderId: { startsWith: filter.excludeOrderIdPrefix } };
+  else if (filter.excludeOrderIdSuffix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), orderId: { endsWith: filter.excludeOrderIdSuffix } };
+  else if (filter.excludeOrderIdContains) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), orderId: { contains: filter.excludeOrderIdContains } };
+  else if (filter.orderIdContains) where.orderId = { contains: filter.orderIdContains };
+  if (createdAt.gte !== undefined || createdAt.lte !== undefined) where.createdAt = createdAt;
+  {
+    const u: { gte?: Date; lte?: Date } = {};
+    if (filter.updatedSince) {
+      const d = new Date(filter.updatedSince);
+      if (!Number.isNaN(d.getTime())) u.gte = d;
+    }
+    if (filter.updatedUntil) {
+      const d = new Date(filter.updatedUntil);
+      if (!Number.isNaN(d.getTime())) u.lte = d;
+    }
+    if (u.gte !== undefined || u.lte !== undefined) where.updatedAt = u;
+  }
+  Object.assign(where, opts_has_gateway(filter.hasGatewayTx));
+  // gatewayTxId
+  if (filter.gatewayTxId) where.gatewayTxId = filter.gatewayTxId;
+  else if (filter.excludeGatewayTxId) where.gatewayTxId = { not: filter.excludeGatewayTxId };
+  else if (filter.gatewayTxIdPrefix) where.gatewayTxId = { startsWith: filter.gatewayTxIdPrefix };
+  else if (filter.gatewayTxIdSuffix) where.gatewayTxId = { endsWith: filter.gatewayTxIdSuffix };
+  else if (filter.excludeGatewayTxIdPrefix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), gatewayTxId: { startsWith: filter.excludeGatewayTxIdPrefix } };
+  else if (filter.excludeGatewayTxIdSuffix) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), gatewayTxId: { endsWith: filter.excludeGatewayTxIdSuffix } };
+  else if (filter.excludeGatewayTxIdContains) where.NOT = { ...(typeof where.NOT === 'object' && where.NOT ? where.NOT : {}), gatewayTxId: { contains: filter.excludeGatewayTxIdContains } };
+  else if (filter.gatewayTxIdContains) where.gatewayTxId = { contains: filter.gatewayTxIdContains };
+
+  const rows = await prisma.payment.findMany({
+    where: where as any,
+    orderBy,
+    take,
+    skip,
+  });
+  return rows.map(toPayment);
+}
+
+function opts_has_gateway(
+  has?: boolean,
+): { gatewayTxId: { not: null } } | { gatewayTxId: null } | Record<string, never> {
+  if (has === true) return { gatewayTxId: { not: null } };
+  if (has === false) return { gatewayTxId: null };
+  return {};
+}
+
+export async function create(input: CreateCheckoutInput): Promise<Payment> {
+  try {
+    const row = await prisma.payment.create({
+      data: {
+        orderId: input.orderId,
+        userId: input.userId,
+        amountPaisa: input.amountPaisa,
+        provider: input.provider,
+        status: 'PENDING',
+      },
+    });
+    return toPayment(row);
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'P2002') {
+      throw conflict('Payment already exists for order', { code: 'PAYMENT_EXISTS', orderId: input.orderId });
+    }
+    throw err;
+  }
 }
 
 export async function updateStatus(id: string, status: string, gatewayTxId?: string): Promise<Payment | null> {
@@ -61,6 +318,15 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
       data: { status, ...(gatewayTxId ? { gatewayTxId } : {}) },
     });
     return [updated];
+  });
+  return toPayment(row);
+}
+
+/** Stage 4 lite: raise ledger amount when order total grows after add-items. */
+export async function updateAmount(id: string, amountPaisa: number): Promise<Payment | null> {
+  const row = await prisma.payment.update({
+    where: { id },
+    data: { amountPaisa },
   });
   return toPayment(row);
 }

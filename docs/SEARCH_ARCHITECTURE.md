@@ -1,5 +1,21 @@
 # Search Architecture — Multi-Engine (Typesense + OpenSearch + Semantic)
 
+**Last Updated:** 2026-07-25
+**Status: Partial** — Postgres search always available. **Optional Typesense** when `TYPESENSE_URL` is set (`backend: "typesense"` with Postgres fallback). Full multi-engine (OpenSearch + semantic) remains Planned.
+
+> Live: [modules/catalog.md](./modules/catalog.md) · `make typesense-up` · `pnpm typesense:reindex`
+
+### Stage 2 opt-in Typesense
+
+| Item | Value |
+| --- | --- |
+| Docker | `docker compose --profile search up -d typesense` (:8108, API key `xyz`) |
+| Env | `TYPESENSE_URL=http://localhost:8108` · `TYPESENSE_API_KEY=xyz` |
+| Reindex | `pnpm typesense:reindex` (or `make typesense-reindex`) |
+| Collection | `products` (storeId facet, name/description query) |
+| Fail-open | Any Typesense error → Postgres ILIKE |
+
+
 > WerOne search uses a three-engine architecture: **Typesense** for product/store search (sub-20ms p99), **OpenSearch**
 > for log analytics and support ticket search, and a **Qwen2 two-tower semantic model** with HNSW ANN index for natural
 > language query understanding. This hybrid approach follows Uber Eats' semantic search, Zepto's Mixture-of-Experts

@@ -175,5 +175,5 @@ Each downstream failure is independently handled — no single failure blocks in
 | [ADR-039](039-geospatial-index-strategy.md) | H3 encoding at resolution 12 — Stage 2 of pipeline |
 | [ADR-040](040-map-matching-strategy.md) | Valhalla + OSRM map matching — Stage 3 of pipeline |
 | [ADR-022](022-scylladb-over-cassandra.md) | ScyllaDB for GPS history — Stage 7, table schema, 30-day TTL |
-| [ADR-020](020-realtime-sync.md) | WebSocket migration target for Firestore — Stage 6 is temporary |
+| [ADR-020](020-5-layer-realtime-sync.md) | WebSocket migration target for Firestore — Stage 6 is temporary |
 | [ADR-037](037-redis-session-cache.md) | Redis Sorted Sets for hex membership — Stage 4 writes |

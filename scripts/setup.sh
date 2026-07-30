@@ -119,7 +119,6 @@ build_shared() {
   info "Building shared packages..."
   pnpm --filter @faltu/types build 2>/dev/null || warn "Types package build skipped"
   pnpm --filter @faltu/db build 2>/dev/null || warn "DB package build skipped"
-  pnpm --filter @faltu/utils/ws-client build 2>/dev/null || warn "WS client package build skipped"
 }
 
 verify() {

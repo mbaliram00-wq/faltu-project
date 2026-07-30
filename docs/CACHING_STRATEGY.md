@@ -1,8 +1,10 @@
 # Caching Strategy
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-24
+**Status: Partial**
 
-**Cross-reference:** [ARCHITECTURE.md §16.3](ARCHITECTURE.md#163-caching-strategy), [ADR-037](adr/037-redis-session-cache.md)
+> **Stage 1 live Redis use:** rate-limit store + WS pub/sub. Multi-layer HTTP/CDN/catalog cache designs below are mostly
+> **Planned**. Cross-ref: [ARCHITECTURE.md](ARCHITECTURE.md), [ADR-037](adr/037-redis-session-cache.md), [RATE_LIMITING.md](./RATE_LIMITING.md).
 
 ---
 

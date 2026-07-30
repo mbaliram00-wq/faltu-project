@@ -1,0 +1,2847 @@
+/**
+ * Stage 1 HTTP client for WerOne modular monolith.
+ * Paths match docs/API.md (unversioned). No React/Expo deps.
+ */
+import type { OrderStatus } from '@faltu/types';
+
+export type ApiClientOptions = {
+  baseUrl: string;
+  /** Bearer JWT; omit for public routes only */
+  getToken?: () => string | null | Promise<string | null>;
+  fetchImpl?: typeof fetch;
+};
+
+export type ApiErrorBody = {
+  error: { code: string; message: string; details?: unknown };
+};
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export type HealthResponse = {
+  status: string;
+  service?: string;
+  timestamp?: string;
+  [key: string]: unknown;
+};
+
+export type Order = {
+  id: string;
+  userId: string;
+  storeId: string;
+  status: OrderStatus | string;
+  totalPaisa: number;
+  items?: Array<{ productId: string; quantity: number; unitPricePaisa?: number }>;
+  createdAt?: string;
+  updatedAt?: string;
+  [key: string]: unknown;
+};
+
+export type CreateOrderInput = {
+  storeId: string;
+  items: Array<{ productId: string; quantity: number }>;
+};
+
+export type Payment = {
+  id: string;
+  orderId: string;
+  amountPaisa: number;
+  status: string;
+  gatewayTxId?: string | null;
+  [key: string]: unknown;
+};
+
+export type InventoryLevel = {
+  storeId: string;
+  productId: string;
+  available: number;
+  reserved: number;
+  consumed?: number;
+  [key: string]: unknown;
+};
+
+export type StoreProduct = {
+  id: string;
+  storeId: string;
+  name: string;
+  description?: string | null;
+  pricePaisa: number;
+  category?: string | null;
+  /** Stage 24: AVAILABLE stock (null if unknown). */
+  available?: number | null;
+  [key: string]: unknown;
+};
+
+export type StoreRating = {
+  average: number;
+  count: number;
+};
+
+export type Store = {
+  id: string;
+  name: string;
+  location?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  /** Stage 18: aggregate from order ratings; null when none. */
+  rating?: StoreRating | null;
+  [key: string]: unknown;
+};
+
+export type OrderEvent = {
+  id: string;
+  orderId: string;
+  fromStatus: string;
+  toStatus: string;
+  actorId: string;
+  createdAt: string;
+  [key: string]: unknown;
+};
+
+export type OrderRating = {
+  orderId: string;
+  buyerId: string;
+  stars: number;
+  comment: string | null;
+  createdAt: string;
+  [key: string]: unknown;
+};
+
+export type OrderTimeline = {
+  orderId: string;
+  status: string;
+  storeId: string;
+  buyerId: string;
+  totalPaisa: number;
+  updatedAt: string;
+  events: Array<{
+    id: string;
+    fromStatus: string;
+    toStatus: string;
+    actorId: string;
+    createdAt: string;
+  }>;
+  actions: {
+    canCancel: boolean;
+    canReturn: boolean;
+    canCompleteReturn: boolean;
+    canSettle: boolean;
+    /** Stage 17: buyer may submit a first-time rating. */
+    canRate: boolean;
+    /** Stage 37: buyer may delete existing rating. */
+    canDeleteRating: boolean;
+    /** Stage 51: buyer may edit existing rating. */
+    canEditRating: boolean;
+    /** Stage 33: buyer may edit delivery note pre-dispatch. */
+    canEditNote: boolean;
+    /** Stage 40: buyer may add post-delivery tip. */
+    canAddTip: boolean;
+    /** Stage 55: buyer may change post-delivery tip. */
+    canEditTip: boolean;
+    /** Stage 56: buyer may remove post-delivery tip. */
+    canDeleteTip: boolean;
+  };
+  /** Stage 13: rough remaining minutes (null when terminal). */
+  etaMinutes: number | null;
+  /** Stage 13: UI phase chip. */
+  phase: string;
+  /** Stage 17: existing rating if any. */
+  rating: OrderRating | null;
+  /** Stage 20/38: buyer delivery instruction display if any. */
+  deliveryNote: string | null;
+  /** Stage 38: structured delivery note code if set. */
+  deliveryNoteCode: string | null;
+  /** Stage 40: post-delivery tip add-on (paisa). */
+  tipExtraPaisa: number | null;
+  /** Stage 29: cancel reason display string if set. */
+  cancelReason: string | null;
+  /** Stage 31: structured cancel code if set. */
+  cancelCode: string | null;
+  /** Stage 32: return reason display string if set. */
+  returnReason: string | null;
+  /** Stage 32: structured return code if set. */
+  returnCode: string | null;
+};
+
+export const CANCEL_REASON_CODES = [
+  'CHANGED_MIND',
+  'FOUND_CHEAPER',
+  'TOO_SLOW',
+  'DUPLICATE',
+  'OTHER',
+] as const;
+
+export const DELIVERY_NOTE_CODES = [
+  'LEAVE_AT_DOOR',
+  'CALL_ON_ARRIVAL',
+  'DO_NOT_RING',
+  'OTHER',
+] as const;
+
+export const RETURN_REASON_CODES = [
+  'DAMAGED',
+  'WRONG_ITEM',
+  'EXPIRED',
+  'QUALITY',
+  'OTHER',
+] as const;
+
+export type AuthUser = {
+  sub: string;
+  role: string;
+  storeId?: string;
+  [key: string]: unknown;
+};
+
+export type Cart = {
+  userId: string;
+  storeId: string | null;
+  items: { productId: string; quantity: number }[];
+  updatedAt: string;
+  [key: string]: unknown;
+};
+
+/** Stage 19: saved product favorite. Stage 36: optional `name`. */
+export type FavoriteLine = {
+  productId: string;
+  storeId: string;
+  addedAt: string;
+  /** Stage 36: catalog product name when resolved. */
+  name?: string | null;
+  [key: string]: unknown;
+};
+
+export type FavoritesList = {
+  userId: string;
+  items: FavoriteLine[];
+  updatedAt: string;
+  [key: string]: unknown;
+};
+
+export type Notification = {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+  read: boolean;
+  [key: string]: unknown;
+};
+
+export type WeroneApiClient = {
+  baseUrl: string;
+  health: () => Promise<HealthResponse>;
+  me: () => Promise<AuthUser>;
+  listOrders: (opts?: {
+    buyerId?: string;
+    status?: string;
+    /** Stage 52: 1–200 */
+    limit?: number;
+    /** Stage 58: skip N (0–10000) */
+    offset?: number;
+    /** Stage 87/139/201 */
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'total_asc'
+      | 'total_desc'
+      | 'updated_asc'
+      | 'updated_desc'
+      | 'status_asc'
+      | 'status_desc'
+      | 'buyerId_asc'
+      | 'buyerId_desc'
+      | 'storeId_asc'
+      | 'storeId_desc'
+      | 'status_asc'
+      | 'status_desc';
+    /** Stage 93 */
+    minTotalPaisa?: number;
+    maxTotalPaisa?: number;
+    /** Stage 103 */
+    storeId?: string;
+    /** Stage 124 */
+    since?: string;
+    until?: string;
+    /** Stage 149 */
+    statusPrefix?: string;
+    /** Stage 171 */
+    updatedSince?: string;
+    updatedUntil?: string;
+    /** Stage 191 */
+    storeIdPrefix?: string;
+    /** Stage 211 */
+    buyerIdPrefix?: string;
+    /** Stage 221 */
+    statusSuffix?: string;
+    /** Stage 231 */
+    storeIdSuffix?: string;
+    /** Stage 241 */
+    buyerIdSuffix?: string;
+    /** Stage 251 */
+    excludeStatus?: string;
+    /** Stage 291 */
+    excludeStatusPrefix?: string;
+      /** Stage 311 */
+    excludeStatusSuffix?: string;
+      /** Stage 331 */
+    excludeBuyerIdPrefix?: string;
+    /** Stage 351 */
+    excludeBuyerIdSuffix?: string;
+    /** Stage 371 */
+    excludeStatusContains?: string;
+    /** Stage 431 */
+    storeIdContains?: string;
+    /** Stage 441 */
+    buyerIdContains?: string;
+    /** Stage 450 */
+    statusContains?: string;
+    /** Stage 451 */
+    excludeStoreIdContains?: string;
+    /** Stage 461 */
+    excludeBuyerIdContains?: string;
+    /** Stage 511 */
+    excludeStoreId?: string;
+    /** Stage 512 */
+    excludeBuyerId?: string;
+    /** Stage 513 */
+    excludeStoreIdPrefix?: string;
+    /** Stage 514 */
+    excludeStoreIdSuffix?: string;
+}) => Promise<Order[]>;
+  getOrder: (id: string, opts?: { includeEvents?: boolean }) => Promise<Order & { events?: OrderEvent[] }>;
+  getOrderEvents: (
+    id: string,
+    opts?: { limit?: number; offset?: number },
+  ) => Promise<OrderEvent[]>;
+  /** Stage 12 lite: status + events + role-aware actions. */
+  getOrderTimeline: (id: string, opts?: { eventsLimit?: number }) => Promise<OrderTimeline>;
+  /** Stage 33/38 lite: update delivery note (empty string clears; optional code). */
+  updateOrderNote: (
+    orderId: string,
+    deliveryNote: string,
+    opts?: { code?: string },
+  ) => Promise<{
+    orderId: string;
+    status: string;
+    deliveryNote: string | null;
+    deliveryNoteCode?: string | null;
+  }>;
+  /** Stage 40 lite: post-delivery tip add-on (once; no PSP). */
+  addOrderTip: (
+    orderId: string,
+    tipPaisa: number,
+  ) => Promise<{ orderId: string; tipExtraPaisa: number }>;
+  /** Stage 55 lite: replace post-delivery tip amount. */
+  updateOrderTip: (
+    orderId: string,
+    tipPaisa: number,
+  ) => Promise<{ orderId: string; tipExtraPaisa: number }>;
+  /** Stage 56 lite: remove post-delivery tip. */
+  deleteOrderTip: (orderId: string) => Promise<{ deleted: true; orderId: string }>;
+  /** Stage 17 lite: rate delivered order (buyer, once). */
+  rateOrder: (
+    orderId: string,
+    input: { stars: number; comment?: string },
+  ) => Promise<OrderRating>;
+  /** Stage 17 lite: get order rating. */
+  getOrderRating: (orderId: string) => Promise<OrderRating>;
+  /** Stage 37 lite: delete own rating (re-rate allowed). */
+  deleteOrderRating: (orderId: string) => Promise<{ deleted: true; orderId: string }>;
+  /** Stage 51 lite: edit existing rating. */
+  updateOrderRating: (
+    orderId: string,
+    input: { stars: number; comment?: string },
+  ) => Promise<OrderRating>;
+  createOrder: (input: CreateOrderInput) => Promise<Order>;
+  transitionOrderStatus: (id: string, status: string) => Promise<Order>;
+  /** Stage 4 lite: add items within 5 min of PAYMENT_CONFIRMED. */
+  addOrderItems: (
+    orderId: string,
+    items: { productId: string; quantity: number }[],
+  ) => Promise<Order & {
+    addItemsWindowMsRemaining?: number;
+    addItemsExpiresAt?: string;
+    paymentAmountPaisa?: number | null;
+    addedPaisa?: number;
+  }>;
+  /** Stage 6 lite: buyer return within 24h of DELIVERED. */
+  requestOrderReturn: (
+    orderId: string,
+    reason?: string,
+    opts?: { code?: string },
+  ) => Promise<Order & {
+    returnWindowMsRemaining?: number;
+    returnExpiresAt?: string;
+    reason?: string | null;
+    returnCode?: string | null;
+  }>;
+  /** Stage 6 lite: ops complete return (restock). */
+  completeOrderReturn: (orderId: string) => Promise<
+    Order & {
+      refund?: {
+        paymentId: string;
+        paymentStatus: string;
+        amountPaisa: number;
+      } | null;
+    }
+  >;
+  /** Stage 10 lite: cancel pre-delivery + optional auto-refund. */
+  cancelOrder: (
+    orderId: string,
+    opts?: { reason?: string; code?: string },
+  ) => Promise<
+    Order & {
+      refund?: {
+        paymentId: string;
+        paymentStatus: string;
+        amountPaisa: number;
+      } | null;
+      /** Stage 29 display string */
+      cancelReason?: string | null;
+      /** Stage 31 structured code */
+      cancelCode?: string | null;
+    }
+  >;
+  /** Stage 11 lite: ops settle RETURNED/REFUNDED → SETTLED. */
+  settleOrder: (orderId: string) => Promise<Order>;
+  createPaymentCheckout: (
+    orderId: string,
+    opts?: { amountPaisa?: number; provider?: string },
+  ) => Promise<Payment>;
+  getPayment: (id: string) => Promise<Payment>;
+  getPaymentByOrder: (orderId: string) => Promise<Payment>;
+  listPayments: (opts?: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+    provider?: string;
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'amount_asc'
+      | 'amount_desc'
+      | 'status_asc'
+      | 'status_desc'
+      | 'provider_asc'
+      | 'provider_desc'
+      | 'userId_asc'
+      | 'userId_desc'
+      | 'orderId_asc'
+      | 'orderId_desc'
+      | 'gatewayTxId_asc'
+      | 'gatewayTxId_desc';
+    minAmountPaisa?: number;
+    maxAmountPaisa?: number;
+    userId?: string;
+    /** Stage 131 */
+    since?: string;
+    until?: string;
+    /** Stage 141 */
+    orderId?: string;
+    /** Stage 159 */
+    providerPrefix?: string;
+    /** Stage 168 */
+    hasGatewayTx?: boolean;
+    /** Stage 172 */
+    statusPrefix?: string;
+    /** Stage 188 */
+    orderIdPrefix?: string;
+    /** Stage 192 */
+    userIdPrefix?: string;
+    /** Stage 202 */
+    gatewayTxIdPrefix?: string;
+    /** Stage 212 */
+    providerSuffix?: string;
+    /** Stage 222 */
+    statusSuffix?: string;
+    /** Stage 232 */
+    updatedSince?: string;
+    updatedUntil?: string;
+    /** Stage 242 */
+    userIdSuffix?: string;
+    /** Stage 252 */
+    orderIdSuffix?: string;
+    /** Stage 261 */
+    excludeStatus?: string;
+    /** Stage 262 */
+    gatewayTxIdSuffix?: string;
+    /** Stage 272 */
+    excludeProvider?: string;
+    /** Stage 292 */
+    excludeProviderPrefix?: string;
+    /** Stage 302 */
+    excludeStatusPrefix?: string;
+      /** Stage 312 */
+    excludeProviderSuffix?: string;
+    /** Stage 322 */
+    excludeUserId?: string;
+      /** Stage 332 */
+    excludeOrderIdPrefix?: string;
+    /** Stage 342 */
+    excludeGatewayTxIdPrefix?: string;
+    /** Stage 352 */
+    excludeOrderIdSuffix?: string;
+    /** Stage 362 */
+    excludeGatewayTxIdSuffix?: string;
+    /** Stage 372 */
+    excludeProviderContains?: string;
+    /** Stage 381 */
+    excludeOrderIdContains?: string;
+    /** Stage 382 */
+    excludeUserIdPrefix?: string;
+    /** Stage 392 */
+    excludeUserIdSuffix?: string;
+    /** Stage 402 */
+    excludeUserIdContains?: string;
+    /** Stage 421 */
+    excludeGatewayTxIdContains?: string;
+    /** Stage 432 */
+    providerContains?: string;
+    /** Stage 442 */
+    orderIdContains?: string;
+    /** Stage 442 */
+    userIdContains?: string;
+    /** Stage 442 */
+    gatewayTxIdContains?: string;
+    /** Stage 462 */
+    statusContains?: string;
+    /** Stage 515 */
+    excludeOrderId?: string;
+    /** Stage 471 */
+    excludeStatusContains?: string;
+    /** Stage 488 */
+    excludeStatusSuffix?: string;
+}) => Promise<Payment[]>;
+  confirmPayment: (id: string, gatewayTxId: string) => Promise<Payment>;
+  /** Stage 1 ledger refund (admin/support) — no PSP call. */
+  refundPayment: (id: string) => Promise<Payment>;
+  /** Pure-rule refund advice for support tooling. */
+  getRefundAdvice: (id: string, reason?: string) => Promise<{
+    score: number;
+    verdict: string;
+    triggeredRules: string[];
+  }>;
+  /** Stage 1 webhook sim — requires `x-webhook-secret` matching server env. */
+  confirmPaymentWebhook: (
+    paymentId: string,
+    gatewayTxId: string,
+    webhookSecret: string,
+  ) => Promise<Payment>;
+  getInventory: (storeId: string, productId: string) => Promise<InventoryLevel>;
+  listStoreInventory: (
+    storeId: string,
+    opts?: {
+      limit?: number;
+      inStock?: boolean;
+      maxAvailable?: number;
+      minAvailable?: number;
+      /** Stage 123 */
+      reservedOnly?: boolean;
+      /** Stage 132 */
+      productIdPrefix?: string;
+      /** Stage 142 */
+      sort?:
+        | 'available_asc'
+        | 'available_desc'
+        | 'reserved_asc'
+        | 'reserved_desc'
+        | 'productId_asc'
+        | 'productId_desc'
+        | 'consumed_asc'
+        | 'consumed_desc'
+        | 'total_asc'
+        | 'total_desc';
+      /** Stage 152 */
+      offset?: number;
+      /** Stage 162 */
+      maxReserved?: number;
+      /** Stage 170 */
+      minReserved?: number;
+      /** Stage 173 */
+      q?: string;
+      /** Stage 213 */
+      productIdSuffix?: string;
+      /** Stage 223 */
+      consumedOnly?: boolean;
+      /** Stage 243 */
+      minConsumed?: number;
+      /** Stage 253 */
+      maxConsumed?: number;
+      /** Stage 263 */
+      productId?: string;
+      /** Stage 273 */
+      zeroAvailable?: boolean;
+      /** Stage 281 */
+      zeroReserved?: boolean;
+      /** Stage 293 */
+      zeroConsumed?: boolean;
+      /** Stage 301 */
+      excludeProductId?: string;
+      /** Stage 313 */
+      excludeProductIdPrefix?: string;
+      /** Stage 321 */
+      excludeProductIdSuffix?: string;
+          /** Stage 333 */
+      excludeProductIdContains?: string;
+      /** Stage 353 */
+      zeroTotal?: boolean;
+      /** Stage 373 */
+      hasStock?: boolean;
+      /** Stage 393 */
+      positiveAvailable?: boolean;
+      /** Stage 401 */
+      positiveReserved?: boolean;
+      /** Stage 413 */
+      minTotal?: number;
+      /** Stage 422 */
+      maxTotal?: number;
+      /** Stage 433 */
+      productIdContains?: string;
+      /** Stage 453 */
+      notInStock?: boolean;
+      /** Stage 478 */
+      exactTotal?: number;
+      /** Stage 483 */
+      exactReserved?: number;
+      /** Stage 484 */
+      exactAvailable?: number;
+      /** Stage 485 */
+      exactConsumed?: number;
+},
+  ) => Promise<InventoryLevel[]>;
+  restockInventory: (storeId: string, productId: string, quantity: number) => Promise<InventoryLevel>;
+  listStoreProducts: (
+    storeId: string,
+    opts?: {
+      q?: string;
+      category?: string;
+      /** Stage 122 */
+      categoryPrefix?: string;
+      /** Stage 200 */
+      categorySuffix?: string;
+      /** Stage 140 */
+      namePrefix?: string;
+      /** Stage 210 */
+      nameSuffix?: string;
+      /** Stage 230 */
+      descriptionPrefix?: string;
+      /** Stage 249 */
+      descriptionSuffix?: string;
+      /** Stage 269 */
+      productIdPrefix?: string;
+      /** Stage 288 */
+      productIdSuffix?: string;
+      /** Stage 308 */
+      excludeCategory?: string;
+      /** Stage 160 */
+      hasCategory?: boolean;
+      /** Stage 190 */
+      hasDescription?: boolean;
+      inStock?: boolean;
+      sort?: string;
+      limit?: number;
+      offset?: number;
+      minPricePaisa?: number;
+      maxPricePaisa?: number;
+          /** Stage 328 */
+      excludeNamePrefix?: string;
+          /** Stage 348 */
+      excludeNameSuffix?: string;
+      /** Stage 368 */
+      excludeCategoryPrefix?: string;
+      /** Stage 388 */
+      excludeCategorySuffix?: string;
+      /** Stage 408 */
+      excludeCategoryContains?: string;
+      /** Stage 428 */
+      nameContains?: string;
+      /** Stage 428 */
+      categoryContains?: string;
+      /** Stage 448 */
+      descriptionContains?: string;
+      /** Stage 448 */
+      excludeNameContains?: string;
+      /** Stage 463 */
+      excludeDescriptionContains?: string;
+      /** Stage 464 */
+      description?: string;
+      /** Stage 474 */
+      excludeDescriptionPrefix?: string;
+      /** Stage 475 */
+      excludeDescriptionSuffix?: string;
+      /** Stage 490 */
+      productId?: string;
+      /** Stage 521 */
+      excludeDescription?: string;
+}) => Promise<StoreProduct[]>;
+  listStores: (opts?: {
+    q?: string;
+    limit?: number;
+    offset?: number;
+    minRating?: number;
+    /** Stage 126/150 */
+    sort?: 'name_asc' | 'name_desc' | 'rating_asc' | 'rating_desc';
+    /** Stage 169 */
+    hasRating?: boolean;
+    /** Stage 180 */
+    hasLocation?: boolean;
+    /** Stage 189 */
+    namePrefix?: string;
+    /** Stage 209 */
+    locationPrefix?: string;
+    /** Stage 250 */
+    maxRating?: number;
+    /** Stage 270 */
+    locationSuffix?: string;
+    /** Stage 289 */
+    nameSuffix?: string;
+    /** Stage 309 */
+    name?: string;
+      /** Stage 329 */
+    excludeNamePrefix?: string;
+      /** Stage 349 */
+    excludeNameSuffix?: string;
+    /** Stage 369 */
+    excludeLocationPrefix?: string;
+    /** Stage 389 */
+    excludeLocationSuffix?: string;
+    /** Stage 409 */
+    excludeLocationContains?: string;
+    /** Stage 429 */
+    nameContains?: string;
+    /** Stage 429 */
+    locationContains?: string;
+    /** Stage 449 */
+    excludeNameContains?: string;
+    /** Stage 506 */
+    location?: string;
+    /** Stage 517 */
+    excludeLocation?: string;
+}) => Promise<Store[]>;
+  getStore: (storeId: string) => Promise<Store>;
+  /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
+  searchCatalog: (
+    storeId: string,
+    opts?: {
+      q?: string;
+      category?: string;
+      /** Stage 122 */
+      categoryPrefix?: string;
+      /** Stage 200 */
+      categorySuffix?: string;
+      /** Stage 140 */
+      namePrefix?: string;
+      /** Stage 210 */
+      nameSuffix?: string;
+      /** Stage 230 */
+      descriptionPrefix?: string;
+      /** Stage 249 */
+      descriptionSuffix?: string;
+      /** Stage 269 */
+      productIdPrefix?: string;
+      /** Stage 288 */
+      productIdSuffix?: string;
+      /** Stage 308 */
+      excludeCategory?: string;
+      /** Stage 160 */
+      hasCategory?: boolean;
+      /** Stage 190 */
+      hasDescription?: boolean;
+      inStock?: boolean;
+      sort?: string;
+      limit?: number;
+      offset?: number;
+      minPricePaisa?: number;
+      maxPricePaisa?: number;
+          /** Stage 328 */
+      excludeNamePrefix?: string;
+          /** Stage 348 */
+      excludeNameSuffix?: string;
+      /** Stage 368 */
+      excludeCategoryPrefix?: string;
+      /** Stage 388 */
+      excludeCategorySuffix?: string;
+      /** Stage 408 */
+      excludeCategoryContains?: string;
+      /** Stage 428 */
+      nameContains?: string;
+      /** Stage 428 */
+      categoryContains?: string;
+      /** Stage 448 */
+      descriptionContains?: string;
+      /** Stage 448 */
+      excludeNameContains?: string;
+      /** Stage 463 */
+      excludeDescriptionContains?: string;
+      /** Stage 464 */
+      description?: string;
+      /** Stage 474 */
+      excludeDescriptionPrefix?: string;
+      /** Stage 475 */
+      excludeDescriptionSuffix?: string;
+      /** Stage 490 */
+      productId?: string;
+}) => Promise<CatalogSearchResult>;
+  getCart: (opts?: {
+    includeMeta?: boolean;
+    /** Stage 125 */
+    includeStock?: boolean;
+  }) => Promise<
+    Cart & {
+      lineCount?: number;
+      itemCount?: number;
+      stock?: unknown;
+    }
+  >;
+  /** Stage 27/49: saved delivery pin (+ optional label). */
+  getDeliveryPin: () => Promise<{
+    userId: string;
+    lat: number;
+    lng: number;
+    citySlug: string | null;
+    label?: string | null;
+    updatedAt: string;
+  }>;
+  setDeliveryPin: (input: {
+    lat: number;
+    lng: number;
+    citySlug?: string;
+    label?: string | null;
+  }) => Promise<{
+    userId: string;
+    lat: number;
+    lng: number;
+    citySlug: string | null;
+    label?: string | null;
+    updatedAt: string;
+  }>;
+  clearDeliveryPin: () => Promise<{ cleared: true }>;
+  /** Stage 54: multi-address pin book. */
+  listDeliveryPins: (opts?: {
+    sort?: 'label_asc' | 'label_desc' | 'updated_desc' | 'citySlug_asc' | 'citySlug_desc';
+    citySlug?: string;
+    /** Stage 143 */
+    limit?: number;
+    /** Stage 153 */
+    offset?: number;
+    /** Stage 163 */
+    labelPrefix?: string;
+    /** Stage 183 */
+    hasLabel?: boolean;
+    /** Stage 204 */
+    citySlugPrefix?: string;
+    /** Stage 224 */
+    labelSuffix?: string;
+    /** Stage 244 */
+    citySlugSuffix?: string;
+    /** Stage 283 */
+    hasCitySlug?: boolean;
+    /** Stage 303 */
+    excludeCitySlug?: string;
+      /** Stage 323 */
+    excludeLabelPrefix?: string;
+      /** Stage 343 */
+    excludeLabelSuffix?: string;
+    /** Stage 363 */
+    excludeCitySlugPrefix?: string;
+    /** Stage 383 */
+    excludeCitySlugSuffix?: string;
+    /** Stage 403 */
+    excludeLabelContains?: string;
+    /** Stage 423 */
+    labelContains?: string;
+    /** Stage 423 */
+    citySlugContains?: string;
+    /** Stage 443 */
+    excludeCitySlugContains?: string;
+}) => Promise<{
+    userId: string;
+    items: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label: string | null;
+      updatedAt: string;
+    }>;
+    updatedAt: string;
+  }>;
+  addDeliveryPin: (input: {
+    lat: number;
+    lng: number;
+    citySlug?: string;
+    label?: string | null;
+  }) => Promise<{
+    userId: string;
+    items: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label: string | null;
+      updatedAt: string;
+    }>;
+    updatedAt: string;
+  }>;
+  removeDeliveryPin: (addressId: string) => Promise<{
+    userId: string;
+    items: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label: string | null;
+      updatedAt: string;
+    }>;
+    updatedAt: string;
+  }>;
+  /** Stage 68: clear entire address book. */
+  clearDeliveryPins: () => Promise<{
+    userId: string;
+    items: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label: string | null;
+      updatedAt: string;
+    }>;
+    updatedAt: string;
+  }>;
+  /** Stage 57: patch saved address fields. */
+  updateDeliveryPin: (
+    addressId: string,
+    input: {
+      lat?: number;
+      lng?: number;
+      citySlug?: string | null;
+      label?: string | null;
+    },
+  ) => Promise<{
+    userId: string;
+    items: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label: string | null;
+      updatedAt: string;
+    }>;
+    updatedAt: string;
+  }>;
+  useDeliveryPin: (addressId: string) => Promise<{
+    pin: {
+      userId: string;
+      lat: number;
+      lng: number;
+      citySlug: string | null;
+      label?: string | null;
+      updatedAt: string;
+    };
+    book: {
+      userId: string;
+      items: Array<{
+        id: string;
+        lat: number;
+        lng: number;
+        citySlug: string | null;
+        label: string | null;
+        updatedAt: string;
+      }>;
+      updatedAt: string;
+    };
+  }>;
+  /** Stage 25: AVAILABLE stock vs cart lines. */
+  checkCartStock: (opts?: { shortOnly?: boolean }) => Promise<{
+    ok: boolean;
+    storeId: string | null;
+    lines: Array<{
+      productId: string;
+      quantity: number;
+      available: number;
+      ok: boolean;
+    }>;
+  }>;
+  /** Stage 50: bulk set cart line quantities. */
+  setCartItemQuantities: (
+    items: Array<{ productId: string; quantity: number }>,
+  ) => Promise<Cart>;
+  /** Stage 26: reduce cart qtys to AVAILABLE stock. */
+  trimCartStock: () => Promise<{
+    cart: Cart;
+    trimmed: number;
+    removed: number;
+    stock: {
+      ok: boolean;
+      storeId: string | null;
+      lines: Array<{
+        productId: string;
+        quantity: number;
+        available: number;
+        ok: boolean;
+      }>;
+    };
+  }>;
+  replaceCart: (
+    storeId: string,
+    items: { productId: string; quantity: number }[],
+  ) => Promise<Cart>;
+  addCartItem: (
+    storeId: string,
+    productId: string,
+    quantity?: number,
+  ) => Promise<Cart>;
+  /** Stage 22: set absolute line qty (0 removes). */
+  setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
+  removeCartItem: (productId: string) => Promise<Cart>;
+  clearCart: () => Promise<Cart>;
+  /** Stage 19/47: buyer favorites; optional store filter. */
+  listFavorites: (opts?: {
+    storeId?: string;
+    limit?: number;
+    offset?: number;
+    q?: string;
+    sort?:
+      | 'newest'
+      | 'productId_asc'
+      | 'productId_desc'
+      | 'storeId_asc'
+      | 'storeId_desc'
+      | 'addedAt_asc'
+      | 'addedAt_desc';
+    /** Stage 151 */
+    productIdPrefix?: string;
+    /** Stage 274 */
+    productId?: string;
+    /** Stage 254 */
+    productIdSuffix?: string;
+    /** Stage 294 */
+    excludeProductId?: string;
+    /** Stage 174 */
+    storeIdPrefix?: string;
+    /** Stage 234 */
+    storeIdSuffix?: string;
+      /** Stage 314 */
+    excludeStoreId?: string;
+      /** Stage 334 */
+    excludeStoreIdPrefix?: string;
+    /** Stage 354 */
+    excludeStoreIdSuffix?: string;
+    /** Stage 374 */
+    excludeStoreIdContains?: string;
+    /** Stage 394 */
+    excludeProductIdContains?: string;
+    /** Stage 414 */
+    productIdContains?: string;
+    /** Stage 434 */
+    storeIdContains?: string;
+    /** Stage 472 */
+    excludeProductIdPrefix?: string;
+    /** Stage 473 */
+    excludeProductIdSuffix?: string;
+}) => Promise<FavoritesList>;
+  addFavorite: (storeId: string, productId: string) => Promise<FavoritesList>;
+  removeFavorite: (productId: string) => Promise<FavoritesList>;
+  /** Stage 30: clear all favorites. */
+  clearFavorites: () => Promise<FavoritesList & { cleared: number }>;
+  /** Stage 23/42/45/48: copy favorites into cart; clear, storeId, quantity. */
+  favoritesToCart: (
+    productIdOrOpts?:
+      | string
+      | {
+          productId?: string;
+          clear?: boolean;
+          storeId?: string;
+          quantity?: number;
+        },
+  ) => Promise<{
+    cart: Cart;
+    added: number;
+    storeId: string;
+    skipped: number;
+    cleared?: number;
+  }>;
+  checkoutCart: (opts?: {
+    citySlug?: string;
+    /** Stage 8 lite — pin for serviceability gate */
+    lat?: number;
+    lng?: number;
+    /** Stage 14 lite — rider tip (paisa) */
+    tipPaisa?: number;
+    /** Stage 15 promo code */
+    promoCode?: string;
+    /** Stage 20 lite — delivery instruction */
+    deliveryNote?: string;
+    /** Stage 38 structured note type */
+    deliveryNoteCode?: string;
+    /** Stage 46: auto-trim stock shortfalls before checkout */
+    trimStock?: boolean;
+  }) => Promise<{
+    order: {
+      id: string;
+      status: string;
+      totalPaisa: number;
+      deliveryNote?: string | null;
+      deliveryNoteCode?: string | null;
+    };
+    cart: Cart;
+    pricing?: {
+      citySlug: string | null;
+      deliveryFeePaisa: number;
+      freeDeliveryAbovePaisa: number;
+      subtotalPaisa: number;
+      appliedDeliveryFeePaisa: number;
+      freeDeliveryApplied: boolean;
+      /** Stage 46 */
+      stockTrimmed?: number;
+      stockRemoved?: number;
+      tipPaisa?: number;
+      promoCode?: string | null;
+      discountPaisa?: number;
+      /** Stage 28: coords/city came from saved pin */
+      pinApplied?: boolean;
+      lat?: number | null;
+      lng?: number | null;
+    };
+  }>;
+  listPromos: (opts?: {
+    includeDisabled?: boolean;
+    q?: string;
+    kind?: string;
+    limit?: number;
+    offset?: number;
+    /** Stage 134 */
+    sort?: 'code_asc' | 'code_desc' | 'kind_asc' | 'kind_desc';
+    /** Stage 144 */
+    minDiscountPaisa?: number;
+    /** Stage 154 */
+    maxDiscountPaisa?: number;
+    /** Stage 164 */
+    minDiscountPercent?: number;
+    /** Stage 175 */
+    codePrefix?: string;
+    /** Stage 184 */
+    maxDiscountPercent?: number;
+    /** Stage 205 */
+    codeSuffix?: string;
+    /** Stage 225 */
+    hasPercentDiscount?: boolean;
+    /** Stage 245 */
+    hasFixedDiscount?: boolean;
+    /** Stage 284 */
+    excludeKind?: string;
+    /** Stage 304 */
+    kindPrefix?: string;
+      /** Stage 324 */
+    excludeCodePrefix?: string;
+      /** Stage 344 */
+    excludeCodeSuffix?: string;
+    /** Stage 364 */
+    excludeKindPrefix?: string;
+    /** Stage 384 */
+    excludeKindSuffix?: string;
+    /** Stage 404 */
+    excludeCodeContains?: string;
+    /** Stage 424 */
+    codeContains?: string;
+    /** Stage 424 */
+    kindContains?: string;
+    /** Stage 444 */
+    descriptionContains?: string;
+    /** Stage 482 */
+    description?: string;
+}) => Promise<PromoCode[]>;
+  getPromo: (code: string) => Promise<PromoCode>;
+  /** Admin only — patch Redis overlay for a known promo. */
+  updatePromo: (
+    code: string,
+    patch: {
+      enabled?: boolean;
+      description?: string;
+      discountPaisa?: number;
+      discountPercent?: number;
+      minSubtotalPaisa?: number;
+      kind?: string;
+    },
+  ) => Promise<PromoCode>;
+  /** Stage 3 lite: fill cart from past order (default last DELIVERED). */
+  reorderCart: (orderId?: string) => Promise<{ cart: Cart; sourceOrderId: string }>;
+  listCities: (opts?: {
+    q?: string;
+    limit?: number;
+    offset?: number;
+    maxSlaMinutes?: number;
+    /** Stage 136 */
+    minSlaMinutes?: number;
+    /** Stage 130 */
+    minRadiusKm?: number;
+    maxRadiusKm?: number;
+    /** Stage 146/246 */
+    sort?:
+      | 'name_asc'
+      | 'name_desc'
+      | 'sla_asc'
+      | 'sla_desc'
+      | 'radius_asc'
+      | 'radius_desc'
+      | 'fee_asc'
+      | 'fee_desc'
+      | 'slug_asc'
+      | 'slug_desc'
+      | 'currency_asc'
+      | 'currency_desc'
+      | 'timezone_asc'
+      | 'timezone_desc'
+      | 'freeDelivery_asc'
+      | 'freeDelivery_desc';
+    /** Stage 155 */
+    hasDefaultStore?: boolean;
+    /** Stage 165 */
+    maxDeliveryFeePaisa?: number;
+    /** Stage 176 */
+    minDeliveryFeePaisa?: number;
+    /** Stage 185 */
+    maxFreeDeliveryAbovePaisa?: number;
+    /** Stage 196 */
+    minFreeDeliveryAbovePaisa?: number;
+    /** Stage 206 */
+    slugPrefix?: string;
+    /** Stage 216 */
+    namePrefix?: string;
+    /** Stage 226 */
+    slugSuffix?: string;
+    /** Stage 236 */
+    nameSuffix?: string;
+    /** Stage 266 */
+    hasFreeDelivery?: boolean;
+    /** Stage 276 */
+    timezone?: string;
+    /** Stage 285 */
+    currency?: string;
+    /** Stage 296 */
+    excludeTimezone?: string;
+    /** Stage 305 */
+    excludeCurrency?: string;
+      /** Stage 316 */
+    excludeSlugPrefix?: string;
+    /** Stage 325 */
+    excludeSlug?: string;
+      /** Stage 336 */
+    excludeSlugSuffix?: string;
+    /** Stage 345 */
+    excludeTimezonePrefix?: string;
+    /** Stage 356 */
+    excludeNamePrefix?: string;
+    /** Stage 365 */
+    excludeNameSuffix?: string;
+    /** Stage 376 */
+    excludeSlugContains?: string;
+    /** Stage 385 */
+    excludeTimezoneSuffix?: string;
+    /** Stage 396 */
+    excludeNameContains?: string;
+    /** Stage 405 */
+    excludeCurrencyPrefix?: string;
+    /** Stage 416 */
+    slugContains?: string;
+    /** Stage 425 */
+    nameContains?: string;
+    /** Stage 430 */
+    currencyContains?: string;
+    /** Stage 436 */
+    timezoneContains?: string;
+    /** Stage 445 */
+    excludeCurrencySuffix?: string;
+    /** Stage 445 */
+    excludeTimezoneContains?: string;
+    /** Stage 465 */
+    timezonePrefix?: string;
+    /** Stage 466 */
+    timezoneSuffix?: string;
+    /** Stage 467 */
+    currencyPrefix?: string;
+    /** Stage 468 */
+    currencySuffix?: string;
+    /** Stage 489 */
+    name?: string;
+    /** Stage 518–520 */
+    exactSlaMinutes?: number;
+    exactRadiusKm?: number;
+    exactDeliveryFeePaisa?: number;
+    /** Stage 527 */
+    slug?: string;
+    /** Stage 495 */
+    excludeName?: string;
+    /** Stage 505 */
+    exactFreeDeliveryAbovePaisa?: number;
+}) => Promise<CityConfig[]>;
+  getCity: (slug: string) => Promise<CityConfig>;
+  /** Stage 7 lite: haversine + open hours for lat/lng. */
+  checkServiceability: (opts: {
+    lat: number;
+    lng: number;
+    citySlug?: string;
+    storeId?: string;
+  }) => Promise<ServiceabilityResult>;
+  listFlags: (opts?: {
+    enabled?: boolean;
+    q?: string;
+    limit?: number;
+    offset?: number;
+    /** Stage 129 */
+    killSwitch?: boolean;
+    /** Stage 135/235 */
+    sort?:
+      | 'key_asc'
+      | 'key_desc'
+      | 'description_asc'
+      | 'description_desc'
+      | 'enabled_asc'
+      | 'enabled_desc';
+    /** Stage 145 */
+    keyPrefix?: string;
+    /** Stage 181 */
+    keySuffix?: string;
+    /** Stage 195 */
+    descriptionPrefix?: string;
+    /** Stage 215 */
+    descriptionSuffix?: string;
+    /** Stage 275 */
+    key?: string;
+    /** Stage 295 */
+    excludeKey?: string;
+      /** Stage 315 */
+    excludeKeyPrefix?: string;
+      /** Stage 335 */
+    excludeKeySuffix?: string;
+    /** Stage 355 */
+    excludeKeyContains?: string;
+    /** Stage 375 */
+    excludeDescriptionContains?: string;
+    /** Stage 395 */
+    excludeDescriptionPrefix?: string;
+    /** Stage 395 */
+    excludeDescriptionSuffix?: string;
+    /** Stage 415 */
+    keyContains?: string;
+    /** Stage 435 */
+    descriptionContains?: string;
+    /** Stage 455 */
+    description?: string;
+    /** Stage 516 */
+    excludeDescription?: string;
+}) => Promise<FeatureFlag[]>;
+  getFlag: (key: string) => Promise<FeatureFlag>;
+  /** Admin only — patch Redis overlay for a known flag. */
+  updateFlag: (
+    key: string,
+    patch: { enabled?: boolean; killSwitch?: boolean },
+  ) => Promise<FeatureFlag>;
+  /** Stage 34/53/62: unreadOnly + type + offset. */
+  listNotifications: (opts?: {
+    limit?: number;
+    unreadOnly?: boolean;
+    type?: string;
+    offset?: number;
+    since?: string;
+    until?: string;
+    typePrefix?: string;
+    /** Stage 138 */
+    sort?:
+      | 'created_asc'
+      | 'created_desc'
+      | 'type_asc'
+      | 'type_desc'
+      | 'title_asc'
+      | 'title_desc'
+      | 'body_asc'
+      | 'body_desc';
+    /** Stage 148 */
+    q?: string;
+    /** Stage 167 */
+    readOnly?: boolean;
+    /** Stage 187 */
+    typeSuffix?: string;
+    /** Stage 208 */
+    titlePrefix?: string;
+    /** Stage 220 */
+    bodyPrefix?: string;
+    /** Stage 229 */
+    titleSuffix?: string;
+    /** Stage 240 */
+    bodySuffix?: string;
+    /** Stage 280 */
+    excludeType?: string;
+    /** Stage 290 */
+    excludeTypePrefix?: string;
+    /** Stage 300 */
+    excludeTypeSuffix?: string;
+    /** Stage 310 */
+    excludeTitlePrefix?: string;
+      /** Stage 320 */
+    excludeBodyPrefix?: string;
+    /** Stage 330 */
+    excludeBodySuffix?: string;
+      /** Stage 340 */
+    excludeTitleSuffix?: string;
+    /** Stage 350 */
+    excludeTypeContains?: string;
+    /** Stage 360 */
+    excludeTitleContains?: string;
+    /** Stage 370 */
+    excludeBodyContains?: string;
+    /** Stage 380 */
+    typeContains?: string;
+    /** Stage 390 */
+    titleContains?: string;
+    /** Stage 400 */
+    bodyContains?: string;
+    /** Stage 410 */
+    status?: string;
+    /** Stage 420 */
+    excludeStatus?: string;
+    /** Stage 440 */
+    statusContains?: string;
+    /** Stage 476 */
+    excludeStatusContains?: string;
+    /** Stage 486 */
+    title?: string;
+    /** Stage 487 */
+    body?: string;
+}) => Promise<Notification[]>;
+  getNotification: (id: string) => Promise<Notification>;
+  markNotificationRead: (id: string) => Promise<Notification>;
+  /** Stage 60: mark unread. */
+  markNotificationUnread: (id: string) => Promise<Notification>;
+  /** Stage 59: delete notification. */
+  deleteNotification: (id: string) => Promise<{ deleted: true; id: string }>;
+  /** Stage 21/128: unread count for JWT subject (+ optional type filters). */
+  getNotificationUnreadCount: (opts?: {
+    type?: string;
+    typePrefix?: string;
+    /** Stage 158 */
+    since?: string;
+    /** Stage 179 */
+    until?: string;
+  }) => Promise<{ unread: number }>;
+  /** Stage 21: mark all notifications read. */
+  markAllNotificationsRead: () => Promise<{ updated: number }>;
+  /** Stage 65: delete all notifications for caller. */
+  clearAllNotifications: () => Promise<{ deleted: number }>;
+  listDispatchQueue: (opts?: {
+    limit?: number;
+    status?: string;
+    offset?: number;
+    /** Stage 147/237 */
+    sort?: 'created_asc' | 'created_desc' | 'total_asc' | 'total_desc';
+    /** Stage 177 */
+    minTotalPaisa?: number;
+    /** Stage 197 */
+    maxTotalPaisa?: number;
+    /** Stage 217 */
+    storeIdPrefix?: string;
+    /** Stage 248 */
+    statusSuffix?: string;
+    /** Stage 257 */
+    storeIdSuffix?: string;
+    /** Stage 268 */
+    statusPrefix?: string;
+    /** Stage 277 */
+    excludeStatus?: string;
+    /** Stage 307 */
+    excludeStatusPrefix?: string;
+    /** Stage 287 */
+    buyerIdPrefix?: string;
+    /** Stage 297 */
+    buyerIdSuffix?: string;
+      /** Stage 317 */
+    excludeStatusSuffix?: string;
+      /** Stage 337 */
+    excludeBuyerIdPrefix?: string;
+    /** Stage 347 */
+    excludeBuyerIdSuffix?: string;
+    /** Stage 357 */
+    excludeStoreIdPrefix?: string;
+    /** Stage 367 */
+    excludeStoreIdSuffix?: string;
+    /** Stage 377 */
+    excludeStoreIdContains?: string;
+    /** Stage 387 */
+    excludeBuyerIdContains?: string;
+    /** Stage 427 */
+    excludeStatusContains?: string;
+    /** Stage 437 */
+    buyerIdContains?: string;
+    /** Stage 447 */
+    storeIdContains?: string;
+    /** Stage 457 */
+    statusContains?: string;
+    /** Stage 522 */
+    excludeStoreId?: string;
+}) => Promise<DispatchQueueItem[]>;
+  /** Rider active jobs (ASSIGNED | PICKED_UP | IN_TRANSIT). Admin may pass riderId. */
+  listMyDispatchAssignments: (
+    riderId?: string,
+    opts?: {
+      limit?: number;
+      status?: string;
+      /** Stage 127 */
+      offset?: number;
+      /** Stage 161 */
+      sort?: 'created_asc' | 'created_desc' | 'storeId_asc' | 'storeId_desc';
+      /** Stage 198 */
+      storeId?: string;
+      /** Stage 218 */
+      minTotalPaisa?: number;
+      /** Stage 228 */
+      maxTotalPaisa?: number;
+      /** Stage 247 */
+      statusPrefix?: string;
+      /** Stage 306 */
+      statusSuffix?: string;
+      /** Stage 267 */
+      storeIdPrefix?: string;
+      /** Stage 286 */
+      storeIdSuffix?: string;
+      /** Stage 326 */
+      excludeStatus?: string;
+          /** Stage 346 */
+      excludeStatusPrefix?: string;
+      /** Stage 366 */
+      excludeStoreIdPrefix?: string;
+      /** Stage 386 */
+      excludeStoreIdSuffix?: string;
+      /** Stage 406 */
+      excludeStoreIdContains?: string;
+      /** Stage 446 */
+      storeIdContains?: string;
+      /** Stage 479 */
+      statusContains?: string;
+      /** Stage 480 */
+      excludeStatusContains?: string;
+      /** Stage 523 */
+      excludeBuyerId?: string;
+      /** Stage 525 */
+      buyerIdPrefix?: string;
+      /** Stage 526 */
+      buyerIdSuffix?: string;
+      /** Stage 524 */
+      buyerIdContains?: string;
+},
+  ) => Promise<DispatchQueueItem[]>;
+  /** Ops: active load per seed-pool rider. */
+  listDispatchLoads: (opts?: {
+    limit?: number;
+    minActive?: number;
+    maxActive?: number;
+    /** Stage 137 */
+    withGps?: boolean;
+    /** Stage 156/227 */
+    sort?:
+      | 'active_asc'
+      | 'active_desc'
+      | 'distance_asc'
+      | 'distance_desc'
+      | 'riderId_asc'
+      | 'riderId_desc';
+    /** Stage 166 */
+    offset?: number;
+    /** Stage 186 */
+    maxDistanceKm?: number;
+    /** Stage 207 */
+    minDistanceKm?: number;
+    /** Stage 238 */
+    riderIdPrefix?: string;
+    /** Stage 258 */
+    riderIdSuffix?: string;
+    /** Stage 298 */
+    riderId?: string;
+      /** Stage 318 */
+    excludeRiderIdPrefix?: string;
+      /** Stage 338 */
+    excludeRiderIdSuffix?: string;
+    /** Stage 358 */
+    zeroActive?: boolean;
+    /** Stage 378 */
+    hasActive?: boolean;
+    /** Stage 398 */
+    withDistance?: boolean;
+    /** Stage 418 */
+    withoutDistance?: boolean;
+    /** Stage 438 */
+    zeroDistance?: boolean;
+    /** Stage 458 */
+    exactActive?: number;
+    /** Stage 469 */
+    exactDistanceKm?: number;
+}) => Promise<RiderLoad[]>;
+  /** Rider GPS ping (self). */
+  updateDispatchLocation: (lat: number, lng: number) => Promise<RiderLocation>;
+  getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
+  listDispatchLocations: (opts?: {
+    limit?: number;
+    /** Stage 121 */
+    withGps?: boolean;
+    /** Stage 157 */
+    offset?: number;
+    /** Stage 178/219 */
+    sort?: 'updated_asc' | 'updated_desc' | 'riderId_asc' | 'riderId_desc';
+    /** Stage 199 */
+    riderIdPrefix?: string;
+    /** Stage 279 */
+    riderId?: string;
+    /** Stage 299 */
+    riderIdSuffix?: string;
+    /** Stage 239 */
+    updatedSince?: string;
+    /** Stage 259 */
+    updatedUntil?: string;
+      /** Stage 319 */
+    excludeRiderId?: string;
+      /** Stage 339 */
+    excludeRiderIdSuffix?: string;
+    /** Stage 359 */
+    withoutGps?: boolean;
+    /** Stage 379 */
+    excludeRiderIdContains?: string;
+    /** Stage 399 */
+    riderIdContains?: string;
+    /** Stage 419 */
+    hasUpdatedAt?: boolean;
+    /** Stage 439 */
+    withoutUpdatedAt?: boolean;
+    /** Stage 459 */
+    excludeRiderIdPrefix?: string;
+}) => Promise<RiderLocation[]>;
+  getDispatchAssignment: (orderId: string) => Promise<DispatchAssignment>;
+  assignDispatch: (orderId: string, riderId?: string) => Promise<DispatchAssignment>;
+  autoAssignDispatch: (
+    riderId?: string,
+  ) => Promise<{ count: number; assignments: DispatchAssignment[] }>;
+};
+
+export type RiderLoad = {
+  riderId: string;
+  active: number;
+  lat?: number;
+  lng?: number;
+  distanceKm?: number;
+  locationUpdatedAt?: string;
+};
+
+export type RiderLocation = {
+  riderId: string;
+  lat: number;
+  lng: number;
+  updatedAt: string;
+};
+
+export type CityConfig = {
+  slug: string;
+  name: string;
+  defaultStoreId: string | null;
+  deliveryFeePaisa: number;
+  freeDeliveryAbovePaisa: number;
+  slaMinutes: number;
+  openLocal: string;
+  closeLocal: string;
+  currency: string;
+  timezone: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  [key: string]: unknown;
+};
+
+export type ServiceabilityHit = {
+  citySlug: string;
+  cityName: string;
+  storeId: string | null;
+  distanceKm: number;
+  radiusKm: number;
+  serviceable: boolean;
+  etaMinutes: number | null;
+  openNow: boolean;
+  openLocal: string;
+  closeLocal: string;
+};
+
+export type ServiceabilityResult = {
+  lat: number;
+  lng: number;
+  serviceable: boolean;
+  best: ServiceabilityHit | null;
+  hits: ServiceabilityHit[];
+};
+
+export type FeatureFlag = {
+  key: string;
+  description: string;
+  enabled: boolean;
+  killSwitch: boolean;
+  [key: string]: unknown;
+};
+
+export type PromoCode = {
+  code: string;
+  description: string;
+  kind: 'free_delivery' | 'fixed_discount' | 'percent_discount' | string;
+  discountPaisa: number;
+  discountPercent?: number;
+  minSubtotalPaisa: number;
+  enabled: boolean;
+  [key: string]: unknown;
+};
+
+export type CatalogCategoryFacet = { value: string; count: number };
+
+export type CatalogSearchResult = {
+  backend: string;
+  products: StoreProduct[];
+  categories: CatalogCategoryFacet[];
+};
+
+export type DispatchAssignment = {
+  id: string;
+  orderId: string;
+  riderId: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  [key: string]: unknown;
+};
+
+export type DispatchQueueItem = {
+  id: string;
+  storeId: string;
+  status: string;
+  totalPaisa: number;
+  buyerId: string;
+  assignment: DispatchAssignment | null;
+  [key: string]: unknown;
+};
+
+export function createApiClient(options: ApiClientOptions): WeroneApiClient {
+  const baseUrl = options.baseUrl.replace(/\/$/, '');
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+
+  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const token = options.getToken ? await options.getToken() : null;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const res = await fetchImpl(`${baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+    const text = await res.text();
+    let data: unknown = null;
+    if (text) {
+      try {
+        data = JSON.parse(text) as unknown;
+      } catch {
+        data = { raw: text };
+      }
+    }
+
+    if (!res.ok) {
+      const err = data as ApiErrorBody | null;
+      const code = err?.error?.code ?? 'HTTP_ERROR';
+      const message = err?.error?.message ?? (res.statusText || `HTTP ${res.status}`);
+      throw new ApiError(res.status, code, message, err?.error?.details);
+    }
+
+    return data as T;
+  }
+
+  return {
+    baseUrl,
+    health: () => request<HealthResponse>('GET', '/health'),
+    me: () => request<AuthUser>('GET', '/me'),
+    listOrders: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.buyerId) params.set('buyerId', opts.buyerId);
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.minTotalPaisa !== undefined) {
+        params.set('minTotalPaisa', String(opts.minTotalPaisa));
+      }
+      if (opts?.maxTotalPaisa !== undefined) {
+        params.set('maxTotalPaisa', String(opts.maxTotalPaisa));
+      }
+      if (opts?.storeId) params.set('storeId', opts.storeId);
+      if (opts?.since) params.set('since', opts.since);
+      if (opts?.until) params.set('until', opts.until);
+      if (opts?.statusPrefix) params.set('statusPrefix', opts.statusPrefix);
+      if (opts?.updatedSince) params.set('updatedSince', opts.updatedSince);
+      if (opts?.updatedUntil) params.set('updatedUntil', opts.updatedUntil);
+      if (opts?.storeIdPrefix) params.set('storeIdPrefix', opts.storeIdPrefix);
+      if (opts?.buyerIdPrefix) params.set('buyerIdPrefix', opts.buyerIdPrefix);
+      if (opts?.statusSuffix) params.set('statusSuffix', opts.statusSuffix);
+      if (opts?.storeIdSuffix) params.set('storeIdSuffix', opts.storeIdSuffix);
+      if (opts?.buyerIdSuffix) params.set('buyerIdSuffix', opts.buyerIdSuffix);
+      if (opts?.excludeStatus) params.set('excludeStatus', opts.excludeStatus);
+      if (opts?.excludeStatusPrefix) params.set('excludeStatusPrefix', opts.excludeStatusPrefix);
+      if (opts?.excludeStatusSuffix) params.set('excludeStatusSuffix', opts.excludeStatusSuffix);
+      if (opts?.excludeBuyerIdPrefix) params.set('excludeBuyerIdPrefix', opts.excludeBuyerIdPrefix);
+      if (opts?.excludeBuyerIdSuffix) params.set('excludeBuyerIdSuffix', opts.excludeBuyerIdSuffix);
+      if (opts?.excludeStatusContains) params.set('excludeStatusContains', opts.excludeStatusContains);
+      if (opts?.storeIdContains) params.set('storeIdContains', opts.storeIdContains);
+      if (opts?.buyerIdContains) params.set('buyerIdContains', opts.buyerIdContains);
+      if (opts?.statusContains) params.set('statusContains', opts.statusContains);
+      if (opts?.excludeStoreIdContains) params.set('excludeStoreIdContains', opts.excludeStoreIdContains);
+      if (opts?.excludeBuyerIdContains) params.set('excludeBuyerIdContains', opts.excludeBuyerIdContains);
+      if (opts?.excludeStoreId) params.set('excludeStoreId', opts.excludeStoreId);
+      if (opts?.excludeBuyerId) params.set('excludeBuyerId', opts.excludeBuyerId);
+      if (opts?.excludeStoreIdPrefix) params.set('excludeStoreIdPrefix', opts.excludeStoreIdPrefix);
+      if (opts?.excludeStoreIdSuffix) params.set('excludeStoreIdSuffix', opts.excludeStoreIdSuffix);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<Order[]>('GET', `/orders${q}`);
+    },
+    getOrder: (id, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.includeEvents) params.set('includeEvents', 'true');
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<Order & { events?: OrderEvent[] }>('GET', `/orders/${id}${q}`);
+    },
+    getOrderEvents: (id, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<OrderEvent[]>('GET', `/orders/${id}/events${q}`);
+    },
+    getOrderTimeline: (id, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.eventsLimit !== undefined) params.set('eventsLimit', String(opts.eventsLimit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<OrderTimeline>('GET', `/orders/${id}/timeline${q}`);
+    },
+    updateOrderNote: (orderId, deliveryNote, opts) =>
+      request<{
+        orderId: string;
+        status: string;
+        deliveryNote: string | null;
+        deliveryNoteCode?: string | null;
+      }>('PATCH', `/orders/${orderId}/note`, {
+        deliveryNote,
+        ...(opts?.code ? { code: opts.code } : {}),
+      }),
+    addOrderTip: (orderId, tipPaisa) =>
+      request<{ orderId: string; tipExtraPaisa: number }>('POST', `/orders/${orderId}/tip`, {
+        tipPaisa,
+      }),
+    updateOrderTip: (orderId, tipPaisa) =>
+      request<{ orderId: string; tipExtraPaisa: number }>('PATCH', `/orders/${orderId}/tip`, {
+        tipPaisa,
+      }),
+    deleteOrderTip: (orderId) =>
+      request<{ deleted: true; orderId: string }>('DELETE', `/orders/${orderId}/tip`),
+    rateOrder: (orderId, input) =>
+      request<OrderRating>('POST', `/orders/${orderId}/rating`, input),
+    getOrderRating: (orderId) =>
+      request<OrderRating>('GET', `/orders/${orderId}/rating`),
+    deleteOrderRating: (orderId) =>
+      request<{ deleted: true; orderId: string }>('DELETE', `/orders/${orderId}/rating`),
+    updateOrderRating: (orderId, input) =>
+      request<OrderRating>('PATCH', `/orders/${orderId}/rating`, input),
+    createOrder: (input) => request<Order>('POST', '/orders', input),
+    transitionOrderStatus: (id, status) =>
+      request<Order>('PATCH', `/orders/${id}/status`, { status }),
+    addOrderItems: (orderId, items) =>
+      request<Order>('POST', `/orders/${orderId}/items`, { items }),
+    requestOrderReturn: (orderId, reason, opts) => {
+      const body: { reason?: string; code?: string } = {};
+      if (reason) body.reason = reason;
+      if (opts?.code) body.code = opts.code;
+      return request<Order>(
+        'POST',
+        `/orders/${orderId}/return`,
+        Object.keys(body).length ? body : {},
+      );
+    },
+    completeOrderReturn: (orderId) =>
+      request<Order>('POST', `/orders/${orderId}/return/complete`),
+    cancelOrder: (orderId, opts) => {
+      const body: { reason?: string; code?: string } = {};
+      if (opts?.reason) body.reason = opts.reason;
+      if (opts?.code) body.code = opts.code;
+      return request<Order>(
+        'POST',
+        `/orders/${orderId}/cancel`,
+        Object.keys(body).length ? body : {},
+      );
+    },
+    settleOrder: (orderId) => request<Order>('POST', `/orders/${orderId}/settle`),
+    createPaymentCheckout: (orderId, opts) =>
+      request<Payment>('POST', '/payments/checkout', {
+        orderId,
+        ...(opts?.amountPaisa !== undefined ? { amountPaisa: opts.amountPaisa } : {}),
+        ...(opts?.provider !== undefined ? { provider: opts.provider } : {}),
+      }),
+    getPayment: (id) => request<Payment>('GET', `/payments/${id}`),
+    getPaymentByOrder: (orderId) => request<Payment>('GET', `/payments/by-order/${orderId}`),
+    listPayments: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.provider) params.set('provider', opts.provider);
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.minAmountPaisa !== undefined) {
+        params.set('minAmountPaisa', String(opts.minAmountPaisa));
+      }
+      if (opts?.maxAmountPaisa !== undefined) {
+        params.set('maxAmountPaisa', String(opts.maxAmountPaisa));
+      }
+      if (opts?.userId) params.set('userId', opts.userId);
+      if (opts?.since) params.set('since', opts.since);
+      if (opts?.until) params.set('until', opts.until);
+      if (opts?.orderId) params.set('orderId', opts.orderId);
+      if (opts?.providerPrefix) params.set('providerPrefix', opts.providerPrefix);
+      if (opts?.hasGatewayTx !== undefined) {
+        params.set('hasGatewayTx', String(opts.hasGatewayTx));
+      }
+      if (opts?.statusPrefix) params.set('statusPrefix', opts.statusPrefix);
+      if (opts?.orderIdPrefix) params.set('orderIdPrefix', opts.orderIdPrefix);
+      if (opts?.userIdPrefix) params.set('userIdPrefix', opts.userIdPrefix);
+      if (opts?.gatewayTxIdPrefix) params.set('gatewayTxIdPrefix', opts.gatewayTxIdPrefix);
+      if (opts?.providerSuffix) params.set('providerSuffix', opts.providerSuffix);
+      if (opts?.statusSuffix) params.set('statusSuffix', opts.statusSuffix);
+      if (opts?.updatedSince) params.set('updatedSince', opts.updatedSince);
+      if (opts?.updatedUntil) params.set('updatedUntil', opts.updatedUntil);
+      if (opts?.userIdSuffix) params.set('userIdSuffix', opts.userIdSuffix);
+      if (opts?.excludeUserId) params.set('excludeUserId', opts.excludeUserId);
+      if (opts?.excludeUserIdPrefix) params.set('excludeUserIdPrefix', opts.excludeUserIdPrefix);
+      if (opts?.excludeUserIdSuffix) params.set('excludeUserIdSuffix', opts.excludeUserIdSuffix);
+      if (opts?.excludeUserIdContains) params.set('excludeUserIdContains', opts.excludeUserIdContains);
+      if (opts?.userIdContains) params.set('userIdContains', opts.userIdContains);
+      if (opts?.orderIdSuffix) params.set('orderIdSuffix', opts.orderIdSuffix);
+      if (opts?.excludeOrderIdPrefix) params.set('excludeOrderIdPrefix', opts.excludeOrderIdPrefix);
+      if (opts?.excludeOrderIdSuffix) params.set('excludeOrderIdSuffix', opts.excludeOrderIdSuffix);
+      if (opts?.excludeOrderIdContains) params.set('excludeOrderIdContains', opts.excludeOrderIdContains);
+      if (opts?.orderIdContains) params.set('orderIdContains', opts.orderIdContains);
+      if (opts?.excludeStatus) params.set('excludeStatus', opts.excludeStatus);
+      if (opts?.excludeStatusPrefix) params.set('excludeStatusPrefix', opts.excludeStatusPrefix);
+      if (opts?.gatewayTxIdSuffix) params.set('gatewayTxIdSuffix', opts.gatewayTxIdSuffix);
+      if (opts?.excludeGatewayTxIdPrefix) params.set('excludeGatewayTxIdPrefix', opts.excludeGatewayTxIdPrefix);
+      if (opts?.excludeGatewayTxIdSuffix) params.set('excludeGatewayTxIdSuffix', opts.excludeGatewayTxIdSuffix);
+      if (opts?.excludeGatewayTxIdContains) params.set('excludeGatewayTxIdContains', opts.excludeGatewayTxIdContains);
+      if (opts?.gatewayTxIdContains) params.set('gatewayTxIdContains', opts.gatewayTxIdContains);
+      if (opts?.statusContains) params.set('statusContains', opts.statusContains);
+      if (opts?.excludeOrderId) params.set('excludeOrderId', opts.excludeOrderId);
+      if (opts?.excludeStatusContains) params.set('excludeStatusContains', opts.excludeStatusContains);
+      if (opts?.excludeStatusSuffix) params.set('excludeStatusSuffix', opts.excludeStatusSuffix);
+      if (opts?.excludeProvider) params.set('excludeProvider', opts.excludeProvider);
+      if (opts?.excludeProviderPrefix) params.set('excludeProviderPrefix', opts.excludeProviderPrefix);
+      if (opts?.excludeProviderSuffix) params.set('excludeProviderSuffix', opts.excludeProviderSuffix);
+      if (opts?.excludeProviderContains) params.set('excludeProviderContains', opts.excludeProviderContains);
+      if (opts?.providerContains) params.set('providerContains', opts.providerContains);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<Payment[]>('GET', `/payments${q}`);
+    },
+    confirmPayment: (id, gatewayTxId) =>
+      request<Payment>('POST', `/payments/${id}/confirm`, { gatewayTxId }),
+    refundPayment: (id) => request<Payment>('POST', `/payments/${id}/refund`),
+    getRefundAdvice: (id, reason) => {
+      const q = reason ? `?reason=${encodeURIComponent(reason)}` : '';
+      return request(`GET`, `/payments/${id}/refund-advice${q}`);
+    },
+    confirmPaymentWebhook: async (paymentId, gatewayTxId, webhookSecret) => {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'x-webhook-secret': webhookSecret,
+      };
+      const res = await fetchImpl(`${baseUrl}/payments/webhook`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ paymentId, gatewayTxId }),
+      });
+      const text = await res.text();
+      let data: unknown = null;
+      if (text) {
+        try {
+          data = JSON.parse(text) as unknown;
+        } catch {
+          data = { raw: text };
+        }
+      }
+      if (!res.ok) {
+        const err = data as ApiErrorBody | null;
+        throw new ApiError(
+          res.status,
+          err?.error?.code ?? 'HTTP_ERROR',
+          err?.error?.message ?? res.statusText,
+          err?.error?.details,
+        );
+      }
+      return data as Payment;
+    },
+    getInventory: (storeId, productId) =>
+      request<InventoryLevel>('GET', `/inventory/${storeId}/${productId}`),
+    listStoreInventory: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.inStock) params.set('inStock', 'true');
+      if (opts?.maxAvailable !== undefined) {
+        params.set('maxAvailable', String(opts.maxAvailable));
+      }
+      if (opts?.minAvailable !== undefined) {
+        params.set('minAvailable', String(opts.minAvailable));
+      }
+      if (opts?.reservedOnly) params.set('reservedOnly', 'true');
+      if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.maxReserved !== undefined) {
+        params.set('maxReserved', String(opts.maxReserved));
+      }
+      if (opts?.minReserved !== undefined) {
+        params.set('minReserved', String(opts.minReserved));
+      }
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.consumedOnly) params.set('consumedOnly', 'true');
+      if (opts?.minConsumed !== undefined) {
+        params.set('minConsumed', String(opts.minConsumed));
+      }
+      if (opts?.maxConsumed !== undefined) {
+        params.set('maxConsumed', String(opts.maxConsumed));
+      }
+      if (opts?.productId) params.set('productId', opts.productId);
+      if (opts?.zeroAvailable) params.set('zeroAvailable', 'true');
+      if (opts?.zeroReserved) params.set('zeroReserved', 'true');
+      if (opts?.zeroConsumed) params.set('zeroConsumed', 'true');
+      if (opts?.zeroTotal) params.set('zeroTotal', 'true');
+      if (opts?.hasStock) params.set('hasStock', 'true');
+      if (opts?.positiveAvailable) params.set('positiveAvailable', 'true');
+      if (opts?.positiveReserved) params.set('positiveReserved', 'true');
+      if (opts?.minTotal !== undefined) params.set('minTotal', String(opts.minTotal));
+      if (opts?.maxTotal !== undefined) params.set('maxTotal', String(opts.maxTotal));
+      if (opts?.productIdContains) params.set('productIdContains', opts.productIdContains);
+      if (opts?.notInStock) params.set('notInStock', 'true');
+      if (opts?.exactTotal !== undefined) params.set('exactTotal', String(opts.exactTotal));
+      if (opts?.exactReserved !== undefined) params.set('exactReserved', String(opts.exactReserved));
+      if (opts?.exactAvailable !== undefined) params.set('exactAvailable', String(opts.exactAvailable));
+      if (opts?.exactConsumed !== undefined) params.set('exactConsumed', String(opts.exactConsumed));
+      if (opts?.excludeProductId) params.set('excludeProductId', opts.excludeProductId);
+      if (opts?.excludeProductIdPrefix) params.set('excludeProductIdPrefix', opts.excludeProductIdPrefix);
+      if (opts?.excludeProductIdSuffix) params.set('excludeProductIdSuffix', opts.excludeProductIdSuffix);
+      if (opts?.excludeProductIdContains) params.set('excludeProductIdContains', opts.excludeProductIdContains);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<InventoryLevel[]>('GET', `/inventory/${storeId}${q}`);
+    },
+    restockInventory: (storeId, productId, quantity) =>
+      request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }),
+    listStoreProducts: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.category) params.set('category', opts.category);
+      if (opts?.categoryPrefix) params.set('categoryPrefix', opts.categoryPrefix);
+      if (opts?.categorySuffix) params.set('categorySuffix', opts.categorySuffix);
+      if (opts?.namePrefix) params.set('namePrefix', opts.namePrefix);
+      if (opts?.nameSuffix) params.set('nameSuffix', opts.nameSuffix);
+      if (opts?.descriptionPrefix) params.set('descriptionPrefix', opts.descriptionPrefix);
+      if (opts?.descriptionSuffix) params.set('descriptionSuffix', opts.descriptionSuffix);
+      if (opts?.hasCategory !== undefined) {
+        params.set('hasCategory', String(opts.hasCategory));
+      }
+      if (opts?.hasDescription !== undefined) {
+        params.set('hasDescription', String(opts.hasDescription));
+      }
+      if (opts?.inStock) params.set('inStock', 'true');
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.minPricePaisa !== undefined) {
+        params.set('minPricePaisa', String(opts.minPricePaisa));
+      }
+      if (opts?.maxPricePaisa !== undefined) {
+        params.set('maxPricePaisa', String(opts.maxPricePaisa));
+      }
+      if (opts?.excludeCategory) params.set('excludeCategory', opts.excludeCategory);
+      if (opts?.excludeCategoryPrefix) params.set('excludeCategoryPrefix', opts.excludeCategoryPrefix);
+      if (opts?.excludeCategorySuffix) params.set('excludeCategorySuffix', opts.excludeCategorySuffix);
+      if (opts?.excludeCategoryContains) params.set('excludeCategoryContains', opts.excludeCategoryContains);
+      if (opts?.nameContains) params.set('nameContains', opts.nameContains);
+      if (opts?.categoryContains) params.set('categoryContains', opts.categoryContains);
+      if (opts?.descriptionContains) params.set('descriptionContains', opts.descriptionContains);
+      if (opts?.excludeNameContains) params.set('excludeNameContains', opts.excludeNameContains);
+      if (opts?.excludeDescriptionContains) {
+        params.set('excludeDescriptionContains', opts.excludeDescriptionContains);
+      }
+      if (opts?.description) params.set('description', opts.description);
+      if (opts?.excludeDescription) params.set('excludeDescription', opts.excludeDescription);
+      if (opts?.excludeDescriptionPrefix) params.set('excludeDescriptionPrefix', opts.excludeDescriptionPrefix);
+      if (opts?.excludeDescriptionSuffix) params.set('excludeDescriptionSuffix', opts.excludeDescriptionSuffix);
+      if (opts?.excludeNamePrefix) params.set('excludeNamePrefix', opts.excludeNamePrefix);
+      if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
+      if (opts?.productId) params.set('productId', opts.productId);
+      if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
+      if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<StoreProduct[]>('GET', `/stores/${storeId}/products${q}`);
+    },
+    listStores: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.minRating !== undefined) params.set('minRating', String(opts.minRating));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.hasRating !== undefined) {
+        params.set('hasRating', String(opts.hasRating));
+      }
+      if (opts?.hasLocation !== undefined) {
+        params.set('hasLocation', String(opts.hasLocation));
+      }
+      if (opts?.namePrefix) params.set('namePrefix', opts.namePrefix);
+      if (opts?.locationPrefix) params.set('locationPrefix', opts.locationPrefix);
+      if (opts?.maxRating !== undefined) params.set('maxRating', String(opts.maxRating));
+      if (opts?.locationSuffix) params.set('locationSuffix', opts.locationSuffix);
+      if (opts?.name) params.set('name', opts.name);
+      if (opts?.location) params.set('location', opts.location);
+      if (opts?.excludeLocation) params.set('excludeLocation', opts.excludeLocation);
+      if (opts?.excludeNamePrefix) params.set('excludeNamePrefix', opts.excludeNamePrefix);
+      if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
+      if (opts?.excludeLocationPrefix) params.set('excludeLocationPrefix', opts.excludeLocationPrefix);
+      if (opts?.excludeLocationSuffix) params.set('excludeLocationSuffix', opts.excludeLocationSuffix);
+      if (opts?.excludeLocationContains) params.set('excludeLocationContains', opts.excludeLocationContains);
+      if (opts?.nameContains) params.set('nameContains', opts.nameContains);
+      if (opts?.locationContains) params.set('locationContains', opts.locationContains);
+      if (opts?.excludeNameContains) params.set('excludeNameContains', opts.excludeNameContains);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<Store[]>('GET', `/stores${q}`);
+    },
+    getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
+    searchCatalog: (storeId, opts) => {
+      const params = new URLSearchParams({ storeId });
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.category) params.set('category', opts.category);
+      if (opts?.categoryPrefix) params.set('categoryPrefix', opts.categoryPrefix);
+      if (opts?.categorySuffix) params.set('categorySuffix', opts.categorySuffix);
+      if (opts?.namePrefix) params.set('namePrefix', opts.namePrefix);
+      if (opts?.nameSuffix) params.set('nameSuffix', opts.nameSuffix);
+      if (opts?.descriptionPrefix) params.set('descriptionPrefix', opts.descriptionPrefix);
+      if (opts?.descriptionSuffix) params.set('descriptionSuffix', opts.descriptionSuffix);
+      if (opts?.hasCategory !== undefined) {
+        params.set('hasCategory', String(opts.hasCategory));
+      }
+      if (opts?.hasDescription !== undefined) {
+        params.set('hasDescription', String(opts.hasDescription));
+      }
+      if (opts?.inStock) params.set('inStock', 'true');
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.minPricePaisa !== undefined) {
+        params.set('minPricePaisa', String(opts.minPricePaisa));
+      }
+      if (opts?.maxPricePaisa !== undefined) {
+        params.set('maxPricePaisa', String(opts.maxPricePaisa));
+      }
+      if (opts?.excludeCategory) params.set('excludeCategory', opts.excludeCategory);
+      if (opts?.excludeCategoryPrefix) params.set('excludeCategoryPrefix', opts.excludeCategoryPrefix);
+      if (opts?.excludeCategorySuffix) params.set('excludeCategorySuffix', opts.excludeCategorySuffix);
+      if (opts?.excludeCategoryContains) params.set('excludeCategoryContains', opts.excludeCategoryContains);
+      if (opts?.nameContains) params.set('nameContains', opts.nameContains);
+      if (opts?.categoryContains) params.set('categoryContains', opts.categoryContains);
+      if (opts?.descriptionContains) params.set('descriptionContains', opts.descriptionContains);
+      if (opts?.excludeNameContains) params.set('excludeNameContains', opts.excludeNameContains);
+      if (opts?.excludeDescriptionContains) {
+        params.set('excludeDescriptionContains', opts.excludeDescriptionContains);
+      }
+      if (opts?.description) params.set('description', opts.description);
+      if (opts?.excludeNamePrefix) params.set('excludeNamePrefix', opts.excludeNamePrefix);
+      if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
+      if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
+      if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      return request<CatalogSearchResult>('GET', `/catalog/search?${params.toString()}`);
+    },
+    getCart: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.includeMeta) params.set('includeMeta', 'true');
+      if (opts?.includeStock) params.set('includeStock', 'true');
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<
+        Cart & { lineCount?: number; itemCount?: number; stock?: unknown }
+      >('GET', `/cart${q}`);
+    },
+    getDeliveryPin: () =>
+      request<{
+        userId: string;
+        lat: number;
+        lng: number;
+        citySlug: string | null;
+        label?: string | null;
+        updatedAt: string;
+      }>('GET', '/cart/pin'),
+    setDeliveryPin: (input) =>
+      request<{
+        userId: string;
+        lat: number;
+        lng: number;
+        citySlug: string | null;
+        label?: string | null;
+        updatedAt: string;
+      }>('PUT', '/cart/pin', input),
+    clearDeliveryPin: () => request<{ cleared: true }>('DELETE', '/cart/pin'),
+    listDeliveryPins: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.citySlug) params.set('citySlug', opts.citySlug);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.labelPrefix) params.set('labelPrefix', opts.labelPrefix);
+      if (opts?.hasLabel !== undefined) params.set('hasLabel', String(opts.hasLabel));
+      if (opts?.citySlugPrefix) params.set('citySlugPrefix', opts.citySlugPrefix);
+      if (opts?.labelSuffix) params.set('labelSuffix', opts.labelSuffix);
+      if (opts?.citySlugSuffix) params.set('citySlugSuffix', opts.citySlugSuffix);
+      if (opts?.hasCitySlug !== undefined) {
+        params.set('hasCitySlug', String(opts.hasCitySlug));
+      if (opts?.excludeCitySlug) params.set('excludeCitySlug', opts.excludeCitySlug);
+      if (opts?.excludeCitySlugPrefix) params.set('excludeCitySlugPrefix', opts.excludeCitySlugPrefix);
+      if (opts?.excludeCitySlugSuffix) params.set('excludeCitySlugSuffix', opts.excludeCitySlugSuffix);
+      if (opts?.excludeLabelPrefix) params.set('excludeLabelPrefix', opts.excludeLabelPrefix);
+      if (opts?.excludeLabelSuffix) params.set('excludeLabelSuffix', opts.excludeLabelSuffix);
+      if (opts?.excludeLabelContains) params.set('excludeLabelContains', opts.excludeLabelContains);
+      if (opts?.labelContains) params.set('labelContains', opts.labelContains);
+      if (opts?.citySlugContains) params.set('citySlugContains', opts.citySlugContains);
+      if (opts?.excludeCitySlugContains) params.set('excludeCitySlugContains', opts.excludeCitySlugContains);
+      }
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<{
+        userId: string;
+        items: Array<{
+          id: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label: string | null;
+          updatedAt: string;
+        }>;
+        updatedAt: string;
+      }>('GET', `/cart/pins${q}`);
+    },
+    addDeliveryPin: (input) =>
+      request<{
+        userId: string;
+        items: Array<{
+          id: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label: string | null;
+          updatedAt: string;
+        }>;
+        updatedAt: string;
+      }>('POST', '/cart/pins', input),
+    removeDeliveryPin: (addressId) =>
+      request<{
+        userId: string;
+        items: Array<{
+          id: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label: string | null;
+          updatedAt: string;
+        }>;
+        updatedAt: string;
+      }>('DELETE', `/cart/pins/${addressId}`),
+    clearDeliveryPins: () =>
+      request<{
+        userId: string;
+        items: Array<{
+          id: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label: string | null;
+          updatedAt: string;
+        }>;
+        updatedAt: string;
+      }>('DELETE', '/cart/pins'),
+    updateDeliveryPin: (
+      addressId: string,
+      input: {
+        lat?: number;
+        lng?: number;
+        citySlug?: string | null;
+        label?: string | null;
+      },
+    ) =>
+      request<{
+        userId: string;
+        items: Array<{
+          id: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label: string | null;
+          updatedAt: string;
+        }>;
+        updatedAt: string;
+      }>('PATCH', `/cart/pins/${addressId}`, input),
+    useDeliveryPin: (addressId) =>
+      request<{
+        pin: {
+          userId: string;
+          lat: number;
+          lng: number;
+          citySlug: string | null;
+          label?: string | null;
+          updatedAt: string;
+        };
+        book: {
+          userId: string;
+          items: Array<{
+            id: string;
+            lat: number;
+            lng: number;
+            citySlug: string | null;
+            label: string | null;
+            updatedAt: string;
+          }>;
+          updatedAt: string;
+        };
+      }>('POST', `/cart/pins/${addressId}/use`),
+    checkCartStock: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.shortOnly) params.set('shortOnly', 'true');
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<{
+        ok: boolean;
+        storeId: string | null;
+        lines: Array<{
+          productId: string;
+          quantity: number;
+          available: number;
+          ok: boolean;
+        }>;
+      }>('GET', `/cart/stock-check${q}`);
+    },
+    trimCartStock: () =>
+      request<{
+        cart: Cart;
+        trimmed: number;
+        removed: number;
+        stock: {
+          ok: boolean;
+          storeId: string | null;
+          lines: Array<{
+            productId: string;
+            quantity: number;
+            available: number;
+            ok: boolean;
+          }>;
+        };
+      }>('POST', '/cart/trim-stock'),
+    replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
+    addCartItem: (storeId, productId, quantity = 1) =>
+      request<Cart>('POST', '/cart/items', { storeId, productId, quantity }),
+    setCartItemQuantity: (productId, quantity) =>
+      request<Cart>('PATCH', `/cart/items/${productId}`, { quantity }),
+    setCartItemQuantities: (items) =>
+      request<Cart>('PATCH', '/cart/items', { items }),
+    removeCartItem: (productId) => request<Cart>('DELETE', `/cart/items/${productId}`),
+    clearCart: () => request<Cart>('DELETE', '/cart'),
+    listFavorites: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.storeId) params.set('storeId', opts.storeId);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
+      if (opts?.productId) params.set('productId', opts.productId);
+      if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.excludeProductId) params.set('excludeProductId', opts.excludeProductId);
+      if (opts?.excludeStoreId) params.set('excludeStoreId', opts.excludeStoreId);
+      if (opts?.excludeStoreIdPrefix) params.set('excludeStoreIdPrefix', opts.excludeStoreIdPrefix);
+      if (opts?.excludeStoreIdSuffix) params.set('excludeStoreIdSuffix', opts.excludeStoreIdSuffix);
+      if (opts?.excludeStoreIdContains) params.set('excludeStoreIdContains', opts.excludeStoreIdContains);
+      if (opts?.excludeProductIdContains) params.set('excludeProductIdContains', opts.excludeProductIdContains);
+      if (opts?.productIdContains) params.set('productIdContains', opts.productIdContains);
+      if (opts?.storeIdContains) params.set('storeIdContains', opts.storeIdContains);
+      if (opts?.excludeProductIdPrefix) params.set('excludeProductIdPrefix', opts.excludeProductIdPrefix);
+      if (opts?.excludeProductIdSuffix) params.set('excludeProductIdSuffix', opts.excludeProductIdSuffix);
+      if (opts?.storeIdPrefix) params.set('storeIdPrefix', opts.storeIdPrefix);
+      if (opts?.storeIdSuffix) params.set('storeIdSuffix', opts.storeIdSuffix);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<FavoritesList>('GET', `/favorites${q}`);
+    },
+    addFavorite: (storeId, productId) =>
+      request<FavoritesList>('POST', '/favorites', { storeId, productId }),
+    removeFavorite: (productId) =>
+      request<FavoritesList>('DELETE', `/favorites/${productId}`),
+    clearFavorites: () =>
+      request<FavoritesList & { cleared: number }>('DELETE', '/favorites'),
+    favoritesToCart: (productIdOrOpts) => {
+      const opts =
+        typeof productIdOrOpts === 'string'
+          ? { productId: productIdOrOpts }
+          : (productIdOrOpts ?? {});
+      const body: {
+        productId?: string;
+        clear?: boolean;
+        storeId?: string;
+        quantity?: number;
+      } = {};
+      if (opts.productId) body.productId = opts.productId;
+      if (opts.clear) body.clear = true;
+      if (opts.storeId) body.storeId = opts.storeId;
+      if (opts.quantity !== undefined) body.quantity = opts.quantity;
+      return request<{
+        cart: Cart;
+        added: number;
+        storeId: string;
+        skipped: number;
+        cleared?: number;
+      }>('POST', '/favorites/to-cart', Object.keys(body).length ? body : {});
+    },
+    checkoutCart: (opts) => {
+      const body: {
+        citySlug?: string;
+        lat?: number;
+        lng?: number;
+        tipPaisa?: number;
+        deliveryNoteCode?: string;
+        promoCode?: string;
+        deliveryNote?: string;
+        trimStock?: boolean;
+      } = {};
+      if (opts?.citySlug) body.citySlug = opts.citySlug;
+      if (opts?.lat !== undefined) body.lat = opts.lat;
+      if (opts?.lng !== undefined) body.lng = opts.lng;
+      if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
+      if (opts?.promoCode) body.promoCode = opts.promoCode;
+      if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
+      if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
+      if (opts?.trimStock) body.trimStock = true;
+      return request<{
+        order: {
+          id: string;
+          status: string;
+          totalPaisa: number;
+          deliveryNote?: string | null;
+          deliveryNoteCode?: string | null;
+        };
+        cart: Cart;
+        pricing?: {
+          citySlug: string | null;
+          deliveryFeePaisa: number;
+          freeDeliveryAbovePaisa: number;
+          subtotalPaisa: number;
+          appliedDeliveryFeePaisa: number;
+          freeDeliveryApplied: boolean;
+          tipPaisa?: number;
+          promoCode?: string | null;
+          discountPaisa?: number;
+          stockTrimmed?: number;
+          stockRemoved?: number;
+          pinApplied?: boolean;
+          lat?: number | null;
+          lng?: number | null;
+        };
+      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {});
+    },
+    listPromos: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.includeDisabled) params.set('includeDisabled', 'true');
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.kind) params.set('kind', opts.kind);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.minDiscountPaisa !== undefined) {
+        params.set('minDiscountPaisa', String(opts.minDiscountPaisa));
+      }
+      if (opts?.maxDiscountPaisa !== undefined) {
+        params.set('maxDiscountPaisa', String(opts.maxDiscountPaisa));
+      }
+      if (opts?.minDiscountPercent !== undefined) {
+        params.set('minDiscountPercent', String(opts.minDiscountPercent));
+      }
+      if (opts?.codePrefix) params.set('codePrefix', opts.codePrefix);
+      if (opts?.maxDiscountPercent !== undefined) {
+        params.set('maxDiscountPercent', String(opts.maxDiscountPercent));
+      }
+      if (opts?.codeSuffix) params.set('codeSuffix', opts.codeSuffix);
+      if (opts?.hasPercentDiscount !== undefined) {
+        params.set('hasPercentDiscount', String(opts.hasPercentDiscount));
+      }
+      if (opts?.hasFixedDiscount !== undefined) {
+        params.set('hasFixedDiscount', String(opts.hasFixedDiscount));
+      }
+      if (opts?.excludeKind) params.set('excludeKind', opts.excludeKind);
+      if (opts?.kindPrefix) params.set('kindPrefix', opts.kindPrefix);
+      if (opts?.excludeKindPrefix) params.set('excludeKindPrefix', opts.excludeKindPrefix);
+      if (opts?.excludeKindSuffix) params.set('excludeKindSuffix', opts.excludeKindSuffix);
+      if (opts?.excludeCodeContains) params.set('excludeCodeContains', opts.excludeCodeContains);
+      if (opts?.codeContains) params.set('codeContains', opts.codeContains);
+      if (opts?.kindContains) params.set('kindContains', opts.kindContains);
+      if (opts?.descriptionContains) params.set('descriptionContains', opts.descriptionContains);
+      if (opts?.description) params.set('description', opts.description);
+      if (opts?.excludeCodePrefix) params.set('excludeCodePrefix', opts.excludeCodePrefix);
+      if (opts?.excludeCodeSuffix) params.set('excludeCodeSuffix', opts.excludeCodeSuffix);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<PromoCode[]>(`GET`, `/config/promos${q}`);
+    },
+    getPromo: (code) =>
+      request<PromoCode>('GET', `/config/promos/${encodeURIComponent(code)}`),
+    updatePromo: (code, patch) =>
+      request<PromoCode>('PATCH', `/config/promos/${encodeURIComponent(code)}`, patch),
+    reorderCart: (orderId) =>
+      request<{ cart: Cart; sourceOrderId: string }>(
+        'POST',
+        '/cart/reorder',
+        orderId ? { orderId } : {},
+      ),
+    listCities: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.maxSlaMinutes !== undefined) {
+        params.set('maxSlaMinutes', String(opts.maxSlaMinutes));
+      }
+      if (opts?.minSlaMinutes !== undefined) {
+        params.set('minSlaMinutes', String(opts.minSlaMinutes));
+      }
+      if (opts?.minRadiusKm !== undefined) {
+        params.set('minRadiusKm', String(opts.minRadiusKm));
+      }
+      if (opts?.maxRadiusKm !== undefined) {
+        params.set('maxRadiusKm', String(opts.maxRadiusKm));
+      }
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.hasDefaultStore !== undefined) {
+        params.set('hasDefaultStore', String(opts.hasDefaultStore));
+      }
+      if (opts?.maxDeliveryFeePaisa !== undefined) {
+        params.set('maxDeliveryFeePaisa', String(opts.maxDeliveryFeePaisa));
+      }
+      if (opts?.minDeliveryFeePaisa !== undefined) {
+        params.set('minDeliveryFeePaisa', String(opts.minDeliveryFeePaisa));
+      }
+      if (opts?.maxFreeDeliveryAbovePaisa !== undefined) {
+        params.set('maxFreeDeliveryAbovePaisa', String(opts.maxFreeDeliveryAbovePaisa));
+      }
+      if (opts?.minFreeDeliveryAbovePaisa !== undefined) {
+        params.set('minFreeDeliveryAbovePaisa', String(opts.minFreeDeliveryAbovePaisa));
+      }
+      if (opts?.slugPrefix) params.set('slugPrefix', opts.slugPrefix);
+      if (opts?.namePrefix) params.set('namePrefix', opts.namePrefix);
+      if (opts?.slugSuffix) params.set('slugSuffix', opts.slugSuffix);
+      if (opts?.nameSuffix) params.set('nameSuffix', opts.nameSuffix);
+      if (opts?.hasFreeDelivery !== undefined) {
+        params.set('hasFreeDelivery', String(opts.hasFreeDelivery));
+      }
+      if (opts?.timezone) params.set('timezone', opts.timezone);
+      if (opts?.currency) params.set('currency', opts.currency);
+      if (opts?.excludeTimezone) params.set('excludeTimezone', opts.excludeTimezone);
+      if (opts?.excludeCurrency) params.set('excludeCurrency', opts.excludeCurrency);
+      if (opts?.excludeSlugPrefix) params.set('excludeSlugPrefix', opts.excludeSlugPrefix);
+      if (opts?.excludeSlug) params.set('excludeSlug', opts.excludeSlug);
+      if (opts?.excludeSlugSuffix) params.set('excludeSlugSuffix', opts.excludeSlugSuffix);
+      if (opts?.excludeTimezonePrefix) params.set('excludeTimezonePrefix', opts.excludeTimezonePrefix);
+      if (opts?.excludeNamePrefix) params.set('excludeNamePrefix', opts.excludeNamePrefix);
+      if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
+      if (opts?.excludeSlugContains) params.set('excludeSlugContains', opts.excludeSlugContains);
+      if (opts?.excludeTimezoneSuffix) params.set('excludeTimezoneSuffix', opts.excludeTimezoneSuffix);
+      if (opts?.excludeNameContains) params.set('excludeNameContains', opts.excludeNameContains);
+      if (opts?.excludeCurrencyPrefix) params.set('excludeCurrencyPrefix', opts.excludeCurrencyPrefix);
+      if (opts?.slugContains) params.set('slugContains', opts.slugContains);
+      if (opts?.nameContains) params.set('nameContains', opts.nameContains);
+      if (opts?.currencyContains) params.set('currencyContains', opts.currencyContains);
+      if (opts?.timezoneContains) params.set('timezoneContains', opts.timezoneContains);
+      if (opts?.excludeCurrencySuffix) params.set('excludeCurrencySuffix', opts.excludeCurrencySuffix);
+      if (opts?.excludeTimezoneContains) params.set('excludeTimezoneContains', opts.excludeTimezoneContains);
+      if (opts?.timezonePrefix) params.set('timezonePrefix', opts.timezonePrefix);
+      if (opts?.timezoneSuffix) params.set('timezoneSuffix', opts.timezoneSuffix);
+      if (opts?.currencyPrefix) params.set('currencyPrefix', opts.currencyPrefix);
+      if (opts?.currencySuffix) params.set('currencySuffix', opts.currencySuffix);
+      if (opts?.name) params.set('name', opts.name);
+      if (opts?.exactSlaMinutes !== undefined) {
+        params.set('exactSlaMinutes', String(opts.exactSlaMinutes));
+      }
+      if (opts?.exactRadiusKm !== undefined) {
+        params.set('exactRadiusKm', String(opts.exactRadiusKm));
+      }
+      if (opts?.exactDeliveryFeePaisa !== undefined) {
+        params.set('exactDeliveryFeePaisa', String(opts.exactDeliveryFeePaisa));
+      }
+      if (opts?.slug) params.set('slug', opts.slug);
+      if (opts?.excludeName) params.set('excludeName', opts.excludeName);
+      if (opts?.exactFreeDeliveryAbovePaisa !== undefined) {
+        params.set(
+          'exactFreeDeliveryAbovePaisa',
+          String(opts.exactFreeDeliveryAbovePaisa),
+        );
+      }
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<CityConfig[]>('GET', `/config/cities${q}`);
+    },
+    getCity: (slug) => request<CityConfig>('GET', `/config/cities/${encodeURIComponent(slug)}`),
+    checkServiceability: (opts) => {
+      const q = new URLSearchParams({
+        lat: String(opts.lat),
+        lng: String(opts.lng),
+      });
+      if (opts.citySlug) q.set('citySlug', opts.citySlug);
+      if (opts.storeId) q.set('storeId', opts.storeId);
+      return request<ServiceabilityResult>('GET', `/config/serviceability?${q}`);
+    },
+    listFlags: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.enabled !== undefined) params.set('enabled', String(opts.enabled));
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.killSwitch !== undefined) {
+        params.set('killSwitch', String(opts.killSwitch));
+      }
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.keyPrefix) params.set('keyPrefix', opts.keyPrefix);
+      if (opts?.keySuffix) params.set('keySuffix', opts.keySuffix);
+      if (opts?.descriptionPrefix) params.set('descriptionPrefix', opts.descriptionPrefix);
+      if (opts?.descriptionSuffix) params.set('descriptionSuffix', opts.descriptionSuffix);
+      if (opts?.key) params.set('key', opts.key);
+      if (opts?.excludeKey) params.set('excludeKey', opts.excludeKey);
+      if (opts?.excludeKeyPrefix) params.set('excludeKeyPrefix', opts.excludeKeyPrefix);
+      if (opts?.excludeKeySuffix) params.set('excludeKeySuffix', opts.excludeKeySuffix);
+      if (opts?.excludeKeyContains) params.set('excludeKeyContains', opts.excludeKeyContains);
+      if (opts?.excludeDescriptionContains) params.set('excludeDescriptionContains', opts.excludeDescriptionContains);
+      if (opts?.excludeDescriptionPrefix) params.set('excludeDescriptionPrefix', opts.excludeDescriptionPrefix);
+      if (opts?.excludeDescriptionSuffix) params.set('excludeDescriptionSuffix', opts.excludeDescriptionSuffix);
+      if (opts?.keyContains) params.set('keyContains', opts.keyContains);
+      if (opts?.descriptionContains) params.set('descriptionContains', opts.descriptionContains);
+      if (opts?.description) params.set('description', opts.description);
+      if (opts?.excludeDescription) params.set('excludeDescription', opts.excludeDescription);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<FeatureFlag[]>('GET', `/config/flags${q}`);
+    },
+    getFlag: (key) => request<FeatureFlag>('GET', `/config/flags/${encodeURIComponent(key)}`),
+    updateFlag: (key, patch) =>
+      request<FeatureFlag>('PATCH', `/config/flags/${encodeURIComponent(key)}`, patch),
+    listNotifications: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.unreadOnly) params.set('unreadOnly', 'true');
+      if (opts?.type) params.set('type', opts.type);
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.since) params.set('since', opts.since);
+      if (opts?.until) params.set('until', opts.until);
+      if (opts?.typePrefix) params.set('typePrefix', opts.typePrefix);
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.readOnly) params.set('readOnly', 'true');
+      if (opts?.typeSuffix) params.set('typeSuffix', opts.typeSuffix);
+      if (opts?.titlePrefix) params.set('titlePrefix', opts.titlePrefix);
+      if (opts?.bodyPrefix) params.set('bodyPrefix', opts.bodyPrefix);
+      if (opts?.titleSuffix) params.set('titleSuffix', opts.titleSuffix);
+      if (opts?.bodySuffix) params.set('bodySuffix', opts.bodySuffix);
+      if (opts?.excludeType) params.set('excludeType', opts.excludeType);
+      if (opts?.excludeTypePrefix) params.set('excludeTypePrefix', opts.excludeTypePrefix);
+      if (opts?.excludeTypeSuffix) params.set('excludeTypeSuffix', opts.excludeTypeSuffix);
+      if (opts?.excludeTitlePrefix) params.set('excludeTitlePrefix', opts.excludeTitlePrefix);
+      if (opts?.excludeTitleSuffix) params.set('excludeTitleSuffix', opts.excludeTitleSuffix);
+      if (opts?.excludeBodyPrefix) params.set('excludeBodyPrefix', opts.excludeBodyPrefix);
+      if (opts?.excludeBodySuffix) params.set('excludeBodySuffix', opts.excludeBodySuffix);
+      if (opts?.excludeTypeContains) params.set('excludeTypeContains', opts.excludeTypeContains);
+      if (opts?.excludeTitleContains) params.set('excludeTitleContains', opts.excludeTitleContains);
+      if (opts?.excludeBodyContains) params.set('excludeBodyContains', opts.excludeBodyContains);
+      if (opts?.typeContains) params.set('typeContains', opts.typeContains);
+      if (opts?.titleContains) params.set('titleContains', opts.titleContains);
+      if (opts?.bodyContains) params.set('bodyContains', opts.bodyContains);
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.excludeStatus) params.set('excludeStatus', opts.excludeStatus);
+      if (opts?.statusContains) params.set('statusContains', opts.statusContains);
+      if (opts?.excludeStatusContains) params.set('excludeStatusContains', opts.excludeStatusContains);
+      if (opts?.title) params.set('title', opts.title);
+      if (opts?.body) params.set('body', opts.body);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<Notification[]>('GET', `/notifications${q}`);
+    },
+    getNotification: (id) => request<Notification>('GET', `/notifications/${id}`),
+    markNotificationRead: (id) => request<Notification>('PATCH', `/notifications/${id}/read`),
+    markNotificationUnread: (id) =>
+      request<Notification>('PATCH', `/notifications/${id}/unread`),
+    deleteNotification: (id) =>
+      request<{ deleted: true; id: string }>('DELETE', `/notifications/${id}`),
+    getNotificationUnreadCount: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.type) params.set('type', opts.type);
+      if (opts?.typePrefix) params.set('typePrefix', opts.typePrefix);
+      if (opts?.since) params.set('since', opts.since);
+      if (opts?.until) params.set('until', opts.until);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<{ unread: number }>('GET', `/notifications/unread-count${q}`);
+    },
+    markAllNotificationsRead: () =>
+      request<{ updated: number }>('POST', '/notifications/read-all'),
+    clearAllNotifications: () =>
+      request<{ deleted: number }>('DELETE', '/notifications'),
+    listDispatchQueue: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.minTotalPaisa !== undefined) {
+        params.set('minTotalPaisa', String(opts.minTotalPaisa));
+      }
+      if (opts?.maxTotalPaisa !== undefined) {
+        params.set('maxTotalPaisa', String(opts.maxTotalPaisa));
+      }
+      if (opts?.storeIdPrefix) params.set('storeIdPrefix', opts.storeIdPrefix);
+      if (opts?.statusSuffix) params.set('statusSuffix', opts.statusSuffix);
+      if (opts?.storeIdSuffix) params.set('storeIdSuffix', opts.storeIdSuffix);
+      if (opts?.statusPrefix) params.set('statusPrefix', opts.statusPrefix);
+      if (opts?.buyerIdPrefix) params.set('buyerIdPrefix', opts.buyerIdPrefix);
+      if (opts?.buyerIdSuffix) params.set('buyerIdSuffix', opts.buyerIdSuffix);
+      if (opts?.excludeBuyerIdPrefix) params.set('excludeBuyerIdPrefix', opts.excludeBuyerIdPrefix);
+      if (opts?.excludeBuyerIdSuffix) params.set('excludeBuyerIdSuffix', opts.excludeBuyerIdSuffix);
+      if (opts?.excludeStoreIdPrefix) params.set('excludeStoreIdPrefix', opts.excludeStoreIdPrefix);
+      if (opts?.excludeStoreIdSuffix) params.set('excludeStoreIdSuffix', opts.excludeStoreIdSuffix);
+      if (opts?.excludeStoreIdContains) params.set('excludeStoreIdContains', opts.excludeStoreIdContains);
+      if (opts?.excludeBuyerIdContains) params.set('excludeBuyerIdContains', opts.excludeBuyerIdContains);
+      if (opts?.excludeStatusContains) params.set('excludeStatusContains', opts.excludeStatusContains);
+      if (opts?.buyerIdContains) params.set('buyerIdContains', opts.buyerIdContains);
+      if (opts?.storeIdContains) params.set('storeIdContains', opts.storeIdContains);
+      if (opts?.statusContains) params.set('statusContains', opts.statusContains);
+      if (opts?.excludeStoreId) params.set('excludeStoreId', opts.excludeStoreId);
+      if (opts?.excludeStatusPrefix) params.set('excludeStatusPrefix', opts.excludeStatusPrefix);
+      if (opts?.excludeStatusSuffix) params.set('excludeStatusSuffix', opts.excludeStatusSuffix);
+      if (opts?.excludeStatus) params.set('excludeStatus', opts.excludeStatus);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<DispatchQueueItem[]>('GET', `/dispatch/queue${q}`);
+    },
+    listMyDispatchAssignments: (riderId, opts) => {
+      const params = new URLSearchParams();
+      if (riderId) params.set('riderId', riderId);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.storeId) params.set('storeId', opts.storeId);
+      if (opts?.minTotalPaisa !== undefined) {
+        params.set('minTotalPaisa', String(opts.minTotalPaisa));
+      }
+      if (opts?.maxTotalPaisa !== undefined) {
+        params.set('maxTotalPaisa', String(opts.maxTotalPaisa));
+      }
+      if (opts?.statusPrefix) params.set('statusPrefix', opts.statusPrefix);
+      if (opts?.statusSuffix) params.set('statusSuffix', opts.statusSuffix);
+      if (opts?.excludeStatus) params.set('excludeStatus', opts.excludeStatus);
+      if (opts?.excludeStatusPrefix) params.set('excludeStatusPrefix', opts.excludeStatusPrefix);
+      if (opts?.storeIdPrefix) params.set('storeIdPrefix', opts.storeIdPrefix);
+      if (opts?.excludeStoreIdPrefix) params.set('excludeStoreIdPrefix', opts.excludeStoreIdPrefix);
+      if (opts?.excludeStoreIdSuffix) params.set('excludeStoreIdSuffix', opts.excludeStoreIdSuffix);
+      if (opts?.excludeStoreIdContains) params.set('excludeStoreIdContains', opts.excludeStoreIdContains);
+      if (opts?.storeIdContains) params.set('storeIdContains', opts.storeIdContains);
+      if (opts?.statusContains) params.set('statusContains', opts.statusContains);
+      if (opts?.excludeStatusContains) params.set('excludeStatusContains', opts.excludeStatusContains);
+      if (opts?.excludeBuyerId) params.set('excludeBuyerId', opts.excludeBuyerId);
+      if (opts?.buyerIdPrefix) params.set('buyerIdPrefix', opts.buyerIdPrefix);
+      if (opts?.buyerIdSuffix) params.set('buyerIdSuffix', opts.buyerIdSuffix);
+      if (opts?.buyerIdContains) params.set('buyerIdContains', opts.buyerIdContains);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<DispatchQueueItem[]>('GET', `/dispatch/my-assignments${q}`);
+    },
+    listDispatchLoads: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.minActive !== undefined) params.set('minActive', String(opts.minActive));
+      if (opts?.maxActive !== undefined) params.set('maxActive', String(opts.maxActive));
+      if (opts?.withGps) params.set('withGps', 'true');
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.maxDistanceKm !== undefined) {
+        params.set('maxDistanceKm', String(opts.maxDistanceKm));
+      }
+      if (opts?.minDistanceKm !== undefined) {
+        params.set('minDistanceKm', String(opts.minDistanceKm));
+      }
+      if (opts?.riderIdPrefix) params.set('riderIdPrefix', opts.riderIdPrefix);
+      if (opts?.riderIdSuffix) params.set('riderIdSuffix', opts.riderIdSuffix);
+      if (opts?.riderId) params.set('riderId', opts.riderId);
+      if (opts?.excludeRiderIdPrefix) params.set('excludeRiderIdPrefix', opts.excludeRiderIdPrefix);
+      if (opts?.excludeRiderIdSuffix) params.set('excludeRiderIdSuffix', opts.excludeRiderIdSuffix);
+      if (opts?.zeroActive) params.set('zeroActive', 'true');
+      if (opts?.hasActive) params.set('hasActive', 'true');
+      if (opts?.withDistance) params.set('withDistance', 'true');
+      if (opts?.withoutDistance) params.set('withoutDistance', 'true');
+      if (opts?.zeroDistance) params.set('zeroDistance', 'true');
+      if (opts?.exactActive !== undefined) params.set('exactActive', String(opts.exactActive));
+      if (opts?.exactDistanceKm !== undefined) params.set('exactDistanceKm', String(opts.exactDistanceKm));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<RiderLoad[]>('GET', `/dispatch/loads${q}`);
+    },
+    updateDispatchLocation: (lat, lng) =>
+      request<RiderLocation>('POST', '/dispatch/location', { lat, lng }),
+    getDispatchLocation: (riderId) =>
+      request<RiderLocation>('GET', `/dispatch/location/${riderId}`),
+    listDispatchLocations: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.withGps) params.set('withGps', 'true');
+      if (opts?.withoutGps) params.set('withoutGps', 'true');
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.riderIdPrefix) params.set('riderIdPrefix', opts.riderIdPrefix);
+      if (opts?.riderId) params.set('riderId', opts.riderId);
+      if (opts?.riderIdSuffix) params.set('riderIdSuffix', opts.riderIdSuffix);
+      if (opts?.excludeRiderId) params.set('excludeRiderId', opts.excludeRiderId);
+      if (opts?.excludeRiderIdSuffix) params.set('excludeRiderIdSuffix', opts.excludeRiderIdSuffix);
+      if (opts?.excludeRiderIdContains) params.set('excludeRiderIdContains', opts.excludeRiderIdContains);
+      if (opts?.riderIdContains) params.set('riderIdContains', opts.riderIdContains);
+      if (opts?.hasUpdatedAt) params.set('hasUpdatedAt', 'true');
+      if (opts?.withoutUpdatedAt) params.set('withoutUpdatedAt', 'true');
+      if (opts?.updatedSince) params.set('updatedSince', opts.updatedSince);
+      if (opts?.updatedUntil) params.set('updatedUntil', opts.updatedUntil);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<RiderLocation[]>('GET', `/dispatch/locations${q}`);
+    },
+    getDispatchAssignment: (orderId) =>
+      request<DispatchAssignment>('GET', `/dispatch/assignments/${orderId}`),
+    assignDispatch: (orderId, riderId) =>
+      request<DispatchAssignment>('POST', '/dispatch/assign', {
+        orderId,
+        ...(riderId ? { riderId } : {}),
+      }),
+    autoAssignDispatch: (riderId) =>
+      request<{ count: number; assignments: DispatchAssignment[] }>(
+        'POST',
+        '/dispatch/auto-assign',
+        riderId ? { riderId } : {},
+      ),
+  };
+}

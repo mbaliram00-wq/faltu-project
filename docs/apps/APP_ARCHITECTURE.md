@@ -1,9 +1,20 @@
 # App Architecture — Shared Patterns & Conventions
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-WerOne has **11 active apps** across two platforms: **mobile** (Expo/React Native) and **web** (React). A shared
-`@faltu/*` package layer provides consistent UI, API, types, and analytics across both platforms.
+> **Client packages exist as TypeScript shells** under `apps/*-app` and `apps/ad-platform`, sharing
+> [`@faltu/api-client`](../../packages/api-client). Stage 1 API wiring + screen/capability config is live; **Expo / Vite UI
+> runtimes are not bundled yet** (ADR-032). Backend remains `apps/backend/monolith` + `ws-gateway`.
+>
+> Specs under `docs/apps/*` still describe full product UI. Internals: [APP_INTERNALS.md](./APP_INTERNALS.md). HTTP:
+> [API.md](../API.md) · live map: [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
+
+WerOne targets **11 apps** across **mobile** (Expo/React Native) and **web** (React). A shared `@faltu/*` package layer
+is intended to provide consistent UI, API, types, and analytics across platforms.
 
 | Platform   | Apps                                                                                        | Framework           | Distribution                                  |
 | ---------- | ------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------- |
@@ -17,10 +28,6 @@ dark_store, qcom_dark_store, kirana). `dark-store-app` is deprecated (archived) 
 **Build order:** See [ECOSYSTEM_FUTURE_PROOF.md](../ECOSYSTEM_FUTURE_PROOF.md) for phased build plan. Phase 1 (MVP)
 builds buyer-app, delivery-app, picker-packer-app + core services. Phase 2 adds the remaining documented apps (including
 rider-onboarding-app for rider KYC onboarding). Phase 3 adds supplier-app and ad-platform.
-
-**All app docs upgraded (2026-07-19):** Every app doc has been updated with industry future-proof features — safety,
-regulatory compliance, AI-assisted workflows, fraud detection, and phase-aligned build plans. See individual docs for
-app-specific patterns.
 
 ---
 
@@ -99,7 +106,6 @@ All apps import from these `@faltu/*` packages:
 | `@faltu/ui`              | Shared UI components and theme tokens                    | `WButton`, `WCard`, `WBadge`, `WHeader`, `theme`              |
 | `@faltu/types`           | Domain types shared across all apps and services         | `OrderStatus`, `UserRole`, `Product`, `Store`                 |
 | `@faltu/firebase-config` | Firebase client SDK initialization                       | `auth`, `firestore`, `firebaseApp`                            |
-| `@faltu/ws-client`       | WebSocket client (future — Stage 2)                      | `useOrderTracking`, `useRiderLocation`                        |
 | `@faltu/testing-utils`   | Test providers and factories                             | `renderWithProviders`, `mockOrder`, `mockProduct`             |
 
 ### Component Props & Type Contracts
@@ -369,10 +375,10 @@ it('renders order list', () => {
 
 | Step            | Command                         | Output                 |
 | --------------- | ------------------------------- | ---------------------- |
-| Development     | `pnpm eco dev <app-name>`       | Metro bundler on :8081 |
-| Type-check      | `pnpm eco typecheck <app-name>` | TypeScript checks      |
-| Lint            | `pnpm eco lint <app-name>`      | ESLint                 |
-| Test            | `pnpm eco test <app-name>`      | Jest                   |
+| Development     | `pnpm --filter <app> start`     | Metro bundler on :8081 |
+| Type-check      | `pnpm typecheck`                | TypeScript checks      |
+| Lint            | `pnpm lint`                     | ESLint                 |
+| Test            | `pnpm test`                     | Vitest                 |
 | Build (iOS)     | `eas build --platform ios`      | IPA                    |
 | Build (Android) | `eas build --platform android`  | APK/AAB                |
 | Submit          | `eas submit`                    | App Store / Play Store |
@@ -381,9 +387,9 @@ it('renders order list', () => {
 
 | Step        | Command                         | Output                          |
 | ----------- | ------------------------------- | ------------------------------- |
-| Development | `pnpm eco dev <app-name>`       | Vite dev server on :5173        |
-| Type-check  | `pnpm eco typecheck <app-name>` | TypeScript checks               |
-| Lint        | `pnpm eco lint <app-name>`      | ESLint                          |
-| Test        | `pnpm eco test <app-name>`      | Vitest                          |
-| Build       | `pnpm eco build <app-name>`     | `dist/` (static files)          |
+| Development | `pnpm --filter <app> dev`       | Vite dev server on :5173        |
+| Type-check  | `pnpm typecheck`                | TypeScript checks               |
+| Lint        | `pnpm lint`                     | ESLint                          |
+| Test        | `pnpm test`                     | Vitest                          |
+| Build       | `pnpm --filter <app> build`     | `dist/` (static files)          |
 | Deploy      | `pnpm eco deploy <app-name>`    | CDN (Cloudflare Pages / Vercel) |

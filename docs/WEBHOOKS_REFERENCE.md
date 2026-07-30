@@ -1,0 +1,106 @@
+# Webhooks Reference
+
+**Last Updated:** 2026-07-25
+**Status: Partial** — Stage 1 has sim webhook `POST /payments/webhook` (shared secret). Real PSP HMAC still Planned.
+
+> **Related:** [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [API.md](./API.md) · [SECURITY.md](./SECURITY.md) · [ADR-011](./adr/011-payment-webhook-idempotency.md)
+
+---
+
+## 1. Stage 1 reality
+
+| Topic | Status |
+| --- | --- |
+| Public webhook endpoints on monolith | `POST /payments/webhook` (shared secret **or** Razorpay HMAC) |
+| Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
+| Idempotency store | `ProcessedWebhook` / gateway tx dedup in payment module |
+| Signature verification of PSP callbacks | Planned with real Razorpay (or other) webhook route |
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API as Monolith
+  participant DB as PostgreSQL
+  Client->>API: POST /payments/checkout
+  API->>DB: Payment PENDING
+  Note over Client: External PSP flow (out of band)
+  Client->>API: POST /payments/:id/confirm { gatewayTxId }
+  API->>DB: Dedupe gatewayTxId / mark CONFIRMED
+  API-->>Client: Payment CONFIRMED
+```
+
+## 2. Confirm API (live stand-in)
+
+| Field | Rule |
+| --- | --- |
+| Auth | JWT required |
+| Body | `{ "gatewayTxId": string }` (see OpenAPI) |
+| Replay | Same `gatewayTxId` does not double-charge / double-confirm |
+
+Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
+
+## 3. Planned inbound webhooks
+
+| Source | Purpose | Security |
+| --- | --- | --- |
+| Razorpay (target) | payment.captured, refunds | HMAC signature header verification |
+| Future maps / SMS | delivery receipts | Provider signatures + IP allowlists |
+
+### Target handler checklist
+
+1. Verify signature with raw body.
+2. Idempotency key = provider event id.
+3. Persist to processed table before side effects.
+4. Return 2xx quickly; async heavy work.
+5. Retry-safe; DLQ for poison messages (Stage 2+ bus).
+
+## 4. Outbound webhooks (Planned)
+
+Partner notification URLs — not implemented. When added: signing secret per partner, exponential retry, disable after N failures.
+
+## 5. Local simulation
+
+Webhook path:
+
+Body shapes:
+
+1. Stage 1: `{ "paymentId": "<uuid>", "gatewayTxId": "<string>" }`
+2. Razorpay-like: `payload.payment.entity.id` = gateway tx; `entity.notes.paymentId` = our Payment UUID
+
+Auth options:
+
+1. `x-webhook-secret: $PAYMENT_WEBHOOK_SECRET`
+2. `x-razorpay-signature: <hmac-sha256-hex of raw body>` with same secret
+
+```bash
+curl -sS -X POST "$API_URL/payments/webhook" \
+  -H "x-webhook-secret: $PAYMENT_WEBHOOK_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"paymentId":"'"$PAYMENT_ID"'","gatewayTxId":"sim_txn_001"}'
+```
+
+## 5b. Confirm API simulation
+
+Stage 1:
+
+```bash
+# After checkout, confirm with a unique gatewayTxId
+curl -sS -X POST "$API_URL/payments/$PAYMENT_ID/confirm" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"gatewayTxId":"sim_txn_001"}'
+# Replay same gatewayTxId — should be idempotent
+```
+
+## 6. Troubleshooting
+
+| Issue | Action |
+| --- | --- |
+| Confirm 404 | Wrong payment id / ownership |
+| Duplicate capture concern | Check DB for single CONFIRMED + processed row |
+| Future webhook 401 from PSP | Signature secret mismatch |
+
+## 7. References
+
+- [ERROR_HANDLING.md](./ERROR_HANDLING.md)
+- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)

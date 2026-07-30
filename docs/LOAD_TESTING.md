@@ -1,9 +1,11 @@
 # Load Testing & Performance Baseline
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-24
+**Status: Planned** (baselines and tooling targets)
 
-Service-level performance baselines, load testing methodology, peak-hour traffic modeling, and the automated 2 AM Drill.
-Without this document, autoscaling targets and capacity plans are guesses.
+> Stage 1 live HTTP surface is small (`/health`, `/orders`, `/payments`, `/inventory`, `/openapi.*`). Numbers and
+> multi-service tables below are **capacity targets**, not measured production SLOs for the current monolith.
+> Live endpoints: [API.md](./API.md).
 
 ---
 

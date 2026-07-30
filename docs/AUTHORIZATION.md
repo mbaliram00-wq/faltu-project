@@ -1,0 +1,105 @@
+# Authorization Guide
+
+**Last Updated:** 2026-07-25
+**Status: Partial** — Stage 1 owner-or-admin Implemented; full RBAC/ABAC/ReBAC Planned (ADR-026).
+
+> **AuthN:** [AUTHENTICATION.md](./AUTHENTICATION.md) · **API:** [API.md](./API.md) · **Code:** module `routes.ts` files under `packages/modules/*`
+
+---
+
+## 1. Stage 1 model
+
+| Concept | Implementation |
+| --- | --- |
+| Roles | JWT `role`: `buyer`, `admin`, `support`, `supplier`, `partner`, `picker`, `rider`, `kitchen`, `manager` |
+| Default role | `buyer` if claim missing when token parses |
+| Helpers | `requireRole(...roles)` exists in `@faltu/utils/auth` (available; routes primarily use ownership checks) |
+| Ownership | Resource `buyerId` / payment owner must match `user.sub` unless `admin` |
+
+## 2. Resource matrix (live HTTP)
+
+| Resource | Action | Rule |
+| --- | --- | --- |
+| Order create | `POST /orders` | Authenticated; `buyerId` forced to `user.sub` |
+| Order get | `GET /orders/:id` | Owner **or** `admin`; else **404** (not 403) |
+| Order list | `GET /orders` | Non-admin: only own; admin: optional `buyerId` query |
+| Order status | `PATCH /orders/:id/status` | Owner **or** `admin`; else **404**. `actorId` = `user.sub` on `OrderEvent` |
+| Payment checkout | `POST /payments/checkout` | Authenticated; `userId` set from `user.sub` |
+| Payment get / confirm | `GET` / `POST …/confirm` | Owner (`payment.userId`) **or** `admin`; else **404** |
+| Inventory read | `GET /inventory/:storeId` / `.../:productId` | Any JWT |
+| Inventory restock | `POST .../restock` | admin or partner with matching `storeId` claim |
+
+**Important:** failed ownership on get/list/status often surfaces as `404 NOT_FOUND` (not 403) to avoid leaking existence.
+
+**Known Stage 1 gaps (track in SECURITY / backlog):**
+
+1. Inventory read is not store-scoped by partner role.
+2. Status transitions are not role-gated by lifecycle actor (buyer vs picker vs admin) — only owner-or-admin.
+3. No fine-grained ReBAC (ADR-026 Planned).
+
+## 3. Forbidden response
+
+When `requireRole` fails:
+
+```json
+{ "error": { "code": "FORBIDDEN", "message": "Insufficient permissions" } }
+```
+
+HTTP **403**.
+
+## 4. Planned multi-app roles
+
+Target roles (product/docs — not all enforced in Stage 1 code):
+
+| Role | Surfaces (Planned) |
+| --- | --- |
+| buyer | buyer-app |
+| rider | delivery-app |
+| picker / packer | picker-packer-app |
+| partner | partner-app |
+| manager / admin | manager-app, admin-app |
+| support | support-agent-app |
+| supplier | supplier-app |
+
+Full ReBAC: [ADR-026](./adr/026-authorization-rbac-abac-rebac.md).
+
+## 5. Enforcement points
+
+```text
+HTTP → expressAuth → requireAuth → route handler → service/repository
+```
+
+Add new checks **in the route or service**, never only in the client.
+
+## 6. Audit
+
+Order transitions append `OrderEvent` with `actorId` ([ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md)). Prefer recording the authenticated `sub` as actor.
+
+## 7. Testing authorization
+
+| Case | Expect |
+| --- | --- |
+| No token on `/orders` | 401 |
+| Buyer A reads buyer B order | 404 |
+| Admin reads any order | 200 |
+| Wrong role for future admin-only routes | 403 via `requireRole` |
+
+## 8. References
+
+- [SECURITY.md](./SECURITY.md)
+- [CONTEXT.md](./CONTEXT.md) (role vocabulary)
+- [PRIVACY.md](./PRIVACY.md)
+
+
+## Stage 1 order transitions
+
+- **Buyer:** may only `PATCH` to `CANCELLED` when the state machine allows.
+- **Partner:** store ops (`STORE_ACCEPTED`…`ASSIGNED`) when JWT `storeId` matches; lists store orders.
+- **Picker:** `PICKING`, `PACKED` for matching store.
+- **Rider:** `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY` for matching store.
+- **Kitchen:** `STORE_ACCEPTED`, `PICKING`, `PACKED` for matching store.
+- **Manager:** store ops edges including cancel/deliver + restock for matching store.
+- **Support:** list all orders/payments; cancel / refund; refund-advice.
+- **Supplier:** restock + inventory/products for JWT storeId.
+- **Admin:** any legal transition.
+- **List filter:** optional `?status=` on `GET /orders`.

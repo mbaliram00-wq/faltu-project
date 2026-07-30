@@ -1,7 +1,10 @@
 # ADR-030: Redpanda as Event Bus
 
-**Status:** Proposed **Date:** 2026-07-18 **Last Updated:** 2026-07-21 **Cross-reference:**
-[SAGA_PATTERNS.md](../SAGA_PATTERNS.md), [ARCHITECTURE.md](../ARCHITECTURE.md#async-infrastructure)
+**Status:** Accepted (implementation deferred — Stage 3)
+**Date:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Supersedes:** [ADR-016](016-redpanda-event-bus.md)
+**Cross-reference:** [SAGA_PATTERNS.md](../SAGA_PATTERNS.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)
 
 ## Context
 

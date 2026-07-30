@@ -1,0 +1,490 @@
+/**
+ * Minimal admin ops UI for Stage 1.
+ * JWT from: pnpm mint-token admin
+ */
+import {
+  createApiClient,
+  type Order,
+  type Payment,
+  type AuthUser,
+  type Notification,
+  type DispatchQueueItem,
+  type RiderLoad,
+  type FeatureFlag,
+} from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_admin_token') ?? '';
+let me: AuthUser | null = null;
+let orders: Order[] = [];
+let payments: Payment[] = [];
+let notifications: Notification[] = [];
+let dispatchQueue: DispatchQueueItem[] = [];
+let riderLoads: RiderLoad[] = [];
+let featureFlags: FeatureFlag[] = [];
+let statusFilter = '';
+let statusMsg = '';
+
+function client() {
+  return createApiClient({
+    baseUrl: API_BASE,
+    getToken: () => token || null,
+  });
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+async function refresh() {
+  const api = client();
+  me = await api.me();
+  orders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
+  payments = await api.listPayments();
+  try {
+    notifications = await api.listNotifications({ limit: 40 });
+  } catch {
+    notifications = [];
+  }
+  try {
+    dispatchQueue = await api.listDispatchQueue();
+  } catch {
+    dispatchQueue = [];
+  }
+  try {
+    riderLoads = await api.listDispatchLoads();
+  } catch {
+    riderLoads = [];
+  }
+  try {
+    featureFlags = await api.listFlags();
+  } catch {
+    featureFlags = [];
+  }
+  render();
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function render() {
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Admin Ops</h1>
+      <p class="muted">Stage 1 · ${escapeHtml(API_BASE)} · use <code>pnpm mint-token admin</code></p>
+
+      <section class="card">
+        <label>Admin JWT</label>
+        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <div class="row">
+          <button type="button" id="save">Save & load</button>
+          <button type="button" id="reload" class="ghost">Reload</button>
+        </div>
+        ${me ? `<p class="muted">Signed in as <span class="badge">${escapeHtml(me.role)}</span> ${escapeHtml(me.sub)}</p>` : ''}
+      </section>
+
+      <section class="card">
+        <div class="row" style="align-items:end">
+          <div style="flex:1">
+            <label>Order status filter</label>
+            <input id="statusFilter" value="${escapeHtml(statusFilter)}" placeholder="e.g. PAYMENT_CONFIRMED" />
+          </div>
+          <button type="button" id="applyFilter" class="ghost">Apply</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})</h2>
+        <table>
+          <thead>
+            <tr><th>Id</th><th>Status</th><th>Total</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            ${
+              orders.length
+                ? orders
+                    .map(
+                      (o) => `
+              <tr>
+                <td><code title="${o.id}">${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td>${o.totalPaisa ?? '—'}</td>
+                <td class="row">
+                  <button type="button" class="ghost" data-events="${o.id}">Events</button>
+                  <button type="button" class="danger" data-cancel="${o.id}">Cancel</button>
+                  <button type="button" data-advance="${o.id}">→ Delivered</button>
+                  ${
+                    String(o.status) === 'RETURN_REQUESTED'
+                      ? `<button type="button" data-complete-return="${o.id}">Complete return</button>`
+                      : ''
+                  }
+                  ${
+                    ['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(o.status))
+                      ? `<button type="button" data-settle="${o.id}">Settle</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No orders</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km when GPS known</p>
+        <table>
+          <thead><tr><th>Rider</th><th>Active</th><th>km</th></tr></thead>
+          <tbody>
+            ${
+              riderLoads.length
+                ? riderLoads
+                    .map(
+                      (r) => `
+              <tr>
+                <td><code>${short(r.riderId)}</code></td>
+                <td><span class="badge">${r.active}</span></td>
+                <td class="muted">${r.distanceKm != null ? r.distanceKm : '—'}</td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="3" class="muted">—</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Feature flags (${featureFlags.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">
+          <code>GET/PATCH /config/flags</code> · Redis <code>werone:flags</code> · admin write
+        </p>
+        <table>
+          <thead>
+            <tr><th>Key</th><th>On</th><th>Kill</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              featureFlags.length
+                ? featureFlags
+                    .map(
+                      (f) => `
+              <tr>
+                <td>
+                  <code>${escapeHtml(f.key)}</code>
+                  <div class="muted" style="font-size:.8rem">${escapeHtml(f.description ?? '')}</div>
+                </td>
+                <td><span class="badge">${f.enabled ? 'on' : 'off'}</span></td>
+                <td><span class="badge">${f.killSwitch ? 'kill' : '—'}</span></td>
+                <td class="row">
+                  <button type="button" class="ghost" data-flag-on="${escapeHtml(f.key)}">On</button>
+                  <button type="button" class="ghost" data-flag-off="${escapeHtml(f.key)}">Off</button>
+                  <button type="button" class="danger" data-flag-kill="${escapeHtml(f.key)}">Kill</button>
+                  <button type="button" class="ghost" data-flag-unkill="${escapeHtml(f.key)}">Unkill</button>
+                </td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">—</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0;font-size:1rem">Dispatch queue (${dispatchQueue.length})</h2>
+          <button type="button" id="auto-assign" class="ghost" title="FIFO all PACKED">Auto-assign</button>
+        </div>
+        <p class="muted" style="margin:0 0 .5rem">All stores · <code>GET /dispatch/queue</code></p>
+        <table>
+          <thead><tr><th>Order</th><th>Status</th><th>Rider</th><th></th></tr></thead>
+          <tbody>
+            ${
+              dispatchQueue.length
+                ? dispatchQueue
+                    .map((q) => {
+                      const rider = q.assignment?.riderId
+                        ? short(String(q.assignment.riderId))
+                        : '—';
+                      return `
+              <tr>
+                <td><code>${short(String(q.id))}</code></td>
+                <td><span class="badge">${escapeHtml(String(q.status))}</span></td>
+                <td class="muted">${escapeHtml(rider)}</td>
+                <td>
+                  ${
+                    String(q.status) === 'PACKED'
+                      ? `<button type="button" data-dispatch="${q.id}">Dispatch</button>`
+                      : q.assignment
+                        ? `<span class="badge">assigned</span>`
+                        : ''
+                  }
+                </td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4" class="muted">Empty</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Payments (${payments.length})</h2>
+        <table>
+          <thead>
+            <tr><th>Id</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              payments.length
+                ? payments
+                    .map(
+                      (p) => `
+              <tr>
+                <td><code>${short(String(p.id))}</code></td>
+                <td><code>${short(String(p.orderId))}</code></td>
+                <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
+                <td>${p.amountPaisa}</td>
+                <td>
+                  ${
+                    p.status === 'CONFIRMED'
+                      ? `<button type="button" class="danger" data-refund="${p.id}">Refund</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="5" class="muted">No payments</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Notifications (global · ${notifications.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">Admin/support see newest system-wide (in-process buffer).</p>
+        <table>
+          <thead>
+            <tr><th>When</th><th>User</th><th>Title</th><th>Body</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              notifications.length
+                ? notifications
+                    .map((n) => {
+                      const when = String(n.createdAt ?? '').slice(11, 19) || '—';
+                      return `
+              <tr>
+                <td class="muted">${escapeHtml(when)}</td>
+                <td><code>${short(String(n.userId))}</code></td>
+                <td>${escapeHtml(n.title)}${n.read ? '' : ' <span class="badge">new</span>'}</td>
+                <td class="muted">${escapeHtml(n.body)}</td>
+                <td><code class="muted">${short(String(n.id))}</code></td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="5" class="muted">No notifications yet (drive order status changes)</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#save')?.addEventListener('click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    localStorage.setItem('werone_admin_token', token);
+    setStatus('Loading…');
+    void refresh()
+      .then(() => setStatus('Loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void refresh()
+      .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#applyFilter')?.addEventListener('click', () => {
+    statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
+    void refresh().catch((e) => setStatus(String(e)));
+  });
+
+  document.querySelectorAll('[data-cancel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['cancel']!;
+      void client()
+        .cancelOrder(id)
+        .then((o) => refresh().then(() => o))
+        .then((o) =>
+          setStatus(
+            o.refund?.paymentStatus === 'REFUNDED'
+              ? `Cancelled ${short(id)} · refunded · ${o.status}`
+              : `Cancelled ${short(id)} · ${o.status}`,
+          ),
+        )
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-complete-return]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['completeReturn']!;
+      void client()
+        .completeOrderReturn(id)
+        .then((o) => refresh().then(() => o))
+        .then((o) => setStatus(`Return complete ${short(id)} · ${o.status}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-settle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['settle']!;
+      void client()
+        .settleOrder(id)
+        .then((o) => refresh().then(() => o))
+        .then((o) => setStatus(`Settled ${short(id)} · ${o.status}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-events]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['events']!;
+      void client()
+        .getOrderTimeline(id)
+        .then((tl) =>
+          setStatus(
+            `${tl.status} · ${tl.events.map((e) => `${e.fromStatus}→${e.toStatus}`).join(' · ')} · actions ${JSON.stringify(tl.actions)}`,
+          ),
+        )
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-advance]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['advance']!;
+      void advanceToDelivered(id)
+        .then(() => refresh())
+        .then(() => setStatus(`Advanced ${short(id)} toward DELIVERED`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-refund]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['refund']!;
+      void client()
+        .refundPayment(id)
+        .then(() => refresh())
+        .then(() => setStatus(`Refunded ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelector('#auto-assign')?.addEventListener('click', () => {
+    void client()
+      .autoAssignDispatch()
+      .then((r) => refresh().then(() => r))
+      .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
+      .catch((e) => setStatus(String(e)));
+  });
+
+  document.querySelectorAll('[data-flag-on]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = (btn as HTMLElement).dataset['flagOn']!;
+      void client()
+        .updateFlag(key, { enabled: true, killSwitch: false })
+        .then(() => refresh())
+        .then(() => setStatus(`Flag ${key} → on`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-flag-off]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = (btn as HTMLElement).dataset['flagOff']!;
+      void client()
+        .updateFlag(key, { enabled: false })
+        .then(() => refresh())
+        .then(() => setStatus(`Flag ${key} → off`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-flag-kill]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = (btn as HTMLElement).dataset['flagKill']!;
+      void client()
+        .updateFlag(key, { killSwitch: true })
+        .then(() => refresh())
+        .then(() => setStatus(`Flag ${key} kill switch on`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = (btn as HTMLElement).dataset['flagUnkill']!;
+      void client()
+        .updateFlag(key, { killSwitch: false, enabled: true })
+        .then(() => refresh())
+        .then(() => setStatus(`Flag ${key} kill switch off`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-dispatch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['dispatch']!;
+      void client()
+        .assignDispatch(id)
+        .then((a) => refresh().then(() => a))
+        .then((a) =>
+          setStatus(`Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`),
+        )
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+const NEXT: Record<string, string> = {
+  PAYMENT_CONFIRMED: 'STORE_ACCEPTED',
+  STORE_ACCEPTED: 'PICKING',
+  PICKING: 'PACKED',
+  PACKED: 'ASSIGNED',
+  ASSIGNED: 'PICKED_UP',
+  PICKED_UP: 'IN_TRANSIT',
+  IN_TRANSIT: 'DELIVERED',
+};
+
+async function advanceToDelivered(orderId: string) {
+  const api = client();
+  let order = await api.getOrder(orderId);
+  let guard = 0;
+  while (order.status !== 'DELIVERED' && guard++ < 12) {
+    const next = NEXT[String(order.status)];
+    if (!next) throw new Error(`Cannot advance from ${String(order.status)}`);
+    order = await api.transitionOrderStatus(orderId, next);
+  }
+  return order;
+}
+
+render();
+if (token) {
+  void refresh().catch((e) => setStatus(String(e)));
+}

@@ -1,8 +1,15 @@
 # Architecture Decision Records
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-25
+**Status: Implemented** (index of decisions)
+
+> **Supersessions (2026-07-25):** [ADR-003](./adr/003-pnpm-turborepo-monorepo.md) → [ADR-033](./adr/033-pnpm-workspaces-monorepo.md);
+> [ADR-016](./adr/016-redpanda-event-bus.md) → [ADR-030](./adr/030-redpanda-event-bus.md);
+> [ADR-017](./adr/017-typesense-search.md) → [ADR-029](./adr/029-typesense-product-search.md).
+> Prefer canonical write-ups in `docs/adr/` over older index sections when they diverge.
 
 > Every important decision logged. When you forget why you chose X over Y, this is where you look.
+> ADR text may describe future systems; check [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for live code.
 
 ## Template
 
@@ -45,7 +52,7 @@ What are the tradeoffs? What do we gain? What do we lose?
 
 ## ADR-001: Firebase over Custom WebSocket Infrastructure
 
-**Status:** Superseded by ADR-020 **Date:** 2026-03-15 (superseded 2026-07-17)
+**Status:** Superseded by ADR-020 **Date:** 2026-03-15 (superseded 2026-07-17) **Canonical write-up:** [`docs/adr/001-firebase-websocket.md`](./adr/001-firebase-websocket.md)
 
 ### Context
 
@@ -91,7 +98,7 @@ as a cache but the OrderEvent log is the source of truth.
 
 ## ADR-003: pnpm Monorepo with Turborepo
 
-**Status:** Accepted **Date:** 2026-03-15
+**Status:** Superseded by ADR-033 **Date:** 2026-03-15 **Canonical write-up:** [`docs/adr/033-pnpm-workspaces-monorepo.md`](./adr/033-pnpm-workspaces-monorepo.md) · historical: [`docs/adr/003-pnpm-turborepo-monorepo.md`](./adr/003-pnpm-turborepo-monorepo.md)
 
 ### Context
 
@@ -111,7 +118,7 @@ Turborepo for task orchestration + pnpm workspaces for dependency management. Si
 
 ## ADR-004: RTK Query as Sole Data Fetching Layer
 
-**Status:** Accepted **Date:** 2026-03-20
+**Status:** Accepted **Date:** 2026-03-20 **Canonical write-up:** [`docs/adr/004-rtk-query-data-fetching.md`](./adr/004-rtk-query-data-fetching.md)
 
 ### Context
 
@@ -134,7 +141,7 @@ Query manages cache invalidation via a tag system.
 
 ## ADR-005: Paisa Arithmetic for Financial Calculations
 
-**Status:** Accepted **Date:** 2026-03-25
+**Status:** Accepted **Date:** 2026-03-25 **Canonical write-up:** [`docs/adr/005-paisa-arithmetic.md`](./adr/005-paisa-arithmetic.md)
 
 ### Context
 
@@ -154,7 +161,7 @@ The auditor checks for float arithmetic on financial paths.
 
 ## ADR-006: Razorpay over Stripe for Indian Market
 
-**Status:** Accepted **Date:** 2026-03-15
+**Status:** Accepted **Date:** 2026-03-15 **Canonical write-up:** [`docs/adr/006-razorpay-payments.md`](./adr/006-razorpay-payments.md)
 
 ### Context
 
@@ -174,7 +181,7 @@ idempotent handlers.
 
 ## ADR-007: Structured Logging over console.log
 
-**Status:** Accepted **Date:** 2026-04-01
+**Status:** Accepted **Date:** 2026-04-01 **Canonical write-up:** [`docs/adr/007-structured-logging.md`](./adr/007-structured-logging.md)
 
 ### Context
 
@@ -194,7 +201,7 @@ All logging through `@faltu/resilience` `StructuredLogger`. Required fields: `co
 
 ## ADR-008: Inclusion of Restaurant Partners (Aggregator Model)
 
-**Status:** Accepted **Date:** 2026-05-02 **Author:** Antigravity
+**Status:** Accepted **Date:** 2026-05-02 **Author:** Antigravity **Canonical write-up:** [`docs/adr/008-restaurant-partners.md`](./adr/008-restaurant-partners.md)
 
 ### Context
 
@@ -221,7 +228,7 @@ management and the `Order` service state machine to be inclusive of preparation 
 
 ## ADR-009: Buyer-App Upgrade Sprint — Performance, Security & Real-Time Improvements
 
-**Status:** Accepted **Date:** 2026-07-05
+**Status:** Accepted **Date:** 2026-07-05 **Canonical write-up:** [`docs/adr/009-buyer-app-upgrade.md`](./adr/009-buyer-app-upgrade.md)
 
 ### Context
 
@@ -319,7 +326,7 @@ in schema but was unused on the runtime path. Razorpay is at-least-once.
 
 ## ADR-012: Delete root `services/` dual-home tree
 
-**Status:** Accepted **Date:** 2026-07-09 **Inventory:**
+**Status:** Accepted **Date:** 2026-07-09 **Canonical write-up:** [`docs/adr/012-delete-services-dual-home.md`](./adr/012-delete-services-dual-home.md) **Inventory:**
 [`docs/archive/services-legacy-inventory-2026-07-09.md`](./archive/services-legacy-inventory-2026-07-09.md)
 
 ### Context
@@ -343,7 +350,7 @@ often edited or greenticked that tree while Compose ran `apps/backend/*`.
 
 ## ADR-015: Modular Monolith First — Extract on Measured Thresholds
 
-**Status:** Accepted **Date:** 2026-07-17
+**Status:** Accepted **Date:** 2026-07-17 **Canonical write-up:** [`docs/adr/015-modular-monolith-first.md`](./adr/015-modular-monolith-first.md)
 
 ### Context
 
@@ -353,7 +360,8 @@ operational overhead (25+ Docker images, deployment pipelines, monitoring dashbo
 
 ### Decision
 
-Ship Stage 1 as a **modular monolith** at `apps/backend/monolith/` with 8 domain modules in `packages/modules/*/`.
+Ship Stage 1 as a **modular monolith** at `apps/backend/monolith/` with domain modules in `packages/modules/*/`.
+**As of 2026-07-24 three modules are mounted:** order, payment, inventory (see [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)).
 Each module maintains the 5-file layering pattern (`types.ts`, `validators.ts`, `repository.ts`, `service.ts`,
 `routes.ts`) and runs in a single Express process. Extract a module into its own service only when measured thresholds
 are hit (see [ADR-043](adr/043-single-language-mvp.md)):
@@ -380,7 +388,7 @@ are hit (see [ADR-043](adr/043-single-language-mvp.md)):
 
 ## ADR-016: Redpanda over Apache Kafka for Event Bus
 
-**Status:** Accepted **Date:** 2026-07-17
+**Status:** Superseded by ADR-030 **Date:** 2026-07-17 **Canonical write-up:** [`docs/adr/030-redpanda-event-bus.md`](./adr/030-redpanda-event-bus.md) · historical: [`docs/adr/016-redpanda-event-bus.md`](./adr/016-redpanda-event-bus.md)
 
 ### Context
 
@@ -405,7 +413,7 @@ Apache Kafka in Stage 3 only if Kafka Streams or the connector ecosystem becomes
 
 ## ADR-017: Typesense over Elasticsearch for Product Search
 
-**Status:** Accepted **Date:** 2026-07-17
+**Status:** Superseded by ADR-029 **Date:** 2026-07-17 **Canonical write-up:** [`docs/adr/029-typesense-product-search.md`](./adr/029-typesense-product-search.md) · historical: [`docs/adr/017-typesense-search.md`](./adr/017-typesense-search.md)
 
 ### Context
 
@@ -432,7 +440,7 @@ licensing are not justified for product search.
 
 ## ADR-018: App-Layer Patterns First; Defer Service Mesh to Stage 3
 
-**Status:** Accepted — Deferred **Date:** 2026-07-17 (amended 2026-07-20)
+**Status:** Accepted — Deferred **Date:** 2026-07-17 (amended 2026-07-20) **Canonical write-up:** [`docs/adr/018-app-layer-patterns-defer-service-mesh.md`](./adr/018-app-layer-patterns-defer-service-mesh.md)
 
 ### Context
 
@@ -465,7 +473,7 @@ If the team grows past 20 services and multi-domain isolation becomes necessary,
 
 ## ADR-019: LLM-Powered Features Across Search, Fraud, and Recommendations
 
-**Status:** Accepted **Date:** 2026-07-17
+**Status:** Accepted **Date:** 2026-07-17 **Canonical write-up:** [`docs/adr/019-llm-features-search-fraud-recs.md`](./adr/019-llm-features-search-fraud-recs.md)
 
 ### Context
 
@@ -496,7 +504,7 @@ Incorporate LLMs (self-hosted via vLLM/TGI) across three tiers:
 
 ## ADR-020: 5-Layer Real-Time Sync Stack over Firestore Listeners
 
-**Status:** Accepted **Date:** 2026-07-17
+**Status:** Accepted **Date:** 2026-07-17 **Canonical write-up:** [`docs/adr/020-5-layer-realtime-sync.md`](./adr/020-5-layer-realtime-sync.md)
 
 ### Context
 
@@ -585,18 +593,8 @@ storage to S3. Three-node cluster per city region, RF=3.
 New ADRs are filed as individual files in `docs/adr/`. This table maps between the legacy `DECISIONS.md` numbering and
 the file-based system:
 
-| DECISIONS.md | File | Title | | --- | ---|---|---| | ADR-001 | — | Firebase over Custom WebSocket Infrastructure | |
-ADR-002 | `docs/adr/002-order-state-machine.md` | Append-Only Order Events | | ADR-003 | — | pnpm Monorepo with
-Turborepo | | ADR-004 | — | RTK Query as Sole Data Fetching Layer | | ADR-005 | — | Paisa Arithmetic for Financial
-Calculations | | ADR-006 | — | Razorpay over Stripe for Indian Market | | ADR-007 | — | Structured Logging over
-console.log | | ADR-008 | — | Inclusion of Restaurant Partners | | ADR-009 | — | Buyer-App Upgrade Sprint | | ADR-010 |
-`docs/adr/010-order-status-codec.md` | Order Status Codec | | ADR-011 | `docs/adr/011-payment-webhook-idempotency.md` |
-Payment Webhook Idempotency | | ADR-012 | — | Delete root `services/` dual-home tree | | ADR-013 |
-`docs/adr/013-service-layering-pattern.md` | Service Layering Pattern | | ADR-014 | `docs/adr/014-deterministic-eta.md`
-| ETA Engine — Weighted Ensemble | | ADR-015 | — | Modular Monolith First — Extract on Measured Thresholds | | ADR-016 |
-— | Redpanda over Apache Kafka for Event Bus | | ADR-017 | — | Typesense over Elasticsearch for Product Search | |
-ADR-018 | — | Kuma over Consul for Service Mesh | | ADR-019 | — | LLM-Powered Features Across Search, Fraud, and
-Recommendations | | ADR-020 | — | 5-Layer Real-Time Sync Stack over Firestore Listeners | | ADR-021 |
+| DECISIONS.md | File | Title | | --- | ---|---|---| | ADR-001 | `docs/adr/001-firebase-websocket.md` | Firebase over Custom WebSocket Infrastructure | |
+ADR-002 | `docs/adr/002-order-state-machine.md` | Append-Only Order Events | | ADR-003 | `docs/adr/003-pnpm-turborepo-monorepo.md` | pnpm Monorepo with Turborepo | | ADR-004 | `docs/adr/004-rtk-query-data-fetching.md` | RTK Query as Sole Data Fetching Layer | | ADR-005 | `docs/adr/005-paisa-arithmetic.md` | Paisa Arithmetic for Financial Calculations | | ADR-006 | `docs/adr/006-razorpay-payments.md` | Razorpay over Stripe for Indian Market | | ADR-007 | `docs/adr/007-structured-logging.md` | Structured Logging over console.log | | ADR-008 | `docs/adr/008-restaurant-partners.md` | Inclusion of Restaurant Partners | | ADR-009 | `docs/adr/009-buyer-app-upgrade.md` | Buyer-App Upgrade Sprint | | ADR-010 | `docs/adr/010-order-status-codec.md` | Order Status Codec | | ADR-011 | `docs/adr/011-payment-webhook-idempotency.md` | Payment Webhook Idempotency | | ADR-012 | `docs/adr/012-delete-services-dual-home.md` | Delete root `services/` dual-home tree | | ADR-013 | `docs/adr/013-service-layering-pattern.md` | Service Layering Pattern | | ADR-014 | `docs/adr/014-deterministic-eta.md` | ETA Engine — Weighted Ensemble | | ADR-015 | `docs/adr/015-modular-monolith-first.md` | Modular Monolith First — Extract on Measured Thresholds | | ADR-016 | `docs/adr/016-redpanda-event-bus.md` | Redpanda over Apache Kafka for Event Bus | | ADR-017 | `docs/adr/017-typesense-search.md` | Typesense over Elasticsearch for Product Search | | ADR-018 | `docs/adr/018-app-layer-patterns-defer-service-mesh.md` | App-Layer Patterns First; Defer Service Mesh to Stage 3 | | ADR-019 | `docs/adr/019-llm-features-search-fraud-recs.md` | LLM-Powered Features Across Search, Fraud, and Recommendations | | ADR-020 | `docs/adr/020-5-layer-realtime-sync.md` | 5-Layer Real-Time Sync Stack over Firestore Listeners | | ADR-021 |
 `docs/adr/021-ai-shopping-assistant.md` | AI Shopping Assistant — Multi-Prompt State Graph | | ADR-022 |
 `docs/adr/022-scylladb-over-cassandra.md` | ScyllaDB over Apache Cassandra for Time-Series Data | | ADR-023 |
 `docs/adr/023-passkey-first-authentication.md` | Passkey-First Authentication | | ADR-024 |
@@ -613,7 +611,13 @@ Framework | | ADR-033 | `docs/adr/033-pnpm-workspaces-monorepo.md` | pnpm Worksp
 `docs/adr/035-temporal-saga-orchestration.md` | Temporal for Saga Orchestration | | ADR-036 |
 `docs/adr/036-api-gateway-architecture.md` | API Gateway Architecture | | ADR-037 |
 `docs/adr/037-redis-session-cache.md` | Redis as Session/Cache Layer | | ADR-038 |
-`docs/adr/038-firebase-auth-identity.md` | Firebase Auth as Identity Foundation |
+`docs/adr/038-firebase-auth-identity.md` | Firebase Auth as Identity Foundation | | ADR-039 |
+`docs/adr/039-geospatial-index-strategy.md` | H3 + GeoHash Geospatial Index Strategy | | ADR-040 |
+`docs/adr/040-map-matching-strategy.md` | Rider GPS Map Matching | | ADR-041 |
+`docs/adr/041-location-ingestion-pipeline.md` | Rider Location Ingestion Pipeline | | ADR-042 |
+`docs/adr/042-typescript-express-foundation.md` | TypeScript/Express as Foundational Runtime | | ADR-043 |
+`docs/adr/043-single-language-mvp.md` | Single-Language MVP (TypeScript) | | ADR-044 |
+`docs/adr/044-prisma-migrate-database-first.md` | Prisma Migrate with Database-First Strategy |
 
 **Note:** New ADRs are filed as individual files in `docs/adr/`. The `DECISIONS.md` file serves as the index and
 contains legacy ADRs that predate the file-based system.

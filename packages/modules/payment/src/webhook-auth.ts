@@ -1,0 +1,41 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+/** HMAC-SHA256 hex digest of raw body (Razorpay-style webhook signature). */
+export function hmacSha256Hex(rawBody: string, secret: string): string {
+  return createHmac('sha256', secret).update(rawBody).digest('hex');
+}
+
+/** Constant-time compare of hex signature to expected HMAC. */
+export function verifyHmacSignature(rawBody: string, signature: string, secret: string): boolean {
+  if (!rawBody || !signature || !secret) return false;
+  const expected = hmacSha256Hex(rawBody, secret);
+  try {
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signature, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export type WebhookAuthInput = {
+  /** Header x-webhook-secret (Stage 1 sim). */
+  sharedSecret?: string;
+  /** Header x-razorpay-signature (HMAC-SHA256 of raw body). */
+  razorpaySignature?: string;
+  /** Unparsed JSON body bytes as utf8. */
+  rawBody?: string;
+};
+
+/**
+ * Accept shared secret OR valid Razorpay HMAC using the same webhook secret.
+ * At least one valid method required.
+ */
+export function authorizeWebhook(webhookSecret: string | undefined, auth: WebhookAuthInput): boolean {
+  if (!webhookSecret) return false;
+  if (auth.sharedSecret && auth.sharedSecret === webhookSecret) return true;
+  if (auth.razorpaySignature && auth.rawBody) {
+    return verifyHmacSignature(auth.rawBody, auth.razorpaySignature, webhookSecret);
+  }
+  return false;
+}

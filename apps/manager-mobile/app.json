@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Manager",
+    "slug": "werone-manager",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.manager"
+    },
+    "android": {
+      "package": "app.werone.manager"
+    }
+  }
+}

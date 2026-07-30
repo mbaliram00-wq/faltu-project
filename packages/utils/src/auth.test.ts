@@ -1,0 +1,93 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { signToken } from './auth.js';
+import type { Request, Response, NextFunction } from 'express';
+
+type Handler = (req: Request, res: Response, next: NextFunction) => void;
+
+function mockReq(user?: Record<string, string>): Request {
+  return { headers: {}, ...(user ? { user } : {}) } as unknown as Request;
+}
+
+function mockRes(): Response {
+  let statusCode = 0;
+  let body: unknown = null;
+  const res = {
+    status: (code: number) => {
+      statusCode = code;
+      return res;
+    },
+    json: (data: unknown) => {
+      body = data;
+      return res;
+    },
+    get statusCode() {
+      return statusCode;
+    },
+    get body() {
+      return body;
+    },
+  } as unknown as Response;
+  return res;
+}
+
+describe('requireAuth', () => {
+  it('passes when user is set', async () => {
+    const { requireAuth } = await import('./auth.js');
+    let called = false;
+    requireAuth(mockReq({ sub: 'u1', role: 'buyer' }), mockRes(), (() => {
+      called = true;
+    }) as NextFunction);
+    expect(called).toBe(true);
+  });
+
+  it('returns 401 when no user', async () => {
+    const { requireAuth } = await import('./auth.js');
+    let statusCode = 0;
+    const res = {
+      status: (code: number) => {
+        statusCode = code;
+        return res;
+      },
+      json: () => res,
+    } as unknown as Response;
+    requireAuth(mockReq(), res, (() => {}) as NextFunction);
+    expect(statusCode).toBe(401);
+  });
+});
+
+describe('requireRole', () => {
+  it('passes when role matches', async () => {
+    const { requireRole } = await import('./auth.js');
+    let called = false;
+    requireRole('admin')(mockReq({ sub: 'u1', role: 'admin' }), mockRes(), (() => {
+      called = true;
+    }) as NextFunction);
+    expect(called).toBe(true);
+  });
+
+  it('blocks when role mismatches', async () => {
+    const { requireRole } = await import('./auth.js');
+    let statusCode = 0;
+    const res = {
+      status: (code: number) => {
+        statusCode = code;
+        return res;
+      },
+      json: () => res,
+    } as unknown as Response;
+    requireRole('admin')(mockReq({ sub: 'u1', role: 'buyer' }), res, (() => {}) as NextFunction);
+    expect(statusCode).toBe(403);
+  });
+});
+
+describe('signToken', () => {
+  beforeAll(() => {
+    process.env['JWT_SECRET'] = 'a'.repeat(32);
+  });
+
+  it('produces a JWT string', async () => {
+    const token = await signToken({ sub: 'u1', role: 'buyer' });
+    expect(typeof token).toBe('string');
+    expect(token.split('.').length).toBe(3);
+  });
+});

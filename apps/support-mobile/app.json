@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WerOne Support",
+    "slug": "werone-support",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.werone.support"
+    },
+    "android": {
+      "package": "app.werone.support"
+    }
+  }
+}

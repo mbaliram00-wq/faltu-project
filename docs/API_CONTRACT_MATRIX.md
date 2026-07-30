@@ -1,304 +1,286 @@
-# API Contract Matrix
+# API Contract Matrix (Stage 1)
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-25
+**Status: Implemented (Stage 1)**
+**Authoritative human reference:** [API.md](./API.md)
+**Authoritative machine contract:** [openapi.yml](./openapi.yml)
+**Standard:** [standards/api-documentation.md](./standards/api-documentation.md)
 
-Machine-checked contract matrix of all **P0/P1 backend route markers**. Every entry below is verified by
-`pnpm eco contract-matrix` against source code — if it's not in this matrix, it's not on the critical path.
+This matrix lists every **public HTTP route implemented** on the Stage 1 modular monolith. If a route is not in this table, it is not part of the public Stage 1 contract.
+
+Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were aspirational and are **not** Stage 1 surface area. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [ROADMAP.md](./ROADMAP.md) for future extraction plans.
+
+---
 
 ## Legend
 
-| Column        | Meaning                                                        |
-| ------------- | -------------------------------------------------------------- |
-| **ID**        | Unique route identifier (used in metrics, tracing, and alerts) |
-| **Source**    | `apps/backend/<service>/src/server.ts` line reference          |
-| **Behaviors** | What this route does                                           |
-| **PACT**      | Consumer-driven contract file in `packages/api/__pacts__/`     |
-| **Notes**     | Deprecation plan, design status, or migration notes            |
+| Column | Meaning |
+| --- | --- |
+| **ID** | Stable route identifier (metrics / logs / docs) |
+| **Method** | HTTP method |
+| **Route** | Full path as mounted on the monolith (`:3000`) |
+| **Source** | Primary implementation file |
+| **Auth** | Authentication / authorization rule |
+| **OpenAPI** | `operationId` in `docs/openapi.yml` |
+| **Behaviors** | What the handler does |
 
-> **Idempotency:** GET/DELETE endpoints are inherently idempotent (✅). POST/PATCH endpoints that create or update resources support `X-Idempotency-Key` (🔑). Action endpoints (e.g., force-assign, surge-flag) are NOT idempotent (❌).
-
----
-
-## Domain: Core Order Fulfilment
-
-### Payment Service (:3004)
-
-| ID                 | Method | Route               | Source                       | Behaviors                                                                                                         | PACT                    | Notes |
-| ------------------ | ------ | ------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------- | ----- |
-| `payment-webhook`  | POST   | `/webhook/razorpay` | `payment-rs/src/handlers.rs` | Verify HMAC signature, dedup via `ProcessedWebhook`, update `Transaction` state, emit Redpanda `payment.captured` | `payment-razorpay.json` | —     |
-| `payment-initiate` | POST   | `/initiate`         | `payment-rs/src/handlers.rs` | Create checkout session, return Razorpay order ID, idempotency via `idempotencyKey`                               | —                       | —     |
-| `payment-checkout` | POST   | `/checkout`         | `payment-rs/src/handlers.rs` | Full checkout flow: validate cart, create order, initiate payment                                                 | —                       | —     |
-| `payment-status`   | GET    | `/status/:orderId`  | `payment-rs/src/handlers.rs` | Return transaction status for order                                                                               | —                       | —     |
-| `payment-refund`   | POST   | `/refund`           | `payment-rs/src/handlers.rs` | Process refund via PSP, log to `ReconciliationLog`                                                                | —                       | —     |
-| `dispute-list`     | GET    | `/v1/disputes`      | `payment-rs/src/handlers.rs` | List disputes with status filter, paginated                                                                       | —                       | —     |
-| `dispute-get`      | GET    | `/v1/disputes/:id`  | `payment-rs/src/handlers.rs` | Get single dispute with evidence timeline                                                                          | —                       | —     |
-| `dispute-evidence` | POST   | `/v1/disputes/:id/evidence` | `payment-rs/src/handlers.rs` | Submit evidence for dispute (delivery proof, GPS trail, comms)                                                     | —                       | —     |
-
-### Order Service (:3002)
-
-| ID                 | Method | Route             | Source                | Behaviors                                                                               | PACT                                                            | Notes |
-| ------------------ | ------ | ----------------- | --------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----- |
-| `order-create`     | POST   | `/`               | `order/src/server.ts` | Validate items, check inventory, create order (CREATED) with `order_events` OrderEvent trail | `buyer-order.json`                                              | —     |
-| `order-status`     | PATCH  | `/:id/status`     | `order/src/server.ts` | State machine transition with validation via `@faltu/order-state-machine`               | `partner-order.json`, `picker-order.json`, `kitchen-order.json` | —     |
-| `order-history`    | GET    | `/:id/history`    | `order/src/server.ts` | Return append-only OrderEvent log for order                                                  | `buyer-order.json`                                              | —     |
-| `order-list-store` | GET    | `/store/:storeId` | `order/src/server.ts` | List orders by store with status filter                                                 | —                                                               | —     |
-| `order-list-user`  | GET    | `/user/:userId`   | `order/src/server.ts` | List orders by user (paginated)                                                         | —                                                               | —     |
-| `order-detail`     | GET    | `/:id`            | `order/src/server.ts` | Full order detail with items, status, timestamps                                        | `support-order.json`, `analytics-order.json`                    | —     |
-
-### Dispatch Service (:3007)
-
-| ID                      | Method   | Route           | Source                    | Behaviors                                                      | PACT                            | Notes |
-| ----------------------- | -------- | --------------- | ------------------------- | -------------------------------------------------------------- | ------------------------------- | ----- |
-| `dispatch-accept`       | PATCH    | `/accept`       | `dispatch-go/cmd/main.go` | Rider accepts dispatch, `trySetRiderBusy()` atomic TOCTOU-safe | `delivery-dispatch.json`        | —     |
-| `dispatch-reject`       | PATCH    | `/reject`       | `dispatch-go/cmd/main.go` | Rider rejects, re-queue order for next tick                    | `delivery-dispatch-reject.json` | —     |
-| `dispatch-force-assign`  | POST     | `/force-assign`  | `dispatch-go/cmd/main.go` | Admin override: assign specific rider to order                 | `admin-dispatch.json`           | —     |
-| `dispatch-override-zone` | POST     | `/override-zone` | `dispatch-go/cmd/main.go` | Admin override for dispatch zone boundaries (rider congestion)  | —                               | —     |
-| `dispatch-surge-flag`    | POST     | `/surge-flag`    | `dispatch-go/cmd/main.go` | Manual surge flag override for a geographic zone                | —                               | —     |
-| `dispatch-tick`          | internal | N/A (cron)       | `dispatch-go/cmd/main.go` | 30s tick: batch unassigned orders → Logistics batch-match      | —                               | —     |
-
-### Logistics Service (:3003)
-
-| ID                      | Method | Route          | Source                     | Behaviors                                              | PACT                      | Notes |
-| ----------------------- | ------ | -------------- | -------------------------- | ------------------------------------------------------ | ------------------------- | ----- |
-| `logistics-eta`         | GET    | `/eta`         | `logistics-go/cmd/main.go` | WeightedEnsemble ETA: historical + live + fallback     | `dispatch-logistics.json` | —     |
-| `logistics-batch-match` | POST   | `/batch-match` | `logistics-go/cmd/main.go` | Score + assign riders to Batch                         | —                         | —     |
-
-### Inventory Service (:3012)
-
-| ID                  | Method | Route      | Source                    | Behaviors                                            | PACT                    | Notes |
-| ------------------- | ------ | ---------- | ------------------------- | ---------------------------------------------------- | ----------------------- | ----- |
-| `inventory-pick`    | POST   | `/pick`    | `inventory/src/server.ts` | Atomic DECR on Redis stock slot, rollback on failure | `order-inventory.json`  | —     |
-| `inventory-stock`   | GET    | `/stock`   | `inventory/src/server.ts` | Current stock levels for store+product               | `order-inventory.json`  | —     |
-| `inventory-adjust`  | PATCH  | `/adjust`  | `inventory/src/server.ts` | Manual stock adjustment (admin/picker)               | `picker-inventory.json` | —     |
-| `inventory-reserve` | POST   | `/reserve` | `inventory/src/server.ts` | TTL-based soft reservation for cart checkout         | —                       | —     |
-
-### Picker Service (:3011)
-
-| ID                | Method | Route                | Source                 | Behaviors                                              | PACT                   | Notes |
-| ----------------- | ------ | -------------------- | ---------------------- | ------------------------------------------------------ | ---------------------- | ----- |
-| `picker-picklist` | GET    | `/picklist/:orderId` | `picker/src/server.ts` | Generate zone-sorted picklist for order                | `picker-picklist.json` | —     |
-| `picker-assign`   | POST   | `/assign`            | `picker/src/server.ts` | Assign picker to picklist, acquire zone lock via Redis | —                      | —     |
-| `picker-status`   | PATCH  | `/status`            | `picker/src/server.ts` | Update picker state: idle → picking → packed → break   | —                      | —     |
-
-### Payout Service (:3008)
-
-| ID                       | Method | Route              | Source                 | Behaviors                       | PACT                   | Notes |
-| ------------------------ | ------ | ------------------ | ---------------------- | ------------------------------- | ---------------------- | ----- |
-| `payout-rider`           | GET    | `/rider/:id`       | `payout/src/server.ts` | Rider earnings summary          | `delivery-payout.json` | —     |
-| `payout-partner`         | GET    | `/partner/:id`     | `payout/src/server.ts` | Partner earnings summary        | `partner-payout.json`  | —     |
-| `payout-settlements-run` | POST   | `/settlements/run` | `payout/src/server.ts` | Trigger weekly batch settlement | —                      | —     |
-
-### Notification Service (:3005)
-
-| ID                         | Method | Route                  | Source                       | Behaviors                                             | PACT | Notes |
-| -------------------------- | ------ | ---------------------- | ---------------------------- | ----------------------------------------------------- | ---- | ----- |
-| `notification-send`        | POST   | `/send`                | `notification/src/server.ts` | Queue notification via Redpanda, best-effort delivery | —    | —     |
-| `notification-preferences` | GET    | `/preferences/:userId` | `notification/src/server.ts` | User notification channel preferences                 | —    | —     |
-| `notification-broadcast`   | POST   | `/broadcast`           | `notification/src/server.ts` | Broadcast notification to all users (admin only)      | —    | —     |
-
-### Location Ingestion (:3013)
-
-| ID                 | Method | Route      | Source                   | Behaviors                                           | PACT | Notes |
-| ------------------ | ------ | ---------- | ------------------------ | --------------------------------------------------- | ---- | ----- |
-| `location-ingest`    | PATCH  | `/ingest`  | `location/src/server.ts` | Update rider GPS location (rate-limited to 1/5s per rider, H3 res 12) | `delivery-logistics.json` | Gateway rewrites `/v1/logistics/location` → `:3013` |
-| `location-nearest`   | GET    | `/nearest` | `location/src/server.ts` | H3 kRing nearest-rider query                                           | —                         | —     |
-| `location-history`   | POST   | `/ingest/batch` | `location/src/server.ts` | Batch GPS write to ScyllaDB, rate-limited per rider               | —                         | —     |
-
-### Delivery Matching (:3017)
-
-| ID               | Method | Route    | Source                   | Behaviors                                              | PACT                     | Notes |
-| ---------------- | ------ | -------- | ------------------------ | ------------------------------------------------------ | ------------------------ | ----- |
-| `matching-score` | GET    | `/score` | `matching/src/server.ts` | Multi-factor rider score: distance, ETA, rating, surge | `dispatch-matching.json` | —     |
-
-### Fraud Detection (:3023)
-
-| ID                    | Method | Route            | Source                | Behaviors                                                                       | PACT               | Notes |
-| --------------------- | ------ | ---------------- | --------------------- | ------------------------------------------------------------------------------- | ------------------ | ----- |
-| `fraud-score-order`   | POST   | `/score/order`   | `fraud/src/server.ts` | Run Tiers 1+2 scoring: velocity rules, XGBoost, LSTM, Isolation Forest          | —                  | —     |
-| `fraud-score-payment` | POST   | `/score/payment` | `fraud/src/server.ts` | Score payment before PSP call: device fingerprint, amount velocity, geo-anomaly | —                  | —     |
-| `fraud-flags`         | GET    | `/flags`         | `fraud/src/server.ts` | List open fraud flags for review dashboard                                      | `admin-fraud.json` | —     |
-| `fraud-review`        | POST   | `/review`        | `fraud/src/server.ts` | Submit manual review verdict (confirmed/dismissed)                              | —                  | —     |
-
-### State Machine (:3024)
-
-| ID                       | Method | Route       | Source                        | Behaviors                                                                  | PACT | Notes |
-| ------------------------ | ------ | ----------- | ----------------------------- | -------------------------------------------------------------------------- | ---- | ----- |
-| `state-machine-validate` | POST   | `/validate` | `state-machine/src/server.ts` | Validate state transition against directed graph                           | —    | —     |
-| `state-machine-graph`    | GET    | `/graph`    | `state-machine/src/server.ts` | Return directed state graph definition: vertices, edges, valid transitions | —    | —     |
+| Symbol | Meaning |
+| --- | --- |
+| 🔑 | Partial or full idempotency (see Behaviors) |
+| — | Not applicable |
 
 ---
 
-## Domain: Discovery
+## Process mounts
 
-### Catalog Service (:3001)
-
-| ID                       | Method | Route                        | Source                  | Behaviors                                                 | PACT                                         | Notes |
-| ------------------------ | ------ | ---------------------------- | ----------------------- | --------------------------------------------------------- | -------------------------------------------- | ----- |
-| `catalog-products-store` | GET    | `/stores/:vendorId/products` | `catalog/src/server.ts` | Hyperlocal product list with stock metadata               | `buyer-catalog.json`, `partner-catalog.json` | —     |
-| `catalog-product-create` | POST   | `/products`                  | `catalog/src/server.ts` | Create product (partner/manager)                          | `partner-catalog-create.json`                | —     |
-| `catalog-product-update` | PATCH  | `/products/:id`              | `catalog/src/server.ts` | Update product name, description, price, category, images | —                                            | —     |
-| `catalog-stores`         | GET    | `/stores`                    | `catalog/src/server.ts` | List stores near location                                 | —                                            | —     |
-
-### Search Service (:3010)
-
-| ID                 | Method | Route        | Source                 | Behaviors                                                          | PACT | Notes |
-| ------------------ | ------ | ------------ | ---------------------- | ------------------------------------------------------------------ | ---- | ----- |
-| `search-products`  | GET    | `/products`  | `search/src/server.ts` | Full-text + geo + semantic hybrid search (RRF k=60)                | —    | —     |
-| `search-stores`    | GET    | `/stores`    | `search/src/server.ts` | Store search with typo tolerance, geo-filtering, relevance ranking | —    | —     |
-| `search-embedding` | POST   | `/embedding` | `search/src/server.ts` | Generate Qwen2 embedding for given text                            | —    | —     |
-| `search-suggest`   | GET    | `/suggest`   | `search/src/server.ts` | Type-ahead suggestions (prefix match)                              | —    | —     |
-
-### Serviceability (:3018)
-
-| ID                      | Method | Route     | Source                         | Behaviors                                             | PACT                        | Notes |
-| ----------------------- | ------ | --------- | ------------------------------ | ----------------------------------------------------- | --------------------------- | ----- |
-| `serviceability-stores` | GET    | `/stores` | `serviceability/src/server.ts` | Which stores can serve given lat/lng via O(1) GeoHash | `buyer-serviceability.json` | —     |
-| `serviceability-rider`  | GET    | `/rider`  | `serviceability/src/server.ts` | Which riders available in area                        | —                           | —     |
-
-### User Service (:3014)
-
-| ID               | Method | Route            | Source               | Behaviors                                                      | PACT                | Notes |
-| ---------------- | ------ | ---------------- | -------------------- | -------------------------------------------------------------- | ------------------- | ----- |
-| `user-profile`   | GET    | `/:id`           | `user/src/server.ts` | User profile: name, phone, role, saved addresses with geo tags | `support-user.json` | —     |
-| `user-create`    | POST   | `/`              | `user/src/server.ts` | Create user (Firebase Auth + PostgreSQL profile)               | —                   | —     |
-| `user-addresses` | GET    | `/:id/addresses` | `user/src/server.ts` | User's saved addresses with geo coordinates                    | —                   | —     |
-
-### Cart Service (:3019)
-
-| ID              | Method | Route        | Source               | Behaviors                                   | PACT              | Notes |
-| --------------- | ------ | ------------ | -------------------- | ------------------------------------------- | ----------------- | ----- |
-| `cart-items`    | POST   | `/items`     | `cart/src/server.ts` | Add item to cart with stock validation      | `buyer-cart.json` | —     |
-| `cart-get`      | GET    | `/`          | `cart/src/server.ts` | Get current cart (Redis hot path)           | —                 | —     |
-| `cart-checkout` | POST   | `/checkout`  | `cart/src/server.ts` | Lock cart, validate inventory, create order | —                 | —     |
-| `cart-remove`   | DELETE | `/items/:id` | `cart/src/server.ts` | Remove item from cart                       | —                 | —     |
-
-### Recommendations (:3020)
-
-| ID                 | Method | Route     | Source                          | Behaviors                                    | PACT                         | Notes |
-| ------------------ | ------ | --------- | ------------------------------- | -------------------------------------------- | ---------------------------- | ----- |
-| `recommend-home`   | GET    | `/`       | `recommendations/src/server.ts` | Personalized store/item ranking for homepage | `buyer-recommendations.json` | —     |
-| `recommend-search` | GET    | `/search` | `recommendations/src/server.ts` | Re-rank search results by user preference    | —                            | —     |
-
-### Dynamic Pricing (:3015)
-
-| ID                  | Method | Route        | Source                  | Behaviors                                    | PACT | Notes |
-| ------------------- | ------ | ------------ | ----------------------- | -------------------------------------------- | ---- | ----- |
-| `pricing-surge`     | GET    | `/surge`     | `pricing/src/server.ts` | Current surge multiplier per zone            | —    | —     |
-| `pricing-calculate` | POST   | `/calculate` | `pricing/src/server.ts` | Calculate delivery fee with surge + distance | —    | —     |
-
-### Ratings (:3016)
-
-| ID               | Method | Route             | Source                  | Behaviors                                    | PACT | Notes |
-| ---------------- | ------ | ----------------- | ----------------------- | -------------------------------------------- | ---- | ----- |
-| `ratings-submit` | POST   | `/`               | `ratings/src/server.ts` | Submit rating + review (append-only)         | —    | —     |
-| `ratings-store`  | GET    | `/store/:storeId` | `ratings/src/server.ts` | Store rating with decay-weighted aggregation | —    | —     |
-| `ratings-rider`  | GET    | `/rider/:riderId` | `ratings/src/server.ts` | Rider rating                                 | —    | —     |
-
-### Analytics (:3006)
-
-| ID                         | Method | Route             | Source                    | Behaviors                              | PACT                                               | Notes |
-| -------------------------- | ------ | ----------------- | ------------------------- | -------------------------------------- | -------------------------------------------------- | ----- |
-| `analytics-dashboard`      | GET    | `/dashboard`      | `analytics/src/server.ts` | GMV, order counts, fulfillment metrics | `partner-analytics.json`, `manager-analytics.json` | —     |
-| `analytics-cost-dashboard` | GET    | `/cost-dashboard` | `analytics/src/server.ts` | Infrastructure cost breakdown          | `admin-cost.json`                                  | —     |
-| `analytics-order-stats`    | GET    | `/order-stats`    | `analytics/src/server.ts` | Order stats for Order service          | `analytics-order.json`                             | —     |
-
-### Support Service (:3009)
-
-| ID                      | Method | Route      | Source                  | Behaviors                                  | PACT                   | Notes |
-| ----------------------- | ------ | ---------- | ----------------------- | ------------------------------------------ | ---------------------- | ----- |
-| `support-tickets`       | GET    | `/tickets` | `support/src/server.ts` | List support tickets (paginated, filtered) | `support-tickets.json` | —     |
-| `support-ticket-create` | POST   | `/tickets` | `support/src/server.ts` | Create support ticket                      | —                      | —     |
-| `support-config`        | GET    | `/config`  | `support/src/server.ts` | System config key-value (admin only)       | `admin-config.json`    | —     |
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `health` | GET | `/health` | `apps/backend/monolith/src/server.ts` | None | `healthCheck` | Prisma `SELECT 1` + Redis `PING`; `200 ok` or `503 degraded` |
+| `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal |
+| `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
+| `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |
 
 ---
 
-## Domain: Ecosystem
+## Domain: Orders (`@faltu/modules/order`)
 
-### B2B Supply Chain (:3021)
+Mount prefix: `/orders`
 
-| ID                 | Method | Route        | Source              | Behaviors                             | PACT | Notes |
-| ------------------ | ------ | ------------ | ------------------- | ------------------------------------- | ---- | ----- |
-| `b2b-order-create` | POST   | `/orders`    | `b2b/src/server.ts` | Create B2B supply order               | —    | —     |
-| `b2b-order-list`   | GET    | `/orders`    | `b2b/src/server.ts` | B2B order list for restaurant         | —    | —     |
-| `b2b-catalog`      | GET    | `/catalog`   | `b2b/src/server.ts` | B2B SKU catalog with supplier pricing | —    | —     |
-| `b2b-inventory`         | GET    | `/inventory` | `b2b/src/server.ts` | Restaurant B2B inventory levels                              | —    | —     |
-| `b2b-inventory-update`  | PATCH  | `/inventory` | `b2b/src/server.ts` | Batch stock update: array of {sku_id, quantity, batch_number?}; returns {updated, failed} | —    | —     |
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED` |
+| `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
+| `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
+| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
+| `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
+| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA; 17 rating; 20 deliveryNote; 33 canEditNote |
+| `order-rate` | POST | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `rateOrder` | Stage 17 1–5 stars once; Redis |
+| `order-rating-get` | GET | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | same as get | `getOrderRating` | Stage 17 read rating |
+| `order-rating-patch` | PATCH | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderRating` | Stage 51 edit stars/comment |
+| `order-rating-delete` | DELETE | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderRating` | Stage 37 delete + re-rate |
+| `order-note-patch` | PATCH | `/orders/:id/note` | `packages/modules/order/src/routes.ts` | buyer owner | `updateDeliveryNote` | Stage 33/38 pre-dispatch note edit |
+| `order-tip-extra` | POST | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderTipExtra` | Stage 40 post-delivery tip (Redis) |
+| `order-tip-edit` | PATCH | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderTipExtra` | Stage 55 edit tip (must exist) |
+| `order-tip-delete` | DELETE | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderTipExtra` | Stage 56 remove tip |
+| `order-add-items` | POST | `/orders/:id/items` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderItems` | +lines 5 min; payment amount sync |
+| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | `requestOrderReturn` | Stage 6 + 32 `{ reason?, code? }` |
+| `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
+| `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL | `cancelOrder` | Refund + Stage 29–31 `{ reason?, code? }` |
+| `order-settle` | POST | `/orders/:id/settle` | `packages/modules/order/src/routes.ts` | admin/support/manager | `settleOrder` | Stage 11 settle to SETTLED |
 
-### Quick Commerce (:3022)
+### Order validators
 
-| ID                  | Method | Route       | Source               | Behaviors                                                      | PACT | Notes |
-| ------------------- | ------ | ----------- | -------------------- | -------------------------------------------------------------- | ---- | ----- |
-| `qcom-order-create` | POST   | `/orders`   | `qcom/src/server.ts` | Quick commerce order (separate picker pool + dark-store fleet) | —    | —     |
-| `qcom-products`     | GET    | `/products` | `qcom/src/server.ts` | Dark-store specific product catalog                            | —    | —     |
+| Schema | Fields |
+| --- | --- |
+| Create | `storeId` (uuid), `items[]` min 1 × `{ productId uuid, quantity int > 0 }` |
+| Status | `status` must be a known order status key |
 
-### Content Moderation (:3025)
-
-> **Status:** Design proposal — these endpoints are defined for Stage 3. No PACT contracts exist yet. Implementation timeline: Stage 3 (12-18 months).
-
-| ID                        | Method | Route             | Source                     | Behaviors                                                        | PACT | Notes           |
-| ------------------------- | ------ | ----------------- | -------------------------- | ---------------------------------------------------------------- | ---- | --------------- |
-| `moderation-text`         | POST   | `/moderate/text`  | `moderation/src/server.ts` | Profanity filter, spam detection, PII redaction                  | —    | Design proposal |
-| `moderation-image`        | POST   | `/moderate/image` | `moderation/src/server.ts` | NSFW classifier, near-duplicate perceptual hash                  | —    | Design proposal |
-| `moderation-policy-check` | POST   | `/policy-check`   | `moderation/src/server.ts` | Category rules: medical claims, alcohol, region-restricted items | —    | Design proposal |
-
-### Promotion Service (:3026)
-
-| ID                     | Method | Route                | Source                       | Behaviors                                              | PACT | Notes |
-| ---------------------- | ------ | -------------------- | ---------------------------- | ------------------------------------------------------ | ---- | ----- |
-| `promotion-create`     | POST   | `/promotions`        | `promotion/src/server.ts`    | Create promotion with type/value/conditions/dates      | —    | —     |
-| `promotion-get`        | GET    | `/promotions/:id`    | `promotion/src/server.ts`    | Get promotion details                                  | —    | —     |
-| `promotion-list`       | GET    | `/promotions`        | `promotion/src/server.ts`    | List active promotions for store, cached 60s TTL       | —    | —     |
-| `promotion-update`     | PATCH  | `/promotions/:id`    | `promotion/src/server.ts`    | Update promotion name, type, value, dates, stackable flag | —    | —     |
-| `promotion-delete`     | DELETE | `/promotions/:id`    | `promotion/src/server.ts`    | Delete promotion (soft-delete)                          | —    | —     |
-
-### State Machine Service (:3024)
-
-| ID                     | Method | Route                | Source                       | Behaviors                                              | PACT | Notes |
-| ---------------------- | ------ | -------------------- | ---------------------------- | ------------------------------------------------------ | ---- | ----- |
-| `state-machine-validate` | POST   | `/validate`        | `state-machine/src/server.ts` | Validate state transition against directed graph       | —    | —     |
-| `state-machine-graph`    | GET    | `/graph`           | `state-machine/src/server.ts` | Return directed state graph definition                 | —    | —     |
+State machine source: `packages/modules/order/src/state-machine.ts`. Domain narrative: [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md).
 
 ---
 
-## Shared Infrastructure
+## Domain: Payments (`@faltu/modules/payment`)
 
-| ID                  | Method | Route      | Source                      | Behaviors                              | PACT                      | Notes |
-| ------------------- | ------ | ---------- | --------------------------- | -------------------------------------- | ------------------------- | ----- |
-| `health-all`        | GET    | `/health`  | `api-gateway/src/server.ts` | Health check for all upstream services | —                         | —     |
-| `config-update`      | PATCH  | `/config`  | `config/src/server.ts`      | Update system configuration (admin only, audit-trailed) | `admin-config.json`       | —     |
+Mount prefix: `/payments`
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
+| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment (not idempotent) |
+| `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
+| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order |
+| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
+| `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
+| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund |
+| `payment-refund-advice` | GET | `/payments/:id/refund-advice` | `packages/modules/payment/src/routes.ts` | admin/support | `getRefundAdvice` | assessRefund rules |
+
+### Payment validators
+
+| Schema | Fields |
+| --- | --- |
+| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (default razorpay; amount from order when wired) |
+| Webhook | `paymentId` (uuid), `gatewayTxId` (string); header `x-webhook-secret` |
+| Confirm | `gatewayTxId` (string, min 1) — `validate(confirmSchema)` → 400 on failure |
+
+---
+
+## Domain: Inventory (`@faltu/modules/inventory`)
+
+Mount prefix: `/inventory`
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots |
+| `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
+| `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
+
+### Inventory validators
+
+| Schema | Fields |
+| --- | --- |
+| Path params | `storeId` (uuid), `productId` (uuid) |
+| Restock body | `quantity` (int > 0) |
+
+Internal `reserve` / `release` / `consume` are used by order composition, not as public HTTP (except restock).
+
+---
+
+## Domain: Cart (in-memory)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cart-get` | GET | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `getCart` | Process-local cart |
+| `cart-stock-check` | GET | `/cart/stock-check` | `packages/modules/cart/src/routes.ts` | JWT | `checkCartStock` | Stage 25 AVAILABLE vs qty |
+| `cart-trim-stock` | POST | `/cart/trim-stock` | `packages/modules/cart/src/routes.ts` | JWT | `trimCartStock` | Stage 26 trim to available |
+| `cart-pin-get` | GET | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `getDeliveryPin` | Stage 27/49 pin + label |
+| `cart-pin-set` | PUT | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `setDeliveryPin` | Stage 27/49 save pin + label |
+| `cart-pin-clear` | DELETE | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `clearDeliveryPin` | Stage 27 clear pin |
+| `cart-pins-list` | GET | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `listAddresses` | Stage 54 address book |
+| `cart-pins-add` | POST | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `addAddress` | Stage 54 add (max 5) |
+| `cart-pins-clear` | DELETE | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `clearAddresses` | Stage 68 clear book |
+| `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `removeAddress` | Stage 54 remove |
+| `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `updateAddress` | Stage 57 edit fields |
+| `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useAddress` | Stage 54 → primary pin |
+| `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Replace lines |
+| `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `clearCart` | Empty |
+| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; store switch clears |
+| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Stage 1 merge; Stage 44 stock cap |
+| `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
+| `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
+| `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback |
+| `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
+| `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
+| `config-promo-update` | PATCH | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | admin | `updatePromo` | Stage 16 Redis overlay |
+| `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Past order lines → cart |
+
+---
+
+## Domain: Config (cities + flags)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
+| `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
+| `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | Haversine + hours |
+| `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `werone:flags` |
+| `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
+| `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
+
+---
+
+## Domain: Catalog
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `favorites-list` | GET | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `listFavoritesWithNames` | Stage 19/36/47/61/69 + storeId/limit/offset |
+| `favorites-add` | POST | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `addFavorite` | Stage 19 save product |
+| `favorites-clear` | DELETE | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `clearFavorites` | Stage 30 clear all |
+| `favorites-to-cart` | POST | `/favorites/to-cart` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `favoritesToCart` | Stage 23/42/45/48 clear + storeId + qty |
+| `favorites-remove` | DELETE | `/favorites/:productId` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `removeFavorite` | Stage 19 unsave |
+| `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed |
+| `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating` |
+| `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock` |
+| `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | JWT | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` |
+
+---
+
+## Domain: Dispatch (manual assign)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dispatch-queue` | GET | `/dispatch/queue` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `listDispatchQueue` | PACKED+ASSIGNED + assignment |
+| `dispatch-mine` | GET | `/dispatch/my-assignments` | `packages/modules/dispatch/src/routes.ts` | rider (+ admin/support `?riderId`) | `listMyDispatchAssignments` | Active jobs for rider |
+| `dispatch-loads` | GET | `/dispatch/loads` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchLoads` | Active + optional lat/lng/distanceKm |
+| `dispatch-loc-post` | POST | `/dispatch/location` | `packages/modules/dispatch/src/routes.ts` | rider | `updateDispatchLocation` | GPS ping |
+| `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `getDispatchLocation` | One location |
+| `dispatch-locs` | GET | `/dispatch/locations` | `packages/modules/dispatch/src/routes.ts` | ops/rider | `listDispatchLocations` | Pool locations |
+| `dispatch-get` | GET | `/dispatch/assignments/:orderId` | `packages/modules/dispatch/src/routes.ts` | JWT | `getDispatchAssignment` | Assignment row |
+| `dispatch-assign` | POST | `/dispatch/assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `assignDispatch` | Upsert + PACKED→ASSIGNED |
+| `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | load + haversine when GPS known |
+
+---
+
+## Domain: Notifications (durable)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `notification-list` | GET | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `listNotifications` | Own inbox; admin/support global; `?limit=` + Stage 34 `?unreadOnly=` + Stage 53 `?type=` |
+| `notification-delete` | DELETE | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT owner | `deleteForUser` | Stage 59 hard-delete |
+| `notification-clear-all` | DELETE | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `deleteAllForUser` | Stage 65 clear inbox |
+| `notification-unread` | PATCH | `/notifications/:id/unread` | `packages/modules/notification/src/routes.ts` | JWT owner | `markUnread` | Stage 60 reverse read |
+| `notification-unread` | GET | `/notifications/unread-count` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationUnreadCount` | Stage 21 unread count |
+| `notification-read-all` | POST | `/notifications/read-all` | `packages/modules/notification/src/routes.ts` | JWT | `markAllNotificationsRead` | Stage 21 mark all read |
+| `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT | `getNotification` | Owner or admin/support |
+| `notification-read` | PATCH | `/notifications/:id/read` | `packages/modules/notification/src/routes.ts` | JWT owner | `markNotificationRead` | Mark read |
+
+Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadcast` (`user:{buyerId}`).
+
+---
+
+## Not on Stage 1 public surface
+
+The following are **out of contract** until implemented and listed above:
+
+| Area | Examples (do not call) |
+| --- | --- |
+| Versioned paths | `/v1/*` |
+| Catalog / cart / search | `/catalog`, `/cart`, `/search` |
+| Dispatch / picker / logistics | `/dispatch`, `/picker`, `/logistics` |
+| Users | `/users` |
+| Push providers | FCM/APNs/SMS (inbox only) |
+| Auth HTTP APIs | `/auth/refresh`, login endpoints |
+| WS control plane | WebSocket gateway is separate (`:3001`); not HTTP REST in this matrix |
+
+WebSocket gateway (`apps/backend/ws-gateway`): clients connect with `?userId=`; not part of the OpenAPI HTTP contract.
+
+---
+
+## Error contract (all domains)
+
+| Shape | Status usage |
+| --- | --- |
+| `{ "error": { "code", "message", "details?" } }` | 400, 401, 403, 404, 500 |
+
+| Code | Typical status |
+| --- | --- |
+| `VALIDATION_ERROR` | 400 |
+| `UNAUTHORIZED` | 401 |
+| `FORBIDDEN` | 403 |
+| `NOT_FOUND` | 404 |
+| `INTERNAL_ERROR` | 500 |
+
+Full recovery tables: [API.md § Error Handling](./API.md#14-error-handling).
 
 ---
 
 ## CI / Local Check
 
 ```bash
-pnpm eco contract-matrix
-# or
-node scripts/api-contract-matrix.js
+# Contract sync: OpenAPI paths/operationIds vs route sources + matrix IDs
+pnpm run check:api-contract
+
+# Broader docs hygiene (links, fences, etc.)
+bash docs/scripts/check-docs.sh
 ```
 
-Runs in **`pnpm eco gate`** after build and before AGENTS.md audit. Verifies:
+`check:api-contract` verifies:
 
-1. Every route in this matrix exists in source code
-2. Every PACT contract file has a matching route
-3. No route is listed as both active and deprecated
+1. Every OpenAPI path+method has a corresponding Express mount/route marker in source
+2. Every matrix route ID maps to an OpenAPI `operationId`
+3. No OpenAPI path uses the unimplemented `/v1/` prefix
 
-## Contract Verification Gates
-
-| Gate       | Check                                                         | Failure Action         |
-| ---------- | ------------------------------------------------------------- | ---------------------- |
-| PR merge   | Changed routes match PACT contracts                           | Block merge            |
-| Daily      | All P0 routes respond < 200ms p99                             | Page on-call           |
-| Weekly     | PACT contract coverage: % of routes covered by consumer tests | Report to #engineering |
-| Per-deploy | Route markers in source match this matrix                     | Block deploy           |
+Optional future gates (not automated yet): PACT consumer files, latency SLOs, deploy-time route probes.
 
 ---
 
-## Notes Column Guide
+## Notes column / lifecycle (when used)
 
-See [API_VERSIONING.md](API_VERSIONING.md) for full deprecation lifecycle. Values in the Notes column:
+| Value | Meaning |
+| --- | --- |
+| — | Active Stage 1 |
+| **Planned** | Documented in roadmap only; not in OpenAPI |
+| **Deprecated: YYYY-MM-DD** | Still served; removal date set |
+| **Removed** | Deleted from source; retained 90 days for migration notes |
 
-- **—** — Active, in production, supported
-- **Design proposal** — Service not yet implemented; endpoints are planned but not deployed
-- **Deprecated: YYYY-MM-DD** — Still functional, removal date specified
-- **Removed** — Deleted from source, listed here for migration reference only (90-day post-removal)
+Deprecation policy (planned multi-version): [API_VERSIONING.md](./API_VERSIONING.md). Stage 1 has no header versioning.

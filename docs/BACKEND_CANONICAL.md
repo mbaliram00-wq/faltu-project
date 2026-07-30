@@ -1,65 +1,172 @@
-# Canonical backend layout
+# Canonical Backend Layout
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-25
+**Status: Implemented (Stage 1)** — matches `apps/backend/*` and `packages/modules/*` as mounted today.
 
-**Status:** Accepted (2026-07-06) — Stage 1 monolith active; extraction triggers per [ADR-043](adr/043-single-language-mvp.md)
+> **Authority:** This document describes the **live** Stage 1 backend tree. Target multi-service extraction remains in [ARCHITECTURE.md](./ARCHITECTURE.md) and [adr/043-single-language-mvp.md](./adr/043-single-language-mvp.md).
+> **HTTP contract:** [API.md](./API.md) · [openapi.yml](./openapi.yml) · [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md)
+> **Module references:** [modules/](./modules/) (order · payment · inventory · utils · db)
+> **Also:** [MONOREPO.md](./MONOREPO.md) · [ERROR_HANDLING.md](./ERROR_HANDLING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [AUTHENTICATION.md](./AUTHENTICATION.md)
 
-## Decision
+---
 
-| Layer | Canonical path | Role |
-|---|---|---|
-| Monolith (Stage 1) | `apps/backend/monolith/` | Single Express process, 8 domain modules on `:3000` |
-| WS Gateway | `apps/backend/ws-gateway/` | Real-time push via WebSocket, Firestore fallback (`:3001`) |
-| HTTP microservices (Stage 2+) | `apps/backend/{service}/` | Extracted from monolith modules per ADR-043 triggers |
-| Domain modules | `packages/modules/*/` | 5-file layering — extract by copying dir + wrapping Express |
-| Shared packages | `packages/*` (`@faltu/types`, `@faltu/db`, ...) | Types, Prisma, state machines |
-| Legacy tree | ~~`services/**`~~ | Removed 2026-07-09. Git history only |
+## 1. Purpose
 
-## Order lifecycle
+Define where backend code lives, which modules are mounted, and how new domain logic should be added without inventing a second layout.
 
-- **ADR-001** append-only `order_events` is implemented in **`packages/modules/order`** using
-  **`@faltu/order-state-machine`**. In Stage 1, all modules mount inside the monolith process.
+---
 
-## Client contract
+## 2. Scope
 
-- All Expo apps: `EXPO_PUBLIC_API_URL` → monolith origin (`:3000`); RTK in `@faltu/api` with shared auth registration
-  (`RtkAuthRegistration`, `createFirebaseIdTokenProvider`).
+| In scope | Out of scope |
+| --- | --- |
+| Stage 1 monolith HTTP API | Stage 2 microservices under `apps/backend/{service}/` (not present) |
+| WS gateway process | Client apps, mobile SDKs |
+| Domain modules under `packages/modules/*` | Aspirational modules not in the workspace |
 
-## Service layering
+---
 
-All domain modules follow a consistent **5-file layering pattern** in `src/`:
+## 3. Audience
+
+Backend engineers, API consumers reading server layout, reviewers checking PR placement.
+
+---
+
+## 4. Process layout
+
+| Layer | Canonical path | Role | Port (default) |
+| --- | --- | --- | --- |
+| Monolith (Stage 1) | `apps/backend/monolith/` | Express HTTP API; mounts domain routers | `3000` (`PORT`) |
+| WS Gateway | `apps/backend/ws-gateway/` | WebSocket fan-out via Redis pub/sub; `GET /health` | `3001` |
+| Domain modules | `packages/modules/{order,payment,inventory}/` | Domain logic + routers | Mounted in monolith |
+| Shared utils | `packages/utils/` | Auth, env, error, validate, logger | Library |
+| Shared types | `packages/types/` | `OrderStatus`, paisa helpers | Library |
+| Database | `packages/db/` | Prisma schema + client | Library |
+| Legacy `services/**` | — | Removed; git history only | — |
+
+---
+
+## 5. HTTP mounts (live)
+
+Source: `apps/backend/monolith/src/server.ts`
+
+| Mount | Module package | Auth |
+| --- | --- | --- |
+| `GET /health` | Monolith | None |
+| `GET /openapi.json` | Monolith | None |
+| `GET /openapi.yaml` | Monolith | None |
+| `/orders` | `@faltu/modules/order` | JWT (`requireAuth`) |
+| `/payments` | `@faltu/modules/payment` | JWT |
+| `/inventory` | `@faltu/modules/inventory` | JWT |
+| `/notifications` | `@faltu/modules/notification` | JWT |
+| `/dispatch` | `@faltu/modules/dispatch` | JWT (ops) |
+
+There is **no** `/v1` prefix and no separate API gateway process in Stage 1.
+
+Also on monolith (not separate packages): `GET /me`, `GET /stores`, `GET /stores/:id/products`.
+
+---
+
+## 6. Module inventory
+
+| Module | Path | Mounted | Doc |
+| --- | --- | --- | --- |
+| Order | `packages/modules/order/` | Yes `/orders` | [modules/order.md](./modules/order.md) |
+| Payment | `packages/modules/payment/` | Yes `/payments` | [modules/payment.md](./modules/payment.md) |
+| Inventory | `packages/modules/inventory/` | Yes `/inventory` | [modules/inventory.md](./modules/inventory.md) |
+| Notification | `packages/modules/notification/` | Yes `/notifications` | [modules/notification.md](./modules/notification.md) |
+| Dispatch | `packages/modules/dispatch/` | Yes `/dispatch` | [modules/dispatch.md](./modules/dispatch.md) |
+| Utils / DB / Types | `packages/{utils,db,types}/` | Library | [modules/](./modules/) |
+| Catalog | `packages/modules/catalog/` | Yes `/stores`, `/catalog/search` | [modules/catalog.md](./modules/catalog.md) |
+| Cart | `packages/modules/cart/` | Yes `/cart` | [modules/cart.md](./modules/cart.md) |
+| Picker, User | — | Planned | — |
+
+**Normative module docs:** [modules/README.md](./modules/README.md) · [standards/module-documentation.md](./standards/module-documentation.md).
+
+---
+
+## 7. Module layering pattern
+
+Domain modules use consistent `src/` layering ([module-documentation.md](./standards/module-documentation.md)):
 
 | File | Purpose |
-|---|---|
-| `types.ts` | Domain types, interfaces |
-| `validators.ts` | Zod schemas for request validation |
-| `repository.ts` | Data access (in-memory for MVP, Prisma later) |
-| `service.ts` | Business logic (no HTTP awareness) |
-| `routes.ts` | Express Router, request validation, response formatting |
+| --- | --- |
+| `types.ts` | Domain types |
+| `validators.ts` | Zod request schemas (when present) |
+| `repository.ts` | Prisma / data access |
+| `service.ts` | Business logic (no HTTP) |
+| `routes.ts` | Express Router, auth, validation, status codes |
+| `index.ts` | Package exports |
 
-The monolith (`apps/backend/monolith/src/server.ts`) imports each module's `routes.ts` and mounts the router at a path prefix. No shared code across modules — extraction is a file-copy operation.
+The monolith imports each module’s router and mounts it at a path prefix. Prefer keeping domain logic out of `server.ts`. **Modules must not import each other** in Stage 1.
 
-See ADR-004 for full rationale.
+---
 
-## Migration status
+## 8. Cross-cutting middleware (monolith)
 
-| Module | Path | Status | Extraction Trigger |
-|---|---|---|---|
-| Order | `packages/modules/order/` | Active | p99 > 200ms OR GC pause > 5% |
-| Payment | `packages/modules/payment/` | Active | p99 > 200ms OR CPU-bound loop > 100ms |
-| Dispatch | `packages/modules/dispatch/` | Active | p99 > 200ms OR GC pause > 5% |
-| Inventory | `packages/modules/inventory/` | Active | p99 > 200ms |
-| Picker | `packages/modules/picker/` | Active | p99 > 200ms |
-| Notification | `packages/modules/notification/` | Active | p99 > 200ms |
-| User | `packages/modules/user/` | Active | p99 > 200ms |
-| Catalog | `packages/modules/catalog/` | Active | p99 > 200ms |
+Order of application (simplified):
 
-## Extraction pathway
+1. Helmet, CORS (`API_URL` origin), compression
+2. JSON body parser (1mb)
+3. `X-Request-Id` assignment
+4. Request logging on finish
+5. `expressAuth` (optional JWT parse)
+6. Global rate limit (`RATE_LIMIT_MAX` / 60s, Redis store when ready)
+7. Routes
+8. Error middleware (`AppError` → `{ error: { code, message, details? } }`)
 
-1. Module crosses its trigger threshold (measured over 7-day rolling window)
-2. Create `apps/backend/{module-name}/` with target language (Go/Rust/TS)
-3. Implement the same `service.ts` interface in the target language
-4. Archive the TS module at `packages/modules/{module-name}/` as reference implementation
-5. Update monolith `server.ts` to remove the extracted module's route
+Auth implementation: HS256 JWT via `JWT_SECRET` (`packages/utils/src/auth.ts`). Not Firebase on the monolith today.
 
-See [ADR-043](adr/043-single-language-mvp.md) for full extraction criteria and language mapping.
+---
+
+## 9. Order lifecycle
+
+- Transitions enforced in `packages/modules/order/src/state-machine.ts`
+- Events appended as `OrderEvent` rows
+- Domain narrative: [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md)
+- HTTP: `PATCH /orders/:id/status` — illegal transition currently surfaces as `404` (see API.md)
+
+---
+
+## 10. Client contract
+
+| Topic | Stage 1 reality |
+| --- | --- |
+| Base URL | Monolith origin (`http://localhost:3000`) |
+| Auth header | `Authorization: Bearer <JWT>` |
+| Success body | Bare resource / array (no `{ data }` envelope) |
+| Errors | `{ error: { code, message, details? } }` |
+| Money | Integer paisa fields |
+| IDs | UUIDs |
+
+Full reference: [API.md](./API.md).
+
+---
+
+## 11. How to add a domain endpoint
+
+1. Implement in `packages/modules/<domain>/src/`
+2. Mount in monolith if new prefix
+3. Update `docs/openapi.yml`, `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`
+4. Run `pnpm check:api-contract`
+5. Follow [standards/api-documentation.md](./standards/api-documentation.md) and [standards/documentation-excellence.md](./standards/documentation-excellence.md)
+
+---
+
+## 12. Extraction (Stage 2+)
+
+Modules may be extracted into separate processes when measured triggers fire (see ADR-043). Until then, do not document separate service ports as live.
+
+---
+
+## 13. References
+
+| Document | Role |
+| --- | --- |
+| [API.md](./API.md) | Live HTTP API |
+| [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) | Live vs planned |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Broader / target architecture |
+| [SETUP.md](./SETUP.md) | Local run |
+| [ENV.md](./ENV.md) | Environment variables |
+| [adr/015-modular-monolith-first.md](./adr/015-modular-monolith-first.md) | Modular monolith decision |
+| [adr/043-single-language-mvp.md](./adr/043-single-language-mvp.md) | Single-language Stage 1 |

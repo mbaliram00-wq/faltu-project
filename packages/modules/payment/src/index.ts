@@ -1,2 +1,30 @@
-export { paymentRoutes } from './routes.js';
+export { paymentRoutes, createPaymentRoutes } from './routes.js';
+export type { PaymentRouteDeps } from './routes.js';
 export type { Payment, CreateCheckoutInput } from './types.js';
+export type { PaymentServiceDeps, OrderCheckoutView } from './service.js';
+export {
+  createCheckout,
+  getPayment,
+  getPaymentByOrderId,
+  listPayments,
+  confirmPayment,
+  confirmFromWebhook,
+  markRefunded,
+  adviseRefund,
+  findByGatewayTxId,
+  canViewPayment,
+  canRefundPayment,
+  canListPayments,
+  syncAmountToOrderTotal,
+} from './service.js';
+export { assessRefund } from './refund-engine.js';
+export type { RefundAssessment, RefundContext, RefundVerdict } from './refund-engine.js';
+export {
+  authorizeWebhook,
+  verifyHmacSignature,
+  hmacSha256Hex,
+} from './webhook-auth.js';
+export type { WebhookAuthInput } from './webhook-auth.js';
+export { normalizeWebhookBody } from './webhook-payload.js';
+export type { NormalizedWebhook } from './webhook-payload.js';
+

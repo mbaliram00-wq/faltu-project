@@ -1,7 +1,7 @@
 # ADR-042: TypeScript/Express as Foundational Runtime
 
 **Status:** Accepted (Updated 2026-07-22) **Date:** 2026-07-20 **Author:** Architecture Team
-**Cross-reference:** [ADR-034](034-microservice-decomposition.md), [ADR-015](015-modular-monolith.md), [BACKEND_CANONICAL.md](../BACKEND_CANONICAL.md)
+**Cross-reference:** [ADR-034](034-microservice-decomposition.md), [ADR-015](015-modular-monolith-first.md), [BACKEND_CANONICAL.md](../BACKEND_CANONICAL.md)
 
 ## Context
 
@@ -75,6 +75,6 @@ The service interface (routes, validators, service layer) is stable across langu
 ## Reference
 
 - [ADR-013: Service Layering Pattern](013-service-layering-pattern.md)
-- [ADR-015: Modular Monolith First](015-modular-monolith.md)
+- [ADR-015: Modular Monolith First](015-modular-monolith-first.md)
 - [ADR-034: 25-Service Microservice Decomposition](034-microservice-decomposition.md)
 - [BACKEND_CANONICAL.md: Canonical backend layout](../BACKEND_CANONICAL.md)

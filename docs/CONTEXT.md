@@ -1,6 +1,7 @@
 # Context — Ubiquitous Language
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Implemented** (glossary) — terms apply project-wide; not every term has a live subsystem yet
 
 > Canonical glossary for the FaltU q-commerce platform. Every term here is the single source of truth. Alternative names
 > found in docs or code are listed as _Deprecated aliases_ — do not use them in new work.

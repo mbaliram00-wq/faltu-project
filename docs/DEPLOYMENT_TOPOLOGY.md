@@ -1,8 +1,11 @@
 # Deployment Topology
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-24
+**Status: Partial**
 
-> Infrastructure-as-code strategy, environment topology, CI/CD pipeline architecture, and operational deployment patterns for the WerOne platform.
+> Stage 1 ships Docker images for **monolith** + **ws-gateway** (see app Dockerfiles + deploy workflow). Multi-service
+> mesh, blue/green per microservice, and full IaC topology below mix **live CI/CD** with **Planned** Stage 2+ layout.
+> Live processes: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md), [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 
 ---
 
@@ -69,8 +72,8 @@ flowchart LR
 ### Post-Merge Pipeline
 
 ```
-Merge → Build & Tag → Deploy to Staging → E2E Tests → 
-  → Canary Deploy (1%, 1h) → Ring A (10%, 4h) → Ring B (25%, 8h) → 
+Merge → Build & Tag → Deploy to Staging → E2E Tests →
+  → Canary Deploy (1%, 1h) → Ring A (10%, 4h) → Ring B (25%, 8h) →
   → Ring C (50%, 12h) → Full (100%) → Cleanup
 ```
 

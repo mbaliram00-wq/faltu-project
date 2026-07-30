@@ -1,10 +1,19 @@
 # Architecture Overview
 
-> **WerOne** — a real-time distributed system for hyperlocal 10-minute delivery (q-commerce). This document is the single source of truth for the system's architecture: the constraints that drove it, the components that realise it, and the operational properties it guarantees.
->
-> **Status:** Greenfield. Architecture fully designed; zero application code implemented. See [`SETUP.md`](SETUP.md) for the build-phase disclaimer.
+**Last Updated:** 2026-07-24
+**Status: Partial**
 
-**Last Updated:** 2026-07-20
+> **WerOne** — hyperlocal 10-minute delivery (q-commerce). This document mixes **Stage 1 (live)** modular-monolith
+> design with **Stage 2+ (Planned)** multi-service topology. Sequence diagrams and port tables that use `/v1/*` or
+> per-service ports are **target** unless listed as live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+>
+> | Need | Document |
+> | --- | --- |
+> | What is live today | [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
+> | Public HTTP API | [API.md](./API.md), [openapi.yml](./openapi.yml) |
+> | Backend layout | [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md) · [MONOREPO.md](./MONOREPO.md) |
+> | Onboarding | [ONBOARDING.md](./ONBOARDING.md) |
+> | Docs standards | [standards/documentation-excellence.md](./standards/documentation-excellence.md) |
 
 ---
 
@@ -46,7 +55,7 @@
 
 ## 1. Executive Summary
 
-WerOne is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by 8 domain modules in a TypeScript monolith (Stage 1) with 11 client applications.
+WerOne is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **order, payment, inventory** modules live; additional domains Planned) with target multi-app clients.
 
 **Core architectural insight:** Prep Time runs in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This parallelisation makes 10-minute delivery feasible at scale — every major decision (H3 geospatial indexing, Redpanda tiered streaming, dedicated Delivery Matching service) exists to serve this equation.
 
@@ -126,7 +135,7 @@ flowchart LR
 
 ### 3.2 Domain Architecture
 
-The system is organised into three domains. **Stage 1 (MVP)** ships all domains as 8 modules inside a single TypeScript monolith on `:3000`. Individual services are extracted only when measured thresholds are crossed (see [ADR-043](adr/043-single-language-mvp.md)). The diagram below shows the Stage 1 layout; each module is a `packages/modules/*` directory with the standard 5-file layering.
+The system is organised into three domains. **Stage 1 (MVP)** ships a modular monolith on `:3000` with **three** mounted modules (`order`, `payment`, `inventory`). Additional domains remain **Planned**. Individual services are extracted only when measured thresholds are crossed (see [ADR-043](adr/043-single-language-mvp.md)). See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) and [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 
 ```mermaid
 graph TB
@@ -204,7 +213,7 @@ graph TB
 
 ### 3.3 Modular Monolith — Extract on Threshold
 
-**Stage 1 (MVP)** ships all 8 domain modules as a single TypeScript monolith at `apps/backend/monolith/`. The 25-service decomposition documented in §3.2 (Stage 2+ targets) is the **extraction target**, not the starting point.
+**Stage 1 (MVP)** ships a TypeScript monolith at `apps/backend/monolith/` with three live domain modules. The multi-service decomposition is the **extraction target**, not the starting point ([IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)).
 
 Extract to a standalone service only when measured thresholds are hit (see [ADR-043](adr/043-single-language-mvp.md)):
 
@@ -220,7 +229,7 @@ Pattern sources: Swiggy (monolith → 130+ services), DoorDash (monolith decompo
 
 ### 3.4 Monolith — The Single Entry Point (Stage 1)
 
-In Stage 1, the monolith at `apps/backend/monolith/` serves as both the API entry point and the runtime for all 8 domain modules. It runs as a single Express process on `:3000`. The WebSocket gateway runs as a separate process on `:3001` for real-time push.
+In Stage 1, the monolith at `apps/backend/monolith/` is the HTTP edge and host for mounted domain modules (order, payment, inventory). It runs as a single Express process on `:3000`. The WebSocket gateway runs as a separate process on `:3001` (`GET /health` + WS).
 
 **Monolith responsibilities:**
 - Mounts each module's routes at `/orders`, `/payments`, `/dispatch`, `/inventory`, etc.
@@ -233,7 +242,6 @@ In Stage 1, the monolith at `apps/backend/monolith/` serves as both the API entr
 **WS Gateway responsibilities:**
 - WebSocket connections from mobile apps (`:3001`)
 - Channel-based pub/sub per user
-- Client SDK at `@faltu/utils/ws-client`
 
 **Explicitly not their job:** Business logic lives in module `service.ts` files. If business logic creeps into the server bootstrap, it is a bug.
 
@@ -285,7 +293,7 @@ DLQ messages include original headers, error details, and retry count. A cron jo
 
 | Component | Language/Framework | Rationale |
 |---|---|---|
-| Monolith (Stage 1) | Node.js 24 LTS, Express, TypeScript 7 | 8 modules, single process `:3000` |
+| Monolith (Stage 1) | Node.js 24 LTS, Express, TypeScript 7 | 3 modules live, single process `:3000` |
 | WS Gateway (Stage 1) | Node.js 24 LTS, ws, TypeScript 7 | WebSocket push `:3001`, Firestore fallback |
 | Mobile Apps | Expo / React Native | Cross-platform, OTA updates via EAS |
 | Search Engine | Typesense (Rust single binary) | Sub-20ms p99, minimal ops |
@@ -416,7 +424,7 @@ All mobile apps use Expo / React Native and share the `@faltu/ui` design system 
 /
 ├── apps/
 │   ├── backend/                   # Stage 1: monolith + ws-gateway
-│   │   ├── monolith/              # :3000 (all 8 domain modules)
+│   │   ├── monolith/              # :3000 (order, payment, inventory)
 │   │   └── ws-gateway/            # :3001 (real-time push)
 │   │   # Extracted services (Stage 2+) live in apps/backend/{service}/
 │   │   # See docs/adr/043-single-language-mvp.md for extraction triggers
@@ -464,7 +472,7 @@ The higher a change is in the dependency graph, the more expensive it is:
 
 ## 7. Design Decisions
 
-23 Architecture Decision Records (ADRs) document every major technology and design choice. Key decisions:
+44 Architecture Decision Records (ADRs) document every major technology and design choice. Key decisions:
 
 | Decision | Choice | Rationale | ADR |
 |---|---|---|---|
@@ -1115,7 +1123,7 @@ In Stage 1, the monolith is the single scale unit. Extract to standalone service
 
 | Component | Strategy | Unit of Scale |
 |---|---|---|
-| Monolith | Stateless HTTP replicas behind LB (each runs all 8 modules) | Per instance |
+| Monolith | Stateless HTTP replicas behind LB (Stage 1 module set) | Per instance |
 | WS Gateway | Stateless replicas behind LB | Per instance |
 | Redis | Memory-tiered (hot/warm/cold) + Cluster mode | Per shard |
 | Redpanda | Partition by city + tiered storage | Per partition |
@@ -1852,7 +1860,7 @@ Prometheus → Alertmanager → P0/P1: PagerDuty (15 min ack)
 | Document | Purpose |
 |---|---|
 | [`CONTEXT.md`](CONTEXT.md) | Ubiquitous language glossary — canonical terminology |
-| [`DECISIONS.md`](DECISIONS.md) | Architecture Decision Records index (23 ADRs) |
+| [`DECISIONS.md`](DECISIONS.md) | Architecture Decision Records index (44 ADRs) |
 | [`SETUP.md`](SETUP.md) | Local development environment setup |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | PR workflow, code standards, testing |
 | [`README.md`](../README.md) | Project overview, quick start, feature list |

@@ -1,9 +1,12 @@
 # Service Level Objectives (SLO) & SLAs
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-24
+**Status: Planned** (product targets)
 
-At WerOne, **Time is the Product**. Our promise of ultra-fast delivery is enforced by strict technical targets across the
-entire stack.
+> Numbers in this document are **product/engineering targets**, not measured production SLOs for Stage 1. Use them for
+> design and capacity planning. Stage 1 runtime surface: [API.md](./API.md).
+
+At WerOne, **Time is the Product**. The 10-minute delivery promise drives technical targets across the stack.
 
 ## The 10-Minute Breakdown
 

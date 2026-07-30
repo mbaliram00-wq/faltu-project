@@ -1,5 +1,59 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createOrderSchema, updateStatusSchema } from './validators.js';
+import { AppError } from '@faltu/utils/error';
+
+vi.mock('@faltu/db', () => {
+  const order = {
+    create: vi.fn(),
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
+  };
+  const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
+  const orderItem = { create: vi.fn(), update: vi.fn() };
+  const product = { findFirst: vi.fn() };
+  const tx = { order, orderEvent, orderItem };
+  return {
+    prisma: {
+      product,
+      order,
+      orderEvent,
+      orderItem,
+      $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    },
+  };
+});
+
+import { prisma } from '@faltu/db';
+import {
+  createOrder,
+  transitionOrder,
+  advanceToPaymentConfirmed,
+  applyDeliveryFee,
+  normalizeTipPaisa,
+  MAX_TIP_PAISA,
+  addItemsToPaidOrder,
+  ADD_ITEMS_WINDOW_MS,
+  requestReturn,
+  completeReturn,
+  cancelOrder,
+  advanceToSettled,
+  settleOrder,
+  getOrderTimeline,
+  updateDeliveryNote,
+  rateOrder,
+  getOrderRating,
+  deleteOrderRating,
+  updateOrderRating,
+  addOrderTipExtra,
+  updateOrderTipExtra,
+  deleteOrderTipExtra,
+  estimateEtaMinutes,
+  orderPhase,
+  RETURN_WINDOW_MS,
+} from './service.js';
+import { clearMemoryRatings, readStoreRating } from './rating.js';
+import { clearMemoryNotes, readDeliveryNote } from './note.js';
 
 describe('createOrderSchema', () => {
   it('accepts valid input', () => {
@@ -28,8 +82,8 @@ describe('createOrderSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects missing buyerId', () => {
-    const input = { storeId: crypto.randomUUID(), items: [{ productId: crypto.randomUUID(), quantity: 1 }] };
+  it('rejects missing storeId', () => {
+    const input = { items: [{ productId: crypto.randomUUID(), quantity: 1 }] };
     const result = createOrderSchema.safeParse(input);
     expect(result.success).toBe(false);
   });
@@ -44,5 +98,1213 @@ describe('updateStatusSchema', () => {
   it('rejects invalid status', () => {
     const result = updateStatusSchema.safeParse({ status: 'INVALID' });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('applyDeliveryFee', () => {
+  it('charges fee under threshold and waives at/above', () => {
+    expect(applyDeliveryFee(4500, 2900, 19_900)).toEqual({
+      subtotalPaisa: 4500,
+      appliedDeliveryFeePaisa: 2900,
+      totalPaisa: 7400,
+    });
+    expect(applyDeliveryFee(20_000, 2900, 19_900).appliedDeliveryFeePaisa).toBe(0);
+    expect(applyDeliveryFee(100, 500, 0).appliedDeliveryFeePaisa).toBe(500);
+  });
+});
+
+describe('normalizeTipPaisa', () => {
+  it('accepts 0 and max', () => {
+    expect(normalizeTipPaisa(undefined)).toBe(0);
+    expect(normalizeTipPaisa(0)).toBe(0);
+    expect(normalizeTipPaisa(MAX_TIP_PAISA)).toBe(MAX_TIP_PAISA);
+  });
+
+  it('rejects negative or over max', () => {
+    expect(() => normalizeTipPaisa(-1)).toThrow();
+    expect(() => normalizeTipPaisa(MAX_TIP_PAISA + 1)).toThrow();
+    expect(() => normalizeTipPaisa(1.5)).toThrow();
+  });
+});
+
+describe('createOrder (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearMemoryNotes();
+  });
+
+  it('rejects unknown product instead of pricing at 0', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue(null);
+    await expect(
+      createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] }),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' } satisfies Partial<AppError>);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('prices from Product.pricePaisa for product in store', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 9000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 2, unitPricePaisa: 4500 }],
+    } as never);
+
+    const order = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 2 }] });
+    expect(order.totalPaisa).toBe(9000);
+    expect(order.deliveryNote).toBeNull();
+
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 11_900,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 2, unitPricePaisa: 4500 }],
+    } as never);
+    const withFee = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 2 }],
+      deliveryFeePaisa: 2900,
+      freeDeliveryAbovePaisa: 19_900,
+    });
+    expect(withFee.totalPaisa).toBe(11_900);
+    expect(prisma.order.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ totalPaisa: 11_900 }),
+      }),
+    );
+    expect(order.items[0]?.unitPricePaisa).toBe(4500);
+    expect(prisma.product.findFirst).toHaveBeenCalledWith({
+      where: { id: productId, storeId },
+      select: { pricePaisa: true },
+    });
+  });
+
+  it('saves Stage 20 delivery note and surfaces on timeline', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    const created = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      deliveryNote: '  Leave at door  ',
+    });
+    expect(created.deliveryNote).toBe('Leave at door');
+    expect(await readDeliveryNote(orderId)).toBe('Leave at door');
+
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.deliveryNote).toBe('Leave at door');
+  });
+
+  it('rejects delivery note over 200 chars', async () => {
+    await expect(
+      createOrder({
+        buyerId,
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        deliveryNote: 'x'.repeat(201),
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('Stage 33: buyer updates and clears delivery note pre-dispatch', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+
+    const updated = await updateDeliveryNote(orderId, buyerId, '  Ring bell  ');
+    expect(updated.deliveryNote).toBe('Ring bell');
+    expect(await readDeliveryNote(orderId)).toBe('Ring bell');
+
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.deliveryNote).toBe('Ring bell');
+    expect(tl.actions.canEditNote).toBe(true);
+
+    const cleared = await updateDeliveryNote(orderId, buyerId, '   ');
+    expect(cleared.deliveryNote).toBeNull();
+    expect(await readDeliveryNote(orderId)).toBeNull();
+  });
+
+  it('Stage 38: delivery note code on create + update', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    const created = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      deliveryNoteCode: 'LEAVE_AT_DOOR',
+    });
+    expect(created.deliveryNoteCode).toBe('LEAVE_AT_DOOR');
+    expect(created.deliveryNote).toBe('Leave at door');
+
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const patched = await updateDeliveryNote(orderId, buyerId, 'gate code 12', undefined, {
+      code: 'CALL_ON_ARRIVAL',
+    });
+    expect(patched.deliveryNoteCode).toBe('CALL_ON_ARRIVAL');
+    expect(patched.deliveryNote).toBe('gate code 12');
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.deliveryNoteCode).toBe('CALL_ON_ARRIVAL');
+    expect(tl.deliveryNote).toBe('gate code 12');
+  });
+
+  it('Stage 33: rejects note edit after dispatch', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'ASSIGNED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    await expect(updateDeliveryNote(orderId, buyerId, 'too late')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFLICT',
+      details: { code: 'NOTE_NOT_EDITABLE' },
+    });
+  });
+
+  it('409 when reserveLines fails', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(false);
+    await expect(
+      createOrder({ buyerId, storeId, items: [{ productId, quantity: 2 }] }, { reserveLines }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT' });
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('reserves then creates when reserveLines succeeds', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 100 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 100,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 100 }],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const order = await createOrder(
+      { buyerId, storeId, items: [{ productId, quantity: 1 }] },
+      { reserveLines },
+    );
+    expect(order.totalPaisa).toBe(100);
+    expect(reserveLines).toHaveBeenCalledOnce();
+  });
+
+  it('releases reserved stock when createOrder fails after reserve', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 100 } as never);
+    vi.mocked(prisma.order.create).mockRejectedValue(new Error('db down'));
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    await expect(
+      createOrder(
+        { buyerId, storeId, items: [{ productId, quantity: 1 }] },
+        { reserveLines, releaseLines },
+      ),
+    ).rejects.toThrow('db down');
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+});
+
+describe('transitionOrder / advanceToPaymentConfirmed', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  function orderRow(status: string) {
+    return {
+      id: orderId,
+      buyerId,
+      storeId,
+      status,
+      totalPaisa: 100,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 100 }],
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('releases stock on CANCELLED', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(orderRow('CANCELLED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+
+    const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
+    expect(order?.status).toBe('CANCELLED');
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
+  it('consumes stock on DELIVERED', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(orderRow('DELIVERED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    const consumeLines = vi.fn().mockResolvedValue(true);
+
+    const order = await transitionOrder(orderId, 'DELIVERED', buyerId, { consumeLines });
+    expect(order?.status).toBe('DELIVERED');
+    expect(consumeLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
+  it('releases stock on RETURNED (failed-delivery reverse path)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('FAILED_DELIVERY') as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(orderRow('RETURNED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+
+    const order = await transitionOrder(orderId, 'RETURNED', buyerId, { releaseLines });
+    expect(order?.status).toBe('RETURNED');
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
+  it('invokes onStatusChange after successful transition', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(orderRow('CANCELLED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    const onStatusChange = vi.fn().mockResolvedValue(undefined);
+    await transitionOrder(orderId, 'CANCELLED', buyerId, { onStatusChange });
+    expect(onStatusChange).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'CANCELLED' }),
+      'CREATED',
+    );
+  });
+
+  it('advances CREATED → PAYMENT_CONFIRMED', async () => {
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(orderRow('CREATED') as never)
+      .mockResolvedValueOnce(orderRow('CREATED') as never)
+      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never)
+      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never);
+    vi.mocked(prisma.order.update)
+      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never)
+      .mockResolvedValueOnce(orderRow('PAYMENT_CONFIRMED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+    const order = await advanceToPaymentConfirmed(orderId, buyerId);
+    expect(order?.status).toBe('PAYMENT_CONFIRMED');
+    expect(prisma.order.update).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('addItemsToPaidOrder', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('adds item when PAYMENT_CONFIRMED within window', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({
+      createdAt: paidAt,
+    } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.orderItem.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 9000,
+      createdAt: paidAt,
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 4500 }],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 9000 });
+    const order = await addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      { reserveLines, onOrderTotalIncreased },
+      new Date(paidAt.getTime() + 60_000),
+    );
+    expect(order.totalPaisa).toBe(9000);
+    expect(order.addedPaisa).toBe(4500);
+    expect(order.paymentAmountPaisa).toBe(9000);
+    expect(order.addItemsWindowMsRemaining).toBeLessThanOrEqual(ADD_ITEMS_WINDOW_MS);
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
+  });
+
+  it('rejects after window', async () => {
+    const paidAt = new Date(Date.now() - ADD_ITEMS_WINDOW_MS - 1000);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    await expect(
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('rejects when add_items_after_checkout flag off', async () => {
+    await expect(
+      addItemsToPaidOrder(orderId, [{ productId, quantity: 1 }], buyerId, {
+        isFeatureEnabled: async (k) => k !== 'add_items_after_checkout',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'FEATURE_DISABLED', flag: 'add_items_after_checkout' },
+    });
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('requestReturn / completeReturn', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('buyer can request return within window', async () => {
+    const deliveredAt = new Date();
+    const deliveredRow = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce({
+        ...deliveredRow,
+        status: 'RETURN_REQUESTED',
+      } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+
+    const out = await requestReturn(
+      orderId,
+      buyerId,
+      'spoiled',
+      {},
+      new Date(deliveredAt.getTime() + 60_000),
+      { code: 'QUALITY' },
+    );
+    expect(out.status).toBe('RETURN_REQUESTED');
+    expect(out.reason).toBe('spoiled');
+    expect(out.returnCode).toBe('QUALITY');
+    expect(out.returnWindowMsRemaining).toBeLessThanOrEqual(RETURN_WINDOW_MS);
+
+    // Stage 32: timeline retains return meta
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.returnReason).toBe('spoiled');
+    expect(tl.returnCode).toBe('QUALITY');
+  });
+
+  it('rejects return after window', async () => {
+    const deliveredAt = new Date(Date.now() - RETURN_WINDOW_MS - 1000);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    await expect(requestReturn(orderId, buyerId, undefined)).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { code: 'RETURN_WINDOW_EXPIRED' },
+    });
+  });
+
+  it('completeReturn restocks from RETURN_REQUESTED', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURN_REQUESTED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 2, unitPricePaisa: 2250 }],
+    };
+    const returned = { ...row, status: 'RETURNED' };
+    vi.mocked(prisma.order.findUnique).mockReset();
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(returned as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(returned as never);
+    const restockLines = vi.fn().mockResolvedValue(true);
+    const out = await completeReturn(orderId, 'ops', { restockLines });
+    expect(out.status).toBe('RETURNED');
+    expect(out.refund).toBeNull();
+    expect(restockLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+  });
+
+  it('completeReturn captures auto-refund', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURN_REQUESTED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    const returned = { ...row, status: 'RETURNED' };
+    vi.mocked(prisma.order.findUnique).mockReset();
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(returned as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(returned as never);
+    const onReturnCompleted = vi.fn().mockResolvedValue({
+      paymentId: 'pay-1',
+      paymentStatus: 'REFUNDED',
+      amountPaisa: 4500,
+    });
+    const out = await completeReturn(orderId, 'ops', {
+      restockLines: vi.fn().mockResolvedValue(true),
+      onReturnCompleted,
+    });
+    expect(out.refund).toEqual({
+      paymentId: 'pay-1',
+      paymentStatus: 'REFUNDED',
+      amountPaisa: 4500,
+    });
+    expect(onReturnCompleted).toHaveBeenCalledWith(orderId, 'ops');
+  });
+
+  it('completeReturn skips refund when auto_refund_on_return off', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURN_REQUESTED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    const returned = { ...row, status: 'RETURNED' };
+    vi.mocked(prisma.order.findUnique).mockReset();
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(returned as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(returned as never);
+    const onReturnCompleted = vi.fn();
+    const out = await completeReturn(orderId, 'ops', {
+      restockLines: vi.fn().mockResolvedValue(true),
+      onReturnCompleted,
+      isFeatureEnabled: async (k) => k !== 'auto_refund_on_return',
+    });
+    expect(out.refund).toBeNull();
+    expect(onReturnCompleted).not.toHaveBeenCalled();
+  });
+
+  it('rejects when buyer_returns flag off', async () => {
+    await expect(
+      requestReturn(orderId, buyerId, undefined, {
+        isFeatureEnabled: async (k) => k !== 'buyer_returns',
+      }),
+    ).rejects.toMatchObject({
+      details: { code: 'FEATURE_DISABLED', flag: 'buyer_returns' },
+    });
+  });
+});
+
+describe('cancelOrder', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('cancels and captures refund', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never) // cancelOrder load
+      .mockResolvedValueOnce(row as never) // transitionOrder load
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never) // update tx current
+      .mockResolvedValueOnce({ ...row, status: 'REFUNDED' } as never); // final re-fetch
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onOrderCancelled = vi.fn().mockResolvedValue({
+      paymentId: 'pay-c',
+      paymentStatus: 'REFUNDED',
+      amountPaisa: 4500,
+    });
+    const out = await cancelOrder(orderId, buyerId, { releaseLines, onOrderCancelled });
+    expect(out.status).toBe('REFUNDED');
+    expect(out.refund?.paymentId).toBe('pay-c');
+    expect(out.cancelReason).toBeNull();
+    expect(out.cancelCode).toBeNull();
+    expect(releaseLines).toHaveBeenCalled();
+    expect(onOrderCancelled).toHaveBeenCalledWith(orderId, buyerId);
+  });
+
+  it('saves Stage 29 cancel reason + Stage 31 code', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    };
+    const cancelled = { ...row, status: 'CANCELLED' };
+    // Matches existing cancel test mock depth + timeline findUnique
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never) // cancelOrder load
+      .mockResolvedValueOnce(row as never) // transitionOrder load
+      .mockResolvedValueOnce(cancelled as never) // update tx current
+      .mockResolvedValueOnce(cancelled as never) // final re-fetch
+      .mockResolvedValueOnce(cancelled as never); // timeline
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(cancelled as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+
+    const out = await cancelOrder(
+      orderId,
+      buyerId,
+      { isFeatureEnabled: async (k) => k !== 'auto_refund_on_cancel' },
+      { reason: '  found better deal  ', code: 'FOUND_CHEAPER' },
+    );
+    expect(out.cancelReason).toBe('found better deal');
+    expect(out.cancelCode).toBe('FOUND_CHEAPER');
+    expect(out.status).toBe('CANCELLED');
+
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.cancelReason).toBe('found better deal');
+    expect(tl.cancelCode).toBe('FOUND_CHEAPER');
+  });
+
+  it('code alone yields label as cancelReason', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    };
+    const cancelled = { ...row, status: 'CANCELLED' };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(cancelled as never)
+      .mockResolvedValueOnce(cancelled as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(cancelled as never);
+
+    const out = await cancelOrder(
+      orderId,
+      buyerId,
+      { isFeatureEnabled: async (k) => k !== 'auto_refund_on_cancel' },
+      { code: 'CHANGED_MIND' },
+    );
+    expect(out.cancelCode).toBe('CHANGED_MIND');
+    expect(out.cancelReason).toBe('Changed mind');
+  });
+
+  it('rejects invalid cancel code', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    };
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(row as never);
+    await expect(
+      cancelOrder(orderId, buyerId, {}, { code: 'NOPE' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('skips refund when auto_refund_on_cancel off', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
+    const onOrderCancelled = vi.fn();
+    const out = await cancelOrder(orderId, buyerId, {
+      releaseLines: vi.fn().mockResolvedValue(true),
+      onOrderCancelled,
+      isFeatureEnabled: async (k) => k !== 'auto_refund_on_cancel',
+    });
+    expect(out.status).toBe('CANCELLED');
+    expect(out.refund).toBeNull();
+    expect(onOrderCancelled).not.toHaveBeenCalled();
+  });
+
+  it('rejects cancel from DELIVERED', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    await expect(cancelOrder(orderId, buyerId)).rejects.toMatchObject({
+      details: { code: 'CANCEL_INVALID_STATUS' },
+    });
+  });
+});
+
+describe('advanceToSettled / settleOrder', () => {
+  const storeId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('RETURNED → SETTLEMENT_PENDING → SETTLED', async () => {
+    const base = {
+      id: orderId,
+      buyerId,
+      storeId,
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValueOnce({ ...base, status: 'RETURNED' } as never) // advance load
+      .mockResolvedValueOnce({ ...base, status: 'RETURNED' } as never) // transition RETURNED
+      .mockResolvedValueOnce({ ...base, status: 'RETURNED' } as never) // tx current
+      .mockResolvedValueOnce({ ...base, status: 'SETTLEMENT_PENDING' } as never) // after first step re-find
+      .mockResolvedValueOnce({ ...base, status: 'SETTLEMENT_PENDING' } as never) // transition SP
+      .mockResolvedValueOnce({ ...base, status: 'SETTLEMENT_PENDING' } as never); // tx current
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update)
+      .mockResolvedValueOnce({ ...base, status: 'SETTLEMENT_PENDING' } as never)
+      .mockResolvedValueOnce({ ...base, status: 'SETTLED' } as never);
+
+    const out = await advanceToSettled(orderId, 'ops');
+    expect(out?.status).toBe('SETTLED');
+  });
+
+  it('settleOrder rejects from DELIVERED', async () => {
+    vi.mocked(prisma.order.findUnique).mockReset();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    await expect(settleOrder(orderId, 'ops')).rejects.toMatchObject({
+      details: { code: 'SETTLE_INVALID_STATUS' },
+    });
+  });
+
+  it('idempotent when already SETTLED', async () => {
+    vi.mocked(prisma.order.findUnique).mockReset();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'SETTLED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    const out = await advanceToSettled(orderId, 'ops');
+    expect(out?.status).toBe('SETTLED');
+  });
+});
+
+describe('estimateEtaMinutes / orderPhase', () => {
+  it('ETA decreases toward delivery; null when terminal', () => {
+    expect(estimateEtaMinutes('PAYMENT_CONFIRMED', 10)).toBe(18);
+    expect(estimateEtaMinutes('PACKED', 10)).toBe(10);
+    expect(estimateEtaMinutes('IN_TRANSIT', 10)).toBe(5);
+    expect(estimateEtaMinutes('DELIVERED', 10)).toBeNull();
+    expect(estimateEtaMinutes('SETTLED', 10)).toBeNull();
+  });
+
+  it('phase labels', () => {
+    expect(orderPhase('PICKING')).toBe('preparing');
+    expect(orderPhase('IN_TRANSIT')).toBe('out_for_delivery');
+    expect(orderPhase('DELIVERED')).toBe('delivered');
+    expect(orderPhase('RETURN_REQUESTED')).toBe('return');
+  });
+});
+
+describe('getOrderTimeline', () => {
+  const storeId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearMemoryRatings();
+    clearMemoryNotes();
+  });
+
+  it('returns events and action flags for buyer', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([
+      {
+        id: 'ev1',
+        orderId,
+        fromStatus: 'IN_TRANSIT',
+        toStatus: 'DELIVERED',
+        actorId: 'rider',
+        createdAt: now,
+      },
+    ] as never);
+
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.status).toBe('DELIVERED');
+    expect(tl.events).toHaveLength(1);
+    expect(tl.actions.canReturn).toBe(true);
+    expect(tl.actions.canCancel).toBe(false);
+    expect(tl.actions.canCompleteReturn).toBe(false);
+    expect(tl.actions.canSettle).toBe(false);
+    expect(tl.actions.canRate).toBe(true);
+    expect(tl.actions.canDeleteRating).toBe(false);
+    expect(tl.actions.canEditRating).toBe(false);
+    expect(tl.actions.canEditNote).toBe(false);
+    expect(tl.rating).toBeNull();
+    expect(tl.deliveryNote).toBeNull();
+    expect(tl.deliveryNoteCode).toBeNull();
+    expect(tl.tipExtraPaisa).toBeNull();
+    expect(tl.actions.canAddTip).toBe(true);
+    expect(tl.actions.canEditTip).toBe(false);
+    expect(tl.actions.canDeleteTip).toBe(false);
+    expect(tl.cancelReason).toBeNull();
+    expect(tl.cancelCode).toBeNull();
+    expect(tl.returnReason).toBeNull();
+    expect(tl.returnCode).toBeNull();
+    expect(tl.etaMinutes).toBeNull();
+    expect(tl.phase).toBe('delivered');
+  });
+
+  it('Stage 40: post-delivery tip add-on', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tip = await addOrderTipExtra(orderId, buyerId, 1500);
+    expect(tip.tipExtraPaisa).toBe(1500);
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.tipExtraPaisa).toBe(1500);
+    expect(tl.actions.canAddTip).toBe(false);
+    expect(tl.actions.canEditTip).toBe(true);
+    expect(tl.actions.canDeleteTip).toBe(true);
+    await expect(addOrderTipExtra(orderId, buyerId, 500)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    // Stage 55: edit tip
+    const edited = await updateOrderTipExtra(orderId, buyerId, 2000);
+    expect(edited.tipExtraPaisa).toBe(2000);
+    expect((await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' })).tipExtraPaisa).toBe(
+      2000,
+    );
+    // Stage 56: delete tip
+    const removed = await deleteOrderTipExtra(orderId, buyerId);
+    expect(removed.deleted).toBe(true);
+    const afterDel = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(afterDel.tipExtraPaisa).toBeNull();
+    expect(afterDel.actions.canAddTip).toBe(true);
+    expect(afterDel.actions.canDeleteTip).toBe(false);
+  });
+
+  it('includes ETA for in-progress order with SLA hook', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tl = await getOrderTimeline(
+      orderId,
+      { sub: buyerId, role: 'buyer' },
+      { getSlaMinutes: async () => 12 },
+    );
+    expect(tl.phase).toBe('out_for_delivery');
+    expect(tl.etaMinutes).toBe(6);
+  });
+
+  it('partner can complete return when RETURN_REQUESTED', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURN_REQUESTED',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+
+    const tl = await getOrderTimeline(orderId, {
+      sub: 'partner-1',
+      role: 'partner',
+      storeId,
+    });
+    expect(tl.actions.canCompleteReturn).toBe(true);
+    expect(tl.actions.canSettle).toBe(false);
+  });
+
+  it('support can settle RETURNED', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURNED',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+
+    const tl = await getOrderTimeline(orderId, { sub: 's1', role: 'support' });
+    expect(tl.actions.canSettle).toBe(true);
+    expect(tl.actions.canCompleteReturn).toBe(false);
+    expect(tl.actions.canRate).toBe(false);
+  });
+});
+
+describe('rateOrder (Stage 17)', () => {
+  const storeId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearMemoryRatings();
+  });
+
+  function mockDelivered() {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+  }
+
+  it('saves 1–5 stars for buyer on DELIVERED', async () => {
+    mockDelivered();
+    const rating = await rateOrder(orderId, buyerId, {
+      stars: 5,
+      comment: 'Great!',
+    });
+    expect(rating.stars).toBe(5);
+    expect(rating.comment).toBe('Great!');
+    expect(rating.orderId).toBe(orderId);
+    expect(rating.buyerId).toBe(buyerId);
+
+    const got = await getOrderRating(orderId, { sub: buyerId, role: 'buyer' });
+    expect(got?.stars).toBe(5);
+
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.rating?.stars).toBe(5);
+    expect(tl.actions.canRate).toBe(false);
+
+    // Stage 18: store aggregate
+    const storeAgg = await readStoreRating(storeId);
+    expect(storeAgg?.count).toBe(1);
+    expect(storeAgg?.average).toBe(5);
+  });
+
+  it('updates store average across ratings', async () => {
+    mockDelivered();
+    await rateOrder(orderId, buyerId, { stars: 4 });
+    const orderId2 = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId2,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    await rateOrder(orderId2, buyerId, { stars: 2 });
+    const storeAgg = await readStoreRating(storeId);
+    expect(storeAgg?.count).toBe(2);
+    expect(storeAgg?.average).toBe(3); // (4+2)/2
+    expect(storeAgg?.sum).toBe(6);
+  });
+
+  it('rejects double rate', async () => {
+    mockDelivered();
+    await rateOrder(orderId, buyerId, { stars: 4 });
+    await expect(rateOrder(orderId, buyerId, { stars: 3 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('Stage 51: updateOrderRating changes stars and store average', async () => {
+    mockDelivered();
+    await rateOrder(orderId, buyerId, { stars: 5, comment: 'ok' });
+    expect((await readStoreRating(storeId))?.average).toBe(5);
+    const updated = await updateOrderRating(orderId, buyerId, {
+      stars: 3,
+      comment: 'meh',
+    });
+    expect(updated.stars).toBe(3);
+    expect(updated.comment).toBe('meh');
+    expect(updated.updatedAt).toBeTruthy();
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.actions.canEditRating).toBe(true);
+    expect(tl.rating?.stars).toBe(3);
+    // reverse 5 + apply 3 → average 3, count still 1
+    const storeAgg = await readStoreRating(storeId);
+    expect(storeAgg?.count).toBe(1);
+    expect(storeAgg?.average).toBe(3);
+  });
+
+  it('rejects non-owner', async () => {
+    mockDelivered();
+    await expect(
+      rateOrder(orderId, crypto.randomUUID(), { stars: 5 }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('rejects invalid stars', async () => {
+    mockDelivered();
+    await expect(rateOrder(orderId, buyerId, { stars: 0 })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    await expect(rateOrder(orderId, buyerId, { stars: 6 })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+  });
+
+  it('rejects pre-delivery status', async () => {
+    const now = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      createdAt: now,
+      updatedAt: now,
+      items: [],
+    } as never);
+    await expect(rateOrder(orderId, buyerId, { stars: 5 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('Stage 37: deletes rating and reverses store aggregate', async () => {
+    mockDelivered();
+    await rateOrder(orderId, buyerId, { stars: 5, comment: 'ok' });
+    expect((await readStoreRating(storeId))?.count).toBe(1);
+
+    const del = await deleteOrderRating(orderId, buyerId);
+    expect(del).toEqual({ deleted: true, orderId });
+
+    const got = await getOrderRating(orderId, { sub: buyerId, role: 'buyer' });
+    expect(got).toBeNull();
+    const storeAgg = await readStoreRating(storeId);
+    expect(storeAgg == null || storeAgg.count === 0).toBe(true);
+
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.actions.canRate).toBe(true);
+    expect(tl.actions.canDeleteRating).toBe(false);
+    expect(tl.rating).toBeNull();
+
+    // re-rate allowed
+    const again = await rateOrder(orderId, buyerId, { stars: 4 });
+    expect(again.stars).toBe(4);
   });
 });

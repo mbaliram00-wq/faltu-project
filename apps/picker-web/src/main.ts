@@ -1,0 +1,145 @@
+/**
+ * Picker/packer floor UI — Stage 1.
+ * JWT: pnpm mint-token picker
+ */
+import { createApiClient, type AuthUser, type Order } from '@faltu/api-client';
+import './style.css';
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const root = document.querySelector('#app');
+if (!root) throw new Error('#app missing');
+
+let token = localStorage.getItem('werone_picker_token') ?? '';
+let me: AuthUser | null = null;
+let orders: Order[] = [];
+let statusMsg = '';
+
+function client() {
+  return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
+}
+
+function setStatus(msg: string) {
+  statusMsg = msg;
+  render();
+}
+
+function short(id: string) {
+  return id.slice(0, 8);
+}
+
+function escapeHtml(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+async function refresh() {
+  const api = client();
+  me = await api.me();
+  orders = await api.listOrders();
+  render();
+}
+
+function render() {
+  const actionable = orders.filter((o) =>
+    ['STORE_ACCEPTED', 'PICKING', 'PACKED', 'PAYMENT_CONFIRMED'].includes(String(o.status)),
+  );
+  root!.innerHTML = `
+    <main class="wrap">
+      <h1>WerOne Picker</h1>
+      <p class="muted">Floor ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token picker</code></p>
+
+      <section class="card">
+        <label>Picker JWT</label>
+        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <div class="row">
+          <button type="button" id="save">Save & load</button>
+          <button type="button" id="reload" class="ghost">Reload</button>
+        </div>
+        ${
+          me
+            ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span>
+               store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>`
+            : ''
+        }
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Queue (${actionable.length} actionable / ${orders.length} total)</h2>
+        <table>
+          <thead><tr><th>Id</th><th>Status</th><th>Items</th><th></th></tr></thead>
+          <tbody>
+            ${
+              orders.length
+                ? orders
+                    .map((o) => {
+                      const st = String(o.status);
+                      const items = Array.isArray(o.items) ? o.items.length : '—';
+                      let actions = '';
+                      if (st === 'STORE_ACCEPTED' || st === 'PAYMENT_CONFIRMED') {
+                        // picker cannot accept from PAYMENT_CONFIRMED — only PICKING from STORE_ACCEPTED
+                        if (st === 'STORE_ACCEPTED') {
+                          actions = `<button type="button" data-pick="${o.id}">Start picking</button>`;
+                        }
+                      } else if (st === 'PICKING') {
+                        actions = `<button type="button" data-pack="${o.id}">Mark packed</button>`;
+                      } else if (st === 'PACKED') {
+                        actions = `<span class="badge">ready</span>`;
+                      }
+                      return `
+              <tr>
+                <td><code title="${o.id}">${short(String(o.id))}</code></td>
+                <td><span class="badge">${escapeHtml(st)}</span></td>
+                <td>${items}</td>
+                <td>${actions}</td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No store orders</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
+    </main>
+  `;
+
+  document.querySelector('#save')?.addEventListener('click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    localStorage.setItem('werone_picker_token', token);
+    void refresh()
+      .then(() => setStatus('Loaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reload')?.addEventListener('click', () => {
+    void refresh()
+      .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['pick']!;
+      void client()
+        .transitionOrderStatus(id, 'PICKING')
+        .then(() => refresh())
+        .then(() => setStatus(`Picking ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-pack]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['pack']!;
+      void client()
+        .transitionOrderStatus(id, 'PACKED')
+        .then(() => refresh())
+        .then(() => setStatus(`Packed ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+}
+
+render();
+if (token) void refresh().catch((e) => setStatus(String(e)));

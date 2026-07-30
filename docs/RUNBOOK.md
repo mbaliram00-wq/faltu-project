@@ -1,8 +1,17 @@
 # Runbook
 
-> When things break at 2 AM during dinner rush with ₹40L in flight, you need this document, not a Slack thread.
+**Last Updated:** 2026-07-25
+**Status: Partial**
 
-**Last Updated:** 2026-07-18
+> When production breaks, start here — not a Slack thread.
+>
+> **Also read:** [ON_CALL.md](./ON_CALL.md) · [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) ·
+> [BACKUP_RESTORE.md](./BACKUP_RESTORE.md) · [OBSERVABILITY.md](./OBSERVABILITY.md) ·
+> [INCIDENT_MANAGEMENT.md](./INCIDENT_MANAGEMENT.md) · [FAILURE_MODES.md](./FAILURE_MODES.md)
+>
+> **Stage 1 live surface:** Monolith `:3000` (`/health`, `/orders`, `/payments`, `/inventory`, `/openapi.*`) and
+> WS gateway `:3001`. Request id header is **`X-Request-Id`**. Multi-service curl examples later in this doc are
+> **Planned / historical** unless the path appears in [API.md](./API.md).
 
 ## Severity Levels
 
@@ -25,173 +34,118 @@
     curl http://localhost:3001/health   # WebSocket Gateway
 
 3. Check Docker containers
-   docker-compose ps
-   docker-compose logs --tail=50 <service-name>
+   docker compose ps
+   docker compose logs --tail=50 <service-name>
 
-4. Find the correlation ID
-   # Every request has X-Correlation-ID. Find it in API Gateway logs.
-   # Then grep ALL service logs for that ID.
-    docker-compose logs | grep "<correlation-id>"
+4. Find the request id
+   # Stage 1: X-Request-Id is set on each request (client-provided or server-generated).
+   # Grep monolith logs for that id (JSON field requestId).
+    docker compose logs | grep "<request-id>"
 ```
 
 ## Common Incidents
 
-### INC-1: Payment Webhooks Not Processing
+> **Auth for protected curls:** `-H "Authorization: Bearer $TOKEN"`. Issue local tokens via `signToken` from `@faltu/utils/auth`. Live paths only: [API.md](./API.md).
 
-**Symptoms:** Orders stuck in `PENDING_PAYMENT`. Customers charged but order not confirmed.
+### INC-1: Payment Not Confirmed (Stage 1)
+
+**Symptoms:** Order remains `CREATED` / `PENDING_PAYMENT`. Payment row stuck at `PENDING`.
+
+**Stage 1 note:** There is **no public Razorpay webhook route** on the monolith. Confirmation is
+`POST /payments/:id/confirm` with `{ "gatewayTxId": "..." }` (idempotent on `gatewayTxId`).
 
 **Diagnosis:**
 
 ```bash
-# 1. Check monolith health (covers all 8 domain modules)
-curl http://localhost:3000/health
-
-# 2. Check for webhook processing errors in logs
-docker compose logs monolith --tail=100 | grep -E "payment|webhook"
-
-# 3. Check processed_webhooks table for recent entries
-# (via Prisma Studio or direct DB query)
-
-# 4. Verify Razorpay webhook endpoint is reachable from outside
-# Check Razorpay Dashboard → Webhooks → Delivery Status
+curl -sS http://localhost:3000/health
+curl -sS "http://localhost:3000/payments/<paymentId>" -H "Authorization: Bearer $TOKEN"
+curl -sS "http://localhost:3000/orders/<orderId>" -H "Authorization: Bearer $TOKEN"
 ```
 
 **Resolution:**
 
-- If monolith is down → restart: `make dev`
-- If signature verification failing → check `RAZORPAY_WEBHOOK_SECRET` env var
-- If dedup table full → cleanup expired records (auto-runs every 6 hours)
-- **Manual recovery:** Re-send webhook from Razorpay dashboard (handler is idempotent)
+- Monolith down → `make dev` / restart process
+- After PSP success, confirm:
+
+```bash
+curl -sS -X POST "http://localhost:3000/payments/<paymentId>/confirm" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"gatewayTxId":"<psp-txn-id>"}'
+```
+
+- Advance order with a legal next status via `PATCH /orders/<orderId>/status` ([ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md))
+- Re-confirm with the same `gatewayTxId` is safe
 
 ### INC-2: Orders Stuck in State
 
-**Symptoms:** Order not progressing. Customer sees stale status.
+**Symptoms:** Order `status` not progressing.
 
 **Diagnosis:**
 
 ```bash
-# 1. Check order history to see where it got stuck
-curl http://localhost:3000/orders/<orderId>
-
-# 2. Look at the history array — what was the last transition?
-
-# 3. Check if notification fired for that transition
-docker compose logs monolith --tail=50 | grep "<orderId>"
-
-# 4. If stuck at PAYMENT_CONFIRMED (no STORE_ACCEPTED):
-#    → 90-second auto-escalation timer may have failed
-docker compose logs monolith --tail=50 | grep "<orderId>"
+curl -sS "http://localhost:3000/orders/<orderId>" -H "Authorization: Bearer $TOKEN"
+# OrderEvent history is in Postgres (no Stage 1 /history HTTP route):
+# SELECT * FROM "OrderEvent" WHERE "orderId" = '<id>' ORDER BY "createdAt";
 ```
 
 **Resolution:**
 
-- If store didn't accept → manually transition via:
-
 ```bash
-curl -X PATCH http://localhost:3000/orders/<orderId>/status \
+curl -sS -X PATCH "http://localhost:3000/orders/<orderId>/status" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"status":"STORE_ACCEPTED"}'
+  -d '{"status":"PENDING_PAYMENT"}'
 ```
 
-- **Safe to retry:** Status transitions are idempotent (same `orderId:status` key)
+- Only allowed transitions succeed ([API.md](./API.md) / state machine)
+- Illegal transition returns **404** `NOT_FOUND` — re-GET order and choose a legal next status
+- Replaying an already-applied transition is **not** an idempotent no-op
 
-### INC-3: Rider Location Not Updating
+### INC-3: Real-time / WS Issues
 
-**Symptoms:** Buyer sees frozen rider on map. ETA not changing.
+**Symptoms:** Clients not receiving push events.
 
 **Diagnosis:**
 
 ```bash
-# 1. Check monolith health
-curl http://localhost:3000/health
-
-# 2. Check WS gateway for rider location stream
-curl http://localhost:3001/health
-
-# 3. Check if rider location writes are reaching the store
-# (WS gateway logs or check via admin endpoint)
+curl -sS http://localhost:3000/health
+curl -sS http://localhost:3001/health
+# WS gateway also accepts WebSocket connections (?userId=)
+# Ensure process: pnpm --filter @faltu/ws-gateway dev  (or pnpm eco dev)
 ```
 
 **Resolution:**
 
-- If monolith is down → restart: `make dev`
-- If WS gateway is down → restart: `pnpm --filter @faltu/ws-gateway dev`
-- If delivery-app not sending updates → check delivery-app network connectivity
-- **Buyer-side:** If WS connection drops, app should reconnect with backoff
+- Restart monolith and/or ws-gateway
+- Confirm shared `REDIS_URL` if using pub/sub broadcast
+- Clients should reconnect with backoff
 
-### INC-4: Double Settlement / Payout Discrepancy
+### INC-4: Double Settlement / Payout 🚧 Planned (Stage 2+)
 
-**Symptoms:** Vendor/rider settled twice for same order. Financial reconciliation mismatch.
+**Not a Stage 1 HTTP surface** (no payout routes). Reconcile in DB/finance tooling. Do not call `/payouts/*`.
 
-**Diagnosis:**
+### INC-5: Dispatch Failure 🚧 Planned (Stage 2+)
 
-```bash
-# 1. Check payout records for the order
-# Query riderEarning and vendorEarning tables by orderId
-
-# 2. Check idempotency records
-# Query processed entries with key "payout:<orderId>"
-
-# 3. Check audit logs
-curl http://localhost:3000/health
-```
-
-**Resolution:**
-
-- This should NOT happen if idempotency is working correctly
-- If it did → the `upsert` on orderId should have prevented duplicates
-- Check if `orderId` unique constraint exists on both earning tables
-- **Manual fix:** Identify duplicate, mark one as VOID, adjust settlement
-- **Root cause:** File a P0 post-incident — idempotency guarantee was violated
-
-### INC-5: Dispatch Failure (No Riders Available)
-
-**Symptoms:** Orders at `READY_FOR_PICKUP` with no rider assigned. `503 No riders available`.
-
-**Diagnosis:**
-
-```bash
-# 1. Check dispatch telemetry
-curl http://localhost:3000/dispatch
-
-# 2. Check if riders are showing as available in Firestore
-# Look at riders/{riderId} → isAvailable field
-
-# 3. Check nearest-rider endpoint
-curl "http://localhost:3000/dispatch/assign?lat=28.4595&lng=77.0266"
-```
-
-**Resolution:**
-
-- If riders exist but marked unavailable → check shift status in delivery app
-- If no riders in Firestore → mock rider for dev: `POST /v1/logistics/riders/mock`
-- **Manual override:** Force-assign via dispatch:
-
-```bash
-curl -X POST http://localhost:3000/dispatch/assign \
-  -H "Content-Type: application/json" \
-  -d '{"orderId":"<id>","riderId":"<riderId>"}'
-```
+**No Stage 1 dispatch routes.** `/dispatch/*` and `/v1/dispatch/*` are not mounted (404). Assign riders offline; advance order status only if process allows.
 
 ### INC-6: Database Connection Exhausted
 
-**Symptoms:** All services returning 500. Prisma errors about connection pool.
+**Symptoms:** Monolith 500s; Prisma pool/timeout errors.
 
 **Diagnosis:**
 
 ```bash
-# 1. Check PostgreSQL connections
-docker-compose exec postgres psql -U postgres -c "SELECT count(*) FROM pg_stat_activity;"
-
-# 2. Check if connection pool is exhausted
-docker-compose logs --tail=20 | grep -i "pool\|connection\|timeout"
+docker compose exec postgres psql -U werone -d weronedb -c "SELECT count(*) FROM pg_stat_activity;"
+# Adjust user/db to match DATABASE_URL
+docker compose logs --tail=50 | grep -iE "pool|connection|timeout|prisma"
 ```
 
 **Resolution:**
 
-- Restart affected services (clears connection pool)
-- If recurring → increase pool size in `DATABASE_URL` connection string
-- Check for connection leaks (unclosed Prisma clients)
+- Restart monolith
+- Raise pool settings on `DATABASE_URL` if recurring
+- Check for connection leaks in long-running scripts
 
 ## Rollback Procedures
 
@@ -199,10 +153,10 @@ docker-compose logs --tail=20 | grep -i "pool\|connection\|timeout"
 
 ```bash
 # 1. Stop the service
-docker-compose stop <service-name>
+docker compose stop <service-name>
 
 # 2. Revert to previous image
-docker-compose up -d <service-name> --force-recreate
+docker compose up -d <service-name> --force-recreate
 
 # 3. Verify health
 curl http://localhost:<port>/health
@@ -225,20 +179,24 @@ pnpm --filter=@faltu/db prisma generate
 
 ```bash
 # Nuclear option — only when everything is broken
-docker-compose down
+docker compose down
 pnpm install --frozen-lockfile
 pnpm --filter=@faltu/db prisma generate
-docker-compose up -d
+docker compose up -d
 pnpm eco status
 ```
 
 ## Health Check Commands
 
-| Command | What it tells you | | | --- | ------------------------------ |
--------------------------------------------------------- | | `pnpm eco status` | Workspace-level health across all
-apps/packages/services | | `pnpm eco health` | 0-100 health score with trend | | `pnpm eco audit` | 25-check AGENTS.md
-invariant compliance | | `docker-compose ps` | Which containers are running | | `curl localhost:<port>/health` |
-Individual service health | | `pnpm eco gate` | Full verification pipeline |
+| Command | What it tells you |
+| --- | --- |
+| `curl -sS http://localhost:3000/health` | Monolith DB + Redis (+ uptime) |
+| `curl -sS http://localhost:3000/openapi.json` | OpenAPI contract reachable |
+| `pnpm eco status` | Workspace package list |
+| `pnpm eco health` | Curl monolith (and WS URL if configured) |
+| `pnpm check:api-contract` | Docs ↔ routes sync |
+| `pnpm eco gate` | typecheck → test → lint → build → api-contract |
+| `docker compose ps` | Data-store containers |
 
 ## Post-Incident Process
 
@@ -313,7 +271,7 @@ redis-cli DBSIZE
 
 **RTO:** < 15 min. **RPO:** < 1 hour (RDB snapshot every 60min), < 5 min (AOF + every-write append).
 
-### Redpanda
+### Redpanda 🚧 Stage 2+
 
 **Scenario:** Broker failure, topic corruption, or data loss.
 
@@ -339,7 +297,7 @@ rpk cluster health  # verify partition leaders are electing
 
 **RTO:** < 5 min. **RPO:** 0 (tiered storage to S3).
 
-### ScyllaDB
+### ScyllaDB 🚧 Stage 2+
 
 **Scenario:** Node failure, data corruption, or query inconsistency.
 
@@ -363,7 +321,7 @@ docker compose exec scylla nodetool repair
 
 **RTO:** < 10 min. **RPO:** 0 (RF=3, 1 node failure is transparent).
 
-### Typesense
+### Typesense 🚧 Stage 2+
 
 **Scenario:** Index corruption or search quality degradation.
 
@@ -388,12 +346,14 @@ docker compose restart typesense
 
 <!-- AUTO-GENERATED:BEGIN health-endpoints -->
 
-> Regenerate: `pnpm docs:update`
+> Last updated: 2026-07-24
 
-| Service | Port | Health check | | --- | ---------|------|--------------| | postgres | 5432 |
-`docker-compose exec postgres pg_isready -U faltu` | | redis | 6379 | `docker-compose exec redis redis-cli ping` | | Monolith | 3000 | `curl http://localhost:3000/health` | | WebSocket Gateway | 3001 | `curl http://localhost:3001/health` | | Temporal Server | 7233 | `curl http://localhost:7233/health`
-| | Redpanda | 9092 | `docker-compose exec redpanda rpk cluster info` | | Typesense | 8108 |
-`curl http://localhost:8108/health` | | OpenSearch | 9200 | `curl http://localhost:9200/_cluster/health` |
+| Service | Port | Health check |
+|---------|------|--------------|
+| postgres | 5432 | `docker compose exec postgres pg_isready -U faltu` |
+| redis | 6379 | `docker compose exec redis redis-cli ping` |
+| Monolith | 3000 | `curl http://localhost:3000/health` |
+| WebSocket Gateway | 3001 | `curl http://localhost:3001/health` |
 
 <!-- AUTO-GENERATED:END health-endpoints -->
 
@@ -401,11 +361,13 @@ All modules run inside the monolith container. Individual service Dockerfiles ad
 
 <!-- AUTO-GENERATED:BEGIN eco-commands -->
 
-> Regenerate: `pnpm docs:update`
+> Last updated: 2026-07-24
 
-| Command | When to use | | --- | ---------|-------------| | `pnpm eco status` | Show health of all workspaces (apps +
-services) | | `pnpm eco dev [filter]` | Launch dev servers via Turborepo (e.g. buyer,catalog) | |
-`pnpm eco test [filter]` | Run tests via Turborepo | | `pnpm eco typecheck [filter]` | Run TypeScript checks via
-Turborepo | | `pnpm eco lint [filter]` | Run ESLint via Turborepo | | `pnpm eco build [filter]` | Run production builds
-via Turborepo |
+| Command | When to use |
+|---------|-------------|
+| `pnpm eco status` | Show health of all workspaces |
+| `pnpm eco gate` | Full verification pipeline (typecheck → lint → test → build) |
+| `pnpm eco dev` | Start monolith + ws-gateway dev servers |
+| `pnpm eco health` | 0-100 health score |
+| `pnpm eco db:status` | Database connection health |
 <!-- AUTO-GENERATED:END eco-commands -->

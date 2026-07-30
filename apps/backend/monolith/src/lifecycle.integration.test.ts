@@ -1,0 +1,122 @@
+/**
+ * Optional live lifecycle smoke (monolith + DB + seed).
+ * Skips cleanly when server is down.
+ *
+ * Run: make dev  (or pnpm eco dev) then pnpm test:integration
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+
+const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
+const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-secret-change-me';
+
+const SEED = {
+  buyerId: '11111111-1111-4111-8111-111111111111',
+  storeId: '22222222-2222-4222-8222-222222222222',
+  productId: '33333333-3333-4333-8333-333333333333',
+  productPricePaisa: 4500,
+} as const;
+
+async function mintBuyerToken(): Promise<string | null> {
+  try {
+    process.env['JWT_SECRET'] ??= 'development-secret-not-for-production';
+    const { signToken } = await import('@faltu/utils/auth');
+    return signToken({ sub: SEED.buyerId, role: 'buyer' });
+  } catch {
+    return null;
+  }
+}
+
+async function serverUp(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/health`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+describe('lifecycle integration (optional)', () => {
+  let token: string | null = null;
+  let live = false;
+
+  beforeAll(async () => {
+    live = await serverUp();
+    if (live) token = await mintBuyerToken();
+  });
+
+  it('order → checkout → webhook → cancel releases stock', async (ctx) => {
+    if (!live || !token) {
+      ctx.skip();
+      return;
+    }
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const invBefore = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+      headers,
+    }).then((r) => r.json())) as { available: number; reserved: number };
+
+    const orderRes = await fetch(`${BASE}/orders`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        storeId: SEED.storeId,
+        items: [{ productId: SEED.productId, quantity: 1 }],
+      }),
+    });
+    expect(orderRes.status).toBe(201);
+    const order = (await orderRes.json()) as { id: string; totalPaisa: number; status: string };
+    expect(order.status).toBe('CREATED');
+    expect(order.totalPaisa).toBe(SEED.productPricePaisa);
+
+    const payRes = await fetch(`${BASE}/payments/checkout`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ orderId: order.id }),
+    });
+    expect(payRes.status).toBe(201);
+    const payment = (await payRes.json()) as { id: string; amountPaisa: number };
+    expect(payment.amountPaisa).toBe(order.totalPaisa);
+
+    const whRes = await fetch(`${BASE}/payments/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-webhook-secret': WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        paymentId: payment.id,
+        gatewayTxId: `sim_int_${order.id.slice(0, 8)}`,
+      }),
+    });
+    expect(whRes.status).toBe(200);
+
+    const orderAfter = (await fetch(`${BASE}/orders/${order.id}`, { headers }).then((r) =>
+      r.json(),
+    )) as { status: string };
+    expect(orderAfter.status).toBe('PAYMENT_CONFIRMED');
+
+    const invMid = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+      headers,
+    }).then((r) => r.json())) as { available: number; reserved: number };
+    expect(invMid.available).toBe(invBefore.available - 1);
+    expect(invMid.reserved).toBe(invBefore.reserved + 1);
+
+    // Buyer may cancel from PAYMENT_CONFIRMED → releases HARD stock
+    const cancelRes = await fetch(`${BASE}/orders/${order.id}/status`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ status: 'CANCELLED' }),
+    });
+    expect(cancelRes.status).toBe(200);
+
+    const invEnd = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+      headers,
+    }).then((r) => r.json())) as { available: number; reserved: number };
+    expect(invEnd.available).toBe(invBefore.available);
+    expect(invEnd.reserved).toBe(invBefore.reserved);
+  });
+});

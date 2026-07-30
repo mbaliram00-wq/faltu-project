@@ -1,6 +1,10 @@
 # Ecosystem Services — B2B Supply Chain & Quick Commerce
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > WerOne's ecosystem services extend beyond food delivery into restaurant supply (Zomato Hyperpure / Swiggy Assure) and
 > quick commerce (Blinkit / Instamart). These services share the underlying delivery infrastructure while maintaining

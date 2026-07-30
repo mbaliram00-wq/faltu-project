@@ -1,9 +1,58 @@
 # Testing Strategy
 
-**Last Updated:** 2026-07-22 (added integration test infra)
+**Last Updated:** 2026-07-25 (added philosophy, release criteria, changelog; clarified actual vs planned)
+**Status: Partial**
 
-The complete testing strategy for WerOne's 9 mobile apps and 8 monolith modules (see ADR-043). Defines what gets tested at what
-level, how cross-service contracts are validated, and how chaos engineering prevents production surprises.
+> **Stage 1 (actual):** Unit tests under `packages/utils` (5 files), `packages/modules/{order,payment,inventory}` (4 files),
+> plus monolith integration test (1 file). **73 tests, 10 test files**. Everything below that
+> mentions PACT, chaos, E2E, load testing, Detox, Percy, BrowserStack, Testcontainers, or k6 is **aspirational /**
+> **Planned**. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
+---
+
+## Testing Philosophy
+
+Testing exists to give the team **confidence to deploy**, not to hit a coverage number.
+
+| Principle | Meaning |
+|-----------|---------|
+| **Test the risk, not the code** | Focus on business logic, state machines, validation schemas, and API contracts. Generated code, boilerplate, and config files need minimal testing. |
+| **Fast feedback** | Unit tests run in < 10ms each. If a test layer takes too long to run, developers will skip it. Speed is a feature. |
+| **One assertion per concern** | Each test validates one behavior. "Order creation creates an order" and "Order creation deducts inventory" are separate tests — when one fails, you know exactly what broke. |
+| **Tests are code** | Same review, same standards, same linting. No throwaway tests. |
+| **Actual over aspirational** | This document lists planned test levels. The implementation status table below shows what actually runs in CI. New test layers are added when the codebase needs them, not when a template says so. |
+
+---
+
+## Release Criteria
+
+A release is go/no-go gated on these checks. All must pass for production deploy:
+
+| Gate | Source | Stage 1 | Stage 2+ Target |
+|------|--------|---------|-----------------|
+| `pnpm typecheck` | `tsc --noEmit` | ✅ Required | ✅ Required |
+| `pnpm lint` | ESLint | ✅ Required | ✅ Required |
+| `pnpm test` | Vitest (unit) | ✅ Required | ✅ Required |
+| Integration tests | Vitest + Docker | ✅ Required | ✅ Required |
+| Coverage gate | `vitest --coverage` | ❌ Not enforced (73 tests, no threshold) | Required (85/80/90% per file type) |
+| SAST | SonarQube | ❌ Not configured | Required on PR |
+| Contract (PACT) | PACT broker | ❌ Not configured | Required on API change |
+| E2E (hot-path) | Detox | ❌ Not configured | Required on every PR |
+| E2E (full) | Detox | ❌ Not configured | Required on release |
+| DAST | OWASP ZAP | ❌ Not configured | Weekly |
+| Load | k6 | ❌ Not configured | Weekly drill |
+| Chaos | opossum + nock | ❌ Not configured | Weekly drill |
+| Manual QA sign-off | TestRail / checklist | ✅ Required for first deploy | Required |
+
+---
+
+## Changelog
+
+| Date | Change |
+|------|--------|
+| 2026-07-25 | Added Testing Philosophy, Release Criteria, Changelog sections. Marked aspirational targets clearly. Actual count corrected to 58 unit + 1 integration. |
+| 2026-07-22 | Added integration test infra (Docker Compose, vitest config, setup script) |
+| 2026-07-19 | Initial draft — full target pyramid, PACT contracts, chaos scenarios |
 
 ---
 

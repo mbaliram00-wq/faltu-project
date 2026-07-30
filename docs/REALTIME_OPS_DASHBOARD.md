@@ -1,6 +1,10 @@
 # Real-Time Ops Dashboard — I3
 
-> **Status:** Design proposal **Priority:** MEDIUM — ops team has no real-time visibility into active orders, fleet utilization, or SLA breaches. Essential for Stage 1 operations. **Infrastructure delta:** New admin dashboard page + WebSocket bridge for real-time updates **Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-25
+**Status: Planned**
+
+> Priority: MEDIUM. Target: admin dashboard + WebSocket bridge for live orders/fleet/SLA.
+> Stage 1 has no admin app package; use API + logs for visibility ([OBSERVABILITY.md](./OBSERVABILITY.md)).
 
 ## Problem
 

@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { isValidStatus } from './state-machine.js';
 
 export const createOrderSchema = z.object({
-  buyerId: z.string().uuid(),
   storeId: z.string().uuid(),
   items: z
     .array(
@@ -12,8 +11,63 @@ export const createOrderSchema = z.object({
       }),
     )
     .min(1),
+  /** Stage 20 lite — delivery instruction for rider/picker. */
+  deliveryNote: z.string().trim().max(200).optional(),
+  /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
+  deliveryNoteCode: z
+    .enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER'])
+    .optional(),
 });
 
 export const updateStatusSchema = z.object({
   status: z.string().refine(isValidStatus, { message: 'Invalid order status' }),
+});
+
+/** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */
+export const addItemsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().positive().max(99),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+
+/** Stage 6 + 32 lite — buyer return request (optional free-text + code). */
+export const requestReturnSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+  /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER */
+  code: z.enum(['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER']).optional(),
+});
+
+/** Stage 17 lite — buyer order rating. */
+export const rateOrderSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(500).optional(),
+});
+
+/** Stage 29–31 lite — optional cancel free-text + structured code. */
+export const cancelOrderSchema = z
+  .object({
+    reason: z.string().trim().max(200).optional(),
+    /** Stage 31: CHANGED_MIND | FOUND_CHEAPER | TOO_SLOW | DUPLICATE | OTHER */
+    code: z
+      .enum(['CHANGED_MIND', 'FOUND_CHEAPER', 'TOO_SLOW', 'DUPLICATE', 'OTHER'])
+      .optional(),
+  })
+  .default({});
+
+/** Stage 33/38 lite — edit delivery note post-place (empty string clears; optional code). */
+export const updateDeliveryNoteSchema = z.object({
+  deliveryNote: z.string().max(200).optional().default(''),
+  /** Stage 38 structured note type */
+  code: z.enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']).optional(),
+});
+
+/** Stage 40 lite — post-delivery tip add-on (paisa). */
+export const addTipExtraSchema = z.object({
+  tipPaisa: z.number().int().positive().max(50_000),
 });

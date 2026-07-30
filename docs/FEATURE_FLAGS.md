@@ -1,8 +1,28 @@
 # Feature Flags & Experimentation System
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-25  
+**Status: Partial** — Stage 5 **lite** runtime: `GET /config/flags` (see [modules/config.md](./modules/config.md)). Full design below remains target.
+
+> Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md) · [STAGE5_CHECKLIST.md](./STAGE5_CHECKLIST.md)
 
 **Cross-reference:** [AB_TESTING.md](AB_TESTING.md), [Experiment Service (:3030)](ARCHITECTURE.md#discovery-10-services)
+
+---
+
+## Stage 5 lite (shipped)
+
+| Piece | Behavior |
+| --- | --- |
+| HTTP | `GET /config/flags`, `GET /config/flags/:key` (JWT); `PATCH /config/flags/:key` (admin) |
+| Defaults | Code defaults in `@faltu/modules/config` (`reorder`, `add_items_after_checkout`, …) |
+| Overlay | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` |
+| Kill switch | `killSwitch: true` forces `enabled: false` |
+| Fail-open | Missing/bad Redis → defaults |
+| Client | `listFlags` / `getFlag` / `updateFlag` on `@faltu/api-client` |
+| Admin UI | admin-web flags panel |
+| Enforcement | Monolith injects `isFeatureEnabled` into cart / order / dispatch / catalog (see [modules/config.md](./modules/config.md)) |
+
+**Not yet:** Postgres SoT, % rollout, targeting, local cache, client SDK.
 
 ---
 

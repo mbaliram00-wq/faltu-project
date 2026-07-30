@@ -1,6 +1,10 @@
 # Dispatch Engine Architecture
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-24
+**Status: Planned**
+
+> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
 
 > **Boundary:** Dispatch is the fleet orchestration layer — it groups orders into batches and triggers Logistics Service
 > for rider matching. Dispatch does NOT perform rider assignment or compute scores itself. See [CONTEXT.md](CONTEXT.md#dispatch-vs-delivery-matching-boundary)

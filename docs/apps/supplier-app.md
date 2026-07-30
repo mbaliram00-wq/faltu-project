@@ -1,6 +1,13 @@
 # Supplier App
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-25
+**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/supplier-web`; Expo shell in `apps/supplier-mobile`.
+
+> App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
+
+
+
+> **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
 **Platform:** Mobile (Expo/React Native) — B2B supply chain operations.
 
@@ -80,15 +87,6 @@ See [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#lee-matrix--per-app) for the full suppl
 5. **Empty ≠ Error** — empty states use illustrations with CTAs (e.g. "Start adding products"), never error icons.
 
 ---
-
-## Feature Flags
-
-| Flag                     | Type       | Default | Description                              |
-| ------------------------ | ---------- | ------- | ---------------------------------------- |
-| `B2B_STOCK_BATCH_UPDATE` | boolean    | `false` | Enable batch stock update (vs per-SKU)   |
-| `B2B_BULK_PRICING`       | boolean    | `false` | Enable MOQ-based bulk pricing tiers      |
-| `B2B_DELIVERY_WINDOWS`   | percentage | `0`     | Schedule delivery time slots (graduated) |
-| `B2B_AUTO_REPLENISH`     | boolean    | `false` | Auto-generate replenishment orders       |
 
 ---
 
