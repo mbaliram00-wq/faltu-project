@@ -89,6 +89,14 @@ describe('location scoring', () => {
     expect(got?.lng).toBe(77.03);
     clearMemoryLocations();
   });
+
+  it('stores and returns vehicleType (Phase 2)', async () => {
+    clearMemoryLocations();
+    await updateRiderLocation('r1', 28.46, 77.03, {}, 'ev-scooter');
+    const got = await getRiderLocation('r1');
+    expect(got?.vehicleType).toBe('ev-scooter');
+    clearMemoryLocations();
+  });
 });
 
 describe('assignOrder', () => {
@@ -208,6 +216,16 @@ describe('listQueue / getAssignment', () => {
     expect(loads[0]?.distanceKm).toBe(0);
     expect(loads[0]?.lat).toBe(28.4595);
     expect(loads[1]?.distanceKm).toBeUndefined();
+    clearMemoryLocations();
+  });
+
+  it('listRiderLoads includes vehicleType when set', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    clearMemoryLocations();
+    await updateRiderLocation('r1', 28.4595, 77.0266, {}, 'ev-bike');
+    const loads = await listRiderLoads({ riderPool: ['r1', 'r2'] });
+    expect(loads[0]?.vehicleType).toBe('ev-bike');
+    expect(loads[1]?.vehicleType).toBeUndefined();
     clearMemoryLocations();
   });
 });

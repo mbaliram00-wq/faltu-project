@@ -143,7 +143,7 @@ function render() {
         <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/loads</code> · load + km to store when GPS known</p>
         <table>
-          <thead><tr><th>Rider</th><th>Active</th><th>km</th></tr></thead>
+          <thead><tr><th>Rider</th><th>Active</th><th>km</th><th>Vehicle</th></tr></thead>
           <tbody>
             ${
               riderLoads.length
@@ -154,10 +154,11 @@ function render() {
                 <td><code>${short(r.riderId)}</code></td>
                 <td><span class="badge">${r.active}</span></td>
                 <td class="muted">${r.distanceKm != null ? r.distanceKm : '—'}</td>
+                <td class="muted">${r.vehicleType ? escapeHtml(r.vehicleType) : '—'}</td>
               </tr>`,
                     )
                     .join('')
-                : '<tr><td colspan="3" class="muted">—</td></tr>'
+                : '<tr><td colspan="4" class="muted">—</td></tr>'
             }
           </tbody>
         </table>

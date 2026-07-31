@@ -3766,19 +3766,25 @@ async function main() {
   // rider GPS ping (distance-aware auto-assign input)
   const loc = await json('POST', '/dispatch/location', {
     token: rider,
-    body: { lat: 28.461, lng: 77.028 },
+    body: { lat: 28.461, lng: 77.028, vehicleType: 'ev-scooter' },
   });
   if (typeof loc?.lat !== 'number' || loc.riderId !== SEED.riderId) {
     throw new Error(`location ping unexpected: ${JSON.stringify(loc)}`);
   }
-  console.log('✓ rider location', loc.lat, loc.lng);
+  if (loc.vehicleType !== 'ev-scooter') {
+    throw new Error(`location ping vehicleType lost: ${JSON.stringify(loc)}`);
+  }
+  console.log('✓ rider location', loc.lat, loc.lng, loc.vehicleType);
 
   const loadsAfter = await json('GET', '/dispatch/loads', { token: partner });
   const mineLoad = loadsAfter.find((r) => r.riderId === SEED.riderId);
   if (mineLoad?.distanceKm == null) {
     throw new Error(`expected distanceKm after location ping: ${JSON.stringify(mineLoad)}`);
   }
-  console.log('✓ loads distanceKm for seed rider', mineLoad.distanceKm);
+  if (mineLoad.vehicleType !== 'ev-scooter') {
+    throw new Error(`loads missing vehicleType after ping: ${JSON.stringify(mineLoad)}`);
+  }
+  console.log('✓ loads distanceKm for seed rider', mineLoad.distanceKm, mineLoad.vehicleType);
 
   // ── 4) Reorder last delivered into cart ──────────────────────────
   await json('DELETE', '/cart', { token: buyer });
