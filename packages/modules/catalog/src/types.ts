@@ -21,6 +21,8 @@ export type StoreProduct = {
   description: string | null;
   pricePaisa: number;
   category: string | null;
+  /** Self-hosted image URL (served via monolith /images endpoint). */
+  imageUrl?: string | null;
   /**
    * Stage 24: AVAILABLE stock units for this product in the store.
    * `null` when stock hook not wired; `0` when no AVAILABLE slots.

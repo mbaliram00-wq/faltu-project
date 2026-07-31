@@ -2321,6 +2321,22 @@ async function main() {
     );
   }
   console.log('✓ catalog inStock hits=', inStockSearch.products.length);
+  // Phase 2: product image endpoint (SVG placeholder + CDN-ready headers)
+  const imgProduct = search.products.find((p) => p.imageUrl);
+  if (imgProduct) {
+    const img = await fetch(`${API}${imgProduct.imageUrl}`);
+    if (img.status !== 200) throw new Error(`image fetch status=${img.status}`);
+    const ctype = img.headers.get('content-type') ?? '';
+    if (!ctype.includes('image/svg+xml')) throw new Error(`image content-type=${ctype}`);
+    if (!(img.headers.get('cache-control') ?? '').includes('max-age'))
+      throw new Error('image missing Cache-Control');
+    if (!img.headers.get('etag')) throw new Error('image missing ETag');
+    const etagReq = await fetch(`${API}${imgProduct.imageUrl}`, {
+      headers: { 'if-none-match': img.headers.get('etag') ?? '' },
+    });
+    if (etagReq.status !== 304) throw new Error(`image conditional status=${etagReq.status}`);
+    console.log('✓ product image SVG + ETag/304 + Cache-Control');
+  }
   // Stage 63: price sort
   const sorted = await json(
     'GET',

@@ -204,6 +204,7 @@ async function main() {
       storeId: store.id,
       category: 'Dairy',
       description: 'Seed product used in API.md examples',
+      imageUrl: '/images/' + SEED.productId,
     },
     create: {
       id: SEED.productId,
@@ -212,6 +213,7 @@ async function main() {
       description: 'Seed product used in API.md examples',
       pricePaisa: SEED.productPricePaisa,
       category: 'Dairy',
+      imageUrl: '/images/' + SEED.productId,
     },
   });
 
@@ -222,6 +224,7 @@ async function main() {
       pricePaisa: SEED.product2PricePaisa,
       storeId: store.id,
       category: 'Beverages',
+      imageUrl: '/images/' + SEED.product2Id,
     },
     create: {
       id: SEED.product2Id,
@@ -229,6 +232,7 @@ async function main() {
       name: 'Toned Milk 1L',
       pricePaisa: SEED.product2PricePaisa,
       category: 'Beverages',
+      imageUrl: '/images/' + SEED.product2Id,
     },
   });
 

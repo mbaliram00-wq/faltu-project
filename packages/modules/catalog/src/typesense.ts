@@ -46,6 +46,7 @@ export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<bo
         { name: 'description', type: 'string', optional: true },
         { name: 'pricePaisa', type: 'int32' },
         { name: 'category', type: 'string', facet: true, optional: true },
+        { name: 'imageUrl', type: 'string', optional: true },
       ],
       default_sorting_field: 'pricePaisa',
     }),
@@ -146,6 +147,7 @@ export async function searchTypesenseProducts(
         description: d['description'] != null ? String(d['description']) : null,
         pricePaisa: Number(d['pricePaisa'] ?? 0),
         category: d['category'] != null && d['category'] !== '' ? String(d['category']) : null,
+        imageUrl: d['imageUrl'] != null && d['imageUrl'] !== '' ? String(d['imageUrl']) : null,
         available: null,
       };
     });

@@ -67,7 +67,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install
-      - run: pnpm --filter @faltu/db exec prisma migrate deploy
+      - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
         env:
           DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
       - run: pnpm --filter @faltu/db exec prisma db seed

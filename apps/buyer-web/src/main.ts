@@ -453,7 +453,12 @@ function render() {
                           ? ' · <span class="badge">out of stock</span>'
                           : ` · <span class="muted">${p.available} left</span>`;
                     return `
-            <li>
+            <li class="product-row">
+              ${
+                p.imageUrl
+                  ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="56" height="42" />`
+                  : ''
+              }
               <div>
                 <strong>${escapeHtml(p.name)}</strong>
                 <span class="muted"> · ${p.pricePaisa} paisa${p.category ? ` · ${escapeHtml(String(p.category))}` : ''}</span>${stock}

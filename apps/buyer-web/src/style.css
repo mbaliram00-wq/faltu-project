@@ -105,6 +105,12 @@ button:hover {
   border-top: 1px solid #f1f5f9;
 }
 
+.product-row .product-thumb {
+  flex: 0 0 auto;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
 .list li:first-child {
   border-top: 0;
 }

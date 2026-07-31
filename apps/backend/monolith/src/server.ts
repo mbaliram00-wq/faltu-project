@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -202,6 +203,54 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
   }
   res.type('application/yaml').send(readFileSync(path, 'utf8'));
 });
+
+// ponytail: placeholder SVGs, no image codec (sharp) — no real photos exist yet.
+// Swap this handler for real file serving + WebP conversion when uploads land.
+const CATEGORY_COLORS: Record<string, string> = {
+  Dairy: '#f5e6c8',
+  Beverages: '#cfe8f5',
+};
+function categoryColor(category: string | null): string {
+  const fallback = ['#e8e4f2', '#e4f2e8', '#f2e4e4', '#f2efe4'];
+  if (!category) return fallback[0]!;
+  let h = 0;
+  for (const ch of category) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return fallback[h % fallback.length]!;
+}
+
+app.get(
+  '/images/:productId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const productId = String(req.params.productId ?? '');
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+      select: { id: true, name: true, category: true, imageUrl: true },
+    });
+    if (!product || !product.imageUrl) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product image not found' } });
+      return;
+    }
+    const name = product.name.slice(0, 40);
+    const color = CATEGORY_COLORS[product.category ?? ''] ?? categoryColor(product.category);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="${color}"/>
+  <text x="200" y="140" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#333">${name}</text>
+  <text x="200" y="180" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#666">${product.category ?? ''}</text>
+</svg>`;
+    const etag = `"${createHash('sha1')
+      .update(`${product.id}:${product.name}:${product.category ?? ''}`)
+      .digest('hex')
+      .slice(0, 16)}"`;
+    res.setHeader('ETag', etag);
+    // CDN-ready: max-age 1 day; ETag changes when name/category change.
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    if (String(req.headers['if-none-match'] ?? '') === etag) {
+      res.status(304).end();
+      return;
+    }
+    res.type('image/svg+xml').send(svg);
+  }),
+);
 
 /** Shared Redis for city config + feature flags (`werone:city:*`, `werone:flags`). */
 const configKv = {

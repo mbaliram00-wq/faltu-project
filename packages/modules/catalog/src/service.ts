@@ -831,6 +831,7 @@ async function searchPostgres(
       description: true,
       pricePaisa: true,
       category: true,
+      imageUrl: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -843,6 +844,7 @@ async function searchPostgres(
     description: p.description,
     pricePaisa: p.pricePaisa,
     category: p.category,
+    imageUrl: p.imageUrl,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)
@@ -1201,6 +1203,7 @@ export async function reindexProductsToTypesense(storeId?: string): Promise<{
       description: true,
       pricePaisa: true,
       category: true,
+      imageUrl: true,
     },
     take: 10_000,
   });
