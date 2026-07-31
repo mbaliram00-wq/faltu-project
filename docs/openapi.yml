@@ -50,6 +50,8 @@ tags:
   description: Dispatch queue, auto-assign, location stub
 - name: Compliance
   description: Gig worker welfare fee accrual + quarterly filing (Karnataka act)
+- name: Returns
+  description: Post-delivery return requests with evidence + inspection + resolution
 security: []
 paths:
   /health:
@@ -7142,6 +7144,214 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /returns:
+    post:
+      tags:
+      - Returns
+      summary: Request a return
+      description: 'Buyer requests a return for a DELIVERED order within the return window. Sets order to RETURN_REQUESTED and records a PENDING ReturnRequest.'
+      operationId: createReturnRequest
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReturnBody'
+      responses:
+        '201':
+          description: Created return request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    get:
+      tags:
+      - Returns
+      summary: List return requests
+      description: 'Ops: all returns. Buyer: own returns. Filters status/limit.'
+      operationId: listReturnRequests
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [PENDING, CANCELLED, RESOLVED]
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Return request rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReturnRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /returns/{id}:
+    get:
+      tags:
+      - Returns
+      summary: Get return request
+      description: Owner buyer or admin/support.
+      operationId: getReturnRequest
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Return request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /returns/{id}/cancel:
+    post:
+      tags:
+      - Returns
+      summary: Cancel pending return
+      description: Buyer cancels own PENDING return. Order stays RETURN_REQUESTED.
+      operationId: cancelReturnRequest
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Cancelled return request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /returns/{id}/inspect:
+    post:
+      tags:
+      - Returns
+      summary: Record inspection decision
+      description: 'Admin/support. verified=true → restock + auto-refund via order flow; false → RESOLVED REJECTED.'
+      operationId: inspectReturnRequest
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectReturnBody'
+      responses:
+        '200':
+          description: Resolved return request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /returns/{id}/resolve:
+    post:
+      tags:
+      - Returns
+      summary: Override resolution (admin)
+      description: 'Admin-only. REFUND completes the order flow; REPLACEMENT/COUPON/REJECTED are record-only.'
+      operationId: resolveReturnRequest
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveReturnBody'
+      responses:
+        '200':
+          description: Resolved return request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
       bearerAuth:
@@ -7200,6 +7410,26 @@ components:
           example:
             error:
               code: FORBIDDEN
+    BadRequest:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request validation failed
+    Conflict:
+      description: Request conflicts with current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: CONFLICT
+              message: Resource in wrong state
               message: Not your notification
     ValidationError:
       description: Request validation failed
@@ -8313,3 +8543,116 @@ components:
         createdAt:
           type: string
           format: date-time
+    CreateReturnBody:
+      type: object
+      required:
+      - orderId
+      - reasonCode
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        reasonCode:
+          type: string
+          enum: [DAMAGED, EXPIRED, WRONG_ITEM, UNDERWEIGHT, MISSING, QUALITY, OTHER]
+        description:
+          type: string
+          maxLength: 1000
+        evidenceUrls:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            format: uri
+    InspectReturnBody:
+      type: object
+      required:
+      - verified
+      properties:
+        verified:
+          type: boolean
+        notes:
+          type: string
+          maxLength: 1000
+        fssaiFlag:
+          type: boolean
+    ResolveReturnBody:
+      type: object
+      required:
+      - type
+      properties:
+        type:
+          type: string
+          enum: [REFUND, REPLACEMENT, COUPON, REJECTED]
+        amountPaisa:
+          type: integer
+          minimum: 0
+        notes:
+          type: string
+          maxLength: 1000
+    ReturnRequest:
+      type: object
+      required:
+      - id
+      - orderId
+      - buyerId
+      - reasonCode
+      - evidenceUrls
+      - status
+      - verified
+      - fssaiFlag
+      - resolutionType
+      - resolutionAmountPaisa
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        buyerId:
+          type: string
+          format: uuid
+        reasonCode:
+          type: string
+          enum: [DAMAGED, EXPIRED, WRONG_ITEM, UNDERWEIGHT, MISSING, QUALITY, OTHER]
+        description:
+          type: string
+          nullable: true
+        evidenceUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+        status:
+          type: string
+          enum: [PENDING, CANCELLED, RESOLVED]
+        verified:
+          type: boolean
+          nullable: true
+        inspectorNotes:
+          type: string
+          nullable: true
+        fssaiFlag:
+          type: boolean
+        resolutionType:
+          type: string
+          enum: [REFUND, REPLACEMENT, COUPON, REJECTED]
+          nullable: true
+        resolutionAmountPaisa:
+          type: integer
+          nullable: true
+        resolutionNotes:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true

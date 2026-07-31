@@ -293,6 +293,81 @@ async function main() {
     console.log('✓ return complete restocked', invAfterBuyerReturn.available);
   }
 
+  // ── Returns module: /returns lifecycle (evidence → inspect → resolved) ──
+  const retOrder = await json('POST', '/orders', {
+    token: buyer,
+    body: {
+      storeId: SEED.storeId,
+      items: [{ productId: SEED.productId, quantity: 1 }],
+    },
+  });
+  await payViaWebhook(buyer, retOrder.id, 'ret');
+  await walkTo(retOrder.id, null, [
+    { token: kitchen, status: 'STORE_ACCEPTED' },
+    { token: picker, status: 'PICKING' },
+    { token: picker, status: 'PACKED' },
+  ]);
+  await json('POST', '/dispatch/assign', {
+    token: partner,
+    body: { orderId: retOrder.id, riderId: SEED.riderId },
+  });
+  await walkTo(retOrder.id, null, [
+    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'IN_TRANSIT' },
+    { token: rider, status: 'DELIVERED' },
+  ]);
+  const retReq = await json('POST', '/returns', {
+    token: buyer,
+    body: {
+      orderId: retOrder.id,
+      reasonCode: 'EXPIRED',
+      description: 'milk past expiry',
+      evidenceUrls: ['https://img.example/expired-milk.jpg'],
+    },
+  });
+  if (retReq.status !== 'PENDING' || retReq.orderId !== retOrder.id) {
+    throw new Error(`return request unexpected: ${JSON.stringify(retReq)}`);
+  }
+  if (retReq.reasonCode !== 'EXPIRED' || !retReq.evidenceUrls?.length) {
+    throw new Error(`return evidence lost: ${JSON.stringify(retReq)}`);
+  }
+  console.log('✓ return request created', retReq.id.slice(0, 8), retReq.reasonCode);
+
+  const retOrderState = await json('GET', `/orders/${retOrder.id}`, { token: buyer });
+  if (retOrderState.status !== 'RETURN_REQUESTED') {
+    throw new Error(`order should be RETURN_REQUESTED: ${retOrderState.status}`);
+  }
+  const retRows = await json('GET', '/returns?status=PENDING', { token: admin });
+  if (!retRows.some((r) => r.id === retReq.id)) {
+    throw new Error('pending returns list missing new request');
+  }
+  const inspected = await json('POST', `/returns/${retReq.id}/inspect`, {
+    token: admin,
+    body: { verified: true, notes: 'expiry confirmed', fssaiFlag: true },
+  });
+  if (inspected.status !== 'RESOLVED' || inspected.resolutionType !== 'REFUND') {
+    throw new Error(`inspect unexpected: ${JSON.stringify(inspected)}`);
+  }
+  if (inspected.fssaiFlag !== true) {
+    throw new Error('fssaiFlag lost on inspect');
+  }
+  const retFinal = await json('GET', `/orders/${retOrder.id}`, { token: buyer });
+  if (retFinal.status !== 'RETURNED' && retFinal.status !== 'SETTLED' && retFinal.status !== 'SETTLEMENT_PENDING') {
+    throw new Error(`order should be RETURNED/SETTLED after approved return: ${retFinal.status}`);
+  }
+  if (!retFinal.refund || retFinal.refund.paymentStatus !== 'REFUNDED') {
+    throw new Error(`approved return should auto-refund: ${JSON.stringify(retFinal.refund)}`);
+  }
+  console.log(
+    '✓ returns lifecycle',
+    retReq.status,
+    '→',
+    inspected.status,
+    inspected.resolutionType,
+    '· order',
+    retFinal.status,
+  );
+
   // Stage 10 lite: cancel paid pre-delivery order → auto-refund
   const cancelOrder = await json('POST', '/orders', {
     token: buyer,

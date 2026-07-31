@@ -85,8 +85,9 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       immediate.**
 - [x] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
       accrual. TCO dashboard deferred. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
-- [ ] **Returns Module** — Dedicated `RETURN_REQUESTED` state, return pickup flow, AI image classification pipeline.
-      See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
+- [x] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
+      (verified → refund+restock, rejected), admin resolution override. AI image classification + pickup
+      scheduling deferred (no CV infra). See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
 - [ ] **Add After Checkout** — Buyer-app feature allowing post-payment item addition within 5-min window. Zepto-validated
       pattern (Mar 2026). No duplicate order required.
 - [ ] **Multi-City Config** — Externalized per-city config (delivery fee, hours, SLA, compliance, fleet) in Redis with

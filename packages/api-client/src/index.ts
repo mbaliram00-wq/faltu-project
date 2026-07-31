@@ -1644,6 +1644,26 @@ export type WeroneApiClient = {
     quarter?: string;
     limit?: number;
   }) => Promise<WelfareAccrual[]>;
+  createReturnRequest: (body: {
+    orderId: string;
+    reasonCode: string;
+    description?: string;
+    evidenceUrls?: string[];
+  }) => Promise<ReturnRequest>;
+  listReturnRequests: (opts?: {
+    status?: 'PENDING' | 'CANCELLED' | 'RESOLVED';
+    limit?: number;
+  }) => Promise<ReturnRequest[]>;
+  getReturnRequest: (id: string) => Promise<ReturnRequest>;
+  cancelReturnRequest: (id: string) => Promise<ReturnRequest>;
+  inspectReturnRequest: (
+    id: string,
+    body: { verified: boolean; notes?: string; fssaiFlag?: boolean },
+  ) => Promise<ReturnRequest>;
+  resolveReturnRequest: (
+    id: string,
+    body: { type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED'; amountPaisa?: number; notes?: string },
+  ) => Promise<ReturnRequest>;
 };
 
 export type RiderLoad = {
@@ -1703,6 +1723,25 @@ export type WelfareFiling = {
   receiptUrl: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ReturnRequest = {
+  id: string;
+  orderId: string;
+  buyerId: string;
+  reasonCode: string;
+  description: string | null;
+  evidenceUrls: string[];
+  status: 'PENDING' | 'CANCELLED' | 'RESOLVED';
+  verified: boolean | null;
+  inspectorNotes: string | null;
+  fssaiFlag: boolean;
+  resolutionType: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED' | null;
+  resolutionAmountPaisa: number | null;
+  resolutionNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
 };
 
 export type CityConfig = {  slug: string;
@@ -2910,5 +2949,21 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<WelfareAccrual[]>('GET', `/compliance/accruals${q}`);
     },
+    createReturnRequest: (body) =>
+      request<ReturnRequest>('POST', '/returns', body),
+    listReturnRequests: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<ReturnRequest[]>('GET', `/returns${q}`);
+    },
+    getReturnRequest: (id) => request<ReturnRequest>('GET', `/returns/${id}`),
+    cancelReturnRequest: (id) =>
+      request<ReturnRequest>('POST', `/returns/${id}/cancel`),
+    inspectReturnRequest: (id, body) =>
+      request<ReturnRequest>('POST', `/returns/${id}/inspect`, body),
+    resolveReturnRequest: (id, body) =>
+      request<ReturnRequest>('POST', `/returns/${id}/resolve`, body),
   };
 }

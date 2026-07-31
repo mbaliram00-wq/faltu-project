@@ -561,6 +561,12 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
 | `GET` | `/compliance/accruals` | ops roles | Per-ride welfare accruals; filters `riderId`/`state`/`quarter`/`limit` |
+| `POST` | `/returns` | buyer | Body `{ orderId, reasonCode, description?, evidenceUrls? }` → PENDING return |
+| `GET` | `/returns` | buyer (own) / admin/support | Returns; filter `status`/`limit` |
+| `GET` | `/returns/:id` | owner buyer / admin/support | One return request |
+| `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
+| `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified) |
+| `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution |
 
 ---
 

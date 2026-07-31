@@ -11,6 +11,7 @@ import {
   type Notification,
   type DispatchQueueItem,
   type RiderLoad,
+  type ReturnRequest,
 } from '@faltu/api-client';
 import './style.css';
 
@@ -31,6 +32,7 @@ let notifications: Notification[] = [];
 let riderIdInput = DEMO_RIDER;
 let riderJobs: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
+let returns: ReturnRequest[] = [];
 let statusMsg = '';
 
 function client() {
@@ -67,6 +69,11 @@ async function loadRecent() {
     riderLoads = await api.listDispatchLoads();
   } catch {
     riderLoads = [];
+  }
+  try {
+    returns = await api.listReturnRequests({ limit: 50 });
+  } catch {
+    returns = [];
   }
   render();
 }
@@ -178,6 +185,41 @@ function render() {
               ? '<p class="muted" style="margin:.5rem 0 0">No active jobs for that rider</p>'
               : ''
         }
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0;font-size:1rem">Return requests (${returns.length})</h2>
+          <button type="button" id="reloadReturns" class="ghost">Refresh</button>
+        </div>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /returns</code> · inspect to refund+restock or reject</p>
+        <table>
+          <thead><tr><th>Order</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            ${
+              returns.length
+                ? returns
+                    .map(
+                      (r) => `
+              <tr>
+                <td><code title="${escapeHtml(r.orderId)}">${short(r.orderId)}</code></td>
+                <td class="muted">${escapeHtml(r.reasonCode)}${r.description ? ` · ${escapeHtml(r.description.slice(0, 40))}` : ''}</td>
+                <td><span class="badge">${escapeHtml(r.status)}</span>${r.verified === true ? ' ✓' : r.verified === false ? ' ✗' : ''}</td>
+                <td>
+                  ${
+                    r.status === 'PENDING'
+                      ? `<button type="button" class="ghost" data-approve="${escapeHtml(r.id)}">Approve</button>
+                         <button type="button" class="ghost" data-reject="${escapeHtml(r.id)}">Reject</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="4" class="muted">No return requests yet</td></tr>'
+            }
+          </tbody>
+        </table>
       </section>
 
       ${
@@ -329,6 +371,36 @@ function render() {
         setStatus(`Loads · ${rows.length} riders`);
       })
       .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#reloadReturns')?.addEventListener('click', () => {
+    void client()
+      .listReturnRequests({ limit: 50 })
+      .then((rows) => {
+        returns = rows;
+        render();
+        setStatus(`Returns · ${rows.length}`);
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-approve]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['approve']!;
+      void client()
+        .inspectReturnRequest(id, { verified: true })
+        .then(() => loadRecent())
+        .then(() => setStatus('Return approved · refund + restock'))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-reject]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['reject']!;
+      void client()
+        .inspectReturnRequest(id, { verified: false })
+        .then(() => loadRecent())
+        .then(() => setStatus('Return rejected'))
+        .catch((e) => setStatus(String(e)));
+    });
   });
   document.querySelectorAll('[data-rider]').forEach((btn) => {
     btn.addEventListener('click', () => {

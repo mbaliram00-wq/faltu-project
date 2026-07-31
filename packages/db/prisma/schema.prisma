@@ -220,3 +220,25 @@ model WelfareFiling {
 
   @@unique([state, quarter])
 }
+
+model ReturnRequest {
+  id                     String    @id @default(uuid())
+  orderId                String    @unique
+  buyerId                String
+  reasonCode             String
+  description            String?
+  evidenceUrls           Json?
+  status                 String    @default("PENDING")
+  verified               Boolean?
+  inspectorNotes         String?
+  fssaiFlag              Boolean   @default(false)
+  resolutionType         String?
+  resolutionAmountPaisa  Int?
+  resolutionNotes        String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  resolvedAt             DateTime?
+
+  @@index([buyerId])
+  @@index([status])
+}

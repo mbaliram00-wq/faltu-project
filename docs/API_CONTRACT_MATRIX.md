@@ -201,6 +201,12 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
 | `compliance-accruals` | GET | `/compliance/accruals` | `packages/modules/compliance/src/routes.ts` | ops JWT | `listWelfareAccruals` | filters riderId/state/quarter/limit |
+| `returns-create` | POST | `/returns` | `packages/modules/returns/src/routes.ts` | buyer | `createReturnRequest` | order gate → RETURN_REQUESTED + PENDING row |
+| `returns-list` | GET | `/returns` | `packages/modules/returns/src/routes.ts` | buyer (own) / admin/support | `listReturnRequests` | filters status/limit |
+| `returns-get` | GET | `/returns/:id` | `packages/modules/returns/src/routes.ts` | owner / admin/support | `getReturnRequest` | one row |
+| `returns-cancel` | POST | `/returns/:id/cancel` | `packages/modules/returns/src/routes.ts` | buyer (owner) | `cancelReturnRequest` | PENDING only |
+| `returns-inspect` | POST | `/returns/:id/inspect` | `packages/modules/returns/src/routes.ts` | admin/support | `inspectReturnRequest` | verified → refund+restock; else REJECTED |
+| `returns-resolve` | POST | `/returns/:id/resolve` | `packages/modules/returns/src/routes.ts` | admin | `resolveReturnRequest` | override type/amount/notes |
 
 ---
 

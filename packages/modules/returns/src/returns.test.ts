@@ -1,0 +1,176 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { prisma } from '@faltu/db';
+import {
+  createReturnRequest,
+  cancelReturnRequest,
+  inspectReturn,
+  resolveReturn,
+  listReturnRequests,
+} from './service.js';
+
+vi.mock('@faltu/db', () => ({
+  prisma: {
+    returnRequest: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+  },
+}));
+
+const deps = {
+  requestReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURN_REQUESTED' })),
+  completeReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURNED' })),
+};
+
+const row = {
+  id: 'r1',
+  orderId: 'o1',
+  buyerId: 'b1',
+  reasonCode: 'EXPIRED',
+  description: 'milk expired',
+  evidenceUrls: ['https://img.example/ev1.jpg'],
+  status: 'PENDING',
+  verified: null,
+  inspectorNotes: null,
+  fssaiFlag: false,
+  resolutionType: null,
+  resolutionAmountPaisa: null,
+  resolutionNotes: null,
+  createdAt: new Date('2026-07-31T00:00:00Z'),
+  updatedAt: new Date('2026-07-31T00:00:00Z'),
+  resolvedAt: null,
+};
+
+describe('createReturnRequest', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('creates row after order gate passes', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.returnRequest.create).mockResolvedValue({ ...row } as never);
+    const out = await createReturnRequest(
+      { orderId: 'o1', buyerId: 'b1', reasonCode: 'EXPIRED', evidenceUrls: ['https://img.example/ev1.jpg'] },
+      deps,
+    );
+    expect(deps.requestReturn).toHaveBeenCalledWith('o1', 'b1', undefined, 'EXPIRED');
+    expect(out.status).toBe('PENDING');
+    expect(out.evidenceUrls).toEqual(['https://img.example/ev1.jpg']);
+  });
+
+  it('rejects duplicate return for same order', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    await expect(
+      createReturnRequest({ orderId: 'o1', buyerId: 'b1', reasonCode: 'EXPIRED' }, deps),
+    ).rejects.toThrow(/already requested/i);
+    expect(deps.requestReturn).not.toHaveBeenCalled();
+  });
+
+  it('does not create row when order gate fails', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue(null);
+    vi.mocked(deps.requestReturn).mockResolvedValueOnce(null as never);
+    await expect(
+      createReturnRequest({ orderId: 'o1', buyerId: 'b1', reasonCode: 'EXPIRED' }, deps),
+    ).rejects.toThrow(/not found/i);
+    expect(prisma.returnRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelReturnRequest', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('cancels only owner PENDING return', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'CANCELLED',
+      resolvedAt: new Date('2026-07-31T00:00:00Z'),
+    } as never);
+    const out = await cancelReturnRequest('r1', 'b1');
+    expect(out.status).toBe('CANCELLED');
+  });
+
+  it('rejects non-owner', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    await expect(cancelReturnRequest('r1', 'other')).rejects.toThrow(/not found/i);
+  });
+
+  it('rejects cancel when already resolved', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+    } as never);
+    await expect(cancelReturnRequest('r1', 'b1')).rejects.toThrow(/PENDING/i);
+  });
+});
+
+describe('inspectReturn', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('verified refund completes order flow and resolves', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      verified: true,
+      resolutionType: 'REFUND',
+      resolvedAt: new Date(),
+    } as never);
+    const out = await inspectReturn('r1', 'support1', { verified: true }, deps);
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'support1');
+    expect(out.resolutionType).toBe('REFUND');
+    expect(out.verified).toBe(true);
+  });
+
+  it('rejected inspection skips order flow', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      verified: false,
+      fssaiFlag: true,
+      resolutionType: 'REJECTED',
+      resolvedAt: new Date(),
+    } as never);
+    const out = await inspectReturn('r1', 'support1', { verified: false, fssaiFlag: true }, deps);
+    expect(deps.completeReturn).not.toHaveBeenCalled();
+    expect(out.resolutionType).toBe('REJECTED');
+    expect(out.fssaiFlag).toBe(true);
+  });
+});
+
+describe('resolveReturn / listReturnRequests', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('admin REFUND resolution completes order flow', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      resolutionType: 'REFUND',
+      resolvedAt: new Date(),
+    } as never);
+    await resolveReturn('r1', 'admin1', { type: 'REFUND' }, deps);
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'admin1');
+  });
+
+  it('COUPON resolution does not touch order', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      resolutionType: 'COUPON',
+      resolvedAt: new Date(),
+    } as never);
+    await resolveReturn('r1', 'admin1', { type: 'COUPON', amountPaisa: 500 }, deps);
+    expect(deps.completeReturn).not.toHaveBeenCalled();
+  });
+
+  it('lists filtered by buyer and caps limit', async () => {
+    vi.mocked(prisma.returnRequest.findMany).mockResolvedValue([{ ...row }] as never);
+    await listReturnRequests({ buyerId: 'b1', limit: 10 });
+    expect(prisma.returnRequest.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { buyerId: 'b1' }, take: 10 }),
+    );
+  });
+});

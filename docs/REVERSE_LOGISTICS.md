@@ -1,7 +1,7 @@
 # Reverse Logistics & Returns Architecture
 
 **Last Updated:** 2026-07-25  
-**Status: Partial** — Stage 6 **lite** runtime: post-delivery `RETURN_REQUESTED` (see [STAGE6_CHECKLIST.md](./STAGE6_CHECKLIST.md)). Full design below remains target.
+**Status: Partial** — Stage 6 lite runtime + `/returns` lifecycle (2026-07-31): buyer request with reason/evidence → ops inspect (verified → refund+restock / rejected) → admin resolve override. Pickup scheduling, partial lines, AI classification remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 

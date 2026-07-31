@@ -19,6 +19,8 @@ import {
   getOrder,
   listOrders,
   transitionOrder,
+  requestReturn,
+  completeReturn,
   advanceToPaymentConfirmed,
   advanceToRefunded,
   advanceToSettled,
@@ -48,6 +50,7 @@ import {
   accrueDelivery,
   getStoreState,
 } from '@faltu/modules/compliance';
+import { createReturnRoutes } from '@faltu/modules/returns';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
 import {
   createCartRoutes,
@@ -377,6 +380,14 @@ app.use(
 app.use('/inventory', inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
+app.use(
+  '/returns',
+  createReturnRoutes({
+    requestReturn: (orderId, buyerId, reason, code) =>
+      requestReturn(orderId, buyerId, reason, orderStock, undefined, { code }),
+    completeReturn: (orderId, actorId) => completeReturn(orderId, actorId, orderStock),
+  }),
+);
 app.use(
   '/dispatch',
   createDispatchRoutes({
