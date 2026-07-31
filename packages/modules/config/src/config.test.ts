@@ -7,6 +7,7 @@ import {
   getFlag,
   isFlagEnabled,
   updateFlag,
+  updateCity,
   listPromos,
   getPromo,
   resolvePromo,
@@ -78,6 +79,35 @@ describe('city config', () => {
     expect(c.deliveryFeePaisa).toBe(1);
     expect(c.slaMinutes).toBe(8);
     expect(c.name).toBe('Gurgaon');
+  });
+
+  it('updateCity writes overlay and returns merged city', async () => {
+    const written = new Map<string, string>();
+    const kv: CityConfigKv = {
+      async get(key) {
+        return written.get(key) ?? null;
+      },
+      async set(key, value) {
+        written.set(key, value);
+      },
+    };
+    const c = await updateCity('gurgaon', { deliveryFeePaisa: 3499, slaMinutes: 14 }, { kv });
+    expect(c.deliveryFeePaisa).toBe(3499);
+    expect(c.slaMinutes).toBe(14);
+    const overlay = JSON.parse(written.get('werone:city:gurgaon')!) as Record<string, unknown>;
+    expect(overlay).toMatchObject({ deliveryFeePaisa: 3499, slaMinutes: 14 });
+    const again = await updateCity('gurgaon', { openLocal: '06:00' }, { kv });
+    expect(again.deliveryFeePaisa).toBe(3499);
+    expect(again.openLocal).toBe('06:00');
+  });
+
+  it('updateCity 404 unknown / 409 without set', async () => {
+    await expect(
+      updateCity('nowhere', { slaMinutes: 20 }, { kv: { get: async () => null } }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(updateCity('gurgaon', { slaMinutes: 20 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
   });
 });
 

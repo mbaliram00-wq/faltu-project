@@ -93,8 +93,9 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [x] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
       buyer-web "Add to order" button, window remaining surfaced, demo + unit coverage. Charge-back alignment noted for
       payments rollout.
-- [ ] **Multi-City Config** — Externalized per-city config (delivery fee, hours, SLA, compliance, fleet) in Redis with
-      hot-reload. See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
+- [x] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
+      admin `PATCH /config/cities/:slug` hot-updates delivery fee, free-delivery threshold, SLA, hours, radius
+      (whitelist, effective immediately). See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
 
 ## Phase 2.5: AI Foundation (2026 Q3)
 

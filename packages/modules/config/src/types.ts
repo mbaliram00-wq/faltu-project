@@ -69,6 +69,16 @@ export type UpdateFlagInput = {
   killSwitch?: boolean;
 };
 
+/** Hot-updatable per-city parameters (whitelist; anchors/timezone stay code-bound). */
+export type UpdateCityInput = {
+  deliveryFeePaisa?: number;
+  freeDeliveryAbovePaisa?: number;
+  slaMinutes?: number;
+  openLocal?: string;
+  closeLocal?: string;
+  radiusKm?: number;
+};
+
 /** Stage 15–16 promo kinds. */
 export type PromoKind = 'free_delivery' | 'fixed_discount' | 'percent_discount';
 

@@ -6101,6 +6101,52 @@
         }
       }
     },
+    "/config/cities/{slug}": {
+      "get": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Get one city config",
+        "operationId": "getCity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "gurgaon"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "City config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityConfig"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/config/cities": {
       "get": {
         "tags": [
@@ -6622,52 +6668,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          }
-        }
-      }
-    },
-    "/config/cities/{slug}": {
-      "get": {
-        "tags": [
-          "Config"
-        ],
-        "summary": "Get one city config",
-        "operationId": "getCity",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "gurgaon"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "City config",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CityConfig"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"

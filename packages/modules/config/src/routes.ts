@@ -3,9 +3,44 @@ import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest } from '@faltu/utils/error';
 import * as service from './service.js';
 import type { ConfigServiceDeps } from './service.js';
-import type { PromoKind, UpdateFlagInput, UpdatePromoInput } from './types.js';
+import type { PromoKind, UpdateCityInput, UpdateFlagInput, UpdatePromoInput } from './types.js';
 
 export type ConfigRouteDeps = ConfigServiceDeps;
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function parseCityPatch(body: unknown): UpdateCityInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('JSON body required');
+  }
+  const o = body as Record<string, unknown>;
+  const patch: UpdateCityInput = {};
+  const numFields = ['deliveryFeePaisa', 'freeDeliveryAbovePaisa', 'radiusKm'] as const;
+  for (const f of numFields) {
+    if (f in o) {
+      const n = Number(o[f]);
+      if (!Number.isFinite(n) || n < 0) throw badRequest(`${f} must be a non-negative number`);
+      patch[f] = n;
+    }
+  }
+  if ('slaMinutes' in o) {
+    const n = Number(o['slaMinutes']);
+    if (!Number.isInteger(n) || n < 1) throw badRequest('slaMinutes must be an integer ≥ 1');
+    patch.slaMinutes = n;
+  }
+  for (const f of ['openLocal', 'closeLocal'] as const) {
+    if (f in o) {
+      if (typeof o[f] !== 'string' || !HHMM.test(o[f] as string)) {
+        throw badRequest(`${f} must be HH:MM (24h)`);
+      }
+      patch[f] = o[f] as string;
+    }
+  }
+  if (patch.deliveryFeePaisa === undefined && Object.keys(patch).length === 0) {
+    throw badRequest('at least one city field required');
+  }
+  return patch;
+}
 
 function parseFlagPatch(body: unknown): UpdateFlagInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -1067,6 +1102,19 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
       const key = req.params['key'] as string;
       if (!key?.trim()) throw badRequest('key required');
       res.json(await service.getFlag(key, deps));
+    }),
+  );
+
+  /** Admin-only: hot-update a city's Redis overlay (effective immediately). */
+  configRoutes.patch(
+    '/cities/:slug',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const slug = req.params['slug'] as string;
+      if (!slug?.trim()) throw badRequest('slug required');
+      const patch = parseCityPatch(req.body);
+      res.json(await service.updateCity(slug, patch, deps));
     }),
   );
 

@@ -8,6 +8,7 @@ import type {
   PromoKind,
   ServiceabilityHit,
   ServiceabilityResult,
+  UpdateCityInput,
   UpdateFlagInput,
   UpdatePromoInput,
 } from './types.js';
@@ -515,6 +516,29 @@ async function resolveCity(base: CityConfig, deps: ConfigServiceDeps): Promise<C
   } catch {
     return base;
   }
+}
+
+/** Admin hot-update: merge whitelisted fields into the city's Redis overlay. */
+export async function updateCity(
+  slug: string,
+  patch: UpdateCityInput,
+  deps: ConfigServiceDeps = {},
+): Promise<CityConfig> {
+  const key = slug.trim().toLowerCase();
+  await getCity(key, deps); // throws notFound for unknown cities
+  if (!deps.kv?.set) {
+    throw conflict('City writes not configured', { code: 'CITY_NOT_WRITABLE' });
+  }
+  let overlay: Partial<CityConfig> = {};
+  try {
+    const raw = await deps.kv.get(REDIS_CITY_KEY(key));
+    if (raw) overlay = JSON.parse(raw) as Partial<CityConfig>;
+  } catch {
+    // unreadable overlay → start fresh
+  }
+  const next = { ...overlay, ...patch };
+  await deps.kv.set(REDIS_CITY_KEY(key), JSON.stringify(next));
+  return getCity(key, deps);
 }
 
 type FlagOverlayMap = Record<string, boolean | Partial<FeatureFlag>>;
