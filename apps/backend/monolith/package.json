@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@faltu/db": "workspace:*",
+    "@faltu/modules/compliance": "workspace:*",
     "@faltu/modules/cart": "workspace:*",
     "@faltu/modules/catalog": "workspace:*",
     "@faltu/modules/config": "workspace:*",

@@ -78,12 +78,13 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
 - [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
-- [ ] **Compliance Service (:3034)** — Gig worker registration sync with Shram Suvidha portal. State welfare fee accrual
-      and quarterly filing (Karnataka, Rajasthan, Bihar, Jharkhand, Telangana). Central contribution tracking. See
+- [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
+      class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard. Shram Suvidha
+      portal sync and other-state rates deferred to portal API availability. See
       [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md). **Pulled forward from Phase 5 — regulatory deadlines are
       immediate.**
-- [ ] **EV Fleet Telemetry** — Vehicle type tracking per rider, TCO comparison dashboard, Haryana/Delhi compliance
-      reporting. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
+- [x] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
+      accrual. TCO dashboard deferred. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
 - [ ] **Returns Module** — Dedicated `RETURN_REQUESTED` state, return pickup flow, AI image classification pipeline.
       See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
 - [ ] **Add After Checkout** — Buyer-app feature allowing post-payment item addition within 5-min window. Zepto-validated

@@ -133,6 +133,9 @@ importers:
       '@faltu/modules/catalog':
         specifier: workspace:*
         version: link:../../../packages/modules/catalog
+      '@faltu/modules/compliance':
+        specifier: workspace:*
+        version: link:../../../packages/modules/compliance
       '@faltu/modules/config':
         specifier: workspace:*
         version: link:../../../packages/modules/config
@@ -802,6 +805,31 @@ importers:
       express:
         specifier: ^5.1.0
         version: 5.2.1
+    devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
+
+  packages/modules/compliance:
+    dependencies:
+      '@faltu/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../utils
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@types/express':
         specifier: ^5.0.6

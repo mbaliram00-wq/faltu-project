@@ -32,6 +32,7 @@ const ROUTE_SOURCES = [
   'packages/modules/cart/src/routes.ts',
   'packages/modules/cart/src/favorites-routes.ts',
   'packages/modules/config/src/routes.ts',
+  'packages/modules/compliance/src/routes.ts',
 ];
 
 /** Paths served only from monolith server.ts (not module routers). */
@@ -159,6 +160,7 @@ function collectRouteMarkers(sourcesText, serverText) {
       cartRoutes: mounts.get('cartRoutes') ?? '/cart',
       favoritesRoutes: mounts.get('favoritesRoutes') ?? '/favorites',
       configRoutes: mounts.get('configRoutes') ?? '/config',
+      complianceRoutes: mounts.get('complianceRoutes') ?? '/compliance',
     };
     const base = prefixByExport[routerVar] ?? prefix ?? '';
     const path = (base + (sub === '/' ? '' : sub)).replace(/\/{2,}/g, '/') || '/';

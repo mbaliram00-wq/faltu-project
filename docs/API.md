@@ -558,6 +558,9 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
+| `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
+| `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
+| `GET` | `/compliance/accruals` | ops roles | Per-ride welfare accruals; filters `riderId`/`state`/`quarter`/`limit` |
 
 ---
 

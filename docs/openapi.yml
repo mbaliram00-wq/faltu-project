@@ -48,6 +48,8 @@ tags:
   description: Stage 1 durable in-app inbox (no push providers)
 - name: Dispatch
   description: Dispatch queue, auto-assign, location stub
+- name: Compliance
+  description: Gig worker welfare fee accrual + quarterly filing (Karnataka act)
 security: []
 paths:
   /health:
@@ -7010,9 +7012,139 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /compliance/welfare/{state}/{quarter}:
+    get:
+      tags:
+      - Compliance
+      summary: Welfare fee summary for state+quarter
+      description: 'Aggregates delivered-ride welfare accruals (Karnataka act rates: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W per ride) and merges the quarterly filing record if any. Ops roles only.'
+      operationId: getWelfareSummary
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: state
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Uppercase state name, e.g. KARNATAKA
+      - name: quarter
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^\d{4}-Q[1-4]$'
+        description: Fiscal quarter, e.g. 2026-Q3
+      responses:
+        '200':
+          description: Welfare summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WelfareSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /compliance/welfare/{state}/{quarter}/filing:
+    post:
+      tags:
+      - Compliance
+      summary: Mark quarterly filing deposited
+      description: Upserts the filing record as deposited (admin/support only).
+      operationId: markWelfareFilingDeposited
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: state
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Uppercase state name, e.g. KARNATAKA
+      - name: quarter
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^\d{4}-Q[1-4]$'
+        description: Fiscal quarter, e.g. 2026-Q3
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FilingBody'
+      responses:
+        '200':
+          description: Updated filing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WelfareFiling'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /compliance/accruals:
+    get:
+      tags:
+      - Compliance
+      summary: List welfare accruals
+      description: 'Per-ride accrual rows; filter by riderId/state/quarter. Ops roles only.'
+      operationId: listWelfareAccruals
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: riderId
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: state
+        in: query
+        schema:
+          type: string
+      - name: quarter
+        in: query
+        schema:
+          type: string
+          pattern: '^\d{4}-Q[1-4]$'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Accrual rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WelfareAccrual'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
-    bearerAuth:
+      bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
@@ -8082,3 +8214,102 @@ components:
           allOf:
           - $ref: '#/components/schemas/DispatchAssignment'
           nullable: true
+    WelfareSummary:
+      type: object
+      required:
+      - state
+      - quarter
+      - rides2W
+      - rides3W
+      - rides4W
+      - feePaisa
+      - filing
+      properties:
+        state:
+          type: string
+        quarter:
+          type: string
+        rides2W:
+          type: integer
+        rides3W:
+          type: integer
+        rides4W:
+          type: integer
+        feePaisa:
+          type: integer
+          description: Total welfare fee in paisa
+        filing:
+          allOf:
+          - $ref: '#/components/schemas/WelfareFiling'
+          nullable: true
+    WelfareFiling:
+      type: object
+      required:
+      - id
+      - state
+      - quarter
+      - deposited
+      - depositDate
+      - receiptUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+        quarter:
+          type: string
+        deposited:
+          type: boolean
+        depositDate:
+          type: string
+          format: date-time
+          nullable: true
+        receiptUrl:
+          type: string
+          nullable: true
+    FilingBody:
+      type: object
+      properties:
+        depositDate:
+          type: string
+          format: date-time
+        receiptUrl:
+          type: string
+          format: uri
+    WelfareAccrual:
+      type: object
+      required:
+      - id
+      - orderId
+      - riderId
+      - state
+      - quarter
+      - vehicleClass
+      - feePaisa
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        state:
+          type: string
+        quarter:
+          type: string
+        vehicleClass:
+          type: string
+          enum:
+          - '2W'
+          - '3W'
+          - '4W'
+        feePaisa:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time

@@ -121,6 +121,10 @@ async function main() {
     role: 'rider',
     storeId: SEED.storeId,
   });
+  const admin = await signToken({
+    sub: SEED.adminId,
+    role: 'admin',
+  });
 
   const invBefore = await json(
     'GET',
@@ -199,6 +203,20 @@ async function main() {
     { token: rider, status: 'DELIVERED' },
   ]);
   console.log('✓ happy path delivered', o.status);
+
+  // Phase 2: welfare accrual on delivered ride (Karnataka act)
+  const nowQ = `${new Date().getUTCFullYear()}-Q${Math.floor(new Date().getUTCMonth() / 3) + 1}`;
+  const welfare = await json('GET', `/compliance/welfare/KARNATAKA/${nowQ}`, { token: admin });
+  if (welfare.rides2W + welfare.rides3W + welfare.rides4W < 1) {
+    throw new Error(`expected ≥1 welfare accrual after delivery: ${JSON.stringify(welfare)}`);
+  }
+  if (welfare.feePaisa < 50) {
+    throw new Error(`expected fee ≥ ₹0.50 (50 paisa): ${JSON.stringify(welfare)}`);
+  }
+  console.log(
+    '✓ welfare accrual',
+    `${welfare.rides2W}/${welfare.rides3W}/${welfare.rides4W} rides · feePaisa=${welfare.feePaisa}`,
+  );
 
   const invAfterDeliver = await json(
     'GET',
@@ -664,12 +682,12 @@ async function main() {
     });
     console.log('✓ tip deleted + re-added');
   } else if (timeline.rating) {
-    const storeAfter = await json('GET', `/stores/${SEED.storeId}`, { token: buyer });
+    const storeAfter2 = await json('GET', `/stores/${SEED.storeId}`, { token: buyer });
     console.log(
       '✓ rating already present',
       timeline.rating.stars,
       '★ · store',
-      storeAfter.rating ?? null,
+      storeAfter2.rating ?? null,
     );
   } else {
     // Order may not be rateable (e.g. only CANCELLED path) — create delivered rate probe
@@ -2474,8 +2492,8 @@ async function main() {
     throw new Error(`stores sort unexpected: ${JSON.stringify(storesSort)}`);
   }
   const names = storesSort.map((s) => s.name).filter(Boolean);
-  const sorted = [...names].sort((a, b) => a.localeCompare(b));
-  if (JSON.stringify(names) !== JSON.stringify(sorted)) {
+  const sortedNames = [...names].sort((a, b) => a.localeCompare(b));
+  if (JSON.stringify(names) !== JSON.stringify(sortedNames)) {
     throw new Error(`stores name_asc not sorted: ${JSON.stringify(names)}`);
   }
   console.log('✓ stores sort=name_asc', storesSort.length);
@@ -4353,7 +4371,7 @@ async function main() {
     flags.map((f) => `${f.key}=${f.enabled}`).join(','),
   );
 
-  const admin = await signToken({
+  const adminLater = await signToken({
     sub: '99999999-9999-4999-8999-999999999999',
     role: 'admin',
   });
@@ -4361,7 +4379,7 @@ async function main() {
   const paysWin = await json(
     'GET',
     '/payments?since=2000-01-01T00:00:00.000Z&until=2099-01-01T00:00:00.000Z&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysWin)) {
     throw new Error(`payments since/until unexpected: ${JSON.stringify(paysWin)}`);
@@ -4371,7 +4389,7 @@ async function main() {
   const paysOrd = await json(
     'GET',
     `/payments?orderId=${order.id}&limit=5`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysOrd) || paysOrd.some((p) => p.orderId !== order.id)) {
     throw new Error(`payments orderId unexpected: ${JSON.stringify(paysOrd)}`);
@@ -4405,7 +4423,7 @@ async function main() {
   const paysOid = await json(
     'GET',
     `/payments?orderIdPrefix=${String(order.id).slice(0, 8)}&limit=5`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysOid)) {
     throw new Error(`payments orderIdPrefix unexpected: ${JSON.stringify(paysOid)}`);
@@ -4415,7 +4433,7 @@ async function main() {
   const paysUid = await json(
     'GET',
     `/payments?userIdPrefix=${SEED.buyerId.slice(0, 8)}&limit=5`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysUid)) {
     throw new Error(`payments userIdPrefix unexpected: ${JSON.stringify(paysUid)}`);
@@ -4449,7 +4467,7 @@ async function main() {
   const paysUpd = await json(
     'GET',
     '/payments?updatedSince=2000-01-01T00:00:00.000Z&updatedUntil=2099-01-01T00:00:00.000Z&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysUpd)) {
     throw new Error(`payments updated window unexpected: ${JSON.stringify(paysUpd)}`);
@@ -4459,7 +4477,7 @@ async function main() {
   const paysUidSuf = await json(
     'GET',
     `/payments?userIdSuffix=${SEED.buyerId.slice(-8)}&limit=5`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysUidSuf)) {
     throw new Error(`payments userIdSuffix unexpected: ${JSON.stringify(paysUidSuf)}`);
@@ -4469,7 +4487,7 @@ async function main() {
   const paysOidSuf = await json(
     'GET',
     `/payments?orderIdSuffix=${String(order.id).slice(-8)}&limit=5`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysOidSuf)) {
     throw new Error(`payments orderIdSuffix unexpected: ${JSON.stringify(paysOidSuf)}`);
@@ -4515,7 +4533,7 @@ async function main() {
   const paysExGwCont = await json(
     'GET',
     '/payments?excludeGatewayTxIdContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExGwCont)) {
     throw new Error(`payments excludeGatewayTxIdContains unexpected: ${JSON.stringify(paysExGwCont)}`);
@@ -4525,7 +4543,7 @@ async function main() {
   const paysProvCont = await json(
     'GET',
     '/payments?providerContains=mock&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysProvCont)) {
     throw new Error(`payments providerContains unexpected: ${JSON.stringify(paysProvCont)}`);
@@ -4534,7 +4552,7 @@ async function main() {
   const paysOidCont = await json(
     'GET',
     '/payments?orderIdContains=0&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysOidCont)) {
     throw new Error(`payments orderIdContains unexpected: ${JSON.stringify(paysOidCont)}`);
@@ -4544,7 +4562,7 @@ async function main() {
   const paysExProvPref = await json(
     'GET',
     '/payments?excludeProviderPrefix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExProvPref)) {
     throw new Error(
@@ -4555,7 +4573,7 @@ async function main() {
   const paysExStatPref = await json(
     'GET',
     '/payments?excludeStatusPrefix=ZZZ&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExStatPref)) {
     throw new Error(
@@ -4567,7 +4585,7 @@ async function main() {
   const paysExProvSuf = await json(
     'GET',
     '/payments?excludeProviderSuffix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExProvSuf)) {
     throw new Error(
@@ -4578,7 +4596,7 @@ async function main() {
   const paysExUser = await json(
     'GET',
     '/payments?excludeUserId=00000000-0000-4000-8000-000000000000&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExUser)) {
     throw new Error(`payments excludeUserId unexpected: ${JSON.stringify(paysExUser)}`);
@@ -4588,7 +4606,7 @@ async function main() {
   const paysExOidPref = await json(
     'GET',
     '/payments?excludeOrderIdPrefix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExOidPref)) {
     throw new Error(
@@ -4599,7 +4617,7 @@ async function main() {
   const paysExGwPref = await json(
     'GET',
     '/payments?excludeGatewayTxIdPrefix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExGwPref)) {
     throw new Error(
@@ -4611,7 +4629,7 @@ async function main() {
   const paysExOidSuf2 = await json(
     'GET',
     '/payments?excludeOrderIdSuffix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExOidSuf2)) {
     throw new Error(`payments excludeOrderIdSuffix unexpected: ${JSON.stringify(paysExOidSuf2)}`);
@@ -4620,7 +4638,7 @@ async function main() {
   const paysExGwSuf2 = await json(
     'GET',
     '/payments?excludeGatewayTxIdSuffix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExGwSuf2)) {
     throw new Error(`payments excludeGatewayTxIdSuffix unexpected: ${JSON.stringify(paysExGwSuf2)}`);
@@ -4630,7 +4648,7 @@ async function main() {
   const paysExProvCont = await json(
     'GET',
     '/payments?excludeProviderContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExProvCont)) {
     throw new Error(`payments excludeProviderContains unexpected: ${JSON.stringify(paysExProvCont)}`);
@@ -4639,7 +4657,7 @@ async function main() {
   const paysExOidCont = await json(
     'GET',
     '/payments?excludeOrderIdContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExOidCont)) {
     throw new Error(`payments excludeOrderIdContains unexpected: ${JSON.stringify(paysExOidCont)}`);
@@ -4648,7 +4666,7 @@ async function main() {
   const paysExUserPref = await json(
     'GET',
     '/payments?excludeUserIdPrefix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExUserPref)) {
     throw new Error(`payments excludeUserIdPrefix unexpected: ${JSON.stringify(paysExUserPref)}`);
@@ -4658,7 +4676,7 @@ async function main() {
   const paysExUserSuf = await json(
     'GET',
     '/payments?excludeUserIdSuffix=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExUserSuf)) {
     throw new Error(`payments excludeUserIdSuffix unexpected: ${JSON.stringify(paysExUserSuf)}`);
@@ -4667,7 +4685,7 @@ async function main() {
   const paysExUserCont = await json(
     'GET',
     '/payments?excludeUserIdContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(paysExUserCont)) {
     throw new Error(`payments excludeUserIdContains unexpected: ${JSON.stringify(paysExUserCont)}`);
@@ -4677,7 +4695,7 @@ async function main() {
   const ordExStoreCont = await json(
     'GET',
     '/orders?excludeStoreIdContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(ordExStoreCont)) {
     throw new Error(`orders excludeStoreIdContains unexpected: ${JSON.stringify(ordExStoreCont)}`);
@@ -4686,7 +4704,7 @@ async function main() {
   const ordExBuyerCont = await json(
     'GET',
     '/orders?excludeBuyerIdContains=zzz&limit=5',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(ordExBuyerCont)) {
     throw new Error(`orders excludeBuyerIdContains unexpected: ${JSON.stringify(ordExBuyerCont)}`);
@@ -4709,7 +4727,7 @@ async function main() {
   const invNotIn = await json(
     'GET',
     `/inventory/${SEED.storeId}?notInStock=true&limit=10`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(invNotIn)) {
     throw new Error(`inventory notInStock unexpected: ${JSON.stringify(invNotIn)}`);
@@ -4718,7 +4736,7 @@ async function main() {
   const invTotalSort = await json(
     'GET',
     `/inventory/${SEED.storeId}?sort=total_desc&limit=10`,
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(invTotalSort)) {
     throw new Error(`inventory total_desc unexpected: ${JSON.stringify(invTotalSort)}`);
@@ -4731,15 +4749,15 @@ async function main() {
     throw new Error(`favorites addedAt_desc unexpected: ${JSON.stringify(favAdded)}`);
   }
   console.log('✓ favorites sort addedAt_desc', favAdded.items.length);
-  const flagsDesc = await json(
+  const flagsDescExact = await json(
     'GET',
     '/config/flags?description=Prefer%20Typesense%20when%20TYPESENSE_URL%20is%20set&limit=10',
-    { token: admin },
+    { token: adminLater },
   );
-  if (!Array.isArray(flagsDesc)) {
-    throw new Error(`flags description exact unexpected: ${JSON.stringify(flagsDesc)}`);
+  if (!Array.isArray(flagsDescExact)) {
+    throw new Error(`flags description exact unexpected: ${JSON.stringify(flagsDescExact)}`);
   }
-  console.log('✓ flags description exact', flagsDesc.length);
+  console.log('✓ flags description exact', flagsDescExact.length);
   const citiesSlugSort = await json('GET', '/config/cities?sort=slug_asc&limit=10', {
     token: buyer,
   });
@@ -4768,7 +4786,7 @@ async function main() {
   const queueStatCont = await json(
     'GET',
     '/dispatch/queue?statusContains=PACK&limit=10',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(queueStatCont)) {
     throw new Error(`queue statusContains unexpected: ${JSON.stringify(queueStatCont)}`);
@@ -4784,7 +4802,7 @@ async function main() {
   const loadsExactD = await json(
     'GET',
     '/dispatch/loads?exactDistanceKm=0&limit=20',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(loadsExactD)) {
     throw new Error(`loads exactDistanceKm unexpected: ${JSON.stringify(loadsExactD)}`);
@@ -4793,7 +4811,7 @@ async function main() {
   const locExRiderPref = await json(
     'GET',
     '/dispatch/locations?excludeRiderIdPrefix=zzz&limit=20',
-    { token: admin },
+    { token: adminLater },
   );
   if (!Array.isArray(locExRiderPref)) {
     throw new Error(
@@ -4822,41 +4840,41 @@ async function main() {
   }
   console.log('✓ products excludeDescriptionContains', prodExDesc.length);
   // Stage 471–490 lite smokes
-  const paysExStatCont = await json('GET', '/payments?excludeStatusContains=FAIL&limit=5', { token: admin });
+  const paysExStatCont = await json('GET', '/payments?excludeStatusContains=FAIL&limit=5', { token: adminLater });
   if (!Array.isArray(paysExStatCont)) throw new Error(`payments excludeStatusContains unexpected: ${JSON.stringify(paysExStatCont)}`);
   console.log('✓ payments excludeStatusContains', paysExStatCont.length);
   const favExPidPref = await json('GET', '/favorites?excludeProductIdPrefix=zzz&limit=10', { token: buyer });
   if (!favExPidPref || !Array.isArray(favExPidPref.items)) throw new Error(`favorites excludeProductIdPrefix unexpected: ${JSON.stringify(favExPidPref)}`);
   console.log('✓ favorites excludeProductIdPrefix', favExPidPref.items.length);
-  const invExactT = await json('GET', `/inventory/${SEED.storeId}?exactTotal=0&limit=10`, { token: admin });
+  const invExactT = await json('GET', `/inventory/${SEED.storeId}?exactTotal=0&limit=10`, { token: adminLater });
   if (!Array.isArray(invExactT)) throw new Error(`inventory exactTotal unexpected: ${JSON.stringify(invExactT)}`);
   console.log('✓ inventory exactTotal', invExactT.length);
   const citiesFd = await json('GET', '/config/cities?sort=freeDelivery_asc&limit=10', { token: buyer });
   if (!Array.isArray(citiesFd)) throw new Error(`cities freeDelivery_asc unexpected: ${JSON.stringify(citiesFd)}`);
   console.log('✓ cities sort freeDelivery_asc', citiesFd.length);
-  const notifExStat = await json('GET', '/notifications?excludeStatusContains=read&limit=10', { token: buyer });
-  if (!Array.isArray(notifExStat)) throw new Error(`notifications excludeStatusContains unexpected: ${JSON.stringify(notifExStat)}`);
+  const notifExStatExact = await json('GET', '/notifications?excludeStatusContains=read&limit=10', { token: buyer });
+  if (!Array.isArray(notifExStatExact)) throw new Error(`notifications excludeStatusContains unexpected: ${JSON.stringify(notifExStatExact)}`);
   console.log('✓ notifications excludeStatusContains', notifExStat.length);
   const prodExDescPref = await json('GET', `/stores/${SEED.storeId}/products?excludeDescriptionPrefix=zzz&limit=10`, { token: buyer });
   if (!Array.isArray(prodExDescPref)) throw new Error(`products excludeDescriptionPrefix unexpected: ${JSON.stringify(prodExDescPref)}`);
   console.log('✓ products excludeDescriptionPrefix', prodExDescPref.length);
   // Stage 511–530 lite smokes
-  const ordExStore = await json('GET', '/orders?excludeStoreId=00000000-0000-4000-8000-000000000000&limit=5', { token: admin });
+  const ordExStore = await json('GET', '/orders?excludeStoreId=00000000-0000-4000-8000-000000000000&limit=5', { token: adminLater });
   if (!Array.isArray(ordExStore)) throw new Error(`orders excludeStoreId unexpected: ${JSON.stringify(ordExStore)}`);
   console.log('✓ orders excludeStoreId', ordExStore.length);
-  const paysExOid = await json('GET', '/payments?excludeOrderId=00000000-0000-4000-8000-000000000000&limit=5', { token: admin });
+  const paysExOid = await json('GET', '/payments?excludeOrderId=00000000-0000-4000-8000-000000000000&limit=5', { token: adminLater });
   if (!Array.isArray(paysExOid)) throw new Error(`payments excludeOrderId unexpected: ${JSON.stringify(paysExOid)}`);
   console.log('✓ payments excludeOrderId', paysExOid.length);
-  const flagsExDesc = await json('GET', '/config/flags?excludeDescription=zzz&limit=20', { token: admin });
+  const flagsExDesc = await json('GET', '/config/flags?excludeDescription=zzz&limit=20', { token: adminLater });
   if (!Array.isArray(flagsExDesc)) throw new Error(`flags excludeDescription unexpected: ${JSON.stringify(flagsExDesc)}`);
   console.log('✓ flags excludeDescription', flagsExDesc.length);
-  const citiesSla = await json('GET', '/config/cities?exactSlaMinutes=30&limit=10', { token: buyer });
-  if (!Array.isArray(citiesSla)) throw new Error(`cities exactSlaMinutes unexpected: ${JSON.stringify(citiesSla)}`);
-  console.log('✓ cities exactSlaMinutes', citiesSla.length);
-  const citiesSlug = await json('GET', '/config/cities?slug=bengaluru&limit=5', { token: buyer });
-  if (!Array.isArray(citiesSlug)) throw new Error(`cities slug exact unexpected: ${JSON.stringify(citiesSlug)}`);
-  console.log('✓ cities slug exact', citiesSlug.length);
-  const queueExStore = await json('GET', '/dispatch/queue?excludeStoreId=00000000-0000-4000-8000-000000000000&limit=10', { token: admin });
+  const citiesSlaExact = await json('GET', '/config/cities?exactSlaMinutes=30&limit=10', { token: buyer });
+  if (!Array.isArray(citiesSlaExact)) throw new Error(`cities exactSlaMinutes unexpected: ${JSON.stringify(citiesSlaExact)}`);
+  console.log('✓ cities exactSlaMinutes', citiesSlaExact.length);
+  const citiesSlugExact = await json('GET', '/config/cities?slug=bengaluru&limit=5', { token: buyer });
+  if (!Array.isArray(citiesSlugExact)) throw new Error(`cities slug exact unexpected: ${JSON.stringify(citiesSlugExact)}`);
+  console.log('✓ cities slug exact', citiesSlugExact.length);
+  const queueExStore = await json('GET', '/dispatch/queue?excludeStoreId=00000000-0000-4000-8000-000000000000&limit=10', { token: adminLater });
   if (!Array.isArray(queueExStore)) throw new Error(`queue excludeStoreId unexpected: ${JSON.stringify(queueExStore)}`);
   console.log('✓ queue excludeStoreId', queueExStore.length);
   const prodExDescExact = await json('GET', `/stores/${SEED.storeId}/products?excludeDescription=zzz&limit=10`, { token: buyer });

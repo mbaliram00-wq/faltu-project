@@ -1632,6 +1632,18 @@ export type WeroneApiClient = {
   autoAssignDispatch: (
     riderId?: string,
   ) => Promise<{ count: number; assignments: DispatchAssignment[] }>;
+  getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
+  markWelfareFilingDeposited: (
+    state: string,
+    quarter: string,
+    body: { depositDate?: string; receiptUrl?: string },
+  ) => Promise<WelfareFiling>;
+  listWelfareAccruals: (opts?: {
+    riderId?: string;
+    state?: string;
+    quarter?: string;
+    limit?: number;
+  }) => Promise<WelfareAccrual[]>;
 };
 
 export type RiderLoad = {
@@ -1652,8 +1664,48 @@ export type RiderLocation = {
   vehicleType?: string;
 };
 
-export type CityConfig = {
-  slug: string;
+export type WelfareSummary = {
+  state: string;
+  quarter: string;
+  rides2W: number;
+  rides3W: number;
+  rides4W: number;
+  feePaisa: number;
+  filing: {
+    id: string;
+    state: string;
+    quarter: string;
+    deposited: boolean;
+    depositDate: string | null;
+    receiptUrl: string | null;
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+};
+
+export type WelfareAccrual = {
+  id: string;
+  orderId: string;
+  riderId: string;
+  state: string;
+  quarter: string;
+  vehicleClass: '2W' | '3W' | '4W';
+  feePaisa: number;
+  createdAt: string;
+};
+
+export type WelfareFiling = {
+  id: string;
+  state: string;
+  quarter: string;
+  deposited: boolean;
+  depositDate: string | null;
+  receiptUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CityConfig = {  slug: string;
   name: string;
   defaultStoreId: string | null;
   deliveryFeePaisa: number;
@@ -2845,5 +2897,18 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
         '/dispatch/auto-assign',
         riderId ? { riderId } : {},
       ),
+    getWelfareSummary: (state, quarter) =>
+      request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
+    markWelfareFilingDeposited: (state, quarter, body) =>
+      request<WelfareFiling>('POST', `/compliance/welfare/${state}/${quarter}/filing`, body),
+    listWelfareAccruals: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.riderId) params.set('riderId', opts.riderId);
+      if (opts?.state) params.set('state', opts.state);
+      if (opts?.quarter) params.set('quarter', opts.quarter);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<WelfareAccrual[]>('GET', `/compliance/accruals${q}`);
+    },
   };
 }

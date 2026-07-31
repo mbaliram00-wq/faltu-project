@@ -11,6 +11,7 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
   type FeatureFlag,
+  type WelfareSummary,
 } from '@faltu/api-client';
 import './style.css';
 
@@ -28,6 +29,7 @@ let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
 let statusFilter = '';
 let statusMsg = '';
+let welfare: WelfareSummary | null = null;
 
 function client() {
   return createApiClient({
@@ -66,6 +68,11 @@ async function refresh() {
   } catch {
     featureFlags = [];
   }
+  try {
+    welfare = await api.getWelfareSummary('KARNATAKA', currentQuarter());
+  } catch {
+    welfare = null;
+  }
   render();
 }
 
@@ -79,6 +86,11 @@ function escapeHtml(s: string) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+function currentQuarter(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-Q${Math.floor(now.getUTCMonth() / 3) + 1}`;
 }
 
 function render() {
@@ -310,6 +322,35 @@ function render() {
         </table>
       </section>
 
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+          <h2 style="margin:0;font-size:1rem">Welfare compliance (${welfare?.quarter ?? '—'})</h2>
+          <button type="button" id="markFiled" class="ghost" ${welfare?.filing?.deposited ? 'disabled' : ''}>
+            ${welfare?.filing?.deposited ? 'Filed ✓' : 'Mark filed'}
+          </button>
+        </div>
+        <p class="muted" style="margin:0 0 .5rem">
+          <code>GET /compliance/welfare/KARNATAKA/:quarter</code> · Karnataka act: ₹0.50/2W · ₹0.75/3W · ₹1.00/4W per ride
+        </p>
+        ${
+          welfare
+            ? `
+        <table>
+          <thead><tr><th>2W rides</th><th>3W rides</th><th>4W rides</th><th>Fee (paisa)</th><th>Deposited</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>${welfare.rides2W}</td>
+              <td>${welfare.rides3W}</td>
+              <td>${welfare.rides4W}</td>
+              <td>${welfare.feePaisa}</td>
+              <td class="muted">${welfare.filing?.deposited ? new Date(welfare.filing.depositDate ?? '').toISOString().slice(0, 10) : '—'}</td>
+            </tr>
+          </tbody>
+        </table>`
+            : '<p class="muted">Load an admin token to see accruals.</p>'
+        }
+      </section>
+
       <p class="status" role="status">${escapeHtml(statusMsg)}</p>
     </main>
   `;
@@ -325,6 +366,13 @@ function render() {
   document.querySelector('#reload')?.addEventListener('click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
+      .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#markFiled')?.addEventListener('click', () => {
+    void client()
+      .markWelfareFilingDeposited('KARNATAKA', currentQuarter(), {})
+      .then(() => refresh())
+      .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
   });
   document.querySelector('#applyFilter')?.addEventListener('click', () => {

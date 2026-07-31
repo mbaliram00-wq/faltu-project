@@ -1,0 +1,6 @@
+import { z } from 'zod';
+
+export const filingBodySchema = z.object({
+  depositDate: z.string().datetime().optional(),
+  receiptUrl: z.string().url().optional(),
+});

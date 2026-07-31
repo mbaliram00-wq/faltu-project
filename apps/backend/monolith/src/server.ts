@@ -42,7 +42,12 @@ import {
   createNotificationRoutes,
   recordNotification,
 } from '@faltu/modules/notification';
-import { createDispatchRoutes } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, getRiderLocation } from '@faltu/modules/dispatch';
+import {
+  createComplianceRoutes,
+  accrueDelivery,
+  getStoreState,
+} from '@faltu/modules/compliance';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
 import {
   createCartRoutes,
@@ -288,7 +293,7 @@ const orderStock = {
     };
   },
   onStatusChange: async (
-    order: { id: string; buyerId: string; status: string },
+    order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ) => {
     try {
@@ -316,6 +321,35 @@ const orderStock = {
       } catch {
         // Redis down: durable inbox still recorded
       }
+      // Compliance: welfare fee accrual per delivered ride (Karnataka act).
+      // Idempotent per orderId — a duplicate DELIVERED event cannot double-accrue.
+      if (order.status === 'DELIVERED') {
+        try {
+          const full = await prisma.dispatchAssignment.findUnique({
+            where: { orderId: order.id },
+          });
+          const riderId = full?.riderId;
+          if (riderId) {
+            const loc = await getRiderLocation(riderId, {
+              locationKv: {
+                get: (k) => redis.get(k),
+                set: async (k, v, ttl) => {
+                  await redis.set(k, v, 'EX', ttl);
+                },
+              },
+            });
+            const state = await getStoreState(order.storeId);
+            await accrueDelivery({
+              orderId: order.id,
+              riderId,
+              state,
+              vehicleType: loc?.vehicleType,
+            });
+          }
+        } catch (err) {
+          logger.warn({ err, orderId: order.id }, 'Compliance accrual failed');
+        }
+      }
     } catch {
       // notification write must not roll back order transition
     }
@@ -342,6 +376,7 @@ app.use(
 );
 app.use('/inventory', inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
+app.use('/compliance', createComplianceRoutes());
 app.use(
   '/dispatch',
   createDispatchRoutes({
