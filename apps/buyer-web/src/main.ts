@@ -20,11 +20,13 @@ import {
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
 let token = localStorage.getItem('werone_token') ?? '';
+let ws: WebSocket | null = null;
 let stores: Store[] = [];
 let products: StoreProduct[] = [];
 let categories: CatalogCategoryFacet[] = [];
@@ -890,6 +892,7 @@ function render() {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();
     localStorage.setItem('werone_token', token);
+    connectSocket(jwtSub(token));
     setStatus('Token saved');
     void loadStores().catch((e) => setStatus(String(e)));
   });
@@ -1622,6 +1625,52 @@ function escapeHtml(s: string) {
 }
 
 render();
+connectSocket(jwtSub(token));
 if (token) {
   void loadStores().catch((e) => setStatus(String(e)));
+}
+
+/** Decode JWT payload for `sub` — display/demo only, no signature verification. */
+function jwtSub(tokenRaw: string): string | null {
+  try {
+    const payload = tokenRaw.split('.')[1];
+    if (!payload) return null;
+    const parsed = JSON.parse(
+      atob(payload.replaceAll('-', '+').replaceAll('_', '/')),
+    ) as { sub?: string };
+    return parsed.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Live order-status pushes via ws-gateway (Redis pub/sub fan-out on the server side). */
+function connectSocket(userId: string | null) {
+  ws?.close();
+  ws = null;
+  if (!userId) return;
+  const s = new WebSocket(`${WS_URL}?userId=${encodeURIComponent(userId)}`);
+  ws = s;
+  s.addEventListener('open', () => {
+    s.send(JSON.stringify({ type: 'subscribe', channel: `user:${userId}` }));
+  });
+  s.addEventListener('message', (ev) => {
+    let msg: unknown;
+    try {
+      msg = JSON.parse(String(ev.data));
+    } catch {
+      return;
+    }
+    const m = msg as { event?: string };
+    if (m.event === 'order.status') {
+      setStatus('Live order update pushed — refreshing');
+      void loadOrders()
+        .then(() => loadNotifications())
+        .then(() => render())
+        .catch(() => {});
+    }
+  });
+  s.addEventListener('close', () => {
+    if (ws === s) ws = null;
+  });
 }

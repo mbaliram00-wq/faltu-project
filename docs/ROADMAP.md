@@ -72,9 +72,11 @@ _Focus: Stability, Type Safety, and Observability._
 
 _Focus: Real-time efficiency, multi-store operations, and regulatory compliance._
 
-- [ ] **WebSocket Migration**: Move real-time order tracking from Firestore `onSnapshot` to a dedicated WebSocket push
-      layer for improved delivery performance.
-- [ ] **Redis Pub/Sub**: Implement a central event bus for cross-service notifications.
+- [x] **WebSocket Migration**: Live order-status push — monolith publishes on every transition, ws-gateway
+      (`:3001`, Redis pub/sub fan-out) delivers to per-user channels, buyer-web subscribes + refreshes on push.
+      Firestore fully gone from the repo; mobile shells carry the pattern forward.
+- [x] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
+      (subscribe → checkout → push asserted on `user:{id}` channel).
 - [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
 - [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
@@ -88,8 +90,9 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [x] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
       (verified → refund+restock, rejected), admin resolution override. AI image classification + pickup
       scheduling deferred (no CV infra). See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
-- [ ] **Add After Checkout** — Buyer-app feature allowing post-payment item addition within 5-min window. Zepto-validated
-      pattern (Mar 2026). No duplicate order required.
+- [x] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
+      buyer-web "Add to order" button, window remaining surfaced, demo + unit coverage. Charge-back alignment noted for
+      payments rollout.
 - [ ] **Multi-City Config** — Externalized per-city config (delivery fee, hours, SLA, compliance, fleet) in Redis with
       hot-reload. See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
 

@@ -15,7 +15,39 @@ import { createHmac } from 'node:crypto';
 import { signToken } from '../packages/utils/dist/auth.js';
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
+const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret-change-me';
+
+/** Subscribe to a ws-gateway channel; resolve on first event passing `match`. */
+function waitWsPush(channel, match, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${WS_URL}?userId=${encodeURIComponent(SEED.buyerId)}`);
+    const timer = setTimeout(() => {
+      ws.close();
+      reject(new Error(`ws push timeout on ${channel}`));
+    }, timeoutMs);
+    ws.addEventListener('open', () => {
+      ws.send(JSON.stringify({ type: 'subscribe', channel }));
+    });
+    ws.addEventListener('message', (ev) => {
+      let m;
+      try {
+        m = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (m.type === 'connected') return;
+      if (!match(m)) return;
+      clearTimeout(timer);
+      ws.close();
+      resolve(m);
+    });
+    ws.addEventListener('error', () => {
+      clearTimeout(timer);
+      reject(new Error(`ws connection error (${WS_URL})`));
+    });
+  });
+}
 
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
@@ -143,9 +175,20 @@ async function main() {
   });
   console.log('✓ order created', order.id, order.status, order.totalPaisa);
 
+  // Phase 2: live order-status push via ws-gateway (Redis pub/sub fan-out).
+  // Subscribe before order creation so the PAYMENT_CONFIRMED transition is captured.
+  const wsPush = waitWsPush(
+    `user:${SEED.buyerId}`,
+    (m) => m.event === 'order.status' && m.data?.to === 'PAYMENT_CONFIRMED',
+  );
   const { payment, confirmed } = await payViaWebhook(buyer, order.id, 'happy');
   console.log('✓ checkout', payment.id, payment.amountPaisa);
   console.log('✓ webhook HMAC confirm', confirmed.status);
+  const push = await wsPush;
+  if (push.event !== 'order.status' || push.data?.to !== 'PAYMENT_CONFIRMED') {
+    throw new Error(`ws push unexpected: ${JSON.stringify(push)}`);
+  }
+  console.log('✓ ws order.status push →', push.data.to, `(notificationId=${push.data.notificationId ?? ''})`);
 
   let o = await json('GET', `/orders/${order.id}`, { token: buyer });
   if (o.status !== 'PAYMENT_CONFIRMED') {
