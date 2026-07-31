@@ -88,9 +88,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
           REDIS_URL: redis://localhost:6379
-        env:
-          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
-          REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent
 

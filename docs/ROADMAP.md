@@ -65,8 +65,8 @@ _Focus: Stability, Type Safety, and Observability._
 
 - [x] **Zero Any Initiative**: 100% type safety across all 11 apps and 8 monolith modules (see ADR-043).
 - [x] **Financial Integer Migration**: Transition all currency handling to Paisa (Int).
-- [/] **Ecosystem Gate Implementation**: Automated CI/CD pipeline enforcing AGENTS.md invariants.
-- [ ] **Structured Logging Rollout**: 100% adoption of `@faltu/resilience` across all microservices.
+^: Automated CI/CD pipeline enforcing AGENTS.md invariants.
+- [x] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
 
 ## Phase 2: Foundation & Compliance
 
