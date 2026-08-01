@@ -616,3 +616,7 @@ render();
 if (token) {
   void refresh().catch((e) => setStatus(String(e)));
 }
+// ponytail: 30s poll instead of ws for stage-1 ops console
+setInterval(() => {
+  if (token) void refresh().catch(() => {});
+}, 30_000);
