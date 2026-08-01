@@ -273,6 +273,19 @@ function render() {
                (score ${advice.score}) ${advice.triggeredRules.join(', ') || 'no rules'}</p>`
             : ''
         }
+        ${
+          order.items?.length
+            ? `<h3 style="margin:0.75rem 0 0.35rem;font-size:0.9rem">Items</h3>
+               <ul class="muted" style="margin:0;padding-left:1.1rem">
+                 ${order.items
+                   .map(
+                     (it) =>
+                       `<li>${it.quantity}× <code>${short(String(it.productId))}</code> @ ₹${((it.unitPricePaisa ?? 0) / 100).toFixed(2)}${it.substituteOfProductId ? ' <span class="badge">substituted</span>' : ''}</li>`,
+                   )
+                   .join('')}
+               </ul>`
+            : ''
+        }
         <h3 style="margin:0.75rem 0 0.35rem;font-size:0.9rem">Events</h3>
         <ul class="muted" style="margin:0;padding-left:1.1rem">
           ${
