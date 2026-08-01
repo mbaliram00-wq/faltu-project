@@ -2456,7 +2456,12 @@ async function main() {
     if (!(mres.headers.get('content-type') ?? '').includes('text/plain')) {
       throw new Error('metrics content-type not text/plain');
     }
-    console.log('✓ /metrics Prometheus format (requests + duration histogram)');
+    const metricsAtEnd = text.includes('orders_total') && text.includes('orders_substituted_total');
+    console.log(
+      metricsAtEnd
+        ? '✓ /metrics Prometheus format (requests + duration + order/sub substitution counters)'
+        : '✓ /metrics Prometheus format (requests + duration histogram)',
+    );
   }
   // Stage 63: price sort
   const sorted = await json(
