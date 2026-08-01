@@ -34,9 +34,9 @@
 | `@faltu/api-client` | 🚧 Partial | `packages/api-client` | Orders…cart, catalog, notifications, dispatch (auto-assign, loads, location) |
 | Client apps (12 shells) | 🚧 Partial | `apps/*-app`, `apps/ad-platform` | TS domain shells + API wiring |
 | Buyer web UI | 🚧 Partial | `apps/buyer-web` | Search+stock, cart stock/trim, **saved pin**, tip, promo, note, favorites→cart, reorder, Track, Rate, inbox, **return evidence upload + live window countdown** |
-| Admin web UI | 🚧 Partial | `apps/admin-web` | Ops SPA: orders + return/settle + flags + dispatch + notifs |
-| Partner web UI | 🚧 Partial | `apps/partner-web` | Accept/assign + **complete return** + queue + loads |
-| Support web UI | 🚧 Partial | `apps/support-web` | Lookup/cancel/refund + **return complete/settle** + loads + **evidence viewer** |
+| Admin web UI | 🚧 Partial | `apps/admin-web` | Ops SPA: orders + return/settle + flags + dispatch + notifs + **30s auto-refresh** |
+| Partner web UI | 🚧 Partial | `apps/partner-web` | Accept/assign + **complete return** + queue + loads + **line items + low-stock badge + auto-refresh** |
+| Support web UI | 🚧 Partial | `apps/support-web` | Lookup/cancel/refund + **return complete/settle** + loads + **evidence viewer** + auto-refresh |
 | Picker web UI | 🚧 Partial | `apps/picker-web` | Pick/pack queue |
 | Rider web UI | 🚧 Partial | `apps/rider-web` | My jobs + share location + board + lifecycle |
 | Kitchen web UI | 🚧 Partial | `apps/kitchen-web` | Accept/prep/ready |
