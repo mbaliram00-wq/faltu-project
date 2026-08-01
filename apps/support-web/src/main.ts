@@ -194,7 +194,7 @@ function render() {
         </div>
         <p class="muted" style="margin:0 0 .5rem"><code>GET /returns</code> · inspect to refund+restock or reject</p>
         <table>
-          <thead><tr><th>Order</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Order</th><th>Reason</th><th>Evidence</th><th>Status</th><th></th></tr></thead>
           <tbody>
             ${
               returns.length
@@ -204,6 +204,18 @@ function render() {
               <tr>
                 <td><code title="${escapeHtml(r.orderId)}">${short(r.orderId)}</code></td>
                 <td class="muted">${escapeHtml(r.reasonCode)}${r.description ? ` · ${escapeHtml(r.description.slice(0, 40))}` : ''}</td>
+                <td>
+                  ${
+                    r.evidenceUrls.length
+                      ? r.evidenceUrls
+                          .map(
+                            (u) =>
+                              `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(u)}" alt="return evidence" style="width:2.4rem;height:2.4rem;object-fit:cover;border-radius:4px;vertical-align:middle" /></a>`,
+                          )
+                          .join(' ')
+                      : '<span class="muted">—</span>'
+                  }
+                </td>
                 <td><span class="badge">${escapeHtml(r.status)}</span>${r.verified === true ? ' ✓' : r.verified === false ? ' ✗' : ''}</td>
                 <td>
                   ${
@@ -216,7 +228,7 @@ function render() {
               </tr>`,
                     )
                     .join('')
-                : '<tr><td colspan="4" class="muted">No return requests yet</td></tr>'
+                : '<tr><td colspan="5" class="muted">No return requests yet</td></tr>'
             }
           </tbody>
         </table>

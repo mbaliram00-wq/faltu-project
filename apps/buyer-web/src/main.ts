@@ -1442,13 +1442,21 @@ function render() {
         codePick && (RETURN_REASON_CODES as readonly string[]).includes(codePick)
           ? codePick
           : undefined;
+      const evUrl =
+        window.prompt(
+          'Evidence photo URL (optional, opens in ops console)',
+          '',
+        )?.trim() || undefined;
       void client()
-        .requestOrderReturn(id, reason, code ? { code } : undefined)
-        .then((o) => {
-          const hrs = Math.ceil((o.returnWindowMsRemaining ?? 0) / 3_600_000);
-          const codeNote = o.returnCode ? ` · ${o.returnCode}` : '';
+        .createReturnRequest({
+          orderId: id,
+          reasonCode: code ?? 'QUALITY',
+          description: reason,
+          evidenceUrls: evUrl ? [evUrl] : undefined,
+        })
+        .then((ret) => {
           setStatus(
-            `Return requested ${short(id)} · ${o.status}${codeNote} · window ~${hrs}h`,
+            `Return requested ${short(ret.orderId)} · ${ret.status} · #${short(ret.id)}${ret.evidenceUrls.length ? ' · photo attached' : ''}`,
           );
           return loadOrders();
         })
