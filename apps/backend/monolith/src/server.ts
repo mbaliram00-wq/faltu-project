@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
-import { incCounter, observeDuration, renderMetrics } from './metrics.js';
+import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 import { expressAuth, requireAuth } from '@faltu/utils/auth';
 import { AppError, asyncHandler } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
@@ -161,7 +161,33 @@ const limiter = rateLimit({
 
 app.use(limiter);
 
-app.get('/metrics', (_req: Request, res: Response) => {
+const STUCK_ORDER_STATUSES: string[] = [
+  'STORE_ACCEPTED',
+  'PICKING',
+  'PACKED',
+  'ASSIGNED',
+  'PICKED_UP',
+  'IN_TRANSIT',
+  'FAILED_DELIVERY',
+];
+const STUCK_ORDER_MS = 45 * 60 * 1000;
+
+app.get('/metrics', async (_req: Request, res: Response) => {
+  try {
+    // Scrape-time gauges: orders stuck in an active status for > 45 min.
+    const stuck = await prisma.order.groupBy({
+      by: ['status'],
+      where: { status: { in: STUCK_ORDER_STATUSES }, updatedAt: { lt: new Date(Date.now() - STUCK_ORDER_MS) } },
+      _count: true,
+    });
+    for (const s of stuck) {
+      const n = s._count as unknown as { _all?: number } | number | undefined;
+      const value = typeof n === 'number' ? n : n?._all ?? 0;
+      setGauge('orders_stuck_total', { status: String(s.status) }, value);
+    }
+  } catch {
+    // metrics still serve; gauges just absent this pull
+  }
   res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
   res.send(renderMetrics());
 });

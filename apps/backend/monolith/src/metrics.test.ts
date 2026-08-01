@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { incCounter, observeDuration, renderMetrics } from './metrics.js';
+import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 
 beforeEach(() => {
   // no public reset — render assertions just use unique metric names
@@ -25,6 +25,15 @@ describe('metrics registry', () => {
     expect(out).toContain('http_request_duration_seconds_bucket{method="GET",route="/health",le="0.25"} 2');
     expect(out).toContain('http_request_duration_seconds_sum{method="GET",route="/health"} 0.23');
     expect(out).toContain('http_request_duration_seconds_count{method="GET",route="/health"} 2');
+  });
+
+  it('renders scrape-set gauges with labels', () => {
+    setGauge('orders_stuck_total', { status: 'PICKING' }, 2);
+    setGauge('orders_stuck_total', { status: 'IN_TRANSIT' }, 0);
+    const out = renderMetrics();
+    expect(out).toContain('# TYPE orders_stuck_total gauge');
+    expect(out).toContain('orders_stuck_total{status="PICKING"} 2');
+    expect(out).toContain('orders_stuck_total{status="IN_TRANSIT"} 0');
   });
 
   it('escapes quotes in label values', () => {

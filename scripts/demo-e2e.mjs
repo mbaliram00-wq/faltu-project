@@ -2456,7 +2456,10 @@ async function main() {
     if (!(mres.headers.get('content-type') ?? '').includes('text/plain')) {
       throw new Error('metrics content-type not text/plain');
     }
-    const metricsAtEnd = text.includes('orders_total') && text.includes('orders_substituted_total');
+    const metricsAtEnd =
+      text.includes('orders_total') &&
+      text.includes('orders_substituted_total') &&
+      text.includes('# TYPE orders_stuck_total gauge');
     console.log(
       metricsAtEnd
         ? '✓ /metrics Prometheus format (requests + duration + order/sub substitution counters)'

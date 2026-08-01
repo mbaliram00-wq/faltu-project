@@ -12,6 +12,7 @@ const counters = new Map<SeriesKey, number>();
 const histBuckets = new Map<SeriesKey, number>();
 const histSums = new Map<SeriesKey, number>();
 const histCounts = new Map<SeriesKey, number>();
+const gauges = new Map<SeriesKey, number>();
 
 function key(parts: string[]): string {
   return parts.join('\u0000');
@@ -34,6 +35,29 @@ export function observeDuration(name: string, labels: Record<string, string>, se
       break;
     }
   }
+}
+
+/** Scrape-computed gauge (set fresh on every /metrics pull). */
+export function setGauge(name: string, labels: Record<string, string>, value: number): void {
+  gauges.set(key([name, ...Object.entries(labels).sort().flat()]), value);
+}
+
+function renderGauges(): string {
+  const byName = new Map<string, Array<[Record<string, string>, number]>>();
+  for (const [k, v] of gauges) {
+    const [name, ...rest] = k.split('\u0000');
+    const labels: Record<string, string> = {};
+    for (let i = 0; i < rest.length; i += 2) labels[rest[i]!] = rest[i + 1]!;
+    const list = byName.get(name!) ?? [];
+    list.push([labels, v]);
+    byName.set(name!, list);
+  }
+  const out: string[] = [];
+  for (const [name, list] of [...byName.entries()].sort()) {
+    out.push(`# HELP ${name} ${name}`, `# TYPE ${name} gauge`);
+    for (const [labels, v] of list) out.push(`${name}${labelString(labels)} ${v}`);
+  }
+  return out.join('\n');
 }
 
 function labelString(labels: Record<string, string>): string {
@@ -111,6 +135,7 @@ function renderHistograms(): string {
 export function renderMetrics(): string {
   return `# werone monolith metrics
 ${renderCounters()}
+${renderGauges()}
 ${renderHistograms()}
 `.trimEnd();
 }
