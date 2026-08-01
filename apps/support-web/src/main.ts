@@ -503,3 +503,7 @@ if (token) {
     })
     .catch((e) => setStatus(String(e)));
 }
+// ponytail: 30s poll instead of ws for stage-1 CS console
+setInterval(() => {
+  if (token) void loadRecent().catch(() => {});
+}, 30_000);
