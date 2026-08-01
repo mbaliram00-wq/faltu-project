@@ -119,16 +119,25 @@ function render() {
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Store orders (${orders.length})</h2>
         <table>
-          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Status</th><th>Items</th><th>Total</th><th></th></tr></thead>
           <tbody>
             ${
               orders.length
                 ? orders
                     .map(
-                      (o) => `
+                      (o) => {
+                        const lines = (o.items ?? [])
+                          .map((it) => {
+                            const p = products.find((x) => x.id === it.productId);
+                            const name = String(p?.name ?? short(it.productId));
+                            return `${it.quantity}× ${name}${it.substituteOfProductId ? ' ⇄' : ''}`;
+                          })
+                          .join(' · ');
+                        return `
               <tr>
                 <td><code title="${o.id}">${short(String(o.id))}</code></td>
                 <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td class="muted" style="max-width:24rem">${escapeHtml(lines || '—')}</td>
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
                   ${
@@ -148,10 +157,11 @@ function render() {
                       : ''
                   }
                 </td>
-              </tr>`,
+              </tr>`;
+                      },
                     )
                     .join('')
-                : '<tr><td colspan="4" class="muted">No store orders</td></tr>'
+                : '<tr><td colspan="5" class="muted">No store orders</td></tr>'
             }
           </tbody>
         </table>
