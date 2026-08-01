@@ -7745,6 +7745,14 @@ components:
         updatedAt:
           type: string
           format: date-time
+        returnWindowMsRemaining:
+          type: integer
+          minimum: 0
+          description: Live return window remaining (ms) — DELIVERED orders only
+        returnExpiresAt:
+          type: string
+          format: date-time
+          description: Return window expiry — DELIVERED orders only
     CreateOrderRequest:
       type: object
       required:

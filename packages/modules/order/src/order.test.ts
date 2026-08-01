@@ -35,6 +35,7 @@ import {
   addItemsToPaidOrder,
   ADD_ITEMS_WINDOW_MS,
   requestReturn,
+  getOrder,
   completeReturn,
   cancelOrder,
   advanceToSettled,
@@ -1452,5 +1453,42 @@ describe('rateOrder (Stage 17)', () => {
     // re-rate allowed
     const again = await rateOrder(orderId, buyerId, { stars: 4 });
     expect(again.stars).toBe(4);
+  });
+
+  it('getOrder attaches live return window on DELIVERED', async () => {
+    const deliveredAt = new Date(Date.now() - 60_000);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    const got = await getOrder(orderId);
+    expect(got?.status).toBe('DELIVERED');
+    expect(got?.returnWindowMsRemaining).toBeGreaterThan(RETURN_WINDOW_MS - 120_000);
+    expect(got?.returnWindowMsRemaining).toBeLessThanOrEqual(RETURN_WINDOW_MS);
+    expect(typeof got?.returnExpiresAt).toBe('string');
+  });
+
+  it('getOrder omits return window outside DELIVERED', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PACKED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    const got = await getOrder(orderId);
+    expect(got?.status).toBe('PACKED');
+    expect(got?.returnWindowMsRemaining).toBeUndefined();
+    expect(got?.returnExpiresAt).toBeUndefined();
   });
 });

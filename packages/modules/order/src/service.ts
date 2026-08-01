@@ -326,8 +326,32 @@ export async function createOrder(
   }
 }
 
-export async function getOrder(id: string): Promise<Order | null> {
-  return repo.findOrderById(id);
+export type OrderWithReturnWindow = Order & {
+  /** Stage 6: live return window (DELIVERED only). */
+  returnWindowMsRemaining?: number;
+  returnExpiresAt?: string;
+};
+
+/** Attach live return window for DELIVERED orders (0 when expired). */
+async function withReturnWindow<T extends Order>(
+  order: T,
+  now: Date = new Date(),
+): Promise<T & { returnWindowMsRemaining?: number; returnExpiresAt?: string }> {
+  if (order.status !== 'DELIVERED') return order;
+  const deliveredAt = (await repo.findDeliveredAt(order.id)) ?? new Date(order.updatedAt);
+  const elapsed = now.getTime() - deliveredAt.getTime();
+  const windowMsRemaining = Math.max(0, RETURN_WINDOW_MS - elapsed);
+  return {
+    ...order,
+    returnWindowMsRemaining: windowMsRemaining,
+    returnExpiresAt: new Date(deliveredAt.getTime() + RETURN_WINDOW_MS).toISOString(),
+  };
+}
+
+export async function getOrder(id: string): Promise<OrderWithReturnWindow | null> {
+  const order = await repo.findOrderById(id);
+  if (!order) return null;
+  return withReturnWindow(order);
 }
 
 /** Max substitute price vs the original item (platform absorbs deltas up to this). */
@@ -733,15 +757,17 @@ export type ListOrdersFilter = {
 };
 
 /** Pass null for admin “list all” (capped in repository). */
-export async function listOrders(buyerId: string | null, filter: ListOrdersFilter = {}): Promise<Order[]> {
-  return repo.findOrdersByBuyer(buyerId, filter);
+export async function listOrders(buyerId: string | null, filter: ListOrdersFilter = {}): Promise<OrderWithReturnWindow[]> {
+  const rows = await repo.findOrdersByBuyer(buyerId, filter);
+  return Promise.all(rows.map((o) => withReturnWindow(o)));
 }
 
 export async function listOrdersByStore(
   storeId: string,
   filter: ListOrdersFilter = {},
-): Promise<Order[]> {
-  return repo.findOrdersByStore(storeId, filter);
+): Promise<OrderWithReturnWindow[]> {
+  const rows = await repo.findOrdersByStore(storeId, filter);
+  return Promise.all(rows.map((o) => withReturnWindow(o)));
 }
 
 export async function listOrderEvents(

@@ -281,6 +281,17 @@ async function main() {
   ]);
   console.log('✓ happy path delivered', o.status);
 
+  // Live return window surfaced on DELIVERED order (buyer countdown)
+  const winOrder = await json('GET', `/orders/${order.id}`, { token: buyer });
+  if (
+    typeof winOrder.returnWindowMsRemaining !== 'number' ||
+    winOrder.returnWindowMsRemaining <= 0 ||
+    winOrder.returnWindowMsRemaining > 24 * 60 * 60 * 1000
+  ) {
+    throw new Error(`expected live return window on DELIVERED: ${JSON.stringify(winOrder)}`);
+  }
+  console.log('✓ live return window', `~${Math.round(winOrder.returnWindowMsRemaining / 60_000)}min left`);
+
   // Phase 2: welfare accrual on delivered ride (Karnataka act)
   const nowQ = `${new Date().getUTCFullYear()}-Q${Math.floor(new Date().getUTCMonth() / 3) + 1}`;
   const welfare = await json('GET', `/compliance/welfare/KARNATAKA/${nowQ}`, { token: admin });

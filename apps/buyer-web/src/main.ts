@@ -648,7 +648,11 @@ function render() {
                 <td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
                 <td>${o.totalPaisa ?? '—'}</td>
-                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}</td>
+                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${
+                  canReturn && typeof o.returnWindowMsRemaining === 'number'
+                    ? ` · window ${fmtWindow(o.returnWindowMsRemaining)}`
+                    : ''
+                }</td>
                 <td class="row">
                   <button type="button" class="ghost" data-timeline="${o.id}">Track</button>
                   ${
@@ -1624,6 +1628,13 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
+}
+
+function fmtWindow(ms: number): string {
+  if (ms <= 0) return 'closed';
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.ceil((ms % 3_600_000) / 60_000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
 function escapeHtml(s: string) {
