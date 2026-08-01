@@ -80,6 +80,8 @@ model OrderEvent {
   fromStatus String
   toStatus   String
   actorId    String
+  /** Free-text annotation (e.g. substitution detail) — null for plain transitions. */
+  note       String?
   createdAt  DateTime @default(now())
   order      Order    @relation(fields: [orderId], references: [id])
 

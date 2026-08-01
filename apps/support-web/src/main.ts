@@ -281,6 +281,7 @@ function render() {
                   .map(
                     (e) =>
                       `<li>${escapeHtml(e.fromStatus)} → <strong>${escapeHtml(e.toStatus)}</strong>
+                       ${e.note ? `<span class="muted">· ${escapeHtml(e.note)}</span>` : ''}
                        <span class="muted">by ${short(e.actorId)}</span></li>`,
                   )
                   .join('')

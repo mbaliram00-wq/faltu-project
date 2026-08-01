@@ -621,6 +621,16 @@ describe('substituteOrderItem', () => {
       { productId: fromProductId, quantity: 2 },
     ]);
     expect(onSubstituted).toHaveBeenCalledTimes(1);
+    // timeline annotation recorded with substitution detail
+    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          fromStatus: 'PICKING',
+          toStatus: 'PICKING',
+          note: expect.stringContaining('Substituted'),
+        }),
+      }),
+    );
   });
 
   it('rejects outside PICKING', async () => {

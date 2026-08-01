@@ -268,6 +268,12 @@ async function main() {
     throw new Error(`delta ${sub.substitutionDeltaPaisa} != ${expDelta}`);
   }
   console.log('✓ substitution applied (butter → cheese, total unchanged, delta', expDelta, ')');
+  const subEvents = await json('GET', `/orders/${order.id}/events`, { token: buyer });
+  const subNote = subEvents.find((ev) => ev.note?.includes('Substituted'));
+  if (!subNote) {
+    throw new Error(`substitution missing timeline annotation: ${JSON.stringify(subEvents)}`);
+  }
+  console.log('✓ substitution timeline note', subNote.note);
   o = await walkTo(order.id, null, [{ token: picker, status: 'PACKED' }]);
   const assignment = await json('POST', '/dispatch/assign', {
     token: partner,

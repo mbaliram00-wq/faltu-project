@@ -110,6 +110,7 @@ export type OrderEvent = {
   fromStatus: string;
   toStatus: string;
   actorId: string;
+  note?: string;
   createdAt: string;
   [key: string]: unknown;
 };
@@ -135,6 +136,7 @@ export type OrderTimeline = {
     fromStatus: string;
     toStatus: string;
     actorId: string;
+    note?: string;
     createdAt: string;
   }>;
   actions: {

@@ -426,10 +426,20 @@ export async function substituteOrderItem(
   } catch (err) {
     // item swapped; unreserved original stock is best-effort (reseed handles drift)
   }
-  const updated = await repo.findOrderById(orderId);
-  if (!updated) throw notFound('Order');
   const deltaPaisa =
     (sub.pricePaisa - item.unitPricePaisa) * item.quantity;
+  try {
+    await repo.recordOrderEvent(
+      orderId,
+      order.status,
+      order.buyerId,
+      `Substituted ${fromProductId.slice(0, 8)} → ${toProductId.slice(0, 8)} (${deltaPaisa >= 0 ? '+' : ''}${deltaPaisa}p)`,
+    );
+  } catch {
+    // timeline annotation is best-effort
+  }
+  const updated = await repo.findOrderById(orderId);
+  if (!updated) throw notFound('Order');
   if (deps.onSubstituted) {
     try {
       await deps.onSubstituted(updated, {
@@ -980,6 +990,7 @@ export async function getOrderTimeline(
       fromStatus: e.fromStatus,
       toStatus: e.toStatus,
       actorId: e.actorId,
+      ...(e.note ? { note: e.note } : {}),
       createdAt: e.createdAt,
     })),
     actions: {

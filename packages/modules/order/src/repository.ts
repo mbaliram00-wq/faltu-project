@@ -59,6 +59,24 @@ export async function lookupProductForSubstitute(
 }
 
 /** Replace the item's product in place (total unchanged — platform absorbs price delta). */
+/** Append an annotated timeline event (e.g. substitution detail). */
+export async function recordOrderEvent(
+  orderId: string,
+  status: string,
+  actorId: string,
+  note: string,
+): Promise<void> {
+  await prisma.orderEvent.create({
+    data: {
+      orderId,
+      fromStatus: status,
+      toStatus: status,
+      actorId,
+      note,
+    },
+  });
+}
+
 export async function applySubstitution(
   orderId: string,
   fromProductId: string,
@@ -347,7 +365,15 @@ export async function findOrderEvents(
   orderId: string,
   opts: { limit?: number; offset?: number } = {},
 ): Promise<
-  { id: string; orderId: string; fromStatus: string; toStatus: string; actorId: string; createdAt: string }[]
+  {
+    id: string;
+    orderId: string;
+    fromStatus: string;
+    toStatus: string;
+    actorId: string;
+    note?: string;
+    createdAt: string;
+  }[]
 > {
   // Stage 74: optional limit (1–200, default 100)
   const n = opts.limit === undefined ? 100 : Math.floor(Number(opts.limit));
@@ -367,6 +393,7 @@ export async function findOrderEvents(
     fromStatus: r.fromStatus,
     toStatus: r.toStatus,
     actorId: r.actorId,
+    note: r.note ?? undefined,
     createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -383,11 +410,18 @@ export async function createOrder(
   return toOrder(row);
 }
 
-export async function updateOrderStatus(id: string, status: string, actorId: string): Promise<Order | null> {
+export async function updateOrderStatus(
+  id: string,
+  status: string,
+  actorId: string,
+  opts: { note?: string } = {},
+): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
     if (!current) return [null];
-    await tx.orderEvent.create({ data: { orderId: id, fromStatus: current.status, toStatus: status, actorId } });
+    await tx.orderEvent.create({
+      data: { orderId: id, fromStatus: current.status, toStatus: status, actorId, note: opts.note },
+    });
     const updated = await tx.order.update({ where: { id }, data: { status }, include: { items: true } });
     return [updated];
   });

@@ -835,6 +835,7 @@ function render() {
                       .map(
                         (e) =>
                           `<li>${escapeHtml(e.fromStatus)} → <strong>${escapeHtml(e.toStatus)}</strong>
+                           ${e.note ? `<span class="muted">· ${escapeHtml(e.note)}</span>` : ''}
                            <span class="muted">${escapeHtml(String(e.createdAt).slice(11, 19) || '')}</span></li>`,
                       )
                       .join('')
