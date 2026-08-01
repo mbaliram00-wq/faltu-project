@@ -202,6 +202,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | load + haversine when GPS known |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
+| `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |
 | `compliance-accruals` | GET | `/compliance/accruals` | `packages/modules/compliance/src/routes.ts` | ops JWT | `listWelfareAccruals` | filters riderId/state/quarter/limit |
 | `returns-create` | POST | `/returns` | `packages/modules/returns/src/routes.ts` | buyer | `createReturnRequest` | order gate → RETURN_REQUESTED + PENDING row |
 | `returns-list` | GET | `/returns` | `packages/modules/returns/src/routes.ts` | buyer (own) / admin/support | `listReturnRequests` | filters status/limit |

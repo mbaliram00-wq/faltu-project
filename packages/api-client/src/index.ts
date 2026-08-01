@@ -1612,7 +1612,7 @@ export type WeroneApiClient = {
     exactDistanceKm?: number;
 }) => Promise<RiderLoad[]>;
   /** Rider GPS ping (self). */
-  updateDispatchLocation: (lat: number, lng: number) => Promise<RiderLocation>;
+  updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) => Promise<RiderLocation>;
   getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
   listDispatchLocations: (opts?: {
     limit?: number;
@@ -1655,6 +1655,8 @@ export type WeroneApiClient = {
     riderId?: string,
   ) => Promise<{ count: number; assignments: DispatchAssignment[] }>;
   getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
+  /** Rider transparency: own welfare accruals (rides, fee, per-quarter). */
+  getMyWelfare: () => Promise<MyWelfare>;
   markWelfareFilingDeposited: (
     state: string,
     quarter: string,
@@ -1704,6 +1706,14 @@ export type RiderLocation = {
   lng: number;
   updatedAt: string;
   vehicleType?: string;
+};
+
+export type MyWelfare = {
+  riderId: string;
+  totalRides: number;
+  totalPaisa: number;
+  quarters: Array<{ quarter: string; rides: number; feePaisa: number }>;
+  rows: WelfareAccrual[];
 };
 
 export type WelfareSummary = {
@@ -2964,6 +2974,7 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       ),
     getWelfareSummary: (state, quarter) =>
       request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
+    getMyWelfare: () => request<MyWelfare>('GET', '/compliance/welfare/me'),
     markWelfareFilingDeposited: (state, quarter, body) =>
       request<WelfareFiling>('POST', `/compliance/welfare/${state}/${quarter}/filing`, body),
     listWelfareAccruals: (opts) => {

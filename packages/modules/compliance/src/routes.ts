@@ -63,6 +63,31 @@ export function createComplianceRoutes(): ReturnType<typeof Router> {
     }),
   );
 
+  /** Rider transparency: own welfare accruals (any role sees own rows). */
+  complianceRoutes.get(
+    '/welfare/me',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const rows = await service.listAccruals({ riderId: user.sub, limit: 200 });
+      const totalPaisa = rows.reduce((sum, r) => sum + r.feePaisa, 0);
+      const byQuarter = new Map<string, { rides: number; feePaisa: number }>();
+      for (const r of rows) {
+        const q = byQuarter.get(r.quarter) ?? { rides: 0, feePaisa: 0 };
+        q.rides += 1;
+        q.feePaisa += r.feePaisa;
+        byQuarter.set(r.quarter, q);
+      }
+      res.json({
+        riderId: user.sub,
+        totalRides: rows.length,
+        totalPaisa,
+        quarters: [...byQuarter.entries()].map(([quarter, v]) => ({ quarter, ...v })),
+        rows,
+      });
+    }),
+  );
+
   complianceRoutes.get(
     '/accruals',
     requireAuth,

@@ -7222,6 +7222,27 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /compliance/welfare/me:
+    get:
+      tags:
+      - Compliance
+      summary: My welfare accruals
+      description: >-
+        Rider transparency: own per-ride welfare accruals, totals, and
+        per-quarter breakdown. Any authenticated user sees only their own rows.
+      operationId: getMyWelfare
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Own accrual summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyWelfare'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /compliance/accruals:
     get:
       tags:
@@ -8638,6 +8659,43 @@ components:
         receiptUrl:
           type: string
           format: uri
+    MyWelfare:
+      type: object
+      required:
+      - riderId
+      - totalRides
+      - totalPaisa
+      - quarters
+      - rows
+      properties:
+        riderId:
+          type: string
+          format: uuid
+        totalRides:
+          type: integer
+        totalPaisa:
+          type: integer
+        quarters:
+          type: array
+          items:
+            type: object
+            required:
+            - quarter
+            - rides
+            - feePaisa
+            properties:
+              quarter:
+                type: string
+                pattern: '^\d{4}-Q[1-4]$'
+              rides:
+                type: integer
+              feePaisa:
+                type: integer
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WelfareAccrual'
+
     WelfareAccrual:
       type: object
       required:

@@ -562,6 +562,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
+| `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |
 | `GET` | `/compliance/accruals` | ops roles | Per-ride welfare accruals; filters `riderId`/`state`/`quarter`/`limit` |
 | `POST` | `/returns` | buyer | Body `{ orderId, reasonCode, description?, evidenceUrls? }` → PENDING return |
 | `GET` | `/returns` | buyer (own) / admin/support | Returns; filter `status`/`limit` |

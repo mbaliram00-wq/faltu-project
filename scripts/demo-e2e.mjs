@@ -295,6 +295,23 @@ async function main() {
     `${welfare.rides2W}/${welfare.rides3W}/${welfare.rides4W} rides · feePaisa=${welfare.feePaisa}`,
   );
 
+  // Rider transparency: own accruals endpoint mirrors what ops sees for this rider
+  const myWelfare = await json('GET', '/compliance/welfare/me', { token: rider });
+  if (myWelfare.riderId !== SEED.riderId) {
+    throw new Error(`welfare/me rider mismatch: ${JSON.stringify(myWelfare)}`);
+  }
+  if (myWelfare.totalRides < 1 || myWelfare.totalPaisa < 50) {
+    throw new Error(`expected own accruals ≥1 ride / ≥₹0.50: ${JSON.stringify(myWelfare)}`);
+  }
+  const myQ = myWelfare.quarters.find((q) => q.quarter === nowQ);
+  if (!myQ || myQ.rides < 1) {
+    throw new Error(`expected own accrual row for ${nowQ}: ${JSON.stringify(myWelfare)}`);
+  }
+  console.log(
+    '✓ rider welfare transparency',
+    `me=${myWelfare.riderId.slice(0, 8)}… · ${myWelfare.totalRides} rides · feePaisa=${myWelfare.totalPaisa}`,
+  );
+
   const invAfterDeliver = await json(
     'GET',
     `/inventory/${SEED.storeId}/${SEED.productId}`,

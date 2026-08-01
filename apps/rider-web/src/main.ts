@@ -7,6 +7,7 @@ import {
   type AuthUser,
   type Order,
   type DispatchQueueItem,
+  type MyWelfare,
 } from '@faltu/api-client';
 import './style.css';
 
@@ -20,6 +21,7 @@ let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let myJobs: DispatchQueueItem[] = [];
 let vehicleType = '';
+let welfare: MyWelfare | null = null;
 let statusMsg = '';
 
 function client() {
@@ -60,6 +62,11 @@ async function refresh() {
     myJobs = await api.listMyDispatchAssignments();
   } catch {
     myJobs = [];
+  }
+  try {
+    welfare = await api.getMyWelfare();
+  } catch {
+    welfare = null;
   }
   render();
 }
@@ -121,6 +128,31 @@ function render() {
             }
           </tbody>
         </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Welfare fund (Karnataka act)</h2>
+        ${
+          welfare
+            ? `<p class="muted" style="margin:0 0 .5rem">Your accruals are tracked per delivered ride (₹0.50/2W · ₹0.75/3W · ₹1.00/4W).</p>
+               <table>
+                 <thead><tr><th>Quarter</th><th>Rides</th><th>Fee (₹)</th></tr></thead>
+                 <tbody>
+                   ${
+                     welfare.quarters.length
+                       ? welfare.quarters
+                           .map(
+                             (q) =>
+                               `<tr><td><code>${escapeHtml(q.quarter)}</code></td><td>${q.rides}</td><td>${(q.feePaisa / 100).toFixed(2)}</td></tr>`,
+                           )
+                           .join('')
+                       : '<tr><td colspan="3" class="muted">No accruals yet</td></tr>'
+                   }
+                 </tbody>
+               </table>
+               <p class="muted" style="margin:.5rem 0 0">Total: <strong>${welfare.totalRides} rides</strong> · ₹${(welfare.totalPaisa / 100).toFixed(2)} accrued</p>`
+            : '<p class="muted">Login to see your welfare accruals</p>'
+        }
       </section>
 
       <section class="card">
