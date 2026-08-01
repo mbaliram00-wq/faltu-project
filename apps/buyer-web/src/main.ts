@@ -1664,7 +1664,7 @@ function connectSocket(userId: string | null) {
       return;
     }
     const m = msg as { event?: string };
-    if (m.event === 'order.status') {
+    if (m.event === 'order.status' || m.event === 'order.substituted') {
       setStatus('Live order update pushed — refreshing');
       void loadOrders()
         .then(() => loadNotifications())
