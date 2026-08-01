@@ -35,7 +35,8 @@ Notified May 8, 2026. Came into force immediately.
 | Requirement | Detail | Status |
 |-------------|--------|--------|
 | Welfare fee | ₹0.50/2W ride, ₹0.75/3W, ₹1.00/4W | HC refused stay (Jul 3, 2026); fee must be deposited |
-| Payment frequency | Quarterly | To HC registry pending final order |
+| Fee accrual | Auto-accrued per DELIVERED ride (idempotent by orderId) | Implemented — `WelfareAccrual` table, `/compliance/welfare/:state/:quarter` |
+| Filing | Quarterly deposit tracked | Implemented — `WelfareFiling` per (state, quarter); admin/support mark deposited |
 | Platform registration | Mandatory | Ongoing |
 | Grievance redressal | Written reasons for deactivation | Required |
 | Language | Kannada + English + worker's language | Required |

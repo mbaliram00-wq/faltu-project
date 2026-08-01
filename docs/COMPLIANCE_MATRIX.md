@@ -15,7 +15,7 @@
 | DPDP (India) | Partial | Full | Data inventory started in PRIVACY.md |
 | PCI-DSS | SAQ-oriented | Confirm SAQ type | No PAN storage; PSP handles cards |
 | FSSAI / food safety ops | N/A code | Partner ops | Product/partner compliance |
-| Gig worker regs | Planned | Yes | See GIG_WORKER_COMPLIANCE.md |
+| Gig worker regs | Live (Karnataka) | Yes | Welfare fee accrual + quarterly filing; see GIG_WORKER_COMPLIANCE.md |
 | GDPR-like (if EU users) | Planned | If applicable | Data subject rights process |
 
 ## 2. Control matrix
