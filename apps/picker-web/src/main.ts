@@ -120,8 +120,8 @@ function render() {
                               <select data-sub-from="${from}" data-order="${o.id}">
                                 ${opts
                                   .map(
-                                    (p) =>
-                                      `<option value="${escapeHtml(p.id)}">${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)}</option>`,
+                                    (p, i) =>
+                                      `<option value="${escapeHtml(p.id)}"${i === 0 ? ' selected' : ''}>${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)}</option>`,
                                   )
                                   .join('')}
                               </select>
