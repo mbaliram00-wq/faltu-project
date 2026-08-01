@@ -24,6 +24,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_admin_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
@@ -113,6 +114,13 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
     .join('');
 }
 
+function fmtWindow(ms: number): string {
+  if (ms <= 0) return 'closed';
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.ceil((ms % 3_600_000) / 60_000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 function currentQuarter(): string {
   const now = new Date();
   return `${now.getUTCFullYear()}-Q${Math.floor(now.getUTCMonth() / 3) + 1}`;
@@ -142,7 +150,34 @@ function render() {
           </div>
           <button type="button" id="applyFilter" class="ghost">Apply</button>
         </div>
+        <label>Order UUID (lookup)</label>
+        <div class="row">
+          <input id="lookupId" placeholder="order uuid" />
+          <button type="button" id="lookupBtn" class="ghost">Lookup</button>
+        </div>
       </section>
+
+      ${
+        lookupOrder
+          ? `<section class="card">
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Lookup <code>${short(String(lookupOrder.id))}</code>
+          <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>
+          · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
+        <p class="muted" style="margin:0 0 .5rem">
+          ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${short(String(lookupOrder.buyerId))}</code>
+          ${
+            typeof lookupOrder.returnWindowMsRemaining === 'number'
+              ? ` · return window ${fmtWindow(lookupOrder.returnWindowMsRemaining)}`
+              : ''
+          }
+        </p>
+        <div class="row">
+          <button type="button" data-advance="${lookupOrder.id}">→ Delivered</button>
+          <button type="button" class="ghost" id="lookupClear">Clear</button>
+        </div>
+      </section>`
+          : ''
+      }
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})</h2>
