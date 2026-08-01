@@ -30,6 +30,13 @@ const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
 
+function fmtWindow(ms: number): string {
+  if (ms <= 0) return 'closed';
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.ceil((ms % 3_600_000) / 60_000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export default function App() {
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
@@ -459,6 +466,10 @@ export default function App() {
                 <Text style={styles.muted}>
                   {String(item.status)} · {item.totalPaisa ?? '—'}p · {n} line(s)
                   {subbed > 0 ? ` · ${subbed} substituted` : ''}
+                  {String(item.status) === 'DELIVERED' &&
+                  typeof item.returnWindowMsRemaining === 'number'
+                    ? ` · return window ${fmtWindow(item.returnWindowMsRemaining)}`
+                    : ''}
                 </Text>
               </View>
               {n > 0 ? (
