@@ -12,6 +12,7 @@ import {
   type RiderLoad,
   type FeatureFlag,
   type WelfareSummary,
+  type CityConfig,
 } from '@faltu/api-client';
 import './style.css';
 
@@ -30,6 +31,7 @@ let featureFlags: FeatureFlag[] = [];
 let statusFilter = '';
 let statusMsg = '';
 let welfare: WelfareSummary | null = null;
+let cities: CityConfig[] = [];
 
 function client() {
   return createApiClient({
@@ -72,6 +74,11 @@ async function refresh() {
     welfare = await api.getWelfareSummary('KARNATAKA', currentQuarter());
   } catch {
     welfare = null;
+  }
+  try {
+    cities = await api.listCities({});
+  } catch {
+    cities = [];
   }
   render();
 }
@@ -179,6 +186,38 @@ function render() {
                     )
                     .join('')
                 : '<tr><td colspan="4" class="muted">—</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">City config (hot-update · Redis overlay)</h2>
+        <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
+        <table>
+          <thead>
+            <tr><th>City</th><th>Fee (₹)</th><th>Free ≥ (₹)</th><th>SLA (min)</th><th>Hours</th><th>Radius (km)</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              cities.length
+                ? cities
+                    .map((c) => {
+                      const slug = escapeHtml(String(c.slug));
+                      return `
+              <tr>
+                <td><strong>${escapeHtml(String(c.name ?? c.slug))}</strong><br/><code class="muted">${slug}</code></td>
+                <td><input class="city-input" data-city="${slug}" data-f="deliveryFeePaisa" type="number" min="0" step="100" value="${c.deliveryFeePaisa ?? 0}" /></td>
+                <td><input class="city-input" data-city="${slug}" data-f="freeDeliveryAbovePaisa" type="number" min="0" step="100" value="${c.freeDeliveryAbovePaisa ?? 0}" /></td>
+                <td><input class="city-input" data-city="${slug}" data-f="slaMinutes" type="number" min="1" value="${c.slaMinutes ?? 10}" /></td>
+                <td><input class="city-input" data-city="${slug}" data-f="openLocal" type="time" value="${escapeHtml(String(c.openLocal ?? ''))}" />
+                    <input class="city-input" data-city="${slug}" data-f="closeLocal" type="time" value="${escapeHtml(String(c.closeLocal ?? ''))}" /></td>
+                <td><input class="city-input" data-city="${slug}" data-f="radiusKm" type="number" min="0" step="0.5" value="${c.radiusKm ?? 0}" /></td>
+                <td><button type="button" class="ghost" data-city-save="${slug}">Apply</button></td>
+              </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="7" class="muted">No cities</td></tr>'
             }
           </tbody>
         </table>
@@ -456,6 +495,27 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
 
+  document.querySelectorAll('[data-city-save]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const slug = (btn as HTMLElement).dataset['citySave']!;
+      const patch: Record<string, number | string> = {};
+      document
+        .querySelectorAll(`[data-city="${slug}"]`)
+        .forEach((el) => {
+          const f = (el as HTMLElement).dataset['f']!;
+          const v = (el as HTMLInputElement).value.trim();
+          patch[f] = f === 'openLocal' || f === 'closeLocal' ? v : Number(v);
+        });
+      void client()
+        .updateCity(slug, patch)
+        .then((c) =>
+          refresh().then(() =>
+            setStatus(`City ${slug} updated (fee ${c.deliveryFeePaisa}p, SLA ${c.slaMinutes}m)`),
+          ),
+        )
+        .catch((e) => setStatus(String(e)));
+    });
+  });
   document.querySelectorAll('[data-flag-on]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = (btn as HTMLElement).dataset['flagOn']!;

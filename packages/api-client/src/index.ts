@@ -1300,6 +1300,18 @@ export type WeroneApiClient = {
     exactFreeDeliveryAbovePaisa?: number;
 }) => Promise<CityConfig[]>;
   getCity: (slug: string) => Promise<CityConfig>;
+  /** Admin hot-update: whitelisted city fields → Redis overlay (effective immediately). */
+  updateCity: (
+    slug: string,
+    patch: {
+      deliveryFeePaisa?: number;
+      freeDeliveryAbovePaisa?: number;
+      slaMinutes?: number;
+      openLocal?: string;
+      closeLocal?: string;
+      radiusKm?: number;
+    },
+  ) => Promise<CityConfig>;
   /** Stage 7 lite: haversine + open hours for lat/lng. */
   checkServiceability: (opts: {
     lat: number;
@@ -2715,6 +2727,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       return request<CityConfig[]>('GET', `/config/cities${q}`);
     },
     getCity: (slug) => request<CityConfig>('GET', `/config/cities/${encodeURIComponent(slug)}`),
+    updateCity: (slug, patch) =>
+      request<CityConfig>('PATCH', `/config/cities/${encodeURIComponent(slug)}`, patch),
     checkServiceability: (opts) => {
       const q = new URLSearchParams({
         lat: String(opts.lat),
