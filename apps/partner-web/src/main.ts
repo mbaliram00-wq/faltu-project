@@ -8,6 +8,7 @@ import {
   type AuthUser,
   type InventoryLevel,
   type Order,
+  type ReturnRequest,
   type StoreProduct,
   type DispatchQueueItem,
   type RiderLoad,
@@ -22,6 +23,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_partner_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let returnsById = new Map<string, ReturnRequest>();
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -45,6 +47,16 @@ function short(id: string) {
   return id.slice(0, 8);
 }
 
+function evidenceThumb(r: ReturnRequest | undefined): string {
+  if (!r || !r.evidenceUrls.length) return '';
+  return r.evidenceUrls
+    .map(
+      (u) =>
+        `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(r.reasonCode)} — ${escapeHtml(r.description ?? '')}"><img src="${escapeHtml(u)}" alt="return evidence" style="width:2rem;height:2rem;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:.4rem" /></a>`,
+    )
+    .join('');
+}
+
 function escapeHtml(s: string) {
   return s
     .replaceAll('&', '&amp;')
@@ -58,6 +70,12 @@ async function refresh() {
   me = await api.me();
   const sid = storeId();
   orders = await api.listOrders();
+  try {
+    const returns = await api.listReturnRequests({ limit: 200 });
+    returnsById = new Map(returns.map((r) => [r.orderId, r]));
+  } catch {
+    returnsById = new Map();
+  }
   products = await api.listStoreProducts(sid);
   inventory = await api.listStoreInventory(sid);
   try {
@@ -125,7 +143,8 @@ function render() {
                   }
                   ${
                     o.status === 'RETURN_REQUESTED'
-                      ? `<button type="button" data-complete-return="${o.id}">Complete return</button>`
+                      ? `${evidenceThumb(returnsById.get(String(o.id)))}
+                         <button type="button" data-complete-return="${o.id}">Complete return</button>`
                       : ''
                   }
                 </td>

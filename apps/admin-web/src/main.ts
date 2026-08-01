@@ -7,6 +7,7 @@ import {
   type Order,
   type Payment,
   type AuthUser,
+  type ReturnRequest,
   type Notification,
   type DispatchQueueItem,
   type RiderLoad,
@@ -23,6 +24,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_admin_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -49,6 +51,12 @@ async function refresh() {
   const api = client();
   me = await api.me();
   orders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
+  try {
+    const returns = await api.listReturnRequests({ limit: 200 });
+    returnsById = new Map(returns.map((r) => [r.orderId, r]));
+  } catch {
+    returnsById = new Map();
+  }
   payments = await api.listPayments();
   try {
     notifications = await api.listNotifications({ limit: 40 });
@@ -93,6 +101,16 @@ function escapeHtml(s: string) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+function evidenceThumb(r: ReturnRequest | undefined): string {
+  if (!r || !r.evidenceUrls.length) return '';
+  return r.evidenceUrls
+    .map(
+      (u) =>
+        `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(r.reasonCode)} — ${escapeHtml(r.description ?? '')}"><img src="${escapeHtml(u)}" alt="return evidence" style="width:2rem;height:2rem;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:.4rem" /></a>`,
+    )
+    .join('');
 }
 
 function currentQuarter(): string {
@@ -148,7 +166,8 @@ function render() {
                   <button type="button" data-advance="${o.id}">→ Delivered</button>
                   ${
                     String(o.status) === 'RETURN_REQUESTED'
-                      ? `<button type="button" data-complete-return="${o.id}">Complete return</button>`
+                      ? `${evidenceThumb(returnsById.get(String(o.id)))}
+                         <button type="button" data-complete-return="${o.id}">Complete return</button>`
                       : ''
                   }
                   ${
