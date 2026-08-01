@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### Rider welfare transparency + returns evidence — 2026-08-01
+
+- `GET /compliance/welfare/me` — any JWT sees own accruals (totals + per-quarter); rider-web "Welfare fund" card.
+- Buyer return flow posts `/returns` with optional evidence photo URL; support/partner/admin consoles render evidence thumbnails.
+- Live return window on order reads (`returnWindowMsRemaining`/`returnExpiresAt`, DELIVERED only) + buyer web/mobile countdown.
+- Observability: `orders_total`, `orders_substituted_total` counters + `HighSubstitutionRate` alert.
+- UI: partner/picker order line items, nearest-price substitute candidate first, low-stock + scarcity badges.
+
 ### Stage 530 lite — promos excludeCode freeze note — 2026-07-30
 
 - Complements Stage 501 `excludeCode=`.
