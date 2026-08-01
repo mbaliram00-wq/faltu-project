@@ -32,7 +32,7 @@ Observability breaks into three pillars plus health and alerting:
                     └─────────┘
 ```
 
-**Stage 1 (live):** Structured JSON logs via Pino with `X-Request-Id` correlation, `/health` endpoints checking DB + Redis, access-log middleware recording duration per request. **Metrics (live):** `/metrics` in Prometheus text format — request counters/duration histograms per route + order/welfare business counters; Prometheus service via `docker compose --profile monitoring`. Tracing still not live.
+**Stage 1 (live):** Structured JSON logs via Pino with `X-Request-Id` correlation, `/health` endpoints checking DB + Redis, access-log middleware recording duration per request. **Metrics (live):** `/metrics` in Prometheus text format — request counters/duration histograms per route + order/welfare/substitution/stuck business counters + gauges; Prometheus service via `docker compose --profile monitoring` with alert rules (down, 5xx, latency, substitution spike, stuck orders). Tracing still not live.
 
 **Stage 2+ (planned):** Prometheus metrics per service, OpenTelemetry SDK instrumentation, Jaeger/Tempo for trace storage, Grafana dashboards auto-provisioned per service.
 
@@ -211,6 +211,8 @@ Hand-rolled Prometheus text-format registry (`apps/backend/monolith/src/metrics.
 | `http_requests_total{route,method,status}` | Request rate + error rate per route |
 | `http_request_duration_seconds` histogram | p50/p95/p99 latency per route |
 | `orders_delivered_total` / `welfare_accruals_total{state}` | Business volume |
+| `orders_total` / `orders_substituted_total` | Substitution rate (picking quality) |
+| `orders_stuck_total{status}` (scrape-time gauge) | Orders stuck >45 min in an active status |
 | Access logs | Correlation + error detail |
 | Health checks | Service up/down status |
 | Docker stats | CPU, memory per container |
