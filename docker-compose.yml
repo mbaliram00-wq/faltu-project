@@ -149,6 +149,7 @@ services:
       - '--storage.tsdb.retention.time=7d'
     volumes:
       - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus.rules.yml:/etc/prometheus/prometheus.rules.yml:ro
       - prometheus-data:/prometheus
     depends_on:
       monolith:

@@ -2380,6 +2380,22 @@ async function main() {
     if (etagReq.status !== 304) throw new Error(`image conditional status=${etagReq.status}`);
     console.log('✓ product image SVG + ETag/304 + Cache-Control');
   }
+  // Phase 2: Prometheus-format /metrics (live after ≥1 request hit the middleware)
+  {
+    const mres = await fetch(`${API}/metrics`);
+    if (mres.status !== 200) throw new Error(`metrics status=${mres.status}`);
+    const text = await mres.text();
+    if (!text.includes('http_requests_total')) {
+      throw new Error('metrics missing http_requests_total');
+    }
+    if (!text.includes('# TYPE http_request_duration_seconds histogram')) {
+      throw new Error('metrics missing duration histogram');
+    }
+    if (!(mres.headers.get('content-type') ?? '').includes('text/plain')) {
+      throw new Error('metrics content-type not text/plain');
+    }
+    console.log('✓ /metrics Prometheus format (requests + duration histogram)');
+  }
   // Stage 63: price sort
   const sorted = await json(
     'GET',
