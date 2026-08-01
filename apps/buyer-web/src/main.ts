@@ -453,7 +453,9 @@ function render() {
                         ? ''
                         : p.available <= 0
                           ? ' · <span class="badge">out of stock</span>'
-                          : ` · <span class="muted">${p.available} left</span>`;
+                          : p.available <= LOW_STOCK_NUDGE
+                            ? ` · <span class="badge">only ${p.available} left</span>`
+                            : ` · <span class="muted">${p.available} left</span>`;
                     return `
             <li class="product-row">
               ${
@@ -1629,6 +1631,8 @@ function render() {
     });
   });
 }
+
+const LOW_STOCK_NUDGE = 3;
 
 function fmtWindow(ms: number): string {
   if (ms <= 0) return 'closed';
