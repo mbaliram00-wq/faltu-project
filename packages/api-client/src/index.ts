@@ -42,7 +42,12 @@ export type Order = {
   storeId: string;
   status: OrderStatus | string;
   totalPaisa: number;
-  items?: Array<{ productId: string; quantity: number; unitPricePaisa?: number }>;
+  items?: Array<{
+    productId: string;
+    quantity: number;
+    unitPricePaisa?: number;
+    substituteOfProductId?: string | null;
+  }>;
   createdAt?: string;
   updatedAt?: string;
   [key: string]: unknown;
@@ -368,6 +373,11 @@ export type WeroneApiClient = {
   ) => Promise<OrderRating>;
   createOrder: (input: CreateOrderInput) => Promise<Order>;
   transitionOrderStatus: (id: string, status: string) => Promise<Order>;
+  /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
+  substituteOrderItem: (
+    orderId: string,
+    body: { productId: string; substituteProductId: string },
+  ) => Promise<Order & { substitutionDeltaPaisa: number }>;
   /** Stage 4 lite: add items within 5 min of PAYMENT_CONFIRMED. */
   addOrderItems: (
     orderId: string,
@@ -1966,6 +1976,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     createOrder: (input) => request<Order>('POST', '/orders', input),
     transitionOrderStatus: (id, status) =>
       request<Order>('PATCH', `/orders/${id}/status`, { status }),
+    substituteOrderItem: (orderId, body) =>
+      request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
     addOrderItems: (orderId, items) =>
       request<Order>('POST', `/orders/${orderId}/items`, { items }),
     requestOrderReturn: (orderId, reason, opts) => {

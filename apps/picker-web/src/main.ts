@@ -2,7 +2,7 @@
  * Picker/packer floor UI — Stage 1.
  * JWT: pnpm mint-token picker
  */
-import { createApiClient, type AuthUser, type Order } from '@faltu/api-client';
+import { createApiClient, type AuthUser, type Order, type StoreProduct } from '@faltu/api-client';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -12,6 +12,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_picker_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let products: StoreProduct[] = [];
 let statusMsg = '';
 
 function client() {
@@ -39,6 +40,7 @@ async function refresh() {
   const api = client();
   me = await api.me();
   orders = await api.listOrders();
+  products = await api.listStoreProducts(me?.storeId ?? '').catch(() => []);
   render();
 }
 
@@ -68,7 +70,11 @@ function render() {
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Queue (${actionable.length} actionable / ${orders.length} total)</h2>
-        <table>
+        <style>
+      .swap-row { display: flex; gap: .35rem; align-items: center; margin-top: .35rem; font-size: .8rem; }
+      .swap-row select { max-width: 14rem; }
+    </style>
+    <table>
           <thead><tr><th>Id</th><th>Status</th><th>Items</th><th></th></tr></thead>
           <tbody>
             ${
@@ -84,7 +90,32 @@ function render() {
                           actions = `<button type="button" data-pick="${o.id}">Start picking</button>`;
                         }
                       } else if (st === 'PICKING') {
-                        actions = `<button type="button" data-pack="${o.id}">Mark packed</button>`;
+                        const swapLines = (Array.isArray(o.items) ? o.items : [])
+                          .map((it) => {
+                            const from = String(it.productId);
+                            const cur = products.find((p) => p.id === from);
+                            const opts = products.filter(
+                              (p) =>
+                                p.id !== from &&
+                                p.category === (cur?.category ?? '') &&
+                                p.available !== 0,
+                            );
+                            if (opts.length === 0) return '';
+                            return `<div class="swap-row">
+                              <span class="muted">${escapeHtml(String(cur?.name ?? short(from)))} ×${it.quantity}</span>
+                              <select data-sub-from="${from}" data-order="${o.id}">
+                                ${opts
+                                  .map(
+                                    (p) =>
+                                      `<option value="${escapeHtml(p.id)}">${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)}</option>`,
+                                  )
+                                  .join('')}
+                              </select>
+                              <button type="button" data-sub="${from}" data-order="${o.id}">Swap</button>
+                            </div>`;
+                          })
+                          .join('');
+                        actions = `<button type="button" data-pack="${o.id}">Mark packed</button>${swapLines}`;
                       } else if (st === 'PACKED') {
                         actions = `<span class="badge">ready</span>`;
                       }
@@ -136,6 +167,24 @@ function render() {
         .transitionOrderStatus(id, 'PACKED')
         .then(() => refresh())
         .then(() => setStatus(`Packed ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-sub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const from = (btn as HTMLElement).dataset['sub']!;
+      const orderId = (btn as HTMLElement).dataset['order']!;
+      const sel = document.querySelector(
+        `[data-sub-from="${from}"][data-order="${orderId}"]`,
+      ) as HTMLSelectElement | null;
+      const to = sel?.value ?? '';
+      if (!to) {
+        setStatus('Choose a substitute product');
+        return;
+      }
+      void client()
+        .substituteOrderItem(orderId, { productId: from, substituteProductId: to })
+        .then((r) => refresh().then(() => setStatus(`Swapped ${short(from)} → ${short(to)} (delta ${r.substitutionDeltaPaisa}p)`)))
         .catch((e) => setStatus(String(e)));
     });
   });

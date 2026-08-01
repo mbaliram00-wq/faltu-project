@@ -623,6 +623,8 @@ function render() {
                     .slice(0, 20)
                     .map((o) => {
                       const n = o.items?.length ?? 0;
+                      const subCount =
+                        o.items?.filter((it) => it.substituteOfProductId != null).length ?? 0;
                       const st = String(o.status);
                       const canReorder = n > 0;
                       const canReturn = st === 'DELIVERED';
@@ -646,7 +648,7 @@ function render() {
                 <td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
                 <td>${o.totalPaisa ?? '—'}</td>
-                <td class="muted">${n}</td>
+                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}</td>
                 <td class="row">
                   <button type="button" class="ghost" data-timeline="${o.id}">Track</button>
                   ${
