@@ -17,6 +17,8 @@ export interface OrderItem {
   productId: string;
   quantity: number;
   unitPricePaisa: number;
+  /** Original product id when substituted during picking (null = original). */
+  substituteOfProductId?: string | null;
 }
 
 export interface CreateOrderInput {

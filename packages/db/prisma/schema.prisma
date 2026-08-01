@@ -93,11 +93,14 @@ model OrderItem {
   productId      String
   quantity       Int
   unitPricePaisa Int
+  /** Original product id when this item was substituted during picking (null = original). */
+  substituteOfProductId String?
   order          Order   @relation(fields: [orderId], references: [id])
   product        Product @relation(fields: [productId], references: [id])
 
   @@index([orderId])
   @@index([productId])
+  @@index([substituteOfProductId])
 }
 
 model Payment {

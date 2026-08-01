@@ -51,6 +51,7 @@ Mount prefix: `/orders`
 | `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED` |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
+| `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
 | `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
 | `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA; 17 rating; 20 deliveryNote; 33 canEditNote |

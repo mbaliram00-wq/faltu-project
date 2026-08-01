@@ -10,7 +10,7 @@ vi.mock('@faltu/db', () => {
     update: vi.fn(),
   };
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
-  const orderItem = { create: vi.fn(), update: vi.fn() };
+  const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn() };
   const tx = { order, orderEvent, orderItem };
   return {
@@ -51,6 +51,8 @@ import {
   estimateEtaMinutes,
   orderPhase,
   RETURN_WINDOW_MS,
+  substituteOrderItem,
+  SUBSTITUTE_PRICE_MULTIPLIER,
 } from './service.js';
 import { clearMemoryRatings, readStoreRating } from './rating.js';
 import { clearMemoryNotes, readDeliveryNote } from './note.js';
@@ -542,6 +544,150 @@ describe('addItemsToPaidOrder', () => {
       details: { code: 'FEATURE_DISABLED', flag: 'add_items_after_checkout' },
     });
     expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('substituteOrderItem', () => {
+  const storeId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const fromProductId = crypto.randomUUID();
+  const toProductId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+
+  function pickingOrder(): NonNullable<Awaited<ReturnType<typeof prisma.order.findUnique>>> {
+    return {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      totalPaisa: 10_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
+    } as never;
+  }
+
+  function mockProduct(pid: string, pricePaisa: number, category: string) {
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa, category } as never)
+      .mockResolvedValueOnce(null);
+    void pid;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('swaps item in place and reports delta', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+      .mockResolvedValueOnce({ pricePaisa: 1200, category: 'Dairy' } as never);
+    vi.mocked(prisma.orderItem.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      totalPaisa: 10_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [
+        {
+          productId: toProductId,
+          quantity: 2,
+          unitPricePaisa: 1200,
+          substituteOfProductId: fromProductId,
+        },
+      ],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onSubstituted = vi.fn().mockResolvedValue(undefined);
+
+    const r = await substituteOrderItem(orderId, fromProductId, toProductId, {
+      reserveLines,
+      releaseLines,
+      onSubstituted,
+    });
+    expect(r.items[0]?.productId).toBe(toProductId);
+    expect(r.items[0]?.substituteOfProductId).toBe(fromProductId);
+    expect(r.substitutionDeltaPaisa).toBe(400);
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [
+      { productId: toProductId, quantity: 2 },
+    ]);
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [
+      { productId: fromProductId, quantity: 2 },
+    ]);
+    expect(onSubstituted).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects outside PICKING', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      ...pickingOrder(),
+      status: 'PACKED',
+    } as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
+  });
+
+  it('rejects unknown item', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    await expect(
+      substituteOrderItem(orderId, crypto.randomUUID(), toProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('rejects re-substitution', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      ...pickingOrder(),
+      items: [
+        {
+          productId: fromProductId,
+          quantity: 2,
+          unitPricePaisa: 1000,
+          substituteOfProductId: 'older',
+        },
+      ],
+    } as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'ALREADY_SUBSTITUTED' } });
+  });
+
+  it('rejects category mismatch', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+      .mockResolvedValueOnce({ pricePaisa: 900, category: 'Snacks' } as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'CATEGORY_MISMATCH' } });
+  });
+
+  it('rejects above price multiplier', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+      .mockResolvedValueOnce({
+        pricePaisa: Math.floor(1000 * SUBSTITUTE_PRICE_MULTIPLIER) + 1,
+        category: 'Dairy',
+      } as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_TOO_EXPENSIVE' } });
+  });
+
+  it('rejects when substitute out of stock', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    vi.mocked(prisma.product.findFirst)
+      .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+      .mockResolvedValueOnce({ pricePaisa: 800, category: 'Dairy' } as never);
+    const reserveLines = vi.fn().mockResolvedValue(false);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, { reserveLines }),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_OUT_OF_STOCK' } });
   });
 });
 

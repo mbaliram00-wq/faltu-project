@@ -21,6 +21,10 @@ export const SEED = {
   /** Amul Butter — price 4500 paisa (matches API.md examples) */
   productId: '33333333-3333-4333-8333-333333333333',
   product2Id: '44444444-4444-4444-8444-444444444444',
+  /** Amul Cheese — Dairy substitute for demo (substitution smoke) */
+  product3Id: '55550000-0000-4000-8000-000000000003',
+  product3PricePaisa: 9000,
+  product3AvailableQty: 50,
   slotAvailableId: '55555555-5555-4555-8555-555555555555',
   slotHardId: '66666666-6666-4666-8666-666666666666',
   productPricePaisa: 4500,

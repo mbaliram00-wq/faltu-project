@@ -9,7 +9,12 @@ function toOrder(row: {
   totalPaisa: number;
   createdAt: Date;
   updatedAt: Date;
-  items: { productId: string; quantity: number; unitPricePaisa: number }[];
+  items: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    substituteOfProductId?: string | null;
+  }[];
 }): Order {
   return {
     id: row.id,
@@ -17,7 +22,12 @@ function toOrder(row: {
     storeId: row.storeId,
     status: row.status as Order['status'],
     totalPaisa: row.totalPaisa,
-    items: row.items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPricePaisa: i.unitPricePaisa })),
+    items: row.items.map((i) => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      unitPricePaisa: i.unitPricePaisa,
+      substituteOfProductId: i.substituteOfProductId,
+    })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -30,6 +40,35 @@ export async function lookupProductPrice(productId: string, storeId: string): Pr
     select: { pricePaisa: true },
   });
   return product ? product.pricePaisa : null;
+}
+
+export type ProductForSubstitute = {
+  pricePaisa: number;
+  category: string | null;
+};
+
+export async function lookupProductForSubstitute(
+  productId: string,
+  storeId: string,
+): Promise<ProductForSubstitute | null> {
+  const product = await prisma.product.findFirst({
+    where: { id: productId, storeId },
+    select: { pricePaisa: true, category: true },
+  });
+  return product;
+}
+
+/** Replace the item's product in place (total unchanged — platform absorbs price delta). */
+export async function applySubstitution(
+  orderId: string,
+  fromProductId: string,
+  toProductId: string,
+  unitPricePaisa: number,
+): Promise<void> {
+  await prisma.orderItem.updateMany({
+    where: { orderId, productId: fromProductId },
+    data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
+  });
 }
 
 export async function findOrderById(id: string): Promise<Order | null> {

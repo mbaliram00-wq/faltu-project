@@ -273,6 +273,37 @@ async function main() {
     },
   });
 
+  await prisma.product.upsert({
+    where: { id: SEED.product3Id },
+    update: {
+      name: 'Amul Cheese 200g',
+      pricePaisa: SEED.product3PricePaisa,
+      storeId: store.id,
+      category: 'Dairy',
+      imageUrl: '/images/' + SEED.product3Id,
+    },
+    create: {
+      id: SEED.product3Id,
+      storeId: store.id,
+      name: 'Amul Cheese 200g',
+      pricePaisa: SEED.product3PricePaisa,
+      category: 'Dairy',
+      imageUrl: '/images/' + SEED.product3Id,
+    },
+  });
+
+  await prisma.stockSlot.upsert({
+    where: { id: '55550000-0000-4000-8000-000000000001' },
+    update: { quantity: SEED.product3AvailableQty, status: 'AVAILABLE', storeId: store.id, productId: SEED.product3Id },
+    create: {
+      id: '55550000-0000-4000-8000-000000000001',
+      storeId: store.id,
+      productId: SEED.product3Id,
+      quantity: SEED.product3AvailableQty,
+      status: 'AVAILABLE',
+    },
+  });
+
   console.log('Seeded demo data aligned with docs/API.md:');
   console.log(`  buyerId   ${SEED.buyerId}  (role=buyer)`);
   console.log(`  adminId   ${SEED.adminId}  (role=admin)`);

@@ -11,6 +11,7 @@ export {
   cancelOrderSchema,
   updateDeliveryNoteSchema,
   addTipExtraSchema,
+  substituteSchema,
 } from './validators.js';
 export type {
   CreateOrderDeps,
@@ -19,6 +20,7 @@ export type {
   StockLines,
   CreatedOrder,
   AddItemsResult,
+  SubstituteResult,
   RequestReturnResult,
   CompleteReturnResult,
   CancelOrderResult,

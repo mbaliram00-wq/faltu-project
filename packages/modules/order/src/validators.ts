@@ -36,6 +36,12 @@ export const addItemsSchema = z.object({
     .max(20),
 });
 
+/** Substitution V1 — picker swaps an out-of-stock item during PICKING. */
+export const substituteSchema = z.object({
+  productId: z.string().uuid(),
+  substituteProductId: z.string().uuid(),
+});
+
 /** Stage 6 + 32 lite — buyer return request (optional free-text + code). */
 export const requestReturnSchema = z.object({
   reason: z.string().trim().max(500).optional(),

@@ -233,8 +233,42 @@ async function main() {
   o = await walkTo(order.id, null, [
     { token: kitchen, status: 'STORE_ACCEPTED' },
     { token: picker, status: 'PICKING' },
-    { token: picker, status: 'PACKED' },
   ]);
+  // Substitution V1: picker swaps butter for cheese (same Dairy category)
+  const mmRes = await fetch(`${API}/orders/${order.id}/substitute`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${picker}`,
+    },
+    body: JSON.stringify({ productId: SEED.productId, substituteProductId: SEED.product2Id }),
+  });
+  if (mmRes.status !== 409) {
+    throw new Error(`expected 409 cross-category, got ${mmRes.status} ${await mmRes.text()}`);
+  }
+  const mmBody = await mmRes.json();
+  if (mmBody?.error?.details?.code !== 'CATEGORY_MISMATCH') {
+    throw new Error(`unexpected mismatch code ${JSON.stringify(mmBody)}`);
+  }
+  console.log('✓ substitution rejects cross-category');
+  const subTotalBefore = o.totalPaisa;
+  const sub = await json('POST', `/orders/${order.id}/substitute`, {
+    token: picker,
+    body: { productId: SEED.productId, substituteProductId: SEED.product3Id },
+  });
+  const subItem = sub.items?.find((i) => i.substituteOfProductId === SEED.productId);
+  if (!subItem || subItem.productId !== SEED.product3Id) {
+    throw new Error(`substitute not applied: ${JSON.stringify(sub.items)}`);
+  }
+  if (sub.totalPaisa !== subTotalBefore) {
+    throw new Error(`total changed by substitution (${subTotalBefore} → ${sub.totalPaisa})`);
+  }
+  const expDelta = (SEED.product3PricePaisa - SEED.productPricePaisa) * 2;
+  if (sub.substitutionDeltaPaisa !== expDelta) {
+    throw new Error(`delta ${sub.substitutionDeltaPaisa} != ${expDelta}`);
+  }
+  console.log('✓ substitution applied (butter → cheese, total unchanged, delta', expDelta, ')');
+  o = await walkTo(order.id, null, [{ token: picker, status: 'PACKED' }]);
   const assignment = await json('POST', '/dispatch/assign', {
     token: partner,
     body: { orderId: order.id, riderId: SEED.riderId },

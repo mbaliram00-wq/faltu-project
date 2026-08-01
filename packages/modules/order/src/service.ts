@@ -102,6 +102,19 @@ export interface OrderServiceDeps {
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
   /**
+   * Fired after a successful substitution (best-effort — must not fail the swap).
+   * Receives the updated order + swap details.
+   */
+  onSubstituted?: (
+    order: Order,
+    swap: {
+      fromProductId: string;
+      toProductId: string;
+      quantity: number;
+      deltaPaisa: number;
+    },
+  ) => void | Promise<void>;
+  /**
    * Stage 4 lite: after add-items increases total, sync payment ledger amount.
    * Returns new payment amount when updated.
    */
@@ -315,6 +328,97 @@ export async function createOrder(
 
 export async function getOrder(id: string): Promise<Order | null> {
   return repo.findOrderById(id);
+}
+
+/** Max substitute price vs the original item (platform absorbs deltas up to this). */
+export const SUBSTITUTE_PRICE_MULTIPLIER = 1.3;
+
+export type SubstituteResult = Order & {
+  /** New − old unit price × quantity (negative = buyer paid less). */
+  substitutionDeltaPaisa: number;
+};
+
+/**
+ * Stage V1 substitution: picker swaps an out-of-stock item during PICKING.
+ * Order total stays as paid — platform absorbs the price delta.
+ */
+export async function substituteOrderItem(
+  orderId: string,
+  fromProductId: string,
+  toProductId: string,
+  deps: OrderServiceDeps = {},
+): Promise<SubstituteResult> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'PICKING') {
+    throw conflict('Substitution allowed only while PICKING', {
+      code: 'NOT_PICKING',
+      status: order.status,
+    });
+  }
+  const item = order.items.find((i) => i.productId === fromProductId);
+  if (!item) throw notFound('Order item');
+  if (item.substituteOfProductId) {
+    throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
+  }
+  const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
+  const sub = await repo.lookupProductForSubstitute(toProductId, order.storeId);
+  if (!orig || !sub) throw notFound('Product');
+  if (orig.category !== sub.category) {
+    throw conflict('Substitute must be in the same category', {
+      code: 'CATEGORY_MISMATCH',
+      fromCategory: orig.category,
+      toCategory: sub.category,
+    });
+  }
+  if (sub.pricePaisa > orig.pricePaisa * SUBSTITUTE_PRICE_MULTIPLIER) {
+    throw conflict('Substitute too expensive', {
+      code: 'SUBSTITUTE_TOO_EXPENSIVE',
+      maxPaisa: Math.floor(orig.pricePaisa * SUBSTITUTE_PRICE_MULTIPLIER),
+      actualPaisa: sub.pricePaisa,
+    });
+  }
+  if (deps.reserveLines) {
+    const ok = await deps.reserveLines(order.storeId, [
+      { productId: toProductId, quantity: item.quantity },
+    ]);
+    if (!ok) {
+      throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
+    }
+  }
+  try {
+    await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa);
+  } catch (err) {
+    // roll the reserved substitute stock back before surfacing
+    try {
+      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }]);
+    } catch {
+      // double failure — original item untouched, reserved qty leaks to re-seed
+    }
+    throw err;
+  }
+  try {
+    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }]);
+  } catch (err) {
+    // item swapped; unreserved original stock is best-effort (reseed handles drift)
+  }
+  const updated = await repo.findOrderById(orderId);
+  if (!updated) throw notFound('Order');
+  const deltaPaisa =
+    (sub.pricePaisa - item.unitPricePaisa) * item.quantity;
+  if (deps.onSubstituted) {
+    try {
+      await deps.onSubstituted(updated, {
+        fromProductId,
+        toProductId,
+        quantity: item.quantity,
+        deltaPaisa,
+      });
+    } catch {
+      // notification must not fail the substitution
+    }
+  }
+  return { ...updated, substitutionDeltaPaisa: deltaPaisa };
 }
 
 /** Stage 4 lite — minutes after PAYMENT_CONFIRMED to allow add-items. */

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '@faltu/utils/validate';
-import { requireAuth } from '@faltu/utils/auth';
+import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
@@ -13,6 +13,7 @@ import {
   cancelOrderSchema,
   updateDeliveryNoteSchema,
   addTipExtraSchema,
+  substituteSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -436,6 +437,21 @@ function listFilter(req: { query: Record<string, unknown> }): {
 export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const orderRoutes: ReturnType<typeof Router> = Router();
+
+  /** Substitution V1: picker marks item out-of-stock, swaps in a same-category product. */
+  orderRoutes.post(
+    '/:id/substitute',
+    requireAuth,
+    requireRole('picker'),
+    validate(substituteSchema),
+    asyncHandler(async (req, res) => {
+      const id = req.params['id'] as string;
+      const body = substituteSchema.parse(req.body);
+      res.json(
+        await service.substituteOrderItem(id, body.productId, body.substituteProductId, deps),
+      );
+    }),
+  );
 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;

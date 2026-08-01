@@ -42,10 +42,8 @@ import {
   restockLines,
   listStoreLevels,
 } from '@faltu/modules/inventory';
-import {
-  createNotificationRoutes,
-  recordNotification,
-} from '@faltu/modules/notification';
+import { createNotificationRoutes, recordNotification } from '@faltu/modules/notification';
+import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, getRiderLocation } from '@faltu/modules/dispatch';
 import {
   createComplianceRoutes,
@@ -285,7 +283,7 @@ const ratingKv = {
 /** Stage 5 lite — kill switches via GET /config/flags overlay. */
 const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
 
-const orderStock = {
+const orderStock: OrderServiceDeps = {
   reserveLines,
   releaseLines,
   consumeLines,
@@ -355,12 +353,42 @@ const orderStock = {
       amountPaisa: updated.amountPaisa,
     };
   },
+  onSubstituted: async (order, swap) => {
+    try {
+      const notif = await recordNotification({
+        userId: order.buyerId,
+        type: 'ORDER_STATUS',
+        title: 'Item substituted',
+        body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
+        data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
+      });
+      try {
+        await redis.publish(
+          'ws:broadcast',
+          JSON.stringify({
+            channel: `user:${order.buyerId}`,
+            event: 'order.substituted',
+            data: {
+              orderId: order.id,
+              fromProductId: swap.fromProductId,
+              toProductId: swap.toProductId,
+              deltaPaisa: swap.deltaPaisa,
+              notificationId: notif.id,
+            },
+          }),
+        );
+      } catch {
+        // Redis down: durable inbox still recorded
+      }
+    } catch {
+      // substitution already committed — notification is best-effort
+    }
+  },
   onStatusChange: async (
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ) => {
-    try {
-      const notif = await recordNotification({
+    try {      const notif = await recordNotification({
         userId: order.buyerId,
         type: 'ORDER_STATUS',
         title: `Order ${order.status}`,
