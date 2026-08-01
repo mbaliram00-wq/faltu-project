@@ -33,7 +33,7 @@
 | Header API versioning | ❌ Planned | — | See API_VERSIONING.md (policy only) |
 | `@faltu/api-client` | 🚧 Partial | `packages/api-client` | Orders…cart, catalog, notifications, dispatch (auto-assign, loads, location) |
 | Client apps (12 shells) | 🚧 Partial | `apps/*-app`, `apps/ad-platform` | TS domain shells + API wiring |
-| Buyer web UI | 🚧 Partial | `apps/buyer-web` | Search+stock, cart stock/trim, **saved pin**, tip, promo, note, favorites→cart, reorder, Track, Rate, inbox, **return evidence upload** |
+| Buyer web UI | 🚧 Partial | `apps/buyer-web` | Search+stock, cart stock/trim, **saved pin**, tip, promo, note, favorites→cart, reorder, Track, Rate, inbox, **return evidence upload + live window countdown** |
 | Admin web UI | 🚧 Partial | `apps/admin-web` | Ops SPA: orders + return/settle + flags + dispatch + notifs |
 | Partner web UI | 🚧 Partial | `apps/partner-web` | Accept/assign + **complete return** + queue + loads |
 | Support web UI | 🚧 Partial | `apps/support-web` | Lookup/cancel/refund + **return complete/settle** + loads + **evidence viewer** |
@@ -42,7 +42,7 @@
 | Kitchen web UI | 🚧 Partial | `apps/kitchen-web` | Accept/prep/ready |
 | Manager web UI | 🚧 Partial | `apps/manager-web` | Cancel/restock/filter + queue + auto-assign + rider loads |
 | Supplier web UI | 🚧 Partial | `apps/supplier-web` | Search + restock |
-| Buyer mobile | 🚧 Partial | `apps/buyer-mobile` | Expo: search + chips, cart, orders + **Order again**, inbox |
+| Buyer mobile | 🚧 Partial | `apps/buyer-mobile` | Expo: search + chips, cart, orders + **Order again**, inbox, **substituted badge + return window** |
 | Delivery mobile | 🚧 Partial | `apps/delivery-mobile` | Expo rider: my-jobs + share location + board |
 | Picker mobile | 🚧 Partial | `apps/picker-mobile` | Expo floor shell (JWT paste, pick→pack) |
 | Kitchen mobile | 🚧 Partial | `apps/kitchen-mobile` | Expo prep board (accept→prep→packed) |
