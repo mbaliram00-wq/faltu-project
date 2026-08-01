@@ -29,6 +29,7 @@ let inventory: InventoryLevel[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let statusMsg = '';
+const LOW_STOCK_QTY = 5;
 
 function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
@@ -245,7 +246,7 @@ function render() {
                       return `
               <tr>
                 <td>${escapeHtml(p.name)}<br/><code class="muted">${short(String(p.id))}</code></td>
-                <td>${inv?.available ?? 0}</td>
+                <td>${inv?.available ?? 0}${(inv?.available ?? 0) <= LOW_STOCK_QTY ? ' <span class="badge" title="at or below restock trigger">low</span>' : ''}</td>
                 <td>${inv?.reserved ?? 0}</td>
                 <td>
                   <button type="button" data-restock="${p.id}">+10</button>
