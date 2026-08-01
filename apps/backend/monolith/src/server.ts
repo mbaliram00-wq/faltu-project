@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
+import { incCounter, observeDuration, renderMetrics } from './metrics.js';
 import { expressAuth, requireAuth } from '@faltu/utils/auth';
 import { AppError, asyncHandler } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
@@ -129,11 +130,16 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
+    const durationMs = Date.now() - start;
+    const route = req.route?.path ?? req.path;
+    const labels = { route, method: req.method, status: String(res.statusCode) };
+    incCounter('http_requests_total', labels);
+    observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
     logger.info({
       method: req.method,
       url: req.originalUrl,
       status: res.statusCode,
-      duration: Date.now() - start,
+      duration: durationMs,
       requestId: req.headers['x-request-id'],
     });
   });
@@ -156,6 +162,11 @@ const limiter = rateLimit({
 });
 
 app.use(limiter);
+
+app.get('/metrics', (_req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+  res.send(renderMetrics());
+});
 
 app.get('/health', async (_req: Request, res: Response) => {
   const checks: Record<string, string> = {};
@@ -376,6 +387,7 @@ const orderStock = {
       // Compliance: welfare fee accrual per delivered ride (Karnataka act).
       // Idempotent per orderId — a duplicate DELIVERED event cannot double-accrue.
       if (order.status === 'DELIVERED') {
+        incCounter('orders_delivered_total', {});
         try {
           const full = await prisma.dispatchAssignment.findUnique({
             where: { orderId: order.id },
@@ -397,6 +409,7 @@ const orderStock = {
               state,
               vehicleType: loc?.vehicleType,
             });
+            incCounter('welfare_accruals_total', { state });
           }
         } catch (err) {
           logger.warn({ err, orderId: order.id }, 'Compliance accrual failed');

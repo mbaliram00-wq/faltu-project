@@ -193,7 +193,7 @@ Sync check: `pnpm check:api-contract`.
 | GitHub Actions CD | ✅ Live | Image push on main (when workflow present) |
 | HTTPS Termination | ❌ Missing | Plain HTTP/WS in local Stage 1 |
 | Global rate limit | ✅ Live | `RATE_LIMIT_MAX` / 60s on monolith |
-| Monitoring | ❌ Missing | No metrics, no structured logging dashboard |
+| Monitoring | ✅ Live (basic) | `/metrics` Prometheus text format (req rate/errors/latency + order/welfare counters); Prometheus compose profile. Alerting/dashboards still Missing |
 | Alerting | ❌ Missing | No paging, no SLO tracking |
 
 ---

@@ -1,7 +1,7 @@
 # Observability
 
 **Last Updated:** 2026-07-25
-**Status: Partial** — Stage 1 implementation described; Stage 2+ targets marked.
+**Status: Partial** — Stage 1 implementation described; metrics now live (Prometheus text-format `/metrics`, no deps); Stage 2+ targets marked.
 
 > How we know what the system is doing — logging, metrics, tracing, health checks, and alerting.
 > **Related:** [ON_CALL.md](./ON_CALL.md) · [RUNBOOK.md](./RUNBOOK.md) · [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) ·
@@ -32,7 +32,7 @@ Observability breaks into three pillars plus health and alerting:
                     └─────────┘
 ```
 
-**Stage 1 (live):** Structured JSON logs via Pino with `X-Request-Id` correlation, `/health` endpoints checking DB + Redis, access-log middleware recording duration per request. No dedicated metrics or tracing infrastructure yet — signal extracted from logs.
+**Stage 1 (live):** Structured JSON logs via Pino with `X-Request-Id` correlation, `/health` endpoints checking DB + Redis, access-log middleware recording duration per request. **Metrics (live):** `/metrics` in Prometheus text format — request counters/duration histograms per route + order/welfare business counters; Prometheus service via `docker compose --profile monitoring`. Tracing still not live.
 
 **Stage 2+ (planned):** Prometheus metrics per service, OpenTelemetry SDK instrumentation, Jaeger/Tempo for trace storage, Grafana dashboards auto-provisioned per service.
 
@@ -57,7 +57,7 @@ Observability breaks into three pillars plus health and alerting:
 
 | Component | Target |
 |-----------|--------|
-| Prometheus `/metrics` endpoint | Stage 2 |
+| Prometheus `/metrics` endpoint | ✅ live (`GET /metrics` + compose profile `monitoring`) |
 | OpenTelemetry SDK instrumentation | Stage 2 |
 | Distributed trace storage (Jaeger / Tempo) | Stage 2 |
 | Grafana dashboards | Stage 2 |
@@ -202,13 +202,16 @@ Sampling policy: 100% of error traces, 10% of success traces at the ingress gate
 
 ## 6. Metrics
 
-### Stage 1
+### Stage 1 (live)
 
-No dedicated metrics infrastructure. Signal is extracted from:
+Hand-rolled Prometheus text-format registry (`apps/backend/monolith/src/metrics.ts`):
 
 | Source | Signal |
 |--------|--------|
-| Access logs | Request rate, error rate, p50/p95/p99 latency (via log aggregation) |
+| `http_requests_total{route,method,status}` | Request rate + error rate per route |
+| `http_request_duration_seconds` histogram | p50/p95/p99 latency per route |
+| `orders_delivered_total` / `welfare_accruals_total{state}` | Business volume |
+| Access logs | Correlation + error detail |
 | Health checks | Service up/down status |
 | Docker stats | CPU, memory per container |
 | Pino logs | Error counts, warning frequency |
