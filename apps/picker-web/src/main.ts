@@ -101,12 +101,19 @@ function render() {
                           .map((it) => {
                             const from = String(it.productId);
                             const cur = products.find((p) => p.id === from);
-                            const opts = products.filter(
-                              (p) =>
-                                p.id !== from &&
-                                p.category === (cur?.category ?? '') &&
-                                p.available !== 0,
-                            );
+                            const opts = products
+                              .filter(
+                                (p) =>
+                                  p.id !== from &&
+                                  p.category === (cur?.category ?? '') &&
+                                  p.available !== 0,
+                              )
+                              // nearest-price candidate first (deterministic V2 preview)
+                              .sort(
+                                (a, b) =>
+                                  Math.abs((a.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)) -
+                                  Math.abs((b.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)),
+                              );
                             if (opts.length === 0) return '';
                             return `<div class="swap-row">
                               <span class="muted">${escapeHtml(String(cur?.name ?? short(from)))} ×${it.quantity}</span>
