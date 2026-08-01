@@ -165,10 +165,10 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
 - [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
       shelves. Build after 100K+ orders/month. Billing: CPC ₹2-₹22 + CPM ₹120-₹850. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`.
-- [ ] **Smart Substitutions V1** — Deterministic substitution engine when item is out-of-stock during picking. Cosine
-      similarity (60%) + price proximity (30%) + brand loyalty (10%) scoring. Top-scoring candidate auto-suggested to
-      picker. Replaces manual "call buyer" workflow. Implementation matches `ADR-021` existing formula. No LLM
-      dependency — works offline.
+- [x] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
+      (`POST /orders/:id/substitute`): same-category + ≤1.3× price rule, reserve/release stock swap, buyer notified
+      via ws push + inbox, delta shown (order total unchanged). Auto-suggested candidates via cosine scoring deferred
+      to V2 (no embeddings service yet); LLM-free.
 - [ ] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
       benchmark: Zomato Hyperpure ₹1,840 Cr/qtr (+93% YoY).
 - [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
