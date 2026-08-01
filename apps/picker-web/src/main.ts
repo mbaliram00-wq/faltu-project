@@ -82,7 +82,14 @@ function render() {
                 ? orders
                     .map((o) => {
                       const st = String(o.status);
-                      const items = Array.isArray(o.items) ? o.items.length : '—';
+                      const items = Array.isArray(o.items)
+                        ? o.items
+                            .map((it) => {
+                              const p = products.find((x) => x.id === it.productId);
+                              return `${it.quantity}× ${escapeHtml(String(p?.name ?? short(it.productId)))}`;
+                            })
+                            .join(' · ')
+                        : '—';
                       let actions = '';
                       if (st === 'STORE_ACCEPTED' || st === 'PAYMENT_CONFIRMED') {
                         // picker cannot accept from PAYMENT_CONFIRMED — only PICKING from STORE_ACCEPTED
