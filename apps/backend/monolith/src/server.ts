@@ -354,6 +354,7 @@ const orderStock: OrderServiceDeps = {
     };
   },
   onSubstituted: async (order, swap) => {
+    incCounter('orders_substituted_total', {});
     try {
       const notif = await recordNotification({
         userId: order.buyerId,
@@ -639,7 +640,10 @@ const cartDeps = {
       });
     }
   },
-  createOrder: (input: Parameters<typeof createOrder>[0]) => createOrder(input, orderStock),
+  createOrder: (input: Parameters<typeof createOrder>[0]) => {
+    incCounter('orders_total', {});
+    return createOrder(input, orderStock);
+  },
   getOrderLinesForReorder: async ({
     buyerId,
     orderId,
