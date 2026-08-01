@@ -8,6 +8,13 @@ declare module 'react-native' {
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
   export const StyleSheet: { create: <T>(s: T) => T; hairlineWidth: number };
+  export const Alert: {
+    alert: (
+      title: string,
+      message?: string,
+      buttons?: Array<{ text: string; onPress?: () => void; style?: string }>,
+    ) => void;
+  };
 }
 declare module 'expo-status-bar' {
   import type { ComponentType } from 'react';

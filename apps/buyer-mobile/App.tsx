@@ -6,6 +6,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Button,
   FlatList,
   SafeAreaView,
@@ -89,6 +90,30 @@ export default function App() {
       setRecentOrders([]);
     }
   }, [api]);
+
+  const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+
+  const requestReturn = useCallback((orderId: string) => {
+    Alert.alert(
+      'Return request',
+      'Pick a reason (evidence upload comes with photo capture later)',
+      [
+        ...RETURN_CODES.map((code) => ({
+          text: code,
+          onPress: () => {
+            void api
+              .createReturnRequest({ orderId, reasonCode: code })
+              .then((ret) => {
+                setStatus(`Return #${ret.id.slice(0, 8)} · ${ret.status}`);
+                return loadOrders();
+              })
+              .catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+          },
+        })),
+        { text: 'Cancel', style: 'cancel' as const },
+      ],
+    );
+  }, [api, loadOrders]);
 
   const reorder = useCallback(
     async (orderId?: string) => {
@@ -474,6 +499,13 @@ export default function App() {
               </View>
               {n > 0 ? (
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
+              ) : null}
+              {String(item.status) === 'DELIVERED' ? (
+                <Button
+                  title="Return"
+                  color="#b45309"
+                  onPress={() => requestReturn(String(item.id))}
+                />
               ) : null}
             </View>
           );
