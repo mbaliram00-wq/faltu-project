@@ -476,7 +476,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
-| `GET` | `/orders/:id/events` | Yes | Order events; Stage 74 `?limit=` · Stage 89 `?offset=` |
+| `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
 | `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
