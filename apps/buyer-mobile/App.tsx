@@ -451,12 +451,14 @@ export default function App() {
         ListEmptyComponent={<Text style={styles.muted}>No orders yet</Text>}
         renderItem={({ item }: { item: Order }) => {
           const n = item.items?.length ?? 0;
+          const subbed = (item.items ?? []).filter((i) => i.substituteOfProductId).length;
           return (
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.mono}>{String(item.id).slice(0, 8)}…</Text>
                 <Text style={styles.muted}>
                   {String(item.status)} · {item.totalPaisa ?? '—'}p · {n} line(s)
+                  {subbed > 0 ? ` · ${subbed} substituted` : ''}
                 </Text>
               </View>
               {n > 0 ? (
