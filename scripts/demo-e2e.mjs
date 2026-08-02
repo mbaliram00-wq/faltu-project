@@ -513,6 +513,10 @@ async function main() {
   if (cancelTl.cancelReason !== 'demo-e2e changed mind' || cancelTl.cancelCode !== 'CHANGED_MIND') {
     throw new Error(`timeline cancel meta: ${JSON.stringify(cancelTl)}`);
   }
+  const cancelNote = (cancelTl.events ?? []).find((ev) => ev.note?.includes('changed mind'));
+  if (!cancelNote) {
+    throw new Error(`CANCELLED event note missing: ${JSON.stringify(cancelTl.events ?? [])}`);
+  }
   const payAfterCancel = await json('GET', `/payments/${cancelPay.id}`, { token: buyer });
   if (payAfterCancel.status !== 'REFUNDED') {
     throw new Error(`cancel payment not REFUNDED: ${payAfterCancel.status}`);
