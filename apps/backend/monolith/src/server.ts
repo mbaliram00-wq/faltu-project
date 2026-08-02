@@ -108,6 +108,7 @@ const passkeyService = new PasskeyService(redisKv, {
   rpId: process.env['RP_ID'] ?? 'localhost',
   rpName: process.env['RP_NAME'] ?? 'WerOne',
   origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
+  requireResidentKey: true,
 });
 const app = express();
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
@@ -571,6 +572,26 @@ app.use(
 app.use('/inventory', inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
+/** Account registration (passkey enrollment starts from here). */
+app.post(
+  '/auth/register',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { email, phone } = req.body as { email?: string; phone?: string };
+    if (!email && !phone) {
+      throw new AppError(400, 'BAD_REQUEST', 'email or phone required');
+    }
+    const existing = email
+      ? await prisma.user.findFirst({ where: { email } })
+      : await prisma.user.findFirst({ where: { phone } });
+    if (existing) {
+      throw new AppError(409, 'ALREADY_REGISTERED', 'Account exists');
+    }
+    const user = await prisma.user.create({
+      data: { email: email ?? null, phone: phone ?? null, role: 'buyer' },
+    });
+    res.status(201).json({ userId: user.id, email: user.email, phone: user.phone });
+  }),
+);
 app.use(
   '/auth/passkey',
   passkeyRoutes({

@@ -110,6 +110,107 @@ function setStatus(msg: string) {
   render();
 }
 
+// ---- Passkey client (native WebAuthn, no lib) ----
+function b64urlToBytes(b: string): Uint8Array {
+  const pad = b.replaceAll('-', '+').replaceAll('_', '/');
+  const bin = atob(pad);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+function bytesToB64url(bytes: ArrayBuffer | Uint8Array): string {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return btoa(String.fromCharCode(...u)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+function toPublicKeyOptions(opts: Record<string, any>): PublicKeyCredentialCreationOptions {
+  const user = { ...opts.user, id: b64urlToBytes(opts.user.id) };
+  const challenge = b64urlToBytes(opts.challenge);
+  const combined = { ...opts, user, challenge } as Record<string, unknown>;
+  const { pubKeyCredParams: _pcp, timeout: _to, ...out } = combined;
+  void _pcp;
+  void _to;
+  return out as unknown as PublicKeyCredentialCreationOptions;
+}
+function toRequestOptions(opts: Record<string, any>): PublicKeyCredentialRequestOptions {
+  const challenge = b64urlToBytes(opts.challenge);
+  const out = { ...opts, challenge } as PublicKeyCredentialRequestOptions;
+  delete out.timeout;
+  return out;
+}
+async function passkeyRegister(email: string): Promise<string> {
+  const reg = await fetch(`${API_BASE}/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!reg.ok) throw new Error(`register failed: ${reg.status}`);
+  const { userId } = (await reg.json()) as { userId: string };
+  const optRes = await fetch(`${API_BASE}/auth/passkey/register/options`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ userId, userName: email }),
+  });
+  const { options } = (await optRes.json()) as { options: Record<string, any> };
+  const credential = (await navigator.credentials.create({
+    publicKey: toPublicKeyOptions(options),
+  })) as PublicKeyCredential;
+  const response = credential.response as AuthenticatorAttestationResponse;
+  const attestation = {
+    id: credential.id,
+    rawId: bytesToB64url(credential.rawId),
+    type: credential.type,
+    clientExtensionResults: {},
+    response: {
+      attestationObject: bytesToB64url(response.attestationObject),
+      clientDataJSON: bytesToB64url(response.clientDataJSON),
+      transports: (response as unknown as { getTransports?: () => string[] }).getTransports
+        ? (response as unknown as { getTransports: () => string[] }).getTransports()
+        : undefined,
+    },
+  };
+  const verRes = await fetch(`${API_BASE}/auth/passkey/register/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ response: attestation, expectedChallenge: options.challenge, userId, userName: email }),
+  });
+  if (!verRes.ok) throw new Error(`verify failed: ${verRes.status}`);
+  return 'Passkey registered — now log in';
+}
+async function passkeyLogin(): Promise<string> {
+  const optRes = await fetch(`${API_BASE}/auth/passkey/login/options`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const { options } = (await optRes.json()) as { options: Record<string, any> };
+  const credential = (await navigator.credentials.get({
+    publicKey: toRequestOptions(options),
+  })) as PublicKeyCredential;
+  if (!credential) throw new Error('no credential');
+  const response = credential.response as AuthenticatorAssertionResponse;
+  const assertion = {
+    id: credential.id,
+    rawId: bytesToB64url(credential.rawId),
+    type: credential.type,
+    clientExtensionResults: {},
+    response: {
+      authenticatorData: bytesToB64url(response.authenticatorData),
+      clientDataJSON: bytesToB64url(response.clientDataJSON),
+      signature: bytesToB64url(response.signature),
+      userHandle: response.userHandle ? bytesToB64url(response.userHandle) : null,
+    },
+  };
+  const verRes = await fetch(`${API_BASE}/auth/passkey/login/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ response: assertion, expectedChallenge: options.challenge }),
+  });
+  if (!verRes.ok) throw new Error(`login verify failed: ${verRes.status}`);
+  const { token: newToken } = (await verRes.json()) as { token: string };
+  localStorage.setItem('werone_token', newToken);
+  token = newToken;
+  connectSocket(jwtSub(newToken));
+  return 'Passkey login OK';
+}
+
 async function loadNotifications() {
   try {
     const api = client();
@@ -329,7 +430,13 @@ function render() {
       <p class="muted">Stage 1 demo · API <code>${API_BASE}</code></p>
 
       <section class="card">
-        <label>JWT (from <code>pnpm mint-token</code>)</label>
+        <label>Email (account + passkey enrollment)</label>
+        <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+        <div class="row">
+          <button type="button" id="register">Register + add passkey</button>
+          <button type="button" id="passkeyLogin" class="ghost">Passkey login</button>
+        </div>
+        <label>JWT (from <code>pnpm mint-token</code>, or passkey login)</label>
         <textarea id="token" rows="3" placeholder="eyJ…">${token}</textarea>
         <div class="row">
           <button type="button" id="saveToken">Save token</button>
@@ -913,6 +1020,24 @@ function render() {
     </main>
   `;
 
+on(document.querySelector('#register'), 'click', () => {
+    const email = (document.querySelector('#email') as HTMLInputElement).value.trim();
+    if (!email) {
+      setStatus('Enter an email first');
+      return;
+    }
+    void passkeyRegister(email)
+      .then((msg) => setStatus(msg))
+      .catch((e) => setStatus(`Register failed: ${String(e)}`));
+  });
+on(document.querySelector('#passkeyLogin'), 'click', () => {
+    void passkeyLogin()
+      .then((msg) => {
+        setStatus(msg);
+        void loadStores().catch((e) => setStatus(String(e)));
+      })
+      .catch((e) => setStatus(`Login failed: ${String(e)}`));
+  });
 on(document.querySelector('#saveToken'), 'click', () => {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();

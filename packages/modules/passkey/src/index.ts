@@ -37,6 +37,8 @@ export type PasskeyConfig = {
   origin: string; // e.g. https://app.faltu.app
   /** registration only — never changes; challenge lifetime */
   challengeTtlSec?: number;
+  /** resident (discoverable) keys → passkey login without userId */
+  requireResidentKey?: boolean;
 };
 
 const CHAL_TTL = 5 * 60; // 5min
@@ -63,6 +65,14 @@ export class PasskeyService {
       challenge,
       attestationType: 'none',
       timeout: 60_000,
+      ...(this.config.requireResidentKey
+        ? {
+            authenticatorSelection: {
+              residentKey: 'required',
+              userVerification: 'preferred',
+            },
+          }
+        : {}),
     });
     const existing = await this._credentialsForUser(input.userId);
     options.excludeCredentials = existing.map((c) => ({
