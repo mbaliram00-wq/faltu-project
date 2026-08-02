@@ -1,3 +1,11 @@
+## 2026-08-02 — BFF Pattern for API Gateway (ADR-024)
+
+- `@faltu/utils/bff`: web auth via HttpOnly session cookies — `setSessionCookie`/`clearSessionCookie`/`readSessionToken` (SameSite Strict default, Secure flag, Max-Age).
+- Double-submit CSRF: `issueCsrf` readable cookie echoed in `X-CSRF-Token` header on POST/PUT/PATCH/DELETE (403 mismatch).
+- `bffAuth` middleware: session cookie JWT → `req.user` (anonymous fallback; `requireAuth` mode).
+- Hand-rolled RFC 6265 cookie parse/serialize — zero new deps.
+- Tests: 508 → 518.
+
 ## 2026-08-02 — Security Center complete (Phase 3.5)
 
 - `GET /auth/history` — login history from risk-engine auth events (last 20).

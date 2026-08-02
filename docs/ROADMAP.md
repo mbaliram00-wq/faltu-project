@@ -136,7 +136,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
 - [x] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
       ceremony, `@simplewebauthn/browser` for client. Conditional UI autofill. Cross-subdomain rpID (`faltu.app`). See
       ADR-023.
-- [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
+- [x] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
       cookies only. Session Manager in Redis. See ADR-024.
 - [x] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Every access token carries `cnf.jkt` thumbprint. Every
       request requires DPoP proof JWT. Stolen tokens become inert. See ADR-025.
