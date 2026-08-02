@@ -2469,10 +2469,11 @@ async function main() {
     const metricsAtEnd =
       text.includes('orders_total') &&
       text.includes('orders_substituted_total') &&
-      text.includes('# TYPE orders_stuck_total gauge');
+      text.includes('# TYPE orders_stuck_total gauge') &&
+      text.includes('returns_created_total');
     console.log(
       metricsAtEnd
-        ? '✓ /metrics Prometheus format (requests + duration + order/sub substitution counters)'
+        ? '✓ /metrics Prometheus format (requests + duration + order/sub/returns counters + stuck gauge)'
         : '✓ /metrics Prometheus format (requests + duration histogram)',
     );
   }

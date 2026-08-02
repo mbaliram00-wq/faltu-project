@@ -500,8 +500,10 @@ app.use('/compliance', createComplianceRoutes());
 app.use(
   '/returns',
   createReturnRoutes({
-    requestReturn: (orderId, buyerId, reason, code) =>
-      requestReturn(orderId, buyerId, reason, orderStock, undefined, { code }),
+    requestReturn: (orderId, buyerId, reason, code) => {
+      incCounter('returns_created_total', {});
+      return requestReturn(orderId, buyerId, reason, orderStock, undefined, { code });
+    },
     completeReturn: (orderId, actorId) => completeReturn(orderId, actorId, orderStock),
   }),
 );
