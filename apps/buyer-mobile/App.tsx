@@ -228,6 +228,26 @@ export default function App() {
     void load().finally(() => setRefreshing(false));
   }, [load]);
 
+  const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
+
+  const rateOrder = useCallback(
+    async (orderId: string) => {
+      Alert.alert(`Rate order ${String(orderId).slice(0, 8)}…`, 'Stars', [
+        ...[1, 2, 3, 4, 5].map((stars) => ({
+          text: `${stars}★`,
+          onPress: () => {
+            void api
+              .rateOrder(orderId, { stars })
+              .then(() => setStatus(`Rated ${stars}★ ${String(orderId).slice(0, 8)}…`))
+              .catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+          },
+        })),
+        { text: 'Close', style: 'cancel' as const },
+      ]);
+    },
+    [api],
+  );
+
   const toggleFavorite = useCallback(
     async (productId: string) => {
       if (!storeId) return;
@@ -629,6 +649,9 @@ export default function App() {
                   color="#b91c1c"
                   onPress={() => void cancelOrder(String(item.id))}
                 />
+              ) : null}
+              {RATEABLE.has(String(item.status)) ? (
+                <Button title="Rate" color="#0f766e" onPress={() => void rateOrder(String(item.id))} />
               ) : null}
               {String(item.status) === 'DELIVERED' && (item.returnWindowMsRemaining ?? 0) > 0 ? (
                 <Button

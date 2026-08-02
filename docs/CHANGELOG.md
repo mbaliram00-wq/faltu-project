@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile rating — 2026-08-02
+
+- buyer-mobile: Rate button on delivered/returned orders, star picker via Alert (web parity).
+
 ### Mobile favorites — 2026-08-02
 
 - buyer-mobile: save/unsave hearts on product cards + status counts (web parity).
