@@ -8,6 +8,16 @@
 
 ## [Unreleased]
 
+### Console parity + cancel annotations — 2026-08-02
+
+- Manager console: order line items column, low-stock badge (<=5), 30s auto-refresh — partner parity.
+- Admin console: 'stuck' badge on non-terminal orders >45min (same window as `orders_stuck_total` gauge).
+- Picker console: swap candidate options show stock qty + LOW marker (<=5).
+- Support console: order lookup gains advance-to-delivered (NEXT map like admin) + live return window; rider welfare lookup panel.
+- Buyer mobile: Return hidden when window expired; inbox shows unread count.
+- `Order.returnWindowMsRemaining`/`returnExpiresAt` now typed in api-client (were untyped since return-window launch).
+- Cancel reason annotated on CANCELLED timeline event (`OrderEvent.note`, via `transitionOrder` opts.note); e2e asserts note.
+
 ### Circuit breaker (Catalog → Typesense) — 2026-08-02
 
 - Search-path circuit breaker: 10 consecutive failures → open 15s → single half-open trial (per ARCHITECTURE 18.3 Search→Catalog row). Fast-fails while open; search falls back to Postgres as before. `getBreakerState()`/`resetBreakerForTests()` exported; 2 unit tests.
