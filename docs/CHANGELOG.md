@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### Ops fixes + dispatch metric — 2026-08-02
+
+- Fix: manager console 30s poll moved out of render() — setStatus re-runs render, leaked one timer per update.
+- `dispatch_assigns_total` counter (auto + manual assignments).
+
 ### CS/ops search parity — 2026-08-02
 
 - Support console: buyer-ID filter on recent orders (empty = all).
