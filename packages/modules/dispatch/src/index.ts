@@ -22,6 +22,14 @@ export type {
   RiderLocation,
 } from './service.js';
 export { haversineKm, pickBestRider, scoreRider } from './location.js';
+export { geohashEncode, geohashDecode, geohashCells } from './geohash.js';
+export {
+  geoIndexUpsert,
+  findNearbyRiders,
+  memGeoBucketKv,
+  GEO_CELL_PRECISION,
+} from './geo-index.js';
+export type { GeoBucketKv } from './geo-index.js';
 export type { DispatchAssignment, QueueOrder } from './types.js';
 export {
   assignBodySchema,

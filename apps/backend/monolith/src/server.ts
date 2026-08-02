@@ -561,6 +561,22 @@ app.use(
         await redis.set(k, v, 'EX', ttl);
       },
     },
+    geoIndexKv: {
+      hgetall: (k) => redis.hgetall(k),
+      hset: async (k, f, v) => {
+        await redis.hset(k, f, v);
+      },
+      hdel: async (k, f) => {
+        await redis.hdel(k, f);
+      },
+      get: (k) => redis.get(k),
+      set: async (k, v, ttl) => {
+        await redis.set(k, v, 'EX', ttl);
+      },
+      expire: async (k, ttl) => {
+        await redis.expire(k, ttl);
+      },
+    },
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
       if (status === 'ASSIGNED') incCounter('dispatch_assigns_total', {});

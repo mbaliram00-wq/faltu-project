@@ -11,6 +11,11 @@ import {
   type LocationKv,
   type RiderLocation,
 } from './location.js';
+import {
+  findNearbyRiders,
+  geoIndexUpsert,
+  type GeoBucketKv,
+} from './geo-index.js';
 
 export type { LatLng, LocationKv, RiderLocation };
 
@@ -20,6 +25,9 @@ const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'] as const;
 const FALLBACK_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 /** Demo store ~ Gurgaon Sector 29 (Stage 2 lite anchor). */
+/** Auto-assign candidate radius — city-scale, beats old full-pool scan. */
+export const GEO_NEAR_RADIUS_KM = 25;
+
 export const DEFAULT_STORE_ANCHOR: LatLng = { lat: 28.4595, lng: 77.0266 };
 
 function mapAssignment(row: {
@@ -58,8 +66,12 @@ export type DispatchServiceDeps = {
   riderPool?: string[];
   /** Optional Redis (or other) KV for rider GPS; in-memory fallback. */
   locationKv?: LocationKv;
+  /** Phase 2: geohash-bucket index for sub-100ms neighbor ranking. */
+  geoIndexKv?: GeoBucketKv;
   /** Store lat/lng for distance-aware auto-assign (defaults to demo Gurgaon). */
   storeAnchor?: LatLng;
+  /** Geo index coverage for auto-assign candidate ranking (km). */
+  geoNearRadiusKm?: number;
   /** Stage 5 lite — feature flag gate (missing = allow). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
 };
@@ -593,8 +605,28 @@ export async function autoAssignPacked(
   const pool = resolvePool(deps, riderId);
   const loads = await loadCounts(pool);
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
-  const locs = riderId ? [] : await readRiderLocations(pool, deps.locationKv);
-  const locById = new Map(locs.map((l) => [l.riderId, l]));
+  let locById = new Map<string, RiderLocation>();
+  if (!riderId) {
+    if (deps.geoIndexKv) {
+      const near = await findNearbyRiders(
+        anchor,
+        deps.geoNearRadiusKm ?? GEO_NEAR_RADIUS_KM,
+        deps.geoIndexKv,
+        pool.length * 2,
+      );
+      locById = new Map(near.map((l) => [l.riderId, l]));
+      // fallback for pool members the index didn't cover (no GPS / beyond radius)
+      for (const id of pool) {
+        if (!locById.has(id)) {
+          const loc = await readRiderLocation(id, deps.locationKv);
+          if (loc) locById.set(id, loc);
+        }
+      }
+    } else {
+      const locs = await readRiderLocations(pool, deps.locationKv);
+      locById = new Map(locs.map((l) => [l.riderId, l]));
+    }
+  }
   const distances: Record<string, number | null> = {};
   for (const id of pool) {
     const loc = locById.get(id);
@@ -617,7 +649,15 @@ export async function updateRiderLocation(
   deps: DispatchServiceDeps = {},
   vehicleType?: string,
 ): Promise<RiderLocation> {
-  return saveRiderLocation(riderId, lat, lng, deps.locationKv, vehicleType);
+  const loc = await saveRiderLocation(riderId, lat, lng, deps.locationKv, vehicleType);
+  if (deps.geoIndexKv) {
+    try {
+      await geoIndexUpsert(loc, deps.geoIndexKv);
+    } catch {
+      // index is best-effort — per-rider KV still authoritative
+    }
+  }
+  return loc;
 }
 
 export async function getRiderLocation(
