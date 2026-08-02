@@ -30,4 +30,5 @@ packages:
   - 'packages/session-manager'
   - 'packages/modules/risk-engine'
   - 'packages/modules/scim'
+  - 'packages/modules/passkey'
   - 'packages/modules/partners'
