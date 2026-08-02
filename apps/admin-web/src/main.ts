@@ -202,6 +202,7 @@ function render() {
           · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
         <p class="muted" style="margin:0 0 .5rem">
           ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${short(String(lookupOrder.buyerId))}</code>
+          ${lookupOrder.deliveryNote ? ` · note “${escapeHtml(String(lookupOrder.deliveryNote).slice(0, 60))}”` : ''}
           ${
             typeof lookupOrder.returnWindowMsRemaining === 'number'
               ? ` · return window ${fmtWindow(lookupOrder.returnWindowMsRemaining)}`

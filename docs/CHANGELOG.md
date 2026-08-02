@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Admin note display — 2026-08-02
+
+- admin-web: delivery note on lookup card (parity with support).
+
 ### Partner delivery note — 2026-08-02
 
 - partner-web: delivery note snippet on order rows.
