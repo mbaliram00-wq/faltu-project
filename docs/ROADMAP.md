@@ -142,7 +142,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       request requires DPoP proof JWT. Stolen tokens become inert. See ADR-025.
 - [x] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
       30min idle timeout, device binding, token family revocation. See ADR-027.
-- [ ] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
+- [x] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
 - [ ] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
       history, recovery codes, emergency lock.

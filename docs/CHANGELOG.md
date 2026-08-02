@@ -1,3 +1,11 @@
+## 2026-08-02 — Adaptive Risk Engine (Phase 3.5)
+
+- New `@faltu/modules/risk-engine`: deterministic weighted scoring on every login/high-value action.
+- Signals: new device +25, impossible travel +45, geo velocity +25, auth burst +5/attempt (cap 20); third-party IP reputation feed seam (AbuseIPDB/VirusTotal adapter).
+- Response tiers (per ECOSYSTEM_FUTURE_PROOF): ≤30 allow, ≤60 step-up (OTP/biometric), ≤85 block+flag admin review, >85 block + invalidate all sessions (feeds SessionManager termination).
+- `RiskEngine.evaluate` records auth history (Redis list in prod, memory in tests) — labelled data for Phase 5 fraud ML.
+- Tests: 415 → 423.
+
 ## 2026-08-02 — DPoP Sender-Constrained Tokens (RFC 9449, Phase 3.5)
 
 - `@faltu/utils/dpop`: proof creation + verification — ES256, jwk-in-header, typ=DPoP enforced.
