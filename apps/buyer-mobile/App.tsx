@@ -9,6 +9,7 @@ import {
   Alert,
   Button,
   FlatList,
+  RefreshControl,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -43,6 +44,7 @@ export default function App() {
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState('');
   const [cities, setCities] = useState<CityConfig[]>([]);
@@ -209,6 +211,11 @@ export default function App() {
       setLoading(false);
     }
   }, [api, storeId, citySlug, query, category, loadProducts, loadInbox, loadCart, loadOrders]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void load().finally(() => setRefreshing(false));
+  }, [load]);
 
   const buy = useCallback(
     async (productId: string) => {
@@ -425,6 +432,7 @@ export default function App() {
       ) : null}
       <FlatList
         style={{ maxHeight: 180 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         data={products}
         keyExtractor={(p: StoreProduct) => String(p.id)}
         ListEmptyComponent={<Text style={styles.muted}>Load token to fetch catalog</Text>}
@@ -486,6 +494,7 @@ export default function App() {
         <Button title="Clear" color="#64748b" onPress={() => void clearCart()} />
       </View>
       <FlatList
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         style={{ maxHeight: 120 }}
         data={cartLines}
         keyExtractor={(i: { productId: string; quantity: number }) => String(i.productId)}
@@ -523,6 +532,7 @@ export default function App() {
       ) : null}
       <Text style={styles.section}>Orders ({recentOrders.length})</Text>
       <FlatList
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         style={{ maxHeight: 160 }}
         data={recentOrders.slice(0, 20)}
         keyExtractor={(o: Order) => String(o.id)}
@@ -570,6 +580,7 @@ export default function App() {
         Inbox ({notifications.filter((n) => !n.read).length} unread)
       </Text>
       <FlatList
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         data={notifications}
         keyExtractor={(n: Notification) => String(n.id)}
         ListEmptyComponent={

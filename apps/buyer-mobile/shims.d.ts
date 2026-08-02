@@ -8,6 +8,7 @@ declare module 'react-native' {
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
   export const StyleSheet: { create: <T>(s: T) => T; hairlineWidth: number };
+  export const RefreshControl: ComponentType<Record<string, unknown>>;
   export const Alert: {
     alert: (
       title: string,
