@@ -34,6 +34,7 @@ let featureFlags: FeatureFlag[] = [];
 let drState: string | null = null;
 let drStreak: number | null = null;
 let drReason: string | null = null;
+let platformMsg = '';
 let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
@@ -337,6 +338,27 @@ function render() {
           <button type="button" id="drStatus" class="ghost">Status</button>
           <button type="button" id="drTick" class="ghost">Tick</button>
         </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Platform (subs · gourmet · experiments)</h2>
+        <div class="row" style="gap:.35rem;flex-wrap:wrap">
+          <input id="inviteCode" placeholder="INVITE-CODE" style="max-width:9rem" />
+          <input id="inviteUses" type="number" value="10" style="max-width:4rem" aria-label="max uses" />
+          <button type="button" id="issueInvite" class="ghost">Issue invite</button>
+        </div>
+        <div class="row" style="gap:.35rem;flex-wrap:wrap;margin-top:.4rem">
+          <input id="curatePid" placeholder="productId" style="flex:1" />
+          <input id="curateRank" type="number" value="1" style="max-width:4rem" aria-label="rank" />
+          <button type="button" id="curate" class="ghost">Curate gourmet</button>
+        </div>
+        <div class="row" style="gap:.35rem;flex-wrap:wrap;margin-top:.4rem">
+          <input id="expMetric" value="aov" style="max-width:7rem" aria-label="metric" />
+          <input id="expBaseline" type="number" value="550" style="max-width:5rem" aria-label="baseline" />
+          <input id="expVariant" value="gourmet-banner" style="flex:1" aria-label="variant" />
+          <button type="button" id="runExp" class="ghost">Run experiment</button>
+        </div>
+        <p class="muted">${platformMsg}</p>
       </section>
 
       <section class="card">

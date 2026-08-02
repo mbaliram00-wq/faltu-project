@@ -1243,6 +1243,15 @@ export type WeroneApiClient = {
   drStatus: () => Promise<{ state: string; failureStreak: number; reason?: string; replayOffset?: string }>;
   /** DR: manual tick. */
   drTick: () => Promise<{ state: string; failureStreak: number; reason?: string }>;
+  /** Subscriptions: ops issues an invite code. */
+  issueInvite: (code: string, maxUses?: number) => Promise<{ code: string; maxUses: number; uses: number }>;
+  /** Gourmet: curate a product into the section. */
+  curateProduct: (productId: string, rank: number, badge?: string, pricePaisa?: number) => Promise<unknown>;
+  /** Experiments: run the 7-agent loop. */
+  runExperiment: (metric: string, baseline: number, variant: string, mdePct?: number) => Promise<{
+    hypothesis: { metric: string; variant: string; expectedLiftPct: number; generatedBy: string };
+    decision: { action: string; reasons: string[] };
+  }>;
   /** Supplier: my settlement statements. */
   listSupplierStatements: () => Promise<
     Array<{
@@ -2748,6 +2757,11 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     listSupplierStatements: () => request('GET', '/supplier/statements'),
     drStatus: () => request('GET', '/dr/status'),
     drTick: () => request('POST', '/dr/tick'),
+    issueInvite: (code, maxUses) => request('POST', '/subscriptions/invites', { code, maxUses }),
+    curateProduct: (productId, rank, badge, pricePaisa) =>
+      request('POST', '/gourmet/curate', { productId, rank, badge, pricePaisa }),
+    runExperiment: (metric, baseline, variant, mdePct) =>
+      request('POST', '/experiments/run', { metric, baseline, variant, mdePct }),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
