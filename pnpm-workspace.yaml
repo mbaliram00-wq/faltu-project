@@ -25,3 +25,4 @@ packages:
   - 'packages/types'
   - 'packages/utils'
   - 'packages/api-client'
+  - 'packages/mcp-gateway'

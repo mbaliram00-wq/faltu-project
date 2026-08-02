@@ -14,6 +14,11 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Roadmap: MCP Consumer Gateway — 2026-08-02
+
+- New package `@faltu/mcp-gateway`: stdio JSON-RPC server (initialize / tools/list / tools/call), read-only tools proxying monolith: `search_products`, `get_product`, `get_order_status`.
+- `MCP_MONOLITH_URL` + `MCP_TOKEN` env; injectable http for tests. 4 unit tests (383 total).
+
 ### Roadmap 2.5: AI Reorder — 2026-08-02
 
 - `POST /cart/reorder-ai`: best candidate among last 5 orders (status weight × recency × items), fills cart, reports source.

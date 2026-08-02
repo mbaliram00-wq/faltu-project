@@ -181,7 +181,8 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       partner identity via HMAC-SHA256 webhook signature, rate-limit per partner (500 req/min Tier 1, 2000 req/min Tier
       2), anomaly detection on order volume (3σ deviation from 7-day rolling mean → flag for review). White-label
       onboarding SDK for non-grocery verticals.
-- [ ] **MCP Consumer Gateway (pulled forward from Phase 5)** — Public MCP server implementing read-only tools first
+- [x] **MCP Consumer Gateway (pulled forward from Phase 5)** — Read-only tools live (`@faltu/mcp-gateway`, stdio JSON-RPC:
+      `search_products`, `get_product`, `get_order_status`). Cart + checkout tools deferred to write-phase. Public MCP server implementing read-only tools first
       (search_products, get_product, get_order_status), then cart + checkout tools. All major AI vendors converged on
       MCP (97M+ SDK downloads, Linux Foundation). UCP live on Google AI Mode (Mar 2026). Build agent-ready catalog
       (structured product feeds, real-time inventory). Add UCP + ACP protocols via aggregator. See
