@@ -1,3 +1,11 @@
+## 2026-08-02 — DPoP Sender-Constrained Tokens (RFC 9449, Phase 3.5)
+
+- `@faltu/utils/dpop`: proof creation + verification — ES256, jwk-in-header, typ=DPoP enforced.
+- Request binding: htm/htu exact match; iat within ±5min tolerance.
+- Token binding: `ath` (sha-256 of access token) checked when bound; `cnf.jkt` via RFC 7638 thumbprint.
+- Replay guard (`seenJti`) + challenge nonce validator seams — monolith wires Redis SETNX / nonce store.
+- Tests: 408 → 415.
+
 ## 2026-08-02 — Session Manager Service (ADR-027, Phase 3.5)
 
 - New `@faltu/session-manager` package: pure TS session lifecycle over a string KV (Redis in prod, memory in tests).
