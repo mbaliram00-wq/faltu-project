@@ -526,6 +526,7 @@ app.use(
     },
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
+      if (status === 'ASSIGNED') incCounter('dispatch_assigns_total', {});
       const o = await transitionOrder(orderId, status, actorId, orderStock);
       if (!o) return null;
       return { id: o.id, status: o.status };
