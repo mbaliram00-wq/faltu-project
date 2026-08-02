@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile refund status — 2026-08-02
+
+- buyer-mobile: cancel status reports refund amount when refunded.
+
 ### Mobile store ratings — 2026-08-02
 
 - buyer-mobile: store rating (avg★ count) on store switcher buttons.

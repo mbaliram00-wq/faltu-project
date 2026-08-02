@@ -110,8 +110,12 @@ export default function App() {
         onPress: () => {
           void api
             .cancelOrder(orderId)
-            .then(() => {
-              setStatus('Order cancelled');
+            .then((o) => {
+              setStatus(
+                o.refund?.paymentStatus === 'REFUNDED'
+                  ? `Cancelled · refunded ${o.refund.amountPaisa}p`
+                  : 'Order cancelled',
+              );
               return loadOrders();
             })
             .catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
