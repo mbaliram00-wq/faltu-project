@@ -1,3 +1,11 @@
+## 2026-08-02 — B2B verticals wired into monolith
+
+- `/supplier`: supplier registration (ops/admin), supply-order create (ops/store), transition (supplier/ops), statements generate + markPaid (finance), listing.
+- `/kitchen`: kitchens + menu (ops/kitchen), order route (ops), confirm/prep/ready/pickup transitions + view (kitchen roles).
+- `/pharmacy`: pharmacies + Rx catalog (ops/staff), prescription submit (buyer) + review (pharmacist), Rx-gated orders (buyer, 422 `RX_GATE_BLOCKED`) + dispensing transitions.
+- Role guards via `actor`/`allowRoles` seams from the expressAuth payload; all three mount after the auth stack.
+- Tests: 518 unchanged (routes covered by typecheck + node --check).
+
 ## 2026-08-02 — BFF Pattern for API Gateway (ADR-024)
 
 - `@faltu/utils/bff`: web auth via HttpOnly session cookies — `setSessionCookie`/`clearSessionCookie`/`readSessionToken` (SameSite Strict default, Secure flag, Max-Age).
