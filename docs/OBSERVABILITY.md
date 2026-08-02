@@ -213,6 +213,7 @@ Hand-rolled Prometheus text-format registry (`apps/backend/monolith/src/metrics.
 | `orders_delivered_total` / `welfare_accruals_total{state}` | Business volume |
 | `orders_total` / `orders_substituted_total` | Substitution rate (picking quality) |
 | `orders_stuck_total{status}` (scrape-time gauge) | Orders stuck >45 min in an active status |
+| `returns_created_total` | Return request volume (evidence-enabled flow) |
 | Access logs | Correlation + error detail |
 | Health checks | Service up/down status |
 | Docker stats | CPU, memory per container |
