@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Admin welfare quarter view — 2026-08-02
+
+- admin-web: quarter selector (last 4 quarters) for welfare summary; Mark filed applies to viewed quarter.
+
 ### Mobile note display — 2026-08-02
 
 - buyer-mobile: delivery note shown on order cards.

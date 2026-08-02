@@ -35,6 +35,7 @@ let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
 let welfare: WelfareSummary | null = null;
+let welfareQuarter = currentQuarter();
 let cities: CityConfig[] = [];
 
 function client() {
@@ -99,7 +100,7 @@ async function refresh() {
     featureFlags = [];
   }
   try {
-    welfare = await api.getWelfareSummary('KARNATAKA', currentQuarter());
+    welfare = await api.getWelfareSummary('KARNATAKA', welfareQuarter);
   } catch {
     welfare = null;
   }
@@ -138,6 +139,18 @@ function fmtWindow(ms: number): string {
   const h = Math.floor(ms / 3_600_000);
   const m = Math.ceil((ms % 3_600_000) / 60_000);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function recentQuarters(): string[] {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const q = Math.floor(now.getUTCMonth() / 3) + 1;
+  return [0, 1, 2, 3].map((back) => {
+    const t = q - back - 1;
+    const yy = y + Math.floor(t / 4);
+    const qq = ((t % 4) + 4) % 4 + 1;
+    return `${yy}-Q${qq}`;
+  });
 }
 
 function currentQuarter(): string {
@@ -450,9 +463,15 @@ function render() {
       <section class="card">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0;font-size:1rem">Welfare compliance (${welfare?.quarter ?? '—'})</h2>
-          <button type="button" id="markFiled" class="ghost" ${welfare?.filing?.deposited ? 'disabled' : ''}>
-            ${welfare?.filing?.deposited ? 'Filed ✓' : 'Mark filed'}
-          </button>
+          <div class="row" style="gap:.35rem">
+            <select id="welfareQuarter" style="padding:.25rem">
+              ${recentQuarters().map((q) => `<option value="${q}" ${q === welfareQuarter ? 'selected' : ''}>${q}</option>`).join('')}
+            </select>
+            <button type="button" id="applyWelfareQuarter" class="ghost">View</button>
+            <button type="button" id="markFiled" class="ghost" ${welfare?.filing?.deposited ? 'disabled' : ''}>
+              ${welfare?.filing?.deposited ? 'Filed ✓' : 'Mark filed'}
+            </button>
+          </div>
         </div>
         <p class="muted" style="margin:0 0 .5rem">
           <code>GET /compliance/welfare/KARNATAKA/:quarter</code> · Karnataka act: ₹0.50/2W · ₹0.75/3W · ₹1.00/4W per ride
@@ -493,9 +512,17 @@ on(document.querySelector('#reload'), 'click', () => {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#markFiled'), 'click', () => {
+on(document.querySelector('#applyWelfareQuarter'), 'click', () => {
+    welfareQuarter =
+      (document.querySelector('#welfareQuarter') as HTMLSelectElement | null)?.value ??
+      welfareQuarter;
+    void refresh()
+      .then(() => setStatus(`Welfare ${welfareQuarter}`))
+      .catch((e) => setStatus(String(e)));
+  });
+  on(document.querySelector('#markFiled'), 'click', () => {
     void client()
-      .markWelfareFilingDeposited('KARNATAKA', currentQuarter(), {})
+      .markWelfareFilingDeposited('KARNATAKA', welfareQuarter, {})
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
