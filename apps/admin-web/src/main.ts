@@ -32,6 +32,7 @@ let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
 let statusFilter = '';
+let buyerFilter = '';
 let statusMsg = '';
 let welfare: WelfareSummary | null = null;
 let cities: CityConfig[] = [];
@@ -51,7 +52,10 @@ function setStatus(msg: string) {
 async function refresh() {
   const api = client();
   me = await api.me();
-  orders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
+  orders = await api.listOrders({
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(buyerFilter ? { buyerId: buyerFilter } : {}),
+  });
   try {
     const returns = await api.listReturnRequests({ limit: 200 });
     returnsById = new Map(returns.map((r) => [r.orderId, r]));
@@ -149,6 +153,11 @@ function render() {
             <input id="statusFilter" value="${escapeHtml(statusFilter)}" placeholder="e.g. PAYMENT_CONFIRMED" />
           </div>
           <button type="button" id="applyFilter" class="ghost">Apply</button>
+          <div style="flex:1">
+            <label>Buyer filter</label>
+            <input id="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="buyer id (empty = all)" />
+          </div>
+          <button type="button" id="applyBuyer" class="ghost">Buyer</button>
         </div>
         <label>Order UUID (lookup)</label>
         <div class="row">
@@ -475,6 +484,12 @@ function render() {
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#applyBuyer')?.addEventListener('click', () => {
+    buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
+    void refresh()
+      .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All orders'))
+      .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
   document.querySelector('#applyFilter')?.addEventListener('click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
