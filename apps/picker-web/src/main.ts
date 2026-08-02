@@ -121,7 +121,7 @@ function render() {
                                 ${opts
                                   .map(
                                     (p, i) =>
-                                      `<option value="${escapeHtml(p.id)}"${i === 0 ? ' selected' : ''}>${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)}</option>`,
+                                      `<option value="${escapeHtml(p.id)}"${i === 0 ? ' selected' : ''}>${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)} · ${p.available ?? 0} left${(p.available ?? 0) <= 5 ? ' · LOW' : ''}</option>`,
                                   )
                                   .join('')}
                               </select>
