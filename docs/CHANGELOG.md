@@ -1,3 +1,12 @@
+## 2026-08-02 — Multi-Region DR controller (Phase 3)
+
+- `@faltu/modules/dr`: active-passive failover decision logic — infra (replicated secondaries, DNS) is the seam.
+- Quorum failure detection (3 consecutive probe failures → PRIMARY_DOWN); DEGRADED below quorum.
+- Split-brain guard: fencing the old primary MUST succeed before promotion; fence failure aborts with reason.
+- Replay-offset checkpointing on failover (bounded replay, e.g. 10K events).
+- Recovery: old primary healthy → RECOVERING → STANDBY; pre-promotion recovery stands down; `reset` for post-incident ops.
+- Tests: 546 → 552.
+
 ## 2026-08-02 — AI Shopping Assistant (Phase 4, ADR-021)
 
 - `@faltu/modules/shopping-assistant`: 7-stage state graph — Plan (LLM) → Retrieve (deterministic) → Judge (LLM rubric) → Price/Deal Enforcement → Quantity Selection → Guardrails → Cart Assembly → Content Refinement (LLM).
