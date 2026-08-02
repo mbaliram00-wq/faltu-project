@@ -5,7 +5,15 @@ export const createReturnSchema = z.object({
   orderId: z.string().uuid(),
   reasonCode: z.enum(RETURN_REASON_CODES),
   description: z.string().trim().max(1000).optional(),
-  evidenceUrls: z.array(z.string().url()).max(6).optional(),
+  evidenceUrls: z
+    .array(
+      z
+        .string()
+        .url()
+        .refine((u) => /^https?:/i.test(u), { message: 'evidence URL must be http(s)' }),
+    )
+    .max(6)
+    .optional(),
 });
 
 export const inspectReturnSchema = z.object({

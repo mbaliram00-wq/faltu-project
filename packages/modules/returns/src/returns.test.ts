@@ -7,6 +7,7 @@ import {
   resolveReturn,
   listReturnRequests,
 } from './service.js';
+import { createReturnSchema } from './validators.js';
 
 vi.mock('@faltu/db', () => ({
   prisma: {
@@ -42,6 +43,20 @@ const row = {
   updatedAt: new Date('2026-07-31T00:00:00Z'),
   resolvedAt: null,
 };
+
+describe('createReturnSchema evidence URL schemes', () => {
+  it('rejects non-http(s) evidence URLs', () => {
+    const base = { orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', reasonCode: 'EXPIRED' as const };
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: ['javascript:alert(1)'] })).toThrow();
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: ['data:text/html,<svg onload=alert(1)>'] })).toThrow();
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: ['file:///etc/passwd'] })).toThrow();
+  });
+
+  it('accepts https evidence URLs', () => {
+    const base = { orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', reasonCode: 'EXPIRED' as const };
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: ['https://img.example/ev1.jpg'] })).not.toThrow();
+  });
+});
 
 describe('createReturnRequest', () => {
   beforeEach(() => vi.clearAllMocks());
