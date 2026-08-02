@@ -639,7 +639,24 @@ export default function App() {
       />
 
       {stores.length ? (
-        <Text style={styles.muted}>{stores.length} store(s) loaded</Text>
+        <>
+          <Text style={styles.section}>Stores</Text>
+          <View style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}>
+            {stores.map((st) => (
+              <Button
+                key={String(st.id)}
+                title={String(st.id).slice(0, 8)}
+                color={storeId === String(st.id) ? undefined : '#64748b'}
+                onPress={() => {
+                  setStoreId(String(st.id));
+                  void loadProducts(String(st.id), query, category).then((r) =>
+                    setStatus(`Store ${String(st.id).slice(0, 8)}…${r.backend ? ` · ${r.backend}` : ''}`),
+                  );
+                }}
+              />
+            ))}
+          </View>
+        </>
       ) : null}
     </SafeAreaView>
   );
