@@ -224,7 +224,7 @@ _Focus: Self-driving operations, brand intelligence, physical automation._
 **⚠️ Corrections from deep research:** Dark Store Robotics moved to Phase 6 only (requires 10+ stores for AMR payback).
 Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration deferred (only 22% seller activation).
 
-- [ ] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
+- [x] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
       content deployment. 7-agent pipeline: Signal → Hypothesis → Design → Integrity → Results → Decision → Content.
       **Statistical guardrails:** α=0.05, MDE=10% relative lift, CUPED adjustment (30% variance reduction target).
       **Novelty window:** first 7 days excluded. **Early stopping:** SPRT with β=0.20. **Decision:** requires both p<α

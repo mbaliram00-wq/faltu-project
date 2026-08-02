@@ -1,3 +1,11 @@
+## 2026-08-02 — Agentic Experimentation Pipeline (Phase 5) — roadmap complete
+
+- `@faltu/modules/experiments`: 7-agent loop — Signal (z≥3 anomaly) → Hypothesis (LLM seam, deterministic fallback) → Design (sample size α=0.05/β=0.20/MDE, FNV bucketing) → Integrity (SRM chi-square, auto-pause p<0.01) → Results (CUPED variance reduction, z-test) → Decision (promote only p<α AND margin>5%) → Content (deploy seam).
+- Wald SPRT early stopping with β=0.20 boundaries; pure-TS stats internals (normCdf, normInv, incomplete gamma).
+- Tests: 552 → 565.
+
+## Roadmap complete — all 39 items shipped**
+
 ## 2026-08-02 — Multi-Region DR controller (Phase 3)
 
 - `@faltu/modules/dr`: active-passive failover decision logic — infra (replicated secondaries, DNS) is the seam.
