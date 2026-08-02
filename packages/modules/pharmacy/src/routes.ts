@@ -93,6 +93,10 @@ export function pharmacyRoutes(deps: PharmacyRouteDeps): Router {
     },
   );
 
+  r.get('/prescriptions', guard(PHARMACIST), async (_req: Request, res: Response) => {
+    res.json(await deps.service.listAllPrescriptions());
+  });
+
   r.post(
     '/prescriptions/:id/review',
     guard(PHARMACIST),

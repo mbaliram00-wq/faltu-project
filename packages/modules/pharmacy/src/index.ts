@@ -61,6 +61,7 @@ const ITEM_KEY = (id: string) => `werone:rx:item:${id}`;
 const ITEM_INDEX = (pharmacyId: string) => `werone:rx:items:${pharmacyId}`;
 const RX_KEY = (id: string) => `werone:rx:${id}`;
 const RX_INDEX = (userId: string) => `werone:rx:user:${userId}`;
+const RX_ALL = 'werone:rx:all';
 const ORDER_KEY = (id: string) => `werone:rx:order:${id}`;
 const ORDER_INDEX = (pharmacyId: string) => `werone:rx:orders:${pharmacyId}`;
 
@@ -182,7 +183,18 @@ export class PharmacyService {
     };
     await this.kv.set(RX_KEY(rx.id), JSON.stringify(rx));
     await this._indexAdd(RX_INDEX(rx.userId), rx.id);
+    await this._indexAdd(RX_ALL, rx.id);
     return rx;
+  }
+
+  async listAllPrescriptions(): Promise<Prescription[]> {
+    const ids = await this._idList(RX_ALL);
+    const out: Prescription[] = [];
+    for (const id of ids) {
+      const rx = await this.getPrescription(id);
+      if (rx) out.push(rx);
+    }
+    return out;
   }
 
   async getPrescription(id: string): Promise<Prescription | null> {

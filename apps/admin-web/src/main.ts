@@ -35,6 +35,7 @@ let drState: string | null = null;
 let drStreak: number | null = null;
 let drReason: string | null = null;
 let platformMsg = '';
+let prescriptions: Array<{ id: string; userId: string; issuedBy: string; status: string }> = [];
 let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
@@ -359,6 +360,23 @@ function render() {
           <button type="button" id="runExp" class="ghost">Run experiment</button>
         </div>
         <p class="muted">${platformMsg}</p>
+        <div class="row" style="gap:.35rem;flex-wrap:wrap;margin-top:.4rem">
+          <button type="button" id="loadRx" class="ghost">Load prescriptions</button>
+        </div>
+        <ul class="plain">
+          ${prescriptions
+            .map(
+              (rx) =>
+                `<li>${rx.status} · ${escapeHtml(rx.issuedBy)} · <code>${short(rx.id)}</code>
+                  ${
+                    rx.status === 'PENDING'
+                      ? `<button type="button" class="ghost" data-rx="${rx.id}" data-rx-s="APPROVED">Approve</button>
+                         <button type="button" class="ghost" data-rx="${rx.id}" data-rx-s="REJECTED">Reject</button>`
+                      : ''
+                  }</li>`,
+            )
+            .join('') || '<li class="muted">No prescriptions loaded</li>'}
+        </ul>
       </section>
 
       <section class="card">
@@ -654,6 +672,20 @@ on(document.querySelector('#auto-assign'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 
+  document.querySelectorAll('[data-rx]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['rx']!;
+      const status = (btn as HTMLElement).dataset['rxS'] as 'APPROVED' | 'REJECTED';
+      void client()
+        .reviewPrescription(id, status)
+        .then(() => client().listAllPrescriptions())
+        .then((rxs) => {
+          prescriptions = rxs;
+          setStatus(`Rx ${status}`);
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
   document.querySelectorAll('[data-city-save]').forEach((btn) => {
     on(btn, 'click', () => {
       const slug = (btn as HTMLElement).dataset['citySave']!;

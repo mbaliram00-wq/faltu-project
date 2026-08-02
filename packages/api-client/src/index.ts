@@ -1255,6 +1255,12 @@ export type WeroneApiClient = {
   >;
   /** Pharmacy: submit a prescription (covers item ids). */
   submitPrescription: (issuedBy: string, expiresAt: string, coversItemIds: string[]) => Promise<unknown>;
+  /** Pharmacy (ops/pharmacist): list all prescriptions. */
+  listAllPrescriptions: () => Promise<
+    Array<{ id: string; userId: string; issuedBy: string; status: string; coversItemIds: string[]; createdAt: string }>
+  >;
+  /** Pharmacy (pharmacist): approve/reject a prescription. */
+  reviewPrescription: (id: string, status: 'APPROVED' | 'REJECTED') => Promise<unknown>;
   /** Pharmacy: place an order (Rx-gated). */
   createPharmacyOrder: (
     pharmacyId: string,
@@ -2779,6 +2785,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     listPharmacyItems: (pharmacyId) => request('GET', `/pharmacy/pharmacies/${encodeURIComponent(pharmacyId)}/items`),
     submitPrescription: (issuedBy, expiresAt, coversItemIds) =>
       request('POST', '/pharmacy/prescriptions', { issuedBy, expiresAt, coversItemIds }),
+    listAllPrescriptions: () => request('GET', '/pharmacy/prescriptions'),
+    reviewPrescription: (id, status) => request('POST', `/pharmacy/prescriptions/${encodeURIComponent(id)}/review`, { status }),
     createPharmacyOrder: (pharmacyId, items) => request('POST', '/pharmacy/orders', { pharmacyId, items }),
     listCities: (opts) => {
       const params = new URLSearchParams();
