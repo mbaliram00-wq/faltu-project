@@ -79,7 +79,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       (subscribe → checkout → push asserted on `user:{id}` channel).
 - [x] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
-- [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
+- [x] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
 - [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
       class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard + rider-facing
       `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, rider-web card). Shram Suvidha
@@ -174,7 +174,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       to V2 (no embeddings service yet); LLM-free.
 - [x] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
       benchmark: Zomato Hyperpure ₹1,840 Cr/qtr (+93% YoY).
-- [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
+- [x] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy
       Nectr/NOICE trajectory, ₹527→₹700 in 4 quarters).
 - [x] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook

@@ -1,3 +1,9 @@
+## 2026-08-02 — Image Pipeline + Premium Gourmet (Phase 2 + 3 complete)
+
+- `@faltu/modules/images`: responsive variant ladder (160/320/480/640/1024 webp), versioned CDN URLs (`/products/{id}/{version}/{width}.webp` → immutable max-age, SWR), `srcset` builder, `aspectBox` dimension metadata for CLS-free layouts. WebP codec (sharp) + Cloudflare edge = infra seams.
+- `@faltu/modules/gourmet`: curation overlay (rank/badge/premium price), `curatedSection` ordering (overlay rank, fallback sales×rating), `premiumPrice` 20–30% above mass-market, AOV cohort stats + lift tracking (gourmet vs standard, target ₹550→₹700+).
+- Tests: 518 → 528.
+
 ## 2026-08-02 — B2B verticals wired into monolith
 
 - `/supplier`: supplier registration (ops/admin), supply-order create (ops/store), transition (supplier/ops), statements generate + markPaid (finance), listing.
