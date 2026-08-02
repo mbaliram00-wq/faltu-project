@@ -252,11 +252,6 @@ function render() {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-  // ponytail: stage-1 console — 30s poll beats ws wiring; buyer keeps ws
-  setInterval(() => {
-    if (token) void refresh().catch(() => {});
-  }, 30_000);
-
   document.querySelector('#apply')?.addEventListener('click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
     void refresh().catch((e) => setStatus(String(e)));
@@ -323,3 +318,8 @@ function render() {
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
+// ponytail: stage-1 console — 30s poll beats ws wiring; buyer keeps ws
+// (module level: render() re-runs on every setStatus, would leak timers)
+setInterval(() => {
+  if (token) void refresh().catch(() => {});
+}, 30_000);
