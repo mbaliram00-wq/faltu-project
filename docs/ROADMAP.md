@@ -109,7 +109,7 @@ production data volume._
       call through. Provider abstraction (swap OpenAI/Anthropic/Ollama without code changes). Model routing (cheap model
       for simple tasks, frontier for complex). Semantic caching in Redis (repeated queries skip LLM). Per-feature cost
       tracking with hard budget alerts. Core interface < 20 lines, total ~200 lines. See `docs/ai-integration-plan.md`.
-- [ ] **Semantic Search RRF Fusion** — Wire existing Qwen2 embeddings into Typesense search via Reciprocal Rank Fusion
+- [x] **Semantic Search RRF Fusion** — Wire existing Qwen2 embeddings into Typesense search via Reciprocal Rank Fusion
       (RRF, k=60). BM25 + vector ANN hybrid scoring. Configurable weights per query type: navigational (70% lexical),
       exploratory (60% semantic). Already defined in `SEARCH_ARCHITECTURE.md` — pull forward for highest immediate user
       impact.

@@ -1,3 +1,11 @@
+## 2026-08-02 — Semantic Search RRF Fusion (Phase 2.5)
+
+- New `@faltu/modules/search-rrf`: pure-TS Reciprocal Rank Fusion over BM25 lexical + vector ANN semantic rankings.
+- RRF(k=60) per SEARCH_ARCHITECTURE: doc score = Σ engine_weight · 1/(k + rank); docs in both engines rank first.
+- Query-type weights: navigational 70% lexical / 30% semantic; exploratory 40% / 60% — configurable per experiment.
+- `classifyQueryType` deterministic heuristic (brand/short → navigational, natural-language → exploratory); `hybridSearch` orchestration with injected retrievers — Typesense + HNSW wiring lands in catalog when embedding infra is up.
+- Tests: 447 → 456.
+
 ## 2026-08-02 — Authorization: ABAC + ReBAC lite (ADR-026, Phase 3.5)
 
 - New `@faltu/modules/policy`: pure-TS `PolicyEngine` — no OPA/Cedar/OpenFGA dependency; `Pdp` seam for later engine swap.
