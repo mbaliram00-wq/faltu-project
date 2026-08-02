@@ -29,6 +29,10 @@ export function pharmacyRoutes(deps: PharmacyRouteDeps): Router {
       next();
     };
 
+  r.get('/pharmacies', async (_req: Request, res: Response) => {
+    res.json(await deps.service.listPharmacies());
+  });
+
   r.post(
     '/pharmacies',
     guard(OPS),

@@ -56,6 +56,7 @@ export type PharmacyKv = {
 };
 
 const PHARM_KEY = (id: string) => `werone:rx:pharm:${id}`;
+const PHARM_INDEX = 'werone:rx:pharms';
 const ITEM_KEY = (id: string) => `werone:rx:item:${id}`;
 const ITEM_INDEX = (pharmacyId: string) => `werone:rx:items:${pharmacyId}`;
 const RX_KEY = (id: string) => `werone:rx:${id}`;
@@ -120,7 +121,18 @@ export class PharmacyService {
       createdAt: new Date().toISOString(),
     };
     await this.kv.set(PHARM_KEY(p.id), JSON.stringify(p));
+    await this._indexAdd(PHARM_INDEX, p.id);
     return p;
+  }
+
+  async listPharmacies(): Promise<PharmacyAccount[]> {
+    const ids = await this._idList(PHARM_INDEX);
+    const out: PharmacyAccount[] = [];
+    for (const id of ids) {
+      const p = await this.getPharmacy(id);
+      if (p) out.push(p);
+    }
+    return out;
   }
 
   async getPharmacy(id: string): Promise<PharmacyAccount | null> {

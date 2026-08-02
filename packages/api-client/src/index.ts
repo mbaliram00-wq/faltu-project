@@ -1247,6 +1247,19 @@ export type WeroneApiClient = {
   issueInvite: (code: string, maxUses?: number) => Promise<{ code: string; maxUses: number; uses: number }>;
   /** Gourmet: curate a product into the section. */
   curateProduct: (productId: string, rank: number, badge?: string, pricePaisa?: number) => Promise<unknown>;
+  /** Pharmacy: list pharmacies. */
+  listPharmacies: () => Promise<Array<{ id: string; name: string; license: string; status: string }>>;
+  /** Pharmacy: items of one pharmacy. */
+  listPharmacyItems: (pharmacyId: string) => Promise<
+    Array<{ id: string; name: string; pricePaisa: number; schedule: string; available: boolean }>
+  >;
+  /** Pharmacy: submit a prescription (covers item ids). */
+  submitPrescription: (issuedBy: string, expiresAt: string, coversItemIds: string[]) => Promise<unknown>;
+  /** Pharmacy: place an order (Rx-gated). */
+  createPharmacyOrder: (
+    pharmacyId: string,
+    items: Array<{ itemId: string; quantity: number }>,
+  ) => Promise<{ id: string; status: string; totalPaisa: number }>;
   /** Experiments: run the 7-agent loop. */
   runExperiment: (metric: string, baseline: number, variant: string, mdePct?: number) => Promise<{
     hypothesis: { metric: string; variant: string; expectedLiftPct: number; generatedBy: string };
@@ -2762,6 +2775,11 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       request('POST', '/gourmet/curate', { productId, rank, badge, pricePaisa }),
     runExperiment: (metric, baseline, variant, mdePct) =>
       request('POST', '/experiments/run', { metric, baseline, variant, mdePct }),
+    listPharmacies: () => request('GET', '/pharmacy/pharmacies'),
+    listPharmacyItems: (pharmacyId) => request('GET', `/pharmacy/pharmacies/${encodeURIComponent(pharmacyId)}/items`),
+    submitPrescription: (issuedBy, expiresAt, coversItemIds) =>
+      request('POST', '/pharmacy/prescriptions', { issuedBy, expiresAt, coversItemIds }),
+    createPharmacyOrder: (pharmacyId, items) => request('POST', '/pharmacy/orders', { pharmacyId, items }),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

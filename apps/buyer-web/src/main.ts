@@ -49,6 +49,9 @@ let loginHistory: Array<{ deviceId: string; ip: string; at: string }> = [];
 let gourmet: Array<{ id: string; name: string; pricePaisa: number; badge: string; premium: boolean }> = [];
 let membership: { tier: string; status: string; expiresAt: string } | null = null;
 let coinsPaisa = 0;
+let pharmacies: Array<{ id: string; name: string }> = [];
+let rxItems: Array<{ id: string; name: string; pricePaisa: number; schedule: string }> = [];
+let rxStatus = '';
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
 let notifUnreadOnly = false;
@@ -454,6 +457,28 @@ function render() {
           <button type="button" id="loadMember" class="ghost">My Pro</button>
         </div>
         <p class="muted">${membership ? `Pro ${membership.status} till ${new Date(membership.expiresAt).toLocaleDateString()} · coins ₹${(coinsPaisa / 100).toFixed(2)}` : 'No membership yet'}</p>
+      </section>
+
+      <section class="card">
+        <label>Pharmacy (Rx-gated)</label>
+        <div class="row">
+          <select id="rxPharmacy">
+            <option value="">— select pharmacy —</option>
+            ${pharmacies.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+          </select>
+          <button type="button" id="loadRxItems" class="ghost">Items</button>
+          <button type="button" id="submitRx" class="ghost">Submit Rx (Dr. Demo)</button>
+          <button type="button" id="buyRx" class="ghost">Order 1st item</button>
+        </div>
+        <ul class="plain">
+          ${rxItems
+            .map(
+              (i) =>
+                `<li>${i.schedule} · ${escapeHtml(i.name)} · ₹${(i.pricePaisa / 100).toFixed(2)}</li>`,
+            )
+            .join('') || '<li class="muted">Load items after picking a pharmacy</li>'}
+        </ul>
+        <p class="muted">${rxStatus}</p>
       </section>
 
       <section class="card">
@@ -1132,6 +1157,53 @@ on(document.querySelector('#loadMember'), 'click', () => {
         setStatus('Membership loaded');
       })
       .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#loadRxItems'), 'click', () => {
+    const pid = (document.querySelector('#rxPharmacy') as HTMLSelectElement).value;
+    if (!pid) {
+      setStatus('Pick a pharmacy first');
+      return;
+    }
+    void client()
+      .listPharmacyItems(pid)
+      .then((items) => {
+        rxItems = items;
+        setStatus('Rx items loaded');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#submitRx'), 'click', () => {
+    const pid = (document.querySelector('#rxPharmacy') as HTMLSelectElement).value;
+    if (!pid || rxItems.length === 0) {
+      setStatus('Load items first');
+      return;
+    }
+    const rxItem = rxItems.find((i) => i.schedule === 'H') ?? rxItems[0]!;
+    const expires = new Date(Date.now() + 365 * 86_400_000).toISOString();
+    void client()
+      .submitPrescription('Dr. Demo', expires, [rxItem.id])
+      .then(() => {
+        rxStatus = `Rx submitted for ${rxItem.name} — pending pharmacist review`;
+        setStatus('Rx submitted');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#buyRx'), 'click', () => {
+    const pid = (document.querySelector('#rxPharmacy') as HTMLSelectElement).value;
+    if (!pid || rxItems.length === 0) {
+      setStatus('Load items first');
+      return;
+    }
+    void client()
+      .createPharmacyOrder(pid, [{ itemId: rxItems[0]!.id, quantity: 1 }])
+      .then((o) => {
+        rxStatus = `Order ${o.status} · ₹${(o.totalPaisa / 100).toFixed(2)}`;
+        setStatus('Pharmacy order placed');
+      })
+      .catch((e) => {
+        rxStatus = `Blocked: ${String(e)}`;
+        setStatus('Rx gate blocked');
+      });
   });
 on(document.querySelector('#loadSecurity'), 'click', () => {
     void (async () => {
@@ -1957,6 +2029,12 @@ render();
 connectSocket(jwtSub(token));
 if (token) {
   void loadStores().catch((e) => setStatus(String(e)));
+  void client()
+    .listPharmacies()
+    .then((p) => {
+      pharmacies = p;
+    })
+    .catch(() => undefined);
 }
 
 /** Decode JWT payload for `sub` — display/demo only, no signature verification. */
