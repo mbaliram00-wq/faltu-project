@@ -45,4 +45,5 @@ packages:
   - 'packages/modules/subscriptions'
   - 'packages/modules/shopping-assistant'
   - 'packages/modules/dr'
+  - 'packages/modules/experiments'
   - 'packages/modules/partners'
