@@ -165,7 +165,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
 - [x] **Private Labels Launch** — Start with 2-3 categories (staples, home cleaning, dairy). Target 25% mix (Instamart
       benchmark). Margins: 25-40% vs 9% third-party. Build contract manufacturing network. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.1`.
-- [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
+- [x] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
       shelves. Build after 100K+ orders/month. Billing: CPC ₹2-₹22 + CPM ₹120-₹850. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`.
 - [x] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking

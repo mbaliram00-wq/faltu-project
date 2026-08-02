@@ -1,3 +1,12 @@
+## 2026-08-02 — Retail Media / Ad Platform lite (Phase 3)
+
+- New `@faltu/modules/ads`: sponsored search + brand campaigns, KV-backed.
+- `boostSponsored`: sponsored products ranked above organic by CPC bid (cap 3/page), organic dedupe, `sponsored` flag for buyer UI — boost stage plugs between RRF fusion and final ranking in catalog search.
+- `matchCampaigns`: category + keyword targeting; paused/exhausted/spent-out campaigns excluded.
+- Billing: `recordClick` (CPC ₹2–₹22 band) and `recordImpressions` (CPM ₹120–₹850, charged per full 1000); budget exhaustion freezes campaign; top-up revives.
+- Cart injection + brand shelves deferred (scale gate: 100K+ orders/month).
+- Tests: 473 → 484.
+
 ## 2026-08-02 — Private Labels Launch (Phase 3 CRITICAL)
 
 - New `@faltu/modules/private-label`: margin math + assortment planning for house brand.
