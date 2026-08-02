@@ -44,4 +44,5 @@ packages:
   - 'packages/modules/pickpath'
   - 'packages/modules/subscriptions'
   - 'packages/modules/shopping-assistant'
+  - 'packages/modules/dr'
   - 'packages/modules/partners'
