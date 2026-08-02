@@ -65,6 +65,97 @@ async function seedRiderLocationsRedis(redisUrl: string): Promise<void> {
   await redisSetEx(redisUrl, `werone:rider:loc:${SEED.rider2Id}`, far, ttl);
 }
 
+/** Seed KV-backed vertical modules (kitchen, pharmacy, supplier, gourmet, subs, ads, images, bnpl). */
+async function seedVerticalKvs(redisUrl: string): Promise<void> {
+  const ttl = 90 * 86_400;
+  const now = new Date().toISOString();
+  const set = (k: string, v: unknown) => redisSetEx(redisUrl, k, JSON.stringify(v), ttl);
+
+  // kitchen: account + menu (menu item ids must be UUIDs for zod uuid())
+  const menuIds = ['aaaaaaaa-aaaa-4aaa-8aaa-0000000000c1', 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000c2'];
+  await set(`werone:kitchen:${SEED.kitchenId}`, {
+    id: SEED.kitchenId,
+    name: 'Biryani House',
+    cuisine: 'north-indian',
+    status: 'active',
+    commissionPct: 18,
+    prepSlaMin: 25,
+    hours: { open: '09:00', close: '23:00' },
+    createdAt: now,
+  });
+  await set(`werone:kitchen:menu:${menuIds[0]}`, {
+    id: menuIds[0], kitchenId: SEED.kitchenId, name: 'Chicken Biryani',
+    pricePaisa: 24_000, veg: false, available: true, prepMinutes: 18,
+  });
+  await set(`werone:kitchen:menu:${menuIds[1]}`, {
+    id: menuIds[1], kitchenId: SEED.kitchenId, name: 'Raita',
+    pricePaisa: 4_000, veg: true, available: true, prepMinutes: 5,
+  });
+  await set(`werone:kitchen:items:${SEED.kitchenId}`, menuIds);
+
+  // pharmacy: account + Rx catalog
+  const rxPharmId = 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000d1';
+  const rxItemIds = ['bbbbbbbb-bbbb-4bbb-8bbb-0000000000e1', 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000e2'];
+  await set(`werone:rx:pharm:${rxPharmId}`, {
+    id: rxPharmId, name: 'CarePlus Pharmacy', license: 'DL-2026-001',
+    status: 'active', createdAt: now,
+  });
+  await set(`werone:rx:item:${rxItemIds[0]}`, {
+    id: rxItemIds[0], pharmacyId: rxPharmId, name: 'Amoxicillin 500mg',
+    pricePaisa: 18_000, schedule: 'H', available: true,
+  });
+  await set(`werone:rx:item:${rxItemIds[1]}`, {
+    id: rxItemIds[1], pharmacyId: rxPharmId, name: 'Paracetamol 650mg',
+    pricePaisa: 1_500, schedule: 'OTC', available: true,
+  });
+  await set(`werone:rx:items:${rxPharmId}`, rxItemIds);
+
+  // supplier account
+  await set(`werone:sup:acct:${SEED.supplierId}`, {
+    id: SEED.supplierId, name: 'Fresh Farms Produce',
+    payoutCycle: 'weekly', commissionPct: 12, perOrderDeductionPaisa: 500,
+    productIds: [SEED.productId, SEED.product2Id], createdAt: now,
+  });
+
+  // gourmet overlay on Amul Cheese
+  await set(`werone:gourmet:${SEED.product2Id}`, {
+    productId: SEED.product2Id, rank: 1, badge: 'gourmet',
+    pricePaisa: SEED.product2PricePaisa * 1.25, updatedAt: now,
+  });
+
+  // subscription invite (uppercase key)
+  await set(`werone:sub:invite:DEMO100`, {
+    code: 'DEMO100', issuedBy: SEED.adminId, maxUses: 10, uses: 0,
+  });
+
+  // ads campaign promoting Amul Butter in dairy
+  const campaignId = 'cccccccc-cccc-4ccc-8ccc-0000000000f1';
+  await set(`werone:ads:campaign:${campaignId}`, {
+    id: campaignId, brandId: 'brand-amul', brandName: 'Amul',
+    status: 'active', budgetPaisa: 100_000, spendPaisa: 0,
+    productIds: [SEED.productId],
+    targeting: { category: 'dairy', keywords: ['butter', 'amul'] },
+    bids: { cpcPaisa: 500, cpmPaisa: 30_000 }, createdAt: now,
+  });
+  await set(`werone:ads:brand:brand-amul`, [campaignId]);
+  await set(`werone:ads:cat:dairy`, [campaignId]);
+  await set(`werone:ads:kw:butter`, [campaignId]);
+
+  // image meta for CLS (product 800x600)
+  await set(`werone:img:${SEED.productId}`, {
+    productId: SEED.productId, url: `/images/${SEED.productId}`,
+    width: 800, height: 600, version: 'seed', updatedAt: now,
+  });
+
+  // BNPL account for demo buyer
+  await set(`werone:bnpl:acct:${SEED.buyerId}`, {
+    userId: SEED.buyerId, limitPaisa: 500_000, usedPaisa: 0,
+    delinquentCount: 0, createdAt: now,
+  });
+
+  console.log('  kv: seeded kitchen/pharmacy/supplier/gourmet/subs/ads/images/bnpl');
+}
+
 async function main() {
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
@@ -325,6 +416,7 @@ async function main() {
   if (process.env['REDIS_URL']) {
     try {
       await seedRiderLocationsRedis(process.env['REDIS_URL']);
+      await seedVerticalKvs(process.env['REDIS_URL']);
       console.log('  location: seeded rider GPS near + far of Gurgaon store (Redis)');
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
