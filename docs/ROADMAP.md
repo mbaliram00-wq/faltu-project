@@ -208,7 +208,7 @@ leads without one — build only for cross-ecosystem bundling). Voice Commerce p
       be live (Phase 2.5) with model routing, cost tracking, and semantic caching. Requires 50K+ historical orders for
       LLM-as-judge eval corpus and substitution acceptance data for LLM-enhanced scoring. See
       `docs/ai-integration-plan.md`.
-- [ ] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
+- [x] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
       brand preference, quality scoring via lightweight LLM (Qwen3-8B local or GPT-4o-mini). Learning from
       `substitution_acceptance` table — boost candidates with high cohort-level acceptance rates.
 - [ ] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,

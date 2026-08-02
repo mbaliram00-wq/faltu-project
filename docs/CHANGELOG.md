@@ -1,3 +1,10 @@
+## 2026-08-02 — LLM-Enhanced Substitution V2 (deterministic fallback)
+
+- `dietaryRerank` in order module: dietary fit (veg-preference buyer −0.3 non-veg, veg original −0.15), price comfort band (+0.05 within ±25%), >1.3× original −0.1.
+- `vegFit` keyword classifier (veg/nonveg/unknown).
+- Plugs into the `rerankCandidates` seam as the deterministic default — Qwen3-8B/GPT-4o-mini adapter replaces it later with no seam change; cohort acceptance still blended via `rankCandidates`.
+- Tests: 504 → 508.
+
 ## 2026-08-02 — Pharmacy Delivery Module (Phase 4)
 
 - New `@faltu/modules/pharmacy`: pharmacy accounts, Rx catalog (schedule H/S/OTC), prescription lifecycle.
