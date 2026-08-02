@@ -65,6 +65,12 @@ export default function App() {
   const [favorites, setFavorites] = useState<FavoriteLine[]>([]);
   const [promoCode, setPromoCode] = useState('');
   const [tipRupees, setTipRupees] = useState('');
+  const [planQuery, setPlanQuery] = useState('');
+  const [planBudget, setPlanBudget] = useState('50000');
+  const [gourmet, setGourmet] = useState<Array<{ id: string; name: string; pricePaisa: number; badge: string }>>([]);
+  const [membership, setMembership] = useState<{ tier: string; status: string; expiresAt: string } | null>(null);
+  const [coinsPaisa, setCoinsPaisa] = useState(0);
+  const [inviteCode, setInviteCode] = useState('');
 
   const api = useMemo(
     () =>
@@ -446,6 +452,116 @@ export default function App() {
 
       {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
       <Text style={styles.status}>{status}</Text>
+
+      <Text style={styles.section}>Smart (AI plan + loyalty)</Text>
+      <TextInput
+        style={[styles.input, { minHeight: 40 }]}
+        value={planQuery}
+        onChangeText={setPlanQuery}
+        placeholder="e.g. milk, eggs, paneer for the week"
+        autoCapitalize="none"
+      />
+      <View style={styles.row}>
+        <TextInput
+          style={[styles.input, { minHeight: 40, flex: 1 }]}
+          value={planBudget}
+          onChangeText={setPlanBudget}
+          placeholder="budget paisa"
+          keyboardType="numeric"
+        />
+        <Button
+          title="AI plan"
+          onPress={() => {
+            const budget = Number(planBudget || 0);
+            if (!planQuery.trim() || budget <= 0) {
+              setStatus('Enter a query and budget');
+              return;
+            }
+            void api
+              .assistantPlan(planQuery, budget)
+              .then(async (plan) => {
+                for (const line of plan.lines) {
+                  await api.setCartItemQuantity(line.productId, line.quantity);
+                }
+                await loadCart();
+                setStatus(
+                  plan.lines.length > 0
+                    ? `AI plan: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (${plan.abortedStage} timed out)` : ''}`
+                    : 'AI plan empty',
+                );
+              })
+              .catch((e) => setStatus(String(e)));
+          }}
+        />
+        <Button
+          title="Gourmet"
+          color="#64748b"
+          onPress={() => {
+            void api
+              .gourmetSection()
+              .then((g) => {
+                setGourmet(g);
+                setStatus(`Gourmet: ${g.length} items`);
+              })
+              .catch((e) => setStatus(String(e)));
+          }}
+        />
+      </View>
+      {gourmet.length
+        ? gourmet.slice(0, 5).map((g) => (
+            <Text key={g.id} style={styles.muted}>
+              {g.badge} · {g.name} · ₹{(g.pricePaisa / 100).toFixed(2)}
+            </Text>
+          ))
+        : null}
+      <View style={styles.row}>
+        <Button
+          title="My Pro"
+          color="#0f766e"
+          onPress={() => {
+            void api
+              .getMembership()
+              .then(async (m) => {
+                setMembership(m);
+                const c = await api.getCoins();
+                setCoinsPaisa(c.balancePaisa);
+                setStatus(m ? `Pro ${m.status} till ${new Date(m.expiresAt).toLocaleDateString()} · coins ₹${(c.balancePaisa / 100).toFixed(2)}` : 'No membership');
+              })
+              .catch((e) => setStatus(String(e)));
+          }}
+        />
+        <TextInput
+          style={[styles.input, { minHeight: 40, flex: 1 }]}
+          value={inviteCode}
+          onChangeText={setInviteCode}
+          placeholder="INVITE-CODE"
+          autoCapitalize="characters"
+        />
+        <Button
+          title="Claim"
+          color="#0f766e"
+          onPress={() => {
+            if (!inviteCode.trim()) {
+              setStatus('Enter an invite code');
+              return;
+            }
+            void api
+              .claimInvite(inviteCode.trim())
+              .then(async () => {
+                const c = await api.getCoins();
+                setCoinsPaisa(c.balancePaisa);
+                setStatus('Pro claimed!');
+              })
+              .catch((e) => setStatus(`Claim failed: ${String(e)}`));
+          }}
+        />
+      </View>
+      {membership ? (
+        <Text style={styles.muted}>
+          Pro {membership.status} till {new Date(membership.expiresAt).toLocaleDateString()} · coins ₹
+          {(coinsPaisa / 100).toFixed(2)}
+        </Text>
+      ) : null}
 
       {cities.length ? (
         <>
