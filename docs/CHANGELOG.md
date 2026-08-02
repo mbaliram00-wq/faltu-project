@@ -1,3 +1,12 @@
+## 2026-08-02 — Session Manager Service (ADR-027, Phase 3.5)
+
+- New `@faltu/session-manager` package: pure TS session lifecycle over a string KV (Redis in prod, memory in tests).
+- 24h absolute lifetime (never extended by refresh), 30min idle sliding window — two-timer pattern (Redis TTL = idle window, absolute check on record).
+- Device binding: one session per device type+device (mobile + web coexist); old session auto-revoked on re-login.
+- Token family revocation (`terminateFamily`), per-user enumeration (`listActive`/`listDevices`), scoped force-kill (`terminateAll` with excludeSessionId).
+- Indexes as JSON-array keys (ponytail: Redis SET if counts grow 4+ digits).
+- Tests: 399 → 408.
+
 ## 2026-08-02 — Geospatial Indexing (geohash buckets)
 
 - `packages/modules/dispatch/src/geohash.ts`: pure-TS base32 geohash encode/decode + fixed-precision radius cells (25km radius @ p4 → ≤9 bucket lookups).

@@ -140,7 +140,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       cookies only. Session Manager in Redis. See ADR-024.
 - [ ] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Every access token carries `cnf.jkt` thumbprint. Every
       request requires DPoP proof JWT. Stolen tokens become inert. See ADR-025.
-- [ ] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
+- [x] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
       30min idle timeout, device binding, token family revocation. See ADR-027.
 - [ ] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
