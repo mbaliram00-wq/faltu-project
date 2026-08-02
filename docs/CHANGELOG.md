@@ -1,3 +1,8 @@
+## 2026-08-02 — Docs accuracy pass
+
+- `IMPLEMENTATION_STATUS.md` fully refreshed: 29 modules + 3 platform packages mapped; 9 ADRs flipped ❌→✅ (021, 023–028, 037, 039); HTTP surface table now covers all 16 route groups including /auth, /supplier, /kitchen, /pharmacy, /subscriptions, /gourmet, /assistant, /images, /pickpath, /dr, /experiments; docs-accuracy rows corrected (apps/* live, API.md/openapi partial, security/auth partial).
+- ROADMAP: Redpanda Integration re-ticked ❌ (was [x] with no code — Redis pub/sub is the live bus; correction documented).
+
 ## 2026-08-02 — All modules wired + buyer-web smart card
 
 - Monolith mounts `/subscriptions`, `/gourmet`, `/assistant`, `/images`, `/pickpath`, `/dr`, `/experiments` — every one of the 22 packages now has a live HTTP surface (routes exported from package indexes, dists rebuilt).
