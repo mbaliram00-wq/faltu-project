@@ -150,7 +150,24 @@ function render() {
                    }
                  </tbody>
                </table>
-               <p class="muted" style="margin:.5rem 0 0">Total: <strong>${welfare.totalRides} rides</strong> · ₹${(welfare.totalPaisa / 100).toFixed(2)} accrued</p>`
+               <p class="muted" style="margin:.5rem 0 0">Total: <strong>${welfare.totalRides} rides</strong> · ₹${(welfare.totalPaisa / 100).toFixed(2)} accrued</p>
+               <p class="muted" style="margin:.75rem 0 .25rem">Latest rides (per-ride fee)</p>
+               <table>
+                 <thead><tr><th>Order</th><th>Fee (₹)</th><th>State</th></tr></thead>
+                 <tbody>
+                   ${
+                     welfare.rows.length
+                       ? welfare.rows
+                           .slice(0, 8)
+                           .map(
+                             (r) =>
+                               `<tr><td><code>${short(r.orderId)}</code></td><td>${(r.feePaisa / 100).toFixed(2)}</td><td class="muted">${escapeHtml(r.state)}</td></tr>`,
+                           )
+                           .join('')
+                       : '<tr><td colspan="3" class="muted">No rides yet</td></tr>'
+                   }
+                 </tbody>
+               </table>`
             : '<p class="muted">Login to see your welfare accruals</p>'
         }
       </section>
