@@ -77,12 +77,41 @@ function short(id: string) {
   return id.slice(0, 8);
 }
 
+function fmtWindow(ms: number): string {
+  if (ms <= 0) return 'closed';
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.ceil((ms % 3_600_000) / 60_000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 function escapeHtml(s: string) {
   return s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+const NEXT: Record<string, string> = {
+  PAYMENT_CONFIRMED: 'STORE_ACCEPTED',
+  STORE_ACCEPTED: 'PICKING',
+  PICKING: 'PACKED',
+  PACKED: 'ASSIGNED',
+  ASSIGNED: 'PICKED_UP',
+  PICKED_UP: 'IN_TRANSIT',
+  IN_TRANSIT: 'DELIVERED',
+};
+
+async function advanceToDelivered(orderId: string) {
+  const api = client();
+  let o = await api.getOrder(orderId);
+  let guard = 0;
+  while (o.status !== 'DELIVERED' && guard++ < 12) {
+    const next = NEXT[String(o.status)];
+    if (!next) throw new Error(`Cannot advance from ${String(o.status)}`);
+    o = await api.transitionOrderStatus(orderId, next);
+  }
+  return o;
 }
 
 async function loadRecent() {
@@ -278,8 +307,10 @@ function render() {
         <h2 style="margin:0 0 .5rem;font-size:1rem">Order <code>${short(String(order.id))}</code>
           <span class="badge">${escapeHtml(String(order.status))}</span>
           · ${order.totalPaisa ?? '—'} paisa
+          ${typeof order.returnWindowMsRemaining === 'number' && order.returnWindowMsRemaining > 0 ? ` · window ${fmtWindow(order.returnWindowMsRemaining)}` : ''}
         </h2>
         <div class="row">
+          <button type="button" id="advance">→ Delivered</button>
           <button type="button" class="danger" id="cancel">Cancel order</button>
           ${
             String(order.status) === 'RETURN_REQUESTED'
@@ -510,6 +541,14 @@ function render() {
         .then(() => setStatus(`Rider ${short(id)} · ${riderJobs.length} jobs`))
         .catch((e) => setStatus(String(e)));
     });
+  });
+  document.querySelector('#advance')?.addEventListener('click', () => {
+    const id = order?.id;
+    if (!id) return;
+    void advanceToDelivered(id)
+      .then(() => lookup(id))
+      .then(() => setStatus('Advanced to Delivered'))
+      .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
   document.querySelector('#cancel')?.addEventListener('click', () => {
     if (!order) return;
