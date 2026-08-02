@@ -31,4 +31,5 @@ packages:
   - 'packages/modules/risk-engine'
   - 'packages/modules/scim'
   - 'packages/modules/passkey'
+  - 'packages/modules/policy'
   - 'packages/modules/partners'
