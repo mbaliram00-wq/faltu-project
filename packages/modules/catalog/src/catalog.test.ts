@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { isUuid } from './service.js';
+import { getBreakerState, getTypesenseConfig, resetBreakerForTests, searchTypesenseProducts } from './typesense.js';
 
 vi.mock('@faltu/db', () => {
   const store = { findMany: vi.fn(), findUnique: vi.fn() };
@@ -364,4 +365,64 @@ describe('catalog service', () => {
     vi.unstubAllGlobals();
     delete process.env['TYPESENSE_URL'];
   });
+
+describe('typesense circuit breaker', () => {
+  beforeEach(() => {
+    resetBreakerForTests();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    process.env['TYPESENSE_URL'] = 'http://typesense:8108';
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    delete process.env['TYPESENSE_URL'];
+    delete process.env['TYPESENSE_API_KEY'];
+  });
+
+  it('opens after 10 failures and fast-fails without calling fetch', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error('conn refused');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const cfg = getTypesenseConfig()!;
+    for (let i = 0; i < 10; i += 1) {
+      await expect(searchTypesenseProducts('s1', {}, cfg)).resolves.toBeNull();
+    }
+    expect(getBreakerState()).toBe('OPEN');
+    const callsAfterOpen = fetchMock.mock.calls.length;
+    await expect(searchTypesenseProducts('s1', {}, cfg)).resolves.toBeNull();
+    expect(fetchMock.mock.calls.length).toBe(callsAfterOpen);
+  });
+
+  it('half-open trial recovers to CLOSED after reset window', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls <= 11) throw new Error('conn refused');
+      return new Response(JSON.stringify({ hits: [], facet_counts: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const cfg = getTypesenseConfig()!;
+    for (let i = 0; i < 10; i += 1) {
+      await expect(searchTypesenseProducts('s1', {}, cfg)).resolves.toBeNull();
+    }
+    expect(getBreakerState()).toBe('OPEN');
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 16_000);
+    const trial = searchTypesenseProducts('s1', {}, cfg);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(trial).resolves.toBeNull(); // 11th call: fetch fails again -> back to OPEN
+    expect(getBreakerState()).toBe('OPEN');
+    vi.setSystemTime(Date.now() + 16_000);
+    const trial2 = searchTypesenseProducts('s1', {}, cfg);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(trial2).resolves.toMatchObject({ products: [] });
+    expect(getBreakerState()).toBe('CLOSED');
+  });
+});
 });

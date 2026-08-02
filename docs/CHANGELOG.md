@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Circuit breaker (Catalog → Typesense) — 2026-08-02
+
+- Search-path circuit breaker: 10 consecutive failures → open 15s → single half-open trial (per ARCHITECTURE 18.3 Search→Catalog row). Fast-fails while open; search falls back to Postgres as before. `getBreakerState()`/`resetBreakerForTests()` exported; 2 unit tests.
+
 ### Console UX batch 2 — 2026-08-02
 
 - 30s auto-refresh polls in partner/picker/admin/support/rider consoles (buyer keeps WebSocket push).

@@ -122,7 +122,7 @@ _Focus: Fault tolerance and automated recovery._
 
 - [x] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — in use across
       Order, Notification, Analytics, Location, and Fraud Detection services.
-- [ ] **Circuit Breakers**: Implement Hystrix-style circuit breakers in the API Gateway to prevent cascading failures.
+- [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
 - [ ] **Chaos Engineering**: Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
 - [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
 

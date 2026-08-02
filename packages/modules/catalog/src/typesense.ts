@@ -16,11 +16,57 @@ export function getTypesenseConfig(): TypesenseConfig | null {
   return { url, apiKey };
 }
 
+// ponytail: single-trial half-open instead of N concurrent (spec 18.3 Search→Catalog 10/15s/5)
+const BREAKER_FAILURE_THRESHOLD = 10;
+const BREAKER_OPEN_MS = 15_000;
+
+let breakerState: 'CLOSED' | 'OPEN' | 'HALF_OPEN' = 'CLOSED';
+let breakerFailures = 0;
+let breakerOpenedAt = 0;
+let breakerTrialInFlight = false;
+
+export function getBreakerState(): 'CLOSED' | 'OPEN' | 'HALF_OPEN' {
+  return breakerState;
+}
+
+/** Test hook only. */
+export function resetBreakerForTests(): void {
+  breakerState = 'CLOSED';
+  breakerFailures = 0;
+  breakerOpenedAt = 0;
+  breakerTrialInFlight = false;
+}
+
+function breakerAllow(): boolean {
+  if (breakerState === 'OPEN') {
+    if (Date.now() - breakerOpenedAt < BREAKER_OPEN_MS) return false;
+    breakerState = 'HALF_OPEN';
+  }
+  if (breakerState === 'HALF_OPEN' && breakerTrialInFlight) return false;
+  return true;
+}
+
+function breakerSuccess(): void {
+  breakerState = 'CLOSED';
+  breakerFailures = 0;
+  breakerTrialInFlight = false;
+}
+
+function breakerFailure(): void {
+  breakerTrialInFlight = false;
+  if (breakerState === 'HALF_OPEN' || ++breakerFailures >= BREAKER_FAILURE_THRESHOLD) {
+    breakerState = 'OPEN';
+    breakerOpenedAt = Date.now();
+  }
+}
+
 async function typesenseFetch(
   cfg: TypesenseConfig,
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
+  if (!breakerAllow()) throw new Error('typesense circuit open');
+  if (breakerState === 'HALF_OPEN') breakerTrialInFlight = true;
   const headers: Record<string, string> = {
     'X-TYPESENSE-API-KEY': cfg.apiKey,
     ...(init.headers as Record<string, string> | undefined),
@@ -28,7 +74,15 @@ async function typesenseFetch(
   if (init.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  return fetch(`${cfg.url}${path}`, { ...init, headers });
+  try {
+    const res = await fetch(`${cfg.url}${path}`, { ...init, headers });
+    if (res.ok) breakerSuccess();
+    else breakerFailure();
+    return res;
+  } catch (err) {
+    breakerFailure();
+    throw err;
+  }
 }
 
 /** Ensure products collection exists (idempotent). */
