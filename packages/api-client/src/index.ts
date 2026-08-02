@@ -1239,6 +1239,10 @@ export type WeroneApiClient = {
   >;
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
+  /** DR: failover controller status. */
+  drStatus: () => Promise<{ state: string; failureStreak: number; reason?: string; replayOffset?: string }>;
+  /** DR: manual tick. */
+  drTick: () => Promise<{ state: string; failureStreak: number; reason?: string }>;
   /** Supplier: my settlement statements. */
   listSupplierStatements: () => Promise<
     Array<{
@@ -2742,6 +2746,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
+    drStatus: () => request('GET', '/dr/status'),
+    drTick: () => request('POST', '/dr/tick'),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

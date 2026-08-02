@@ -31,6 +31,9 @@ let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
+let drState: string | null = null;
+let drStreak: number | null = null;
+let drReason: string | null = null;
 let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
@@ -321,6 +324,19 @@ function render() {
             }
           </tbody>
         </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">DR controller</h2>
+        <p class="muted" style="margin:0 0 .5rem">
+          Active-passive failover · quorum of 3 probes · fencing before promotion
+        </p>
+        <p class="muted">State <span class="badge">${escapeHtml(drState ?? '—')}</span> · streak ${escapeHtml(String(drStreak ?? '—'))}</p>
+        <p class="muted">${escapeHtml(drReason ?? '')}</p>
+        <div class="row">
+          <button type="button" id="drStatus" class="ghost">Status</button>
+          <button type="button" id="drTick" class="ghost">Tick</button>
+        </div>
       </section>
 
       <section class="card">
