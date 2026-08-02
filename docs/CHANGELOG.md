@@ -1,3 +1,11 @@
+## 2026-08-02 — Micro-Kitchen (restaurant aggregation, Phase 4)
+
+- New `@faltu/modules/kitchen`: kitchen partners (hours, prep SLA, commission), menus with availability toggles, routed kitchen orders.
+- `routeOrder`: closed/paused/unavailable guards; commission % on order total (paisa-exact).
+- Lifecycle ROUTED → CONFIRMED (sets SLA dueAt) → PREPARING → READY (fires `onReady` → rider dispatch seam) → PICKED_UP; illegal hops throw.
+- `isLate` SLA breach check (ops alerting seam).
+- Tests: 492 → 498.
+
 ## 2026-08-02 — B2B Supply Chain core (Supplier App, Phase 3 §3.3.3)
 
 - New `@faltu/modules/supplier`: supplier accounts (payout cycle, commission %, per-order deduction), supply-order lifecycle, settlement engine.
