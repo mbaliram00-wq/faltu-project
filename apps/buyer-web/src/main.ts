@@ -43,6 +43,8 @@ let productCategory = '';
 let lastOrder: Order | null = null;
 let recentOrders: Order[] = [];
 let notifications: Notification[] = [];
+let mySessions: Array<{ sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }> = [];
+let myCredentials: Array<{ credentialId: string; createdAt: string }> = [];
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
 let notifUnreadOnly = false;
@@ -428,6 +430,27 @@ function render() {
     <main class="wrap">
       <h1>WerOne Buyer</h1>
       <p class="muted">Stage 1 demo · API <code>${API_BASE}</code></p>
+
+      <section class="card">
+        <label>Security (sessions + passkeys)</label>
+        <ul class="plain">
+          ${mySessions
+            .map(
+              (sess) =>
+                `<li>${sess.deviceType} · active ${new Date(sess.lastActiveAt).toLocaleTimeString()} <button type="button" class="ghost" data-revoke="${sess.sessionId}">Revoke</button></li>`,
+            )
+            .join('') || '<li class="muted">No sessions loaded (log in first)</li>'}
+        </ul>
+        <ul class="plain">
+          ${myCredentials
+            .map(
+              (c) =>
+                `<li>passkey ${c.credentialId.slice(0, 8)}… <button type="button" class="ghost" data-del-cred="${c.credentialId}">Remove</button></li>`,
+            )
+            .join('') || '<li class="muted">No passkeys (register one above)</li>'}
+        </ul>
+        <button type="button" id="loadSecurity" class="ghost">Load security</button>
+      </section>
 
       <section class="card">
         <label>Email (account + passkey enrollment)</label>
@@ -1020,6 +1043,17 @@ function render() {
     </main>
   `;
 
+on(document.querySelector('#loadSecurity'), 'click', () => {
+    void (async () => {
+      try {
+        mySessions = await client().listSessions();
+        myCredentials = await client().listCredentials();
+        setStatus('Security loaded');
+      } catch (e) {
+        setStatus(`Security failed: ${String(e)}`);
+      }
+    })();
+  });
 on(document.querySelector('#register'), 'click', () => {
     const email = (document.querySelector('#email') as HTMLInputElement).value.trim();
     if (!email) {
@@ -1246,6 +1280,30 @@ on(document.querySelector('#clearFavs'), 'click', () => {
         .then(() => {
           setStatus(`Qty ${short(id)} → ${next}`);
           render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-revoke]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const sessionId = (btn as HTMLElement).dataset['revoke']!;
+      void client()
+        .revokeSession(sessionId)
+        .then(() => {
+          mySessions = mySessions.filter((s) => s.sessionId !== sessionId);
+          setStatus('Session revoked');
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-del-cred]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const credentialId = (btn as HTMLElement).dataset['delCred']!;
+      void client()
+        .deleteCredential(credentialId)
+        .then(() => {
+          myCredentials = myCredentials.filter((c) => c.credentialId !== credentialId);
+          setStatus('Passkey removed');
         })
         .catch((e) => setStatus(String(e)));
     });

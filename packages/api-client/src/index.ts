@@ -1184,6 +1184,28 @@ export type WeroneApiClient = {
   ) => Promise<PromoCode>;
   /** Stage 3 lite: fill cart from past order (default last DELIVERED). */
   reorderCart: (orderId?: string) => Promise<{ cart: Cart; sourceOrderId: string }>;
+  /** Security Center: enumerate own sessions (SessionManager). */
+  listSessions: () => Promise<
+    Array<{
+      sessionId: string;
+      userId: string;
+      role: string;
+      deviceType: string;
+      deviceId: string;
+      createdAt: string;
+      lastActiveAt: string;
+      expiresAt: string;
+      revoked: boolean;
+    }>
+  >;
+  /** Security Center: revoke one session. */
+  revokeSession: (sessionId: string) => Promise<void>;
+  /** Security Center: list own passkeys. */
+  listCredentials: () => Promise<
+    Array<{ credentialId: string; userId: string; counter: number; createdAt: string }>
+  >;
+  /** Security Center: delete one passkey. */
+  deleteCredential: (credentialId: string) => Promise<void>;
   /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
   reorderBest: () => Promise<{
     cart: Cart;
@@ -2659,6 +2681,11 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
           items: { productId: string; quantity: number }[];
         };
       }>('POST', '/cart/reorder-ai', {}),
+    listSessions: () => request('GET', '/auth/sessions'),
+    revokeSession: (sessionId) => request('DELETE', `/auth/sessions/${encodeURIComponent(sessionId)}`),
+    listCredentials: () => request('GET', '/auth/passkey/credentials'),
+    deleteCredential: (credentialId) =>
+      request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

@@ -635,6 +635,32 @@ app.delete(
     res.status(ok ? 204 : 404).end();
   }),
 );
+/** Security Center: passkey management (own credentials only). */
+app.get(
+  '/auth/passkey/credentials',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const creds = await passkeyService.listCredentials(user.sub);
+    res.json(
+      creds.map((c) => ({
+        credentialId: c.credentialId,
+        userId: c.userId,
+        counter: c.counter,
+        createdAt: c.createdAt,
+      })),
+    );
+  }),
+);
+app.delete(
+  '/auth/passkey/credentials/:id',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const credentialId = req.params['id'] as string;
+    const ok = await passkeyService.deleteCredential(credentialId);
+    res.status(ok ? 204 : 404).end();
+  }),
+);
 app.use(
   '/returns',
   createReturnRoutes({
