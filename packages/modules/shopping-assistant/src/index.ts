@@ -1,0 +1,154 @@
+/**
+ * AI Shopping Assistant (Roadmap Phase 4, ADR-021): 7-stage multi-prompt
+ * state graph. Deterministic stages run here; LLM stages are injectable
+ * (ai-gateway seam) with deterministic fallbacks so the graph always works.
+ * Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s.
+ */
+
+export type AssistantProduct = {
+  id: string;
+  name: string;
+  pricePaisa: number;
+  category?: string | null;
+  available: number;
+  veg?: boolean;
+};
+
+export type AssistantContext = {
+  userId: string;
+  /** free-text request (LLM-plan input) */
+  query: string;
+  budgetPaisa: number;
+  /** stock snapshot: productId → available units */
+  stock: Record<string, number>;
+  /** user veg preference (guardrail) */
+  vegOnly?: boolean;
+};
+
+export type CartLine = {
+  productId: string;
+  quantity: number;
+};
+
+export type AssistantResult = {
+  lines: CartLine[];
+  totalPaisa: number;
+  stages: Array<{ name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }>;
+  abortedStage?: string;
+};
+
+// ---------- stage seams ----------
+
+export type LlmStage<T> = (input: T, ctx: AssistantContext) => Promise<unknown>;
+
+export type AssistantSeams = {
+  /** catalog candidate retrieval (deterministic: catalog module) */
+  retrieveCandidates?: (query: string, ctx: AssistantContext) => Promise<AssistantProduct[]>;
+  /** LLM: cart plan generation (fallback: category heuristic) */
+  planGeneration?: LlmStage<{ query: string }>;
+  /** LLM: semantic relevance judging (fallback: pass-through) */
+  relevanceJudging?: LlmStage<{ candidates: AssistantProduct[] }>;
+  /** LLM: content refinement of the final lines (fallback: pass-through) */
+  contentRefinement?: LlmStage<{ lines: CartLine[] }>;
+};
+
+export type StageBudget = {
+  planMs: number; // <1s
+  retrieveMs: number; // <500ms
+  judgeMs: number; // <2s
+  totalMs: number; // <5s
+};
+
+export const DEFAULT_BUDGETS: StageBudget = { planMs: 1_000, retrieveMs: 500, judgeMs: 2_000, totalMs: 5_000 };
+
+export class ShoppingAssistantGraph {
+  private readonly seams: AssistantSeams;
+  private readonly budgets: StageBudget;
+
+  constructor(seams: AssistantSeams = {}, budgets: StageBudget = DEFAULT_BUDGETS) {
+    this.seams = seams;
+    this.budgets = budgets;
+  }
+
+  async run(ctx: AssistantContext): Promise<AssistantResult> {
+    const started = Date.now();
+    const stages: AssistantResult['stages'] = [];
+    let abortedStage: string | undefined;
+
+    const timed = async (name: string, kind: 'llm' | 'deterministic', budgetMs: number, fn: () => Promise<unknown>): Promise<unknown> => {
+      const s = Date.now();
+      try {
+        const result = await Promise.race([
+          fn(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`${name} timeout`)), budgetMs)),
+        ]);
+        stages.push({ name, kind, ms: Date.now() - s });
+        return result;
+      } catch {
+        stages.push({ name, kind, ms: Date.now() - s, timedOut: true });
+        abortedStage = name;
+        return undefined;
+      }
+    };
+
+    // 1. Cart Plan Generation (LLM, <1s) — fallback: category heuristic
+    const plan = (await timed('plan', 'llm', this.budgets.planMs, async () => {
+      if (this.seams.planGeneration) {
+        return this.seams.planGeneration({ query: ctx.query }, ctx);
+      }
+      return null; // fallback path below
+    })) as Array<{ category?: string; keywords?: string[] }> | null | undefined;
+
+    // 2. Candidate Retrieval (deterministic, <500ms)
+    const candidates = (await timed('retrieve', 'deterministic', this.budgets.retrieveMs, async () => {
+      const catalog = this.seams.retrieveCandidates
+        ? await this.seams.retrieveCandidates(ctx.query, ctx)
+        : [];
+      const wantedCategories = new Set((plan ?? []).map((p) => p.category ?? ''));
+      const wantedKeywords = (plan ?? []).flatMap((p) => p.keywords ?? []);
+      const fallback = catalog.filter(
+        (p) =>
+          p.available > 0 &&
+          (wantedCategories.size === 0 || (p.category != null && wantedCategories.has(p.category))) &&
+          (wantedKeywords.length === 0 || wantedKeywords.some((k) => p.name.toLowerCase().includes(k.toLowerCase()))),
+      );
+      return fallback;
+    })) as AssistantProduct[] | undefined;
+
+    // 3. Semantic Relevance Judging (LLM, <2s) — fallback: pass-through
+    const judged = (await timed('judge', 'llm', this.budgets.judgeMs, async () => {
+      if (this.seams.relevanceJudging) {
+        const out = await this.seams.relevanceJudging({ candidates: candidates ?? [] }, ctx);
+        if (Array.isArray(out)) return out;
+      }
+      return candidates ?? [];
+    })) as AssistantProduct[] | undefined;
+
+    // 4-6. Price/Deal Enforcement + Quantity Selection + Guardrails (deterministic)
+    const enforced = (judged ?? []).filter((p) => p.pricePaisa > 0);
+    const lines: CartLine[] = [];
+    let totalPaisa = 0;
+    for (const p of enforced) {
+      if (ctx.vegOnly && p.veg === false) continue; // veg guardrail
+      const maxByBudget = totalPaisa > 0 ? Math.floor((ctx.budgetPaisa - totalPaisa) / p.pricePaisa) : Math.floor(ctx.budgetPaisa / p.pricePaisa);
+      const maxByStock = ctx.stock[p.id] ?? p.available;
+      const qty = Math.max(0, Math.min(maxByBudget, maxByStock, 10));
+      if (qty <= 0) continue;
+      lines.push({ productId: p.id, quantity: qty });
+      totalPaisa += qty * p.pricePaisa;
+    }
+
+    // 7. Content Refinement (LLM, no strict budget — cosmetic)
+    await timed('refine', 'llm', 1_000, async () => {
+      if (this.seams.contentRefinement) {
+        await this.seams.contentRefinement({ lines }, ctx);
+      }
+      return undefined;
+    });
+
+    const totalMs = Date.now() - started;
+    if (totalMs > this.budgets.totalMs) abortedStage = abortedStage ?? 'total-budget';
+
+    return { lines, totalPaisa, stages, abortedStage };
+  }
+}

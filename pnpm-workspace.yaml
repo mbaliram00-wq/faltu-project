@@ -43,4 +43,5 @@ packages:
   - 'packages/modules/gourmet'
   - 'packages/modules/pickpath'
   - 'packages/modules/subscriptions'
+  - 'packages/modules/shopping-assistant'
   - 'packages/modules/partners'
