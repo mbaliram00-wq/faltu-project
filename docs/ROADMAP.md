@@ -201,7 +201,7 @@ _Focus: Conversational commerce, multi-modal ordering, external AI agent integra
 makes it table-stakes by 2027). Subscriptions and loyalty moved here from Phase 4 (Zepto killed 2 of 3 models; Blinkit
 leads without one — build only for cross-ecosystem bundling). Voice Commerce pulled forward to Phase 2 (Meesho Vaani + Swiggy+Sarvam + DoorDash all shipped voice — competitive window closing, see ai-integration-plan.md).
 
-- [ ] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
+- [x] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
       Candidate Retrieval (deterministic) → Semantic Relevance Judging (LLM rubric) → Price/Deal Enforcement
       (deterministic) → Quantity Selection (deterministic) → Guardrails → Cart Assembly → Content Refinement (LLM).
       Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s total. **Prerequisites:** AI Gateway must

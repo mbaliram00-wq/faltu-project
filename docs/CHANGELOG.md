@@ -1,3 +1,11 @@
+## 2026-08-02 — AI Shopping Assistant (Phase 4, ADR-021)
+
+- `@faltu/modules/shopping-assistant`: 7-stage state graph — Plan (LLM) → Retrieve (deterministic) → Judge (LLM rubric) → Price/Deal Enforcement → Quantity Selection → Guardrails → Cart Assembly → Content Refinement (LLM).
+- LLM stages injectable (ai-gateway seam); deterministic fallbacks keep the graph completing without a model.
+- Timeout budgets per spec: plan <1s, retrieve <500ms, judge <2s, total <5s; timeout marks `abortedStage` and falls through.
+- Quantity selection = min(budget, stock, 10); veg guardrail; budget never exceeded.
+- Tests: 540 → 546.
+
 ## 2026-08-02 — Dark Store pick-path + Subscriptions (Phase 5 cores)
 
 - `@faltu/modules/pickpath`: nearest-neighbor pick sequencing over zone-grid layout, zone-clustered runs (frozen→chilled→ambient, cold-chain walking), greedy order batching by zone overlap with savings metric. AMR/gRPC control plane deferred (transport seam); drives manual picker worklists now.
