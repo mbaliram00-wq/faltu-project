@@ -25,6 +25,7 @@ import {
   type Cart,
   type CatalogCategoryFacet,
   type CityConfig,
+  type OrderTimeline,
 } from '@faltu/api-client';
 
 const API_BASE =
@@ -53,6 +54,7 @@ export default function App() {
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
+  const [timeline, setTimeline] = useState<{ orderId: string; events: OrderTimeline['events'] } | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
 
@@ -92,6 +94,15 @@ export default function App() {
   }, [api]);
 
   const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+
+  const track = useCallback(async (orderId: string) => {
+    try {
+      const tl = await api.getOrderTimeline(orderId);
+      setTimeline({ orderId, events: tl.events });
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    }
+  }, [api]);
 
   const requestReturn = useCallback((orderId: string) => {
     Alert.alert(
@@ -475,6 +486,22 @@ export default function App() {
         )}
       />
 
+      {timeline ? (
+        <View style={styles.card}>
+          <Text style={styles.section}>Timeline {String(timeline.orderId).slice(0, 8)}…</Text>
+          {timeline.events.map((ev) => (
+            <Text key={`${ev.toStatus}-${ev.createdAt}`} style={styles.mono}>
+              {ev.toStatus} · {new Date(ev.createdAt).toLocaleString()}
+              {ev.note ? ` · ${ev.note}` : ''}
+            </Text>
+          ))}
+          <Button
+            title="Close"
+            color="#64748b"
+            onPress={() => setTimeline(null)}
+          />
+        </View>
+      ) : null}
       <Text style={styles.section}>Orders ({recentOrders.length})</Text>
       <FlatList
         style={{ maxHeight: 160 }}
@@ -500,6 +527,7 @@ export default function App() {
               {n > 0 ? (
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
               ) : null}
+              <Button title="Track" color="#64748b" onPress={() => void track(String(item.id))} />
               {String(item.status) === 'DELIVERED' ? (
                 <Button
                   title="Return"
