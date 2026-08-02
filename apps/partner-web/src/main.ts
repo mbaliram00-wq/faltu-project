@@ -147,6 +147,7 @@ function render() {
                 ? orders
                     .map(
                       (o) => {
+                        const subCount = (o.items ?? []).filter((it) => it.substituteOfProductId).length;
                         const lines = (o.items ?? [])
                           .map((it) => {
                             const p = products.find((x) => x.id === it.productId);
@@ -157,7 +158,9 @@ function render() {
                         return `
               <tr>
                 <td><code title="${o.id}">${short(String(o.id))}</code></td>
-                <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td><span class="badge">${escapeHtml(String(o.status))}</span>${
+                  subCount > 0 ? ` <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''
+                }</td>
                 <td class="muted" style="max-width:24rem">${escapeHtml(lines || '—')}</td>
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">

@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Partner substituted badge — 2026-08-02
+
+- partner-web: substituted count on order rows (parity with admin/support/buyer).
+
 ### Returns observability — 2026-08-02
 
 - `returns_stuck_total` scrape-time gauge (PENDING >2h) + `ReturnsBacklog` alert.
