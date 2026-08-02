@@ -36,4 +36,5 @@ packages:
   - 'packages/modules/bnpl'
   - 'packages/modules/private-label'
   - 'packages/modules/ads'
+  - 'packages/modules/supplier'
   - 'packages/modules/partners'
