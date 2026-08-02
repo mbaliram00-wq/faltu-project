@@ -59,6 +59,7 @@ export default function App() {
   const [timeline, setTimeline] = useState<{ orderId: string; events: OrderTimeline['events'] } | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
+  const [deliveryNote, setDeliveryNote] = useState('');
 
   const api = useMemo(
     () =>
@@ -287,7 +288,10 @@ export default function App() {
   const checkoutCart = useCallback(async () => {
     setLoading(true);
     try {
-      const { order, pricing } = await api.checkoutCart({ citySlug });
+      const { order, pricing } = await api.checkoutCart({
+        citySlug,
+        ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+      });
       const payment = await api.createPaymentCheckout(order.id);
       await api.confirmPayment(payment.id, `mobile_cart_${Date.now()}`);
       const full = await api.getOrder(order.id);
@@ -488,6 +492,12 @@ export default function App() {
       />
 
       <Text style={styles.section}>Cart ({cartLines.length})</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="Delivery note (optional)"
+        value={deliveryNote}
+        onChangeText={setDeliveryNote}
+      />
       <View style={styles.row}>
         <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
         <Button title="Order again" color="#64748b" onPress={() => void reorder()} />
