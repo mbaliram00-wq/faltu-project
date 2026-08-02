@@ -38,4 +38,5 @@ packages:
   - 'packages/modules/ads'
   - 'packages/modules/supplier'
   - 'packages/modules/kitchen'
+  - 'packages/modules/pharmacy'
   - 'packages/modules/partners'
