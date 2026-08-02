@@ -42,4 +42,5 @@ packages:
   - 'packages/modules/images'
   - 'packages/modules/gourmet'
   - 'packages/modules/pickpath'
+  - 'packages/modules/subscriptions'
   - 'packages/modules/partners'
