@@ -95,6 +95,24 @@ export default function App() {
 
   const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 
+  const cancelOrder = useCallback(async (orderId: string) => {
+    Alert.alert('Cancel order?', 'This cannot be undone.', [
+      {
+        text: 'Cancel order',
+        onPress: () => {
+          void api
+            .cancelOrder(orderId)
+            .then(() => {
+              setStatus('Order cancelled');
+              return loadOrders();
+            })
+            .catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+        },
+      },
+      { text: 'Keep it', style: 'cancel' as const },
+    ]);
+  }, [api, loadOrders]);
+
   const track = useCallback(async (orderId: string) => {
     try {
       const tl = await api.getOrderTimeline(orderId);
@@ -528,6 +546,13 @@ export default function App() {
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
               ) : null}
               <Button title="Track" color="#64748b" onPress={() => void track(String(item.id))} />
+              {!['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED'].includes(String(item.status)) ? (
+                <Button
+                  title="Cancel"
+                  color="#b91c1c"
+                  onPress={() => void cancelOrder(String(item.id))}
+                />
+              ) : null}
               {String(item.status) === 'DELIVERED' ? (
                 <Button
                   title="Return"
