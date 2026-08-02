@@ -1,3 +1,9 @@
+## 2026-08-02 — All modules wired + buyer-web smart card
+
+- Monolith mounts `/subscriptions`, `/gourmet`, `/assistant`, `/images`, `/pickpath`, `/dr`, `/experiments` — every one of the 22 packages now has a live HTTP surface (routes exported from package indexes, dists rebuilt).
+- buyer-web Smart card: AI plan (query + budget → 7-stage graph → cart lines added), gourmet curated section (badges + premium prices), Pro membership (claim invite code, status, Z-Coins balance).
+- Tests: 565 unchanged (routes covered by typecheck + node --check).
+
 ## 2026-08-02 — Agentic Experimentation Pipeline (Phase 5) — roadmap complete
 
 - `@faltu/modules/experiments`: 7-agent loop — Signal (z≥3 anomaly) → Hypothesis (LLM seam, deterministic fallback) → Design (sample size α=0.05/β=0.20/MDE, FNV bucketing) → Integrity (SRM chi-square, auto-pause p<0.01) → Results (CUPED variance reduction, z-test) → Decision (promote only p<α AND margin>5%) → Content (deploy seam).
