@@ -103,7 +103,9 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 _Focus: Lightweight AI infrastructure that unlocks immediate value without over-investing before the platform has
 production data volume._
 
-- [ ] **AI Gateway Service** — Centralized LLM access layer (`packages/ai-gateway`). Single API contract all AI features
+- [x] **AI Gateway Service** — Core live (`@faltu/ai-gateway`): <20-line interface, provider abstraction (Mock/Ollama),
+      model routing per feature, semantic cache (Redis kv; normalized keys, TTL), per-feature cost tracking +
+      hard budget (BudgetExceededError). OpenAI/Anthropic adapters plug into the same interface. Centralized LLM access layer (`packages/ai-gateway`). Single API contract all AI features
       call through. Provider abstraction (swap OpenAI/Anthropic/Ollama without code changes). Model routing (cheap model
       for simple tasks, frontier for complex). Semantic caching in Redis (repeated queries skip LLM). Per-feature cost
       tracking with hard budget alerts. Core interface < 20 lines, total ~200 lines. See `docs/ai-integration-plan.md`.

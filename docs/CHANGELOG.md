@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Roadmap 2.5: AI Gateway core — 2026-08-02
+
+- New package `@faltu/ai-gateway`: `AiGateway` (interface + provider routing + semantic cache + budgets), `MockProvider`/`OllamaProvider` adapters. 4 unit tests (387 total).
+
 ### Roadmap: MCP Consumer Gateway — 2026-08-02
 
 - New package `@faltu/mcp-gateway`: stdio JSON-RPC server (initialize / tools/list / tools/call), read-only tools proxying monolith: `search_products`, `get_product`, `get_order_status`.
