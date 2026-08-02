@@ -32,4 +32,5 @@ packages:
   - 'packages/modules/scim'
   - 'packages/modules/passkey'
   - 'packages/modules/policy'
+  - 'packages/modules/search-rrf'
   - 'packages/modules/partners'
