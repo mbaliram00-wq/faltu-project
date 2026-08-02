@@ -565,7 +565,9 @@ export default function App() {
         }}
       />
 
-      <Text style={styles.section}>Inbox ({notifications.length})</Text>
+      <Text style={styles.section}>
+        Inbox ({notifications.filter((n) => !n.read).length} unread)
+      </Text>
       <FlatList
         data={notifications}
         keyExtractor={(n: Notification) => String(n.id)}
