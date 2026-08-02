@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Support delivery note — 2026-08-02
+
+- support-web: delivery note shown on order lookup card.
+
 ### Mobile store switcher — 2026-08-02
 
 - buyer-mobile: store selector row (web parity); switching reloads catalog.

@@ -323,6 +323,7 @@ function render() {
         <h2 style="margin:0 0 .5rem;font-size:1rem">Order <code>${short(String(order.id))}</code>
           <span class="badge">${escapeHtml(String(order.status))}</span>
           · ${order.totalPaisa ?? '—'} paisa
+          ${order.deliveryNote ? ` · note “${escapeHtml(String(order.deliveryNote).slice(0, 60))}”` : ''}
           ${typeof order.returnWindowMsRemaining === 'number' && order.returnWindowMsRemaining > 0 ? ` · window ${fmtWindow(order.returnWindowMsRemaining)}` : ''}
         </h2>
         <div class="row">
