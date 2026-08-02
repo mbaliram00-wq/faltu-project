@@ -1,6 +1,7 @@
 declare module 'react-native' {
   import type { ComponentType, ReactNode } from 'react';
   export const View: ComponentType<Record<string, unknown>>;
+  export const Image: ComponentType<Record<string, unknown>>;
   export const Text: ComponentType<Record<string, unknown>>;
   export const TextInput: ComponentType<Record<string, unknown>>;
   export const Button: ComponentType<Record<string, unknown>>;

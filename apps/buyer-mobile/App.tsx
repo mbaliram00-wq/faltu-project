@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Button,
   FlatList,
   RefreshControl,
@@ -514,6 +515,12 @@ export default function App() {
         ListEmptyComponent={<Text style={styles.muted}>Load token to fetch catalog</Text>}
         renderItem={({ item }: { item: StoreProduct }) => (
           <View style={styles.card}>
+            {item.imageUrl ? (
+              <Image
+                source={{ uri: API_BASE + item.imageUrl }}
+                style={{ width: 48, height: 36, borderRadius: 4, marginRight: 8 }}
+              />
+            ) : null}
             <View style={{ flex: 1 }}>
               <Text style={styles.productName}>{item.name}</Text>
               <Text style={styles.muted}>
