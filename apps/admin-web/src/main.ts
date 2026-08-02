@@ -193,7 +193,15 @@ function render() {
                       (o) => `
               <tr>
                 <td><code title="${o.id}">${short(String(o.id))}</code></td>
-                <td><span class="badge">${escapeHtml(String(o.status))}</span></td>
+                <td>
+                  <span class="badge">${escapeHtml(String(o.status))}</span>
+                  ${
+                    !['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED', 'FAILED_DELIVERY'].includes(String(o.status)) &&
+                    Date.now() - new Date(String(o.updatedAt ?? '')).getTime() > 45 * 60 * 1000
+                      ? '<span class="badge">stuck</span>'
+                      : ''
+                  }
+                </td>
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
                   <button type="button" class="ghost" data-events="${o.id}">Events</button>
