@@ -54,6 +54,9 @@ import {
 import { createReturnRoutes } from '@faltu/modules/returns';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
 import { PasskeyService, passkeyRoutes } from '@faltu/modules/passkey';
+import { SupplierService, supplierRoutes } from '@faltu/modules/supplier';
+import { KitchenService, kitchenRoutes } from '@faltu/modules/kitchen';
+import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
 import { RiskEngine } from '@faltu/modules/risk-engine';
 import { SessionManager } from '@faltu/session-manager';
 import {
@@ -104,6 +107,9 @@ const riskHistoryKv = {
   },
 };
 const riskEngine = new RiskEngine(riskHistoryKv);
+const supplierService = new SupplierService(redisKv);
+const kitchenService = new KitchenService(redisKv);
+const pharmacyService = new PharmacyService(redisKv);
 const passkeyService = new PasskeyService(redisKv, {
   rpId: process.env['RP_ID'] ?? 'localhost',
   rpName: process.env['RP_NAME'] ?? 'WerOne',
@@ -551,6 +557,17 @@ const orderStock: OrderServiceDeps = {
   },
 };
 
+const actor = (req: Request) => {
+  const u = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
+  return u ? { role: u.role, sub: u.sub } : null;
+};
+const ALLOW_ROLES: Record<string, true> = Object.fromEntries(
+  ['buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]),
+);
+
+app.use('/supplier', supplierRoutes({ service: supplierService, allowRoles: ALLOW_ROLES, actor }));
+app.use('/kitchen', kitchenRoutes({ service: kitchenService, actor }));
+app.use('/pharmacy', pharmacyRoutes({ service: pharmacyService, actor }));
 app.use('/orders', createOrderRoutes(orderStock));
 app.use(
   '/payments',

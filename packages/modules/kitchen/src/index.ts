@@ -271,3 +271,6 @@ export function memKitchenKv(): KitchenKv {
     },
   };
 }
+
+export { kitchenRoutes } from './routes.js';
+export type { KitchenRouteDeps } from './routes.js';

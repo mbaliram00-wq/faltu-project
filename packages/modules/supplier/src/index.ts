@@ -310,3 +310,6 @@ export function memSupplierKv(): SupplierKv {
     },
   };
 }
+
+export { supplierRoutes } from './routes.js';
+export type { SupplierRouteDeps } from './routes.js';

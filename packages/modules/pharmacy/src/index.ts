@@ -305,3 +305,6 @@ export function memPharmacyKv(): PharmacyKv {
     },
   };
 }
+
+export { pharmacyRoutes } from './routes.js';
+export type { PharmacyRouteDeps } from './routes.js';

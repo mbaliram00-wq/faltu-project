@@ -32,7 +32,10 @@
     "zod": "^4.4.3",
     "@faltu/modules/passkey": "workspace:*",
     "@faltu/modules/risk-engine": "workspace:*",
-    "@faltu/session-manager": "workspace:*"
+    "@faltu/session-manager": "workspace:*",
+    "@faltu/modules/supplier": "workspace:*",
+    "@faltu/modules/kitchen": "workspace:*",
+    "@faltu/modules/pharmacy": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",
