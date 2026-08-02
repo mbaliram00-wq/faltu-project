@@ -93,7 +93,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.patch('/Users/:id', async (req, res) => {
     try {
-      const ops = (req.body as { Operations?: Array<{ op: 'replace'; path?: string; value: unknown }> }).Operations;
+      const ops = (req.body as { Operations?: Array<{ op: 'replace'; path?: string; value?: unknown }> }).Operations;
       if (!ops) {
         res.status(400).json(scimErrorBody(400, 'Operations required'));
         return;
@@ -141,7 +141,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.patch('/Groups/:id', async (req, res) => {
     try {
-      const ops = (req.body as { Operations?: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value: unknown }> }).Operations;
+      const ops = (req.body as { Operations?: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }> }).Operations;
       if (!ops) {
         res.status(400).json(scimErrorBody(400, 'Operations required'));
         return;

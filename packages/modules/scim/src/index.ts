@@ -144,7 +144,7 @@ export class ScimProvisioning {
   /** PATCH operations subset: `replace active/userName/displayName/emails/externalId`. */
   async patchUser(
     id: string,
-    operations: Array<{ op: 'replace' | 'add' | 'remove'; path?: string; value: unknown }>,
+    operations: Array<{ op: 'replace' | 'add' | 'remove'; path?: string; value?: unknown }>,
   ): Promise<ScimUserRecord> {
     const u = await this._getUser(id);
     if (!u) throw scimError('urn:ietf:params:scim:api:messages:2.0:Error', 404, `User ${id} not found`);
@@ -221,7 +221,7 @@ export class ScimProvisioning {
 
   async patchGroup(
     id: string,
-    operations: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value: unknown }>,
+    operations: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }>,
   ): Promise<ScimGroupRecord> {
     const g = await this.getGroup(id);
     if (!g) throw scimError('urn:ietf:params:scim:api:messages:2.0:Error', 404, `Group ${id} not found`);
@@ -230,7 +230,9 @@ export class ScimProvisioning {
       if (op.op === 'replace' && path === 'displayName') {
         g.displayName = String(op.value);
       } else if (op.op === 'add' && (path === 'members' || path === '')) {
-        const incoming = Array.isArray(op.value) ? (op.value as Array<{ value: string }>) : [op.value as { value: string }];
+        const incoming = Array.isArray(op.value)
+          ? (op.value as Array<{ value: string; display?: string }>)
+          : [op.value as { value: string; display?: string }];
         for (const m of incoming) {
           if (!g.members.some((x) => x.value === m.value)) {
             g.members.push({ value: m.value, display: m.display });
