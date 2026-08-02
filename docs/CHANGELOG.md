@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Security hardening — 2026-08-02
+
+- Return evidence URLs and welfare filing `receiptUrl` restricted to http(s) — `javascript:`/`data:`/`file:` schemes rejected (zod refine); 4 tests.
+
 ### Console parity + cancel annotations — 2026-08-02
 
 - Manager console: order line items column, low-stock badge (<=5), 30s auto-refresh — partner parity.
