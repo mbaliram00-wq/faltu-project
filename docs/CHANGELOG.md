@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Ops cancel reasons — 2026-08-02
+
+- admin/support-web: cancel prompts for reason, annotated on CANCELLED event (audit trail; matches buyer/web cancel).
+
 ### Mobile notify→track — 2026-08-02
 
 - buyer-mobile: Track button on notifications carrying orderId (opens timeline).

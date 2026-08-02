@@ -541,8 +541,9 @@ on(document.querySelector('#applyFilter'), 'click', () => {
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cancel']!;
+      const reason = window.prompt('Cancel reason (annotated on event)', 'ops-initiated')?.trim();
       void client()
-        .cancelOrder(id)
+        .cancelOrder(id, reason ? { reason } : undefined)
         .then((o) => refresh().then(() => o))
         .then((o) =>
           setStatus(

@@ -580,8 +580,9 @@ on(document.querySelector('#advance'), 'click', () => {
   });
 on(document.querySelector('#cancel'), 'click', () => {
     if (!order) return;
+    const reason = window.prompt('Cancel reason (annotated on event)', 'support-requested')?.trim();
     void client()
-      .cancelOrder(String(order.id))
+      .cancelOrder(String(order.id), reason ? { reason } : undefined)
       .then((o) => lookup(String(o.id)).then(() => o))
       .then((o) =>
         setStatus(
