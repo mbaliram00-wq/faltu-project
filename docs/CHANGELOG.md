@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### Console UX batch 2 — 2026-08-02
+
+- 30s auto-refresh polls in partner/picker/admin/support/rider consoles (buyer keeps WebSocket push).
+- Order lookup cards in admin (advance-to-delivered) and support (line items) consoles.
+- Support console: rider welfare lookup panel (`GET /compliance/accruals?riderId=`).
+- Buyer mobile: Return (reason-code picker), Cancel, order timeline (Track) actions — web parity.
+
 ### Rider welfare transparency + returns evidence — 2026-08-01
 
 - `GET /compliance/welfare/me` — any JWT sees own accruals (totals + per-quarter); rider-web "Welfare fund" card.
