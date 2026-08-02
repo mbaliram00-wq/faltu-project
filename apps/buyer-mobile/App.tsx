@@ -27,6 +27,7 @@ import {
   type CatalogCategoryFacet,
   type CityConfig,
   type OrderTimeline,
+  type FavoriteLine,
 } from '@faltu/api-client';
 
 const API_BASE =
@@ -60,6 +61,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [deliveryNote, setDeliveryNote] = useState('');
+  const [favorites, setFavorites] = useState<FavoriteLine[]>([]);
   const [promoCode, setPromoCode] = useState('');
   const [tipRupees, setTipRupees] = useState('');
 
@@ -204,6 +206,12 @@ export default function App() {
         backend = r.backend ?? '';
       }
       await Promise.all([loadInbox(), loadCart(), loadOrders()]);
+      try {
+        const f = await api.listFavorites(storeId ? { storeId } : undefined);
+        setFavorites(f.items);
+      } catch {
+        setFavorites([]);
+      }
       const fee = city ? ` · fee ${city.deliveryFeePaisa}p` : '';
       setStatus(
         `role=${me.role} · ${backend || 'catalog'}${category ? ` · ${category}` : ''}${fee}`,
@@ -219,6 +227,23 @@ export default function App() {
     setRefreshing(true);
     void load().finally(() => setRefreshing(false));
   }, [load]);
+
+  const toggleFavorite = useCallback(
+    async (productId: string) => {
+      if (!storeId) return;
+      const isFav = favorites.some((f) => f.productId === productId);
+      try {
+        const list = isFav
+          ? await api.removeFavorite(productId)
+          : await api.addFavorite(storeId, productId);
+        setFavorites(list.items);
+        setStatus(isFav ? `Unsaved ${productId.slice(0, 8)}` : `Saved ${productId.slice(0, 8)} · ${list.items.length}`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [api, storeId, favorites],
+  );
 
   const buy = useCallback(
     async (productId: string) => {
@@ -461,6 +486,11 @@ export default function App() {
               </Text>
             </View>
             <View style={styles.actions}>
+              <Button
+                title={favorites.some((f) => f.productId === item.id) ? '♥ Saved' : '♡ Save'}
+                color={favorites.some((f) => f.productId === item.id) ? undefined : '#64748b'}
+                onPress={() => void toggleFavorite(String(item.id))}
+              />
               <Button title="+ Cart" onPress={() => void addToCart(String(item.id))} />
               <Button title="Buy 1" onPress={() => void buy(String(item.id))} />
               {recentOrders.some((o) => String(o.status) === 'PAYMENT_CONFIRMED') ? (
