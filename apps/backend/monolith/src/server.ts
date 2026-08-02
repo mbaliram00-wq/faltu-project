@@ -171,6 +171,8 @@ const STUCK_ORDER_STATUSES: string[] = [
   'FAILED_DELIVERY',
 ];
 const STUCK_ORDER_MS = 45 * 60 * 1000;
+// Return requests awaiting ops action (PENDING) older than 2h.
+const STUCK_RETURN_MS = 2 * 60 * 60 * 1000;
 
 app.get('/metrics', async (_req: Request, res: Response) => {
   try {

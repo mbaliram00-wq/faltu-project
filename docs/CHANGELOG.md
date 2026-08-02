@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Returns observability — 2026-08-02
+
+- `returns_stuck_total` scrape-time gauge (PENDING >2h) + `ReturnsBacklog` alert.
+
 ### Return-window UX parity — 2026-08-02
 
 - buyer-web: Return button hidden once window expired (matches mobile; backend still enforces).

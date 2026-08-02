@@ -215,6 +215,7 @@ Hand-rolled Prometheus text-format registry (`apps/backend/monolith/src/metrics.
 | `orders_stuck_total{status}` (scrape-time gauge) | Orders stuck >45 min in an active status |
 | `returns_created_total` | Return request volume (evidence-enabled flow) |
 | `dispatch_assigns_total` | Dispatch assignments (auto + manual, status=ASSIGNED) |
+| `returns_stuck_total` | PENDING returns awaiting ops for >2h (scrape-time gauge) |
 | Access logs | Correlation + error detail |
 | Health checks | Service up/down status |
 | Docker stats | CPU, memory per container |
