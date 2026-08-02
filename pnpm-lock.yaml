@@ -151,12 +151,21 @@ importers:
       '@faltu/modules/order':
         specifier: workspace:*
         version: link:../../../packages/modules/order
+      '@faltu/modules/passkey':
+        specifier: workspace:*
+        version: link:../../../packages/modules/passkey
       '@faltu/modules/payment':
         specifier: workspace:*
         version: link:../../../packages/modules/payment
       '@faltu/modules/returns':
         specifier: workspace:*
         version: link:../../../packages/modules/returns
+      '@faltu/modules/risk-engine':
+        specifier: workspace:*
+        version: link:../../../packages/modules/risk-engine
+      '@faltu/session-manager':
+        specifier: workspace:*
+        version: link:../../../packages/session-manager
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../../packages/utils

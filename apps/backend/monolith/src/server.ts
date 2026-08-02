@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
-import { expressAuth, requireAuth } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, signToken } from '@faltu/utils/auth';
+import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
 import {
@@ -52,6 +53,9 @@ import {
 } from '@faltu/modules/compliance';
 import { createReturnRoutes } from '@faltu/modules/returns';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
+import { PasskeyService, passkeyRoutes } from '@faltu/modules/passkey';
+import { RiskEngine } from '@faltu/modules/risk-engine';
+import { SessionManager } from '@faltu/session-manager';
 import {
   createCartRoutes,
   createFavoritesRoutes,
@@ -72,6 +76,39 @@ import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 
 const env = getEnv();
+
+// ---- Auth stack: passkey ceremony + risk-scored sessions + JWT issuance ----
+const redisKv = {
+  get: (k: string) => redis.get(k),
+  set: async (k: string, v: string, ttlSec?: number) => {
+    if (ttlSec) await redis.set(k, v, 'EX', ttlSec);
+    else await redis.set(k, v);
+  },
+  del: async (k: string) => {
+    await redis.del(k);
+  },
+};
+const sessions = new SessionManager(redisKv);
+const riskHistoryKv = {
+  push: async (userId: string, entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number }) => {
+    const key = `werone:risk:hist:${userId}`;
+    const raw = await redis.get(key);
+    const list: unknown[] = raw ? ((JSON.parse(raw) as unknown[]) ?? []) : [];
+    list.push(entry);
+    await redis.set(key, JSON.stringify(list.slice(-20)), 'EX', 90 * 86_400);
+  },
+  recent: async (userId: string, limit = 10) => {
+    const raw = await redis.get(`werone:risk:hist:${userId}`);
+    const list = raw ? ((JSON.parse(raw) as Array<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }>) ?? []) : [];
+    return list.slice(-limit);
+  },
+};
+const riskEngine = new RiskEngine(riskHistoryKv);
+const passkeyService = new PasskeyService(redisKv, {
+  rpId: process.env['RP_ID'] ?? 'localhost',
+  rpName: process.env['RP_NAME'] ?? 'WerOne',
+  origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
+});
 const app = express();
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
@@ -534,6 +571,49 @@ app.use(
 app.use('/inventory', inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
+app.use(
+  '/auth/passkey',
+  passkeyRoutes({
+    service: passkeyService,
+    issueToken: async (input: { userId: string; credentialId: string }) => {
+      const { userId, credentialId } = input;
+      const verdict = await riskEngine.evaluate({
+        userId,
+        deviceId: credentialId,
+        ip: 'passkey',
+        at: new Date().toISOString(),
+      });
+      if (verdict.action === 'block-kill' || verdict.action === 'block-flag') {
+        throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
+      }
+      const session = await sessions.create({
+        userId,
+        role: 'buyer',
+        deviceType: 'web',
+        deviceId: credentialId,
+      });
+      return signToken({ sub: userId, role: 'buyer' });
+    },
+  }),
+);
+/** Security Center lite: session enumeration + revocation. */
+app.get(
+  '/auth/sessions',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    res.json(await sessions.listActive(user.sub));
+  }),
+);
+app.delete(
+  '/auth/sessions/:id',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = req.params['id'] as string;
+    const ok = await sessions.terminate(sessionId);
+    res.status(ok ? 204 : 404).end();
+  }),
+);
 app.use(
   '/returns',
   createReturnRoutes({

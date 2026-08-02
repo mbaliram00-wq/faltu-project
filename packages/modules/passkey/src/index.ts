@@ -251,6 +251,8 @@ export class PasskeyService {
 }
 
 export type { RegistrationResponseJSON, AuthenticationResponseJSON } from '@simplewebauthn/server';
+export { passkeyRoutes } from './routes.js';
+export type { PasskeyRouteDeps } from './routes.js';
 
 export class PasskeyError extends Error {
   readonly code: string;

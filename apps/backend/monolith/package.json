@@ -29,7 +29,10 @@
     "ioredis": "^5.0.0",
     "pino": "^10.3.1",
     "rate-limit-redis": "^6.0.0",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@faltu/modules/passkey": "workspace:*",
+    "@faltu/modules/risk-engine": "workspace:*",
+    "@faltu/session-manager": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",
