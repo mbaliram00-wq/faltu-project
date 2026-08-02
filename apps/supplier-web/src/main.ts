@@ -28,6 +28,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so repeated renders don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function storeId(): string {
   return (me?.storeId as string | undefined) || DEMO_STORE;
 }
@@ -125,26 +140,26 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_supplier_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#search')?.addEventListener('click', () => {
+on(document.querySelector('#search'), 'click', () => {
     q = (document.querySelector('#q') as HTMLInputElement).value.trim();
     void refresh()
       .then(() => setStatus(q ? `Filter “${q}”` : 'All products'))
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-restock]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock']!;
       const qty = Number((btn as HTMLElement).dataset['qty'] ?? '10');
       void client()

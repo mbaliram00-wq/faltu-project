@@ -19,6 +19,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so repeated renders don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -116,24 +131,24 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_kitchen_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#toggle')?.addEventListener('click', () => {
+on(document.querySelector('#toggle'), 'click', () => {
     filterPaidOnly = !filterPaidOnly;
     void refresh().catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-accept]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['accept']!;
       void client()
         .transitionOrderStatus(id, 'STORE_ACCEPTED')
@@ -143,7 +158,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-prep]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['prep']!;
       void client()
         .transitionOrderStatus(id, 'PICKING')
@@ -153,7 +168,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-ready]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['ready']!;
       void client()
         .transitionOrderStatus(id, 'PACKED')

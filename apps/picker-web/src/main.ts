@@ -19,6 +19,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -152,20 +167,20 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_picker_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-pick]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pick']!;
       void client()
         .transitionOrderStatus(id, 'PICKING')
@@ -175,7 +190,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-pack]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pack']!;
       void client()
         .transitionOrderStatus(id, 'PACKED')
@@ -185,7 +200,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-sub]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const from = (btn as HTMLElement).dataset['sub']!;
       const orderId = (btn as HTMLElement).dataset['order']!;
       const sel = document.querySelector(

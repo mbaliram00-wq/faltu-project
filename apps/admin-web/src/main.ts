@@ -44,6 +44,21 @@ function client() {
   });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -465,7 +480,7 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_admin_token', token);
     setStatus('Loading…');
@@ -473,31 +488,31 @@ function render() {
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#markFiled')?.addEventListener('click', () => {
+on(document.querySelector('#markFiled'), 'click', () => {
     void client()
       .markWelfareFilingDeposited('KARNATAKA', currentQuarter(), {})
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#applyBuyer')?.addEventListener('click', () => {
+on(document.querySelector('#applyBuyer'), 'click', () => {
     buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
     void refresh()
       .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All orders'))
       .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
-  document.querySelector('#applyFilter')?.addEventListener('click', () => {
+on(document.querySelector('#applyFilter'), 'click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
     void refresh().catch((e) => setStatus(String(e)));
   });
 
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cancel']!;
       void client()
         .cancelOrder(id)
@@ -513,7 +528,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-complete-return]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['completeReturn']!;
       void client()
         .completeOrderReturn(id)
@@ -523,7 +538,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-settle]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['settle']!;
       void client()
         .settleOrder(id)
@@ -533,7 +548,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-events]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['events']!;
       void client()
         .getOrderTimeline(id)
@@ -546,7 +561,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-advance]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['advance']!;
       void advanceToDelivered(id)
         .then(() => refresh())
@@ -555,7 +570,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['refund']!;
       void client()
         .refundPayment(id)
@@ -564,7 +579,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#auto-assign')?.addEventListener('click', () => {
+on(document.querySelector('#auto-assign'), 'click', () => {
     void client()
       .autoAssignDispatch()
       .then((r) => refresh().then(() => r))
@@ -573,7 +588,7 @@ function render() {
   });
 
   document.querySelectorAll('[data-city-save]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const slug = (btn as HTMLElement).dataset['citySave']!;
       const patch: Record<string, number | string> = {};
       document
@@ -594,7 +609,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-flag-on]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagOn']!;
       void client()
         .updateFlag(key, { enabled: true, killSwitch: false })
@@ -604,7 +619,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-flag-off]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagOff']!;
       void client()
         .updateFlag(key, { enabled: false })
@@ -614,7 +629,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-flag-kill]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagKill']!;
       void client()
         .updateFlag(key, { killSwitch: true })
@@ -624,7 +639,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagUnkill']!;
       void client()
         .updateFlag(key, { killSwitch: false, enabled: true })
@@ -635,7 +650,7 @@ function render() {
   });
 
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
       void client()
         .assignDispatch(id)

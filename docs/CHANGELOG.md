@@ -11,6 +11,7 @@
 ### Ops fixes + dispatch metric — 2026-08-02
 
 - Fix: manager console 30s poll moved out of render() — setStatus re-runs render, leaked one timer per update.
+- Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
 ### CS/ops search parity — 2026-08-02

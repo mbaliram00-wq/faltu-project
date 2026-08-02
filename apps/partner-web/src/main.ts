@@ -35,6 +35,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function storeId(): string {
   return (me?.storeId as string | undefined) || DEMO_STORE;
 }
@@ -264,20 +279,20 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_partner_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-accept]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['accept']!;
       void client()
         .transitionOrderStatus(id, 'STORE_ACCEPTED')
@@ -287,7 +302,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-complete-return]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['completeReturn']!;
       void client()
         .completeOrderReturn(id)
@@ -304,7 +319,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-assign]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['assign']!;
       void (async () => {
         const api = client();
@@ -330,7 +345,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-restock]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock']!;
       void client()
         .restockInventory(storeId(), productId, 10)
@@ -339,7 +354,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#auto-assign')?.addEventListener('click', () => {
+on(document.querySelector('#auto-assign'), 'click', () => {
     void client()
       .autoAssignDispatch()
       .then((r) => refresh().then(() => r))
@@ -347,7 +362,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
       void client()
         .assignDispatch(id)

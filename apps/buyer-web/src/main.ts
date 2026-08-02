@@ -90,6 +90,21 @@ function client() {
   });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so repeated renders don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -897,7 +912,7 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#saveToken')?.addEventListener('click', () => {
+on(document.querySelector('#saveToken'), 'click', () => {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();
     localStorage.setItem('werone_token', token);
@@ -905,13 +920,13 @@ function render() {
     setStatus('Token saved');
     void loadStores().catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#whoami')?.addEventListener('click', () => {
+on(document.querySelector('#whoami'), 'click', () => {
     void client()
       .me()
       .then((u) => setStatus(`sub=${u.sub} role=${u.role}`))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void loadStores().catch((e) => setStatus(String(e)));
   });
   document.querySelector('#city')?.addEventListener('change', (ev) => {
@@ -927,7 +942,7 @@ function render() {
     selectedStoreId = (ev.target as HTMLSelectElement).value;
     void loadProducts().catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#search')?.addEventListener('click', () => {
+on(document.querySelector('#search'), 'click', () => {
     productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
     void loadProducts()
       .then(() =>
@@ -939,7 +954,7 @@ function render() {
       )
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#cycleSort')?.addEventListener('click', () => {
+on(document.querySelector('#cycleSort'), 'click', () => {
     productSort =
       productSort === 'name'
         ? 'price_asc'
@@ -950,7 +965,7 @@ function render() {
       .then(() => setStatus(`Sort · ${productSort}`))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#toggleInStock')?.addEventListener('click', () => {
+on(document.querySelector('#toggleInStock'), 'click', () => {
     productInStockOnly = !productInStockOnly;
     void loadProducts()
       .then(() => {
@@ -965,7 +980,7 @@ function render() {
     }
   });
   document.querySelectorAll('[data-cat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       productCategory = (btn as HTMLElement).dataset['cat'] ?? '';
       void loadProducts()
         .then(() =>
@@ -975,13 +990,13 @@ function render() {
     });
   });
   document.querySelectorAll('[data-buy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['buy'];
       if (id) void placeAndPay(id);
     });
   });
   document.querySelectorAll('[data-add-order]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['add-order']!;
       const open = openPaidOrder();
       if (!open) {
@@ -1005,13 +1020,13 @@ function render() {
     });
   });
   document.querySelectorAll('[data-cart]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cart'];
       if (id) void addToCart(id);
     });
   });
   document.querySelectorAll('[data-fav]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['fav']!;
       if (!selectedStoreId) return;
       const isFav = favorites?.items?.some((f) => f.productId === id);
@@ -1027,7 +1042,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#favsToCart')?.addEventListener('click', () => {
+on(document.querySelector('#favsToCart'), 'click', () => {
     // Stage 45: prefer selected store when favorites span stores
     void client()
       .favoritesToCart(selectedStoreId ? { storeId: selectedStoreId } : undefined)
@@ -1041,7 +1056,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#favsToCartClear')?.addEventListener('click', () => {
+on(document.querySelector('#favsToCartClear'), 'click', () => {
     void client()
       .favoritesToCart({
         clear: true,
@@ -1060,7 +1075,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#clearFavs')?.addEventListener('click', () => {
+on(document.querySelector('#clearFavs'), 'click', () => {
     // Stage 43: confirm before destructive clear-all
     const n = favorites?.items?.length ?? 0;
     if (n > 0 && !window.confirm(`Clear all ${n} saved product(s)?`)) {
@@ -1076,7 +1091,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-uncart]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['uncart']!;
       void client()
         .removeCartItem(id)
@@ -1089,7 +1104,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-qty-inc]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['qtyInc']!;
       const line = cart?.items?.find((i) => i.productId === id);
       const st = cartStock?.lines?.find((l) => l.productId === id);
@@ -1110,7 +1125,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-qty-dec]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['qtyDec']!;
       const line = cart?.items?.find((i) => i.productId === id);
       const next = Math.max(0, (line?.quantity ?? 1) - 1);
@@ -1124,7 +1139,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#trimStock')?.addEventListener('click', () => {
+on(document.querySelector('#trimStock'), 'click', () => {
     void client()
       .trimCartStock()
       .then((r) => {
@@ -1137,7 +1152,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#clearCart')?.addEventListener('click', () => {
+on(document.querySelector('#clearCart'), 'click', () => {
     void client()
       .clearCart()
       .then(() => loadCart())
@@ -1147,10 +1162,10 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reorder')?.addEventListener('click', () => {
+on(document.querySelector('#reorder'), 'click', () => {
     void reorderOrder().catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#checkSvc')?.addEventListener('click', () => {
+on(document.querySelector('#checkSvc'), 'click', () => {
     pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
     pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
     const lat = Number(pinLat);
@@ -1175,7 +1190,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#savePin')?.addEventListener('click', () => {
+on(document.querySelector('#savePin'), 'click', () => {
     pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
     pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
     pinLabel = (document.querySelector('#pinLabel') as HTMLInputElement).value.trim();
@@ -1199,7 +1214,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reloadOrders')?.addEventListener('click', () => {
+on(document.querySelector('#reloadOrders'), 'click', () => {
     void loadOrders()
       .then(() => {
         render();
@@ -1208,7 +1223,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-order-status]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       orderStatusFilter = (btn as HTMLElement).dataset['orderStatus'] ?? '';
       void loadOrders()
         .then(() => {
@@ -1223,13 +1238,13 @@ function render() {
     });
   });
   document.querySelectorAll('[data-reorder]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reorder']!;
       void reorderOrder(id).catch((e) => setStatus(String(e)));
     });
   });
   document.querySelectorAll('[data-timeline]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['timeline']!;
       void client()
         .getOrderTimeline(id)
@@ -1247,11 +1262,11 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#closeTimeline')?.addEventListener('click', () => {
+on(document.querySelector('#closeTimeline'), 'click', () => {
     orderTimeline = null;
     render();
   });
-  document.querySelector('#editNote')?.addEventListener('click', () => {
+on(document.querySelector('#editNote'), 'click', () => {
     if (!orderTimeline) return;
     const id = orderTimeline.orderId;
     const next = window.prompt(
@@ -1273,7 +1288,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#deleteRating')?.addEventListener('click', () => {
+on(document.querySelector('#deleteRating'), 'click', () => {
     if (!orderTimeline) return;
     const id = orderTimeline.orderId;
     void client()
@@ -1287,7 +1302,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-extra-tip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['extraTipOrder']!;
       const tip = Number((btn as HTMLElement).dataset['extraTip'] ?? 0);
       void client()
@@ -1302,7 +1317,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-edit-tip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['editTipOrder']!;
       const tip = Number((btn as HTMLElement).dataset['editTip'] ?? 0);
       void client()
@@ -1316,7 +1331,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#deleteTip')?.addEventListener('click', () => {
+on(document.querySelector('#deleteTip'), 'click', () => {
     if (!orderTimeline) return;
     const id = orderTimeline.orderId;
     void client()
@@ -1329,7 +1344,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#saveToBook')?.addEventListener('click', () => {
+on(document.querySelector('#saveToBook'), 'click', () => {
     pinLat = (document.querySelector('#pinLat') as HTMLInputElement).value.trim();
     pinLng = (document.querySelector('#pinLng') as HTMLInputElement).value.trim();
     pinLabel = (document.querySelector('#pinLabel') as HTMLInputElement).value.trim();
@@ -1350,7 +1365,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-use-pin]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['usePin']!;
       void client()
         .useDeliveryPin(id)
@@ -1367,7 +1382,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-rm-pin]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['rmPin']!;
       void client()
         .removeDeliveryPin(id)
@@ -1380,7 +1395,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-rate]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['rate']!;
       void client()
         .getOrderTimeline(id)
@@ -1399,7 +1414,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-rate-stars]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const el = btn as HTMLElement;
       const id = el.dataset['rateOrder']!;
       const stars = Number(el.dataset['rateStars'] ?? 0);
@@ -1417,7 +1432,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-edit-rate-stars]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const el = btn as HTMLElement;
       const id = el.dataset['editRateOrder']!;
       const stars = Number(el.dataset['editRateStars'] ?? 0);
@@ -1435,7 +1450,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-return]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['return']!;
       const codePick =
         window.prompt(
@@ -1472,7 +1487,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cancel']!;
       const codePick =
         window.prompt(
@@ -1507,7 +1522,7 @@ function render() {
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#checkoutCart')?.addEventListener('click', () => {
+on(document.querySelector('#checkoutCart'), 'click', () => {
     promoCode =
       (document.querySelector('#promoCode') as HTMLInputElement | null)?.value.trim() ??
       promoCode;
@@ -1517,7 +1532,7 @@ function render() {
     void checkoutCartAndPay();
   });
   document.querySelectorAll('[data-tip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       tipPaisa = Number((btn as HTMLElement).dataset['tip'] ?? 0) || 0;
       render();
     });
@@ -1539,18 +1554,18 @@ function render() {
     deliveryNote = (document.querySelector('#deliveryNote') as HTMLInputElement).value.trim();
   });
   document.querySelectorAll('[data-note-code]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       deliveryNoteCode = (btn as HTMLElement).dataset['noteCode'] ?? '';
       render();
     });
   });
   document.querySelectorAll('[data-promo]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       promoCode = (btn as HTMLElement).dataset['promo'] ?? '';
       render();
     });
   });
-  document.querySelector('#reloadNotifs')?.addEventListener('click', () => {
+on(document.querySelector('#reloadNotifs'), 'click', () => {
     void loadNotifications()
       .then(() => {
         render();
@@ -1558,7 +1573,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#toggleUnreadOnly')?.addEventListener('click', () => {
+on(document.querySelector('#toggleUnreadOnly'), 'click', () => {
     notifUnreadOnly = !notifUnreadOnly;
     void loadNotifications()
       .then(() => {
@@ -1567,7 +1582,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#toggleNotifType')?.addEventListener('click', () => {
+on(document.querySelector('#toggleNotifType'), 'click', () => {
     notifTypeFilter = notifTypeFilter ? '' : 'ORDER_STATUS';
     void loadNotifications()
       .then(() => {
@@ -1580,7 +1595,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#markAllNotifs')?.addEventListener('click', () => {
+on(document.querySelector('#markAllNotifs'), 'click', () => {
     void client()
       .markAllNotificationsRead()
       .then((r) => {
@@ -1590,7 +1605,7 @@ function render() {
       .then(() => render())
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#clearAllNotifs')?.addEventListener('click', () => {
+on(document.querySelector('#clearAllNotifs'), 'click', () => {
     if (!window.confirm('Delete all notifications?')) return;
     void client()
       .clearAllNotifications()
@@ -1602,7 +1617,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-read]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['read']!;
       void client()
         .markNotificationRead(id)
@@ -1612,7 +1627,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-unread]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['unread']!;
       void client()
         .markNotificationUnread(id)
@@ -1622,7 +1637,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-del-notif]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['delNotif']!;
       void client()
         .deleteNotification(id)

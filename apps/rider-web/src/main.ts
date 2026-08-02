@@ -28,6 +28,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -250,14 +265,14 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_rider_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
@@ -265,7 +280,7 @@ function render() {
   document.querySelector('#vt')?.addEventListener('change', (e) => {
     vehicleType = (e.target as HTMLSelectElement).value;
   });
-  document.querySelector('#ping-loc')?.addEventListener('click', () => {
+on(document.querySelector('#ping-loc'), 'click', () => {
     // Demo coords near store (Gurgaon Sec 29)
     const vt = (document.querySelector('#vt') as HTMLSelectElement).value || undefined;
     void client()
@@ -275,7 +290,7 @@ function render() {
   });
 
   document.querySelectorAll('[data-pickup]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pickup']!;
       void client()
         .transitionOrderStatus(id, 'PICKED_UP')
@@ -285,7 +300,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-transit]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['transit']!;
       void client()
         .transitionOrderStatus(id, 'IN_TRANSIT')
@@ -295,7 +310,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-deliver]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['deliver']!;
       void client()
         .transitionOrderStatus(id, 'DELIVERED')
@@ -305,7 +320,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-fail]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['fail']!;
       void client()
         .transitionOrderStatus(id, 'FAILED_DELIVERY')
@@ -315,7 +330,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-return]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['return']!;
       void client()
         .transitionOrderStatus(id, 'RETURNED')
@@ -325,7 +340,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-reattempt]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reattempt']!;
       void client()
         .transitionOrderStatus(id, 'RE_ATTEMPT')

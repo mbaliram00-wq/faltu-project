@@ -43,6 +43,21 @@ function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function __boundHandlers() {
+  return new WeakMap<EventTarget, Map<string, () => void>>();
+}
+const _bound = __boundHandlers();
+/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
+function on(el: EventTarget | null, type: string, fn: () => void) {
+  if (!el) return;
+  const m = _bound.get(el) ?? new Map();
+  const prev = m.get(type);
+  if (prev) el.removeEventListener(type, prev);
+  el.addEventListener(type, fn);
+  m.set(type, fn);
+  _bound.set(el, m);
+}
+
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
@@ -433,7 +448,7 @@ function render() {
     </main>
   `;
 
-  document.querySelector('#save')?.addEventListener('click', () => {
+on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_support_token', token);
     void client()
@@ -445,25 +460,25 @@ function render() {
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reload')?.addEventListener('click', () => {
+on(document.querySelector('#reload'), 'click', () => {
     void loadRecent()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#applyBuyer')?.addEventListener('click', () => {
+on(document.querySelector('#applyBuyer'), 'click', () => {
     const input = document.querySelector('#buyerFilter') as HTMLInputElement | null;
     buyerFilter = input?.value.trim() ?? '';
     void loadRecent()
       .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All recent orders'))
       .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
-  document.querySelector('#lookup')?.addEventListener('click', () => {
+on(document.querySelector('#lookup'), 'click', () => {
     const id = (document.querySelector('#orderId') as HTMLInputElement).value.trim();
     void lookup(id)
       .then(() => setStatus('Order loaded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#lookupWelfare')?.addEventListener('click', () => {
+on(document.querySelector('#lookupWelfare'), 'click', () => {
     const api = client();
     const input = document.querySelector('#welfareRider') as HTMLInputElement | null;
     const riderId = input?.value.trim() ?? '';
@@ -500,13 +515,13 @@ function render() {
       });
   });
 
-  document.querySelector('#lookupRider')?.addEventListener('click', () => {
+on(document.querySelector('#lookupRider'), 'click', () => {
     const id = (document.querySelector('#riderId') as HTMLInputElement).value.trim();
     void lookupRider(id)
       .then(() => setStatus(`Rider jobs · ${riderJobs.length}`))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reloadLoads')?.addEventListener('click', () => {
+on(document.querySelector('#reloadLoads'), 'click', () => {
     void client()
       .listDispatchLoads()
       .then((rows) => {
@@ -516,7 +531,7 @@ function render() {
       })
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#reloadReturns')?.addEventListener('click', () => {
+on(document.querySelector('#reloadReturns'), 'click', () => {
     void client()
       .listReturnRequests({ limit: 50 })
       .then((rows) => {
@@ -527,7 +542,7 @@ function render() {
       .catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-approve]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['approve']!;
       void client()
         .inspectReturnRequest(id, { verified: true })
@@ -537,7 +552,7 @@ function render() {
     });
   });
   document.querySelectorAll('[data-reject]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reject']!;
       void client()
         .inspectReturnRequest(id, { verified: false })
@@ -547,14 +562,14 @@ function render() {
     });
   });
   document.querySelectorAll('[data-rider]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['rider']!;
       void lookupRider(id)
         .then(() => setStatus(`Rider ${short(id)} · ${riderJobs.length} jobs`))
         .catch((e) => setStatus(String(e)));
     });
   });
-  document.querySelector('#advance')?.addEventListener('click', () => {
+on(document.querySelector('#advance'), 'click', () => {
     const id = order?.id;
     if (!id) return;
     void advanceToDelivered(id)
@@ -562,7 +577,7 @@ function render() {
       .then(() => setStatus('Advanced to Delivered'))
       .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
-  document.querySelector('#cancel')?.addEventListener('click', () => {
+on(document.querySelector('#cancel'), 'click', () => {
     if (!order) return;
     void client()
       .cancelOrder(String(order.id))
@@ -576,7 +591,7 @@ function render() {
       )
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#completeReturn')?.addEventListener('click', () => {
+on(document.querySelector('#completeReturn'), 'click', () => {
     if (!order) return;
     void client()
       .completeOrderReturn(String(order.id))
@@ -590,7 +605,7 @@ function render() {
       )
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#settle')?.addEventListener('click', () => {
+on(document.querySelector('#settle'), 'click', () => {
     if (!order) return;
     void client()
       .settleOrder(String(order.id))
@@ -598,7 +613,7 @@ function render() {
       .then((o) => setStatus(`Settled · ${o.status}`))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#refund')?.addEventListener('click', () => {
+on(document.querySelector('#refund'), 'click', () => {
     if (!payment) return;
     void client()
       .refundPayment(String(payment.id))
@@ -606,7 +621,7 @@ function render() {
       .then(() => setStatus('Refunded'))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#cancelRefund')?.addEventListener('click', () => {
+on(document.querySelector('#cancelRefund'), 'click', () => {
     if (!order) return;
     const id = String(order.id);
     void (async () => {
@@ -624,7 +639,7 @@ function render() {
     })().catch((e) => setStatus(String(e)));
   });
   document.querySelectorAll('[data-open]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['open']!;
       void lookup(id)
         .then(() => setStatus(`Opened ${short(id)}`))
