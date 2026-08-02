@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Return-window UX parity — 2026-08-02
+
+- buyer-web: Return button hidden once window expired (matches mobile; backend still enforces).
+
 ### Mobile pull-to-refresh — 2026-08-02
 
 - buyer-mobile: RefreshControl on catalog/orders/cart/inbox lists (reuses load()).

@@ -678,7 +678,7 @@ function render() {
                       : ''
                   }
                   ${
-                    canReturn
+                    canReturn && typeof o.returnWindowMsRemaining === 'number' && o.returnWindowMsRemaining > 0
                       ? `<button type="button" class="ghost" data-return="${o.id}">Return</button>`
                       : ''
                   }
