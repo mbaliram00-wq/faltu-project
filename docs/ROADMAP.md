@@ -162,7 +162,7 @@ Onboarding App (Phase 2), rider economics & retention features (delivery-app, Ph
 profitability lever — Instamart Noice/Zepto Relish pattern) and Retail Media (₹4,900 Cr market, 15% of Blinkit revenue).
 Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription models; Blinkit leads without one).
 
-- [ ] **Private Labels Launch** — Start with 2-3 categories (staples, home cleaning, dairy). Target 25% mix (Instamart
+- [x] **Private Labels Launch** — Start with 2-3 categories (staples, home cleaning, dairy). Target 25% mix (Instamart
       benchmark). Margins: 25-40% vs 9% third-party. Build contract manufacturing network. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.1`.
 - [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand

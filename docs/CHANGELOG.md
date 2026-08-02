@@ -1,3 +1,12 @@
+## 2026-08-02 — Private Labels Launch (Phase 3 CRITICAL)
+
+- New `@faltu/modules/private-label`: margin math + assortment planning for house brand.
+- `recommendListPrice`: paisa-exact list price for a target margin (default 35%); `marginOn` round-trip verified.
+- `planPrivateLabelAssortment`: top-selling products in launch categories (staples, home-cleaning, dairy), cost factor 0.7 default, margin lift over current list price, target count.
+- `privateLabelMix`: share of assortment vs 25% Instamart benchmark.
+- KV overlay for brand/cost metadata (`werone:pl:meta:{productId}`) — no schema migration; contract manufacturing network deferred (data/ops).
+- Tests: 465 → 473.
+
 ## 2026-08-02 — BNPL / Pay Later at checkout (Phase 4)
 
 - New `@faltu/modules/bnpl`: deterministic credit engine — eligibility (30+ day account age, <2 delinquent installments), credit line (₹5,000 base + ₹500/account-year, cap ₹20,000), 3x/6x installment schedules (paisa-exact, remainder to last).
