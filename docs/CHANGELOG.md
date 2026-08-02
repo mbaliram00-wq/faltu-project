@@ -1,3 +1,9 @@
+## 2026-08-02 — Dark Store pick-path + Subscriptions (Phase 5 cores)
+
+- `@faltu/modules/pickpath`: nearest-neighbor pick sequencing over zone-grid layout, zone-clustered runs (frozen→chilled→ambient, cold-chain walking), greedy order batching by zone overlap with savings metric. AMR/gRPC control plane deferred (transport seam); drives manual picker worklists now.
+- `@faltu/modules/subscriptions`: Zepto-Club-pattern invite-only membership (₹99/mo), renewal extends from current expiry, cancel; PRO benefits 5% cashback + priority delivery with checkout entitlement check; Z-Coins paisa-exact ledger (accrue 5%, redeem capped, never negative); invite codes case-insensitive with maxUses + audit.
+- Tests: 534 → 540.
+
 ## 2026-08-02 — Image Pipeline + Premium Gourmet (Phase 2 + 3 complete)
 
 - `@faltu/modules/images`: responsive variant ladder (160/320/480/640/1024 webp), versioned CDN URLs (`/products/{id}/{version}/{width}.webp` → immutable max-age, SWR), `srcset` builder, `aspectBox` dimension metadata for CLS-free layouts. WebP codec (sharp) + Cloudflare edge = infra seams.

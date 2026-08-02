@@ -211,7 +211,7 @@ leads without one — build only for cross-ecosystem bundling). Voice Commerce p
 - [x] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
       brand preference, quality scoring via lightweight LLM (Qwen3-8B local or GPT-4o-mini). Learning from
       `substitution_acceptance` table — boost candidates with high cohort-level acceptance rates.
-- [ ] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
+- [x] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
       invite-only, 5% cashback Z-Coins, priority delivery) — their 3rd attempt after Pass and Daily. Invite-only model
       may differ from blanket discounts. WerOne position: low priority, Phase 5. If built, use invite-only exclusivity
       (Zepto Club pattern) > blanket offer, cross-ecosystem bundling (food + grocery + B2B) > single-app. See
@@ -230,7 +230,7 @@ Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration de
       **Novelty window:** first 7 days excluded. **Early stopping:** SPRT with β=0.20. **Decision:** requires both p<α
       AND margin improvement >5%. **Integrity:** SRM detection via chi-square, auto-pause on p<0.01. Zero manual handoff
       from anomaly to promotion.
-- [ ] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
+- [x] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
       travel time across ambient/chilled/frozen zones). Event-driven via Redpanda (order.picked, order.packed events
       trigger AMR tote transport commands). AMR control plane over gRPC bidirectional stream. **Phasing:** Start with
       AMR-assisted picking (120-150 picks/hr, $25K-$50K/robot, 18-24mo payback) — not full automation. Full ASRS
