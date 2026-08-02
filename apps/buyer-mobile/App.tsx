@@ -653,6 +653,7 @@ export default function App() {
                   typeof item.returnWindowMsRemaining === 'number'
                     ? ` · return window ${fmtWindow(item.returnWindowMsRemaining)}`
                     : ''}
+                  {item.deliveryNote ? ` · note “${String(item.deliveryNote).slice(0, 40)}”` : ''}
                 </Text>
               </View>
               {n > 0 ? (
