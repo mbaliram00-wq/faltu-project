@@ -32,7 +32,7 @@ export type KitchenOrder = {
   id: string;
   kitchenId: string;
   buyerOrderId: string;
-  items: Array<{ menuItemId: string; name: string; quantity: number; unitPaisa: number }>;
+  items: Array<{ menuItemId: string; name: string; quantity: number; unitPaisa: number; prepMinutes: number }>;
   totalPaisa: number;
   commissionPaisa: number;
   netPaisa: number;

@@ -24,6 +24,7 @@ describe('KitchenService', () => {
       commissionPct: 18,
       prepSlaMin: 25,
       hours: { open: '09:00', close: '23:00' },
+      status: 'active',
     });
     kitchenId = k.id;
   });
@@ -98,6 +99,7 @@ describe('KitchenService', () => {
     expect(svc.isLate(late!, new Date(dueMs - 60_000).toISOString())).toBe(false);
     await svc.transitionOrder(order.id, 'PREPARING');
     await svc.transitionOrder(order.id, 'READY', { at: new Date(dueMs + 60_000).toISOString() });
-    expect(svc.isLate(await svc.getOrder(order.id)!, new Date(dueMs + 120_000).toISOString())).toBe(false);
+    const picked = await svc.getOrder(order.id);
+    expect(svc.isLate(picked!, new Date(dueMs + 120_000).toISOString())).toBe(false);
   });
 });
