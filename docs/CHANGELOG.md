@@ -1,3 +1,12 @@
+## 2026-08-02 — Substitution V2 (acceptance learning)
+
+- `packages/modules/order/src/acceptance.ts`: `rankCandidates` (price proximity 70% + cohort acceptance 30%), `memPairStatsKv` (test/memory KV).
+- `suggestSubstituteCandidates`: GET `/orders/:id/substitute-candidates?productId=` (picker role; PICKING only), bumps `offered`; optional `rerankCandidates` LLM seam.
+- `pairStatsKv` dep on `OrderServiceDeps`; `substituteOrderItem` bumps `accepted` on successful swap.
+- Monolith: Redis hash `werone:subst:{fromProductId}` → `{toProductId: {offered, accepted}}`, 90-day cohort window.
+- picker-web swap select: ✓ suggested badge + `% accepted` on ranked candidates.
+- Tests: 391 → 395.
+
 # Ecosystem Changelog
 
 **Last Updated:** 2026-07-25
