@@ -33,4 +33,5 @@ packages:
   - 'packages/modules/passkey'
   - 'packages/modules/policy'
   - 'packages/modules/search-rrf'
+  - 'packages/modules/bnpl'
   - 'packages/modules/partners'
