@@ -35,4 +35,5 @@ packages:
   - 'packages/modules/search-rrf'
   - 'packages/modules/bnpl'
   - 'packages/modules/private-label'
+  - 'packages/modules/ads'
   - 'packages/modules/partners'
