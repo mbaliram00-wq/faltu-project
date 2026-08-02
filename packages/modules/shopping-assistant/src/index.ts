@@ -152,3 +152,6 @@ export class ShoppingAssistantGraph {
     return { lines, totalPaisa, stages, abortedStage };
   }
 }
+
+export { assistantRoutes } from './routes.js';
+export type { AssistantRouteDeps } from './routes.js';

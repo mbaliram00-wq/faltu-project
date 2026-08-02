@@ -171,3 +171,6 @@ export function batchingSavings(batched: BatchResult, solo: BatchResult): number
   if (solo.totalDistance === 0) return 0;
   return Math.round(((solo.totalDistance - batched.totalDistance) / solo.totalDistance) * 100);
 }
+
+export { pickpathRoutes } from './routes.js';
+export type { PickpathRouteDeps } from './routes.js';

@@ -57,6 +57,13 @@ import { PasskeyService, passkeyRoutes } from '@faltu/modules/passkey';
 import { SupplierService, supplierRoutes } from '@faltu/modules/supplier';
 import { KitchenService, kitchenRoutes } from '@faltu/modules/kitchen';
 import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
+import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
+import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
+import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
+import { ImageService, imageRoutes } from '@faltu/modules/images';
+import { pickpathRoutes } from '@faltu/modules/pickpath';
+import { DrController, drRoutes } from '@faltu/modules/dr';
+import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { RiskEngine } from '@faltu/modules/risk-engine';
 import { SessionManager } from '@faltu/session-manager';
 import {
@@ -107,6 +114,15 @@ const riskHistoryKv = {
   },
 };
 const riskEngine = new RiskEngine(riskHistoryKv);
+const subscriptionService = new SubscriptionService(redisKv);
+const gourmetService = new GourmetService(redisKv);
+const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
+const drController = new DrController(redisKv, {
+  probePrimary: async () => redis.status === 'ready' && (await redis.ping()) === 'PONG',
+  fencePrimary: async () => true,
+  promoteSecondary: async () => {},
+  replay: async (from, limit) => ({ offset: from ?? 'e0', replayed: 0 }),
+});
 const supplierService = new SupplierService(redisKv);
 const kitchenService = new KitchenService(redisKv);
 const pharmacyService = new PharmacyService(redisKv);
@@ -568,6 +584,51 @@ const ALLOW_ROLES: Record<string, true> = Object.fromEntries(
 app.use('/supplier', supplierRoutes({ service: supplierService, allowRoles: ALLOW_ROLES, actor }));
 app.use('/kitchen', kitchenRoutes({ service: kitchenService, actor }));
 app.use('/pharmacy', pharmacyRoutes({ service: pharmacyService, actor }));
+app.use('/subscriptions', subscriptionRoutes({ service: subscriptionService, actor }));
+app.use(
+  '/gourmet',
+  gourmetRoutes({
+    service: gourmetService,
+    catalogForSection: async () => {
+      const products = await prisma.product.findMany({ take: 100, select: { id: true, name: true, pricePaisa: true, category: true } });
+      return products.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category }));
+    },
+  }),
+);
+app.use(
+  '/assistant',
+  assistantRoutes({
+    graph: new ShoppingAssistantGraph({
+      retrieveCandidates: async (query) => {
+        const rows = await prisma.product.findMany({ take: 50, where: { name: { contains: query, mode: 'insensitive' } } });
+        return rows.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category, available: 5 }));
+      },
+    }),
+    searchProducts: async (query) => {
+      const rows = await prisma.product.findMany({ take: 50, where: { name: { contains: query, mode: 'insensitive' } } });
+      return rows.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category, available: 5 }));
+    },
+  }),
+);
+app.use('/images', imageRoutes({ service: imageService }));
+app.use(
+  '/pickpath',
+  pickpathRoutes({
+    layout: { zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } } },
+    ordersForBatch: async () => [],
+  }),
+);
+app.use('/dr', drRoutes({ controller: drController }));
+app.use(
+  '/experiments',
+  experimentsRoutes({
+    pipeline: new ExperimentationPipeline({
+      // ponytail: ops wires real metric series (prometheus counter → array);
+      // default flat series = no signal, loop idles
+      getSeries: async (_metric) => [0],
+    }),
+  }),
+);
 app.use('/orders', createOrderRoutes(orderStock));
 app.use(
   '/payments',

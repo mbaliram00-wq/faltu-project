@@ -311,3 +311,6 @@ function lnGamma(x: number): number {
   for (let j = 0; j < 6; j++) ser += c[j]! / ++y;
   return -tmp + Math.log((2.5066282746310005 * ser) / x);
 }
+
+export { experimentsRoutes } from './routes.js';
+export type { ExperimentsRouteDeps } from './routes.js';

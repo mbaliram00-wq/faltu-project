@@ -204,3 +204,6 @@ export function memSubscriptionsKv(): SubscriptionsKv {
     },
   };
 }
+
+export { subscriptionRoutes } from './routes.js';
+export type { SubscriptionRouteDeps } from './routes.js';

@@ -35,7 +35,14 @@
     "@faltu/session-manager": "workspace:*",
     "@faltu/modules/supplier": "workspace:*",
     "@faltu/modules/kitchen": "workspace:*",
-    "@faltu/modules/pharmacy": "workspace:*"
+    "@faltu/modules/pharmacy": "workspace:*",
+    "@faltu/modules/subscriptions": "workspace:*",
+    "@faltu/modules/gourmet": "workspace:*",
+    "@faltu/modules/shopping-assistant": "workspace:*",
+    "@faltu/modules/images": "workspace:*",
+    "@faltu/modules/pickpath": "workspace:*",
+    "@faltu/modules/dr": "workspace:*",
+    "@faltu/modules/experiments": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

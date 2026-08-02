@@ -132,3 +132,6 @@ export function memGourmetKv(): GourmetKv {
     },
   };
 }
+
+export { gourmetRoutes } from './routes.js';
+export type { GourmetRouteDeps } from './routes.js';

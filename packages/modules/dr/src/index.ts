@@ -158,3 +158,6 @@ export function memDrKv(): DrKv {
     },
   };
 }
+
+export { drRoutes } from './routes.js';
+export type { DrRouteDeps } from './routes.js';

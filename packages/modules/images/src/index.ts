@@ -128,3 +128,6 @@ export function memImagesKv(): ImagesKv {
     },
   };
 }
+
+export { imageRoutes } from './routes.js';
+export type { ImageRouteDeps } from './routes.js';

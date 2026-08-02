@@ -142,6 +142,18 @@ importers:
       '@faltu/modules/dispatch':
         specifier: workspace:*
         version: link:../../../packages/modules/dispatch
+      '@faltu/modules/dr':
+        specifier: workspace:*
+        version: link:../../../packages/modules/dr
+      '@faltu/modules/experiments':
+        specifier: workspace:*
+        version: link:../../../packages/modules/experiments
+      '@faltu/modules/gourmet':
+        specifier: workspace:*
+        version: link:../../../packages/modules/gourmet
+      '@faltu/modules/images':
+        specifier: workspace:*
+        version: link:../../../packages/modules/images
       '@faltu/modules/inventory':
         specifier: workspace:*
         version: link:../../../packages/modules/inventory
@@ -163,12 +175,21 @@ importers:
       '@faltu/modules/pharmacy':
         specifier: workspace:*
         version: link:../../../packages/modules/pharmacy
+      '@faltu/modules/pickpath':
+        specifier: workspace:*
+        version: link:../../../packages/modules/pickpath
       '@faltu/modules/returns':
         specifier: workspace:*
         version: link:../../../packages/modules/returns
       '@faltu/modules/risk-engine':
         specifier: workspace:*
         version: link:../../../packages/modules/risk-engine
+      '@faltu/modules/shopping-assistant':
+        specifier: workspace:*
+        version: link:../../../packages/modules/shopping-assistant
+      '@faltu/modules/subscriptions':
+        specifier: workspace:*
+        version: link:../../../packages/modules/subscriptions
       '@faltu/modules/supplier':
         specifier: workspace:*
         version: link:../../../packages/modules/supplier
@@ -943,7 +964,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/dr:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -952,7 +980,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/experiments:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -961,7 +996,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/gourmet:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -970,7 +1012,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/images:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1133,7 +1182,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/pickpath:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1219,7 +1275,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/shopping-assistant:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1228,7 +1291,14 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/subscriptions:
+    dependencies:
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
     devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
