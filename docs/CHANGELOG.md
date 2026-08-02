@@ -1,3 +1,11 @@
+## 2026-08-02 — Pharmacy Delivery Module (Phase 4)
+
+- New `@faltu/modules/pharmacy`: pharmacy accounts, Rx catalog (schedule H/S/OTC), prescription lifecycle.
+- Rx gate: H/S items require an APPROVED + unexpired prescription covering the item; blocks with item-level missing/expired/rejected lists (`RX_GATE_BLOCKED`).
+- Prescription review flow (PENDING → APPROVED/REJECTED) with upload ref seam.
+- Order lifecycle CREATED → DISPENSING → READY → PICKED_UP / REJECTED with hop guards.
+- Tests: 498 → 504.
+
 ## 2026-08-02 — Micro-Kitchen (restaurant aggregation, Phase 4)
 
 - New `@faltu/modules/kitchen`: kitchen partners (hours, prep SLA, commission), menus with availability toggles, routed kitchen orders.
