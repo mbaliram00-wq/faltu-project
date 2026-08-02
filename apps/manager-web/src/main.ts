@@ -109,7 +109,7 @@ function render() {
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})</h2>
         <table>
-          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Items</th><th>Status</th><th>Total</th><th></th></tr></thead>
           <tbody>
             ${
               orders.length
@@ -120,9 +120,18 @@ function render() {
                         st === 'FAILED_DELIVERY'
                           ? `<button type="button" data-return="${o.id}">Returned</button>`
                           : '';
+                      const items = (o.items ?? [])
+                        .map((i) => {
+                          const p = products.find((x) => x.id === i.productId);
+                          const name = p?.name ?? short(i.productId);
+                          const marker = i.substituteOfProductId ? ' ⇄' : '';
+                          return `${i.quantity}× ${escapeHtml(name)}${marker}`;
+                        })
+                        .join(', ');
                       return `
               <tr>
                 <td><code>${short(String(o.id))}</code></td>
+                <td class="muted">${items || '—'}</td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
@@ -133,7 +142,7 @@ function render() {
               </tr>`;
                     })
                     .join('')
-                : '<tr><td colspan="4" class="muted">No orders</td></tr>'
+                : '<tr><td colspan="5" class="muted">No orders</td></tr>'
             }
           </tbody>
         </table>
@@ -214,7 +223,7 @@ function render() {
                     .map((p) => {
                       const inv = invFor(String(p.id));
                       return `<tr>
-                <td>${escapeHtml(p.name)}</td>
+                <td>${escapeHtml(p.name)}${(inv?.available ?? 0) <= 5 ? ' <span class="badge">low</span>' : ''}</td>
                 <td>${inv?.available ?? 0}</td>
                 <td>${inv?.reserved ?? 0}</td>
                 <td><button type="button" data-restock="${p.id}">+10</button></td>
@@ -243,6 +252,11 @@ function render() {
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
+  // ponytail: stage-1 console — 30s poll beats ws wiring; buyer keeps ws
+  setInterval(() => {
+    if (token) void refresh().catch(() => {});
+  }, 30_000);
+
   document.querySelector('#apply')?.addEventListener('click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
     void refresh().catch((e) => setStatus(String(e)));
