@@ -535,6 +535,7 @@ function render() {
           </h2>
           <div class="row" style="margin:0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
+            <button type="button" id="aiReorder" class="ghost" title="Best candidate among recent orders (Roadmap 2.5)">AI Reorder</button>
             ${
               cartStock && !cartStock.ok
                 ? `<button type="button" id="trimStock" class="ghost" title="Reduce qtys to available">Trim stock</button>`
@@ -1522,7 +1523,20 @@ on(document.querySelector('#saveToBook'), 'click', () => {
         .catch((e) => setStatus(String(e)));
     });
   });
-on(document.querySelector('#checkoutCart'), 'click', () => {
+on(document.querySelector('#aiReorder'), 'click', () => {
+    void client()
+      .reorderBest()
+      .then((r) => {
+        cart = r.cart;
+        setStatus(
+          `AI reorder from ${short(r.sourceOrderId)} (${r.candidate.status}) · ${r.cart.items.length} line(s)`,
+        );
+        render();
+        void loadCart();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+  on(document.querySelector('#checkoutCart'), 'click', () => {
     promoCode =
       (document.querySelector('#promoCode') as HTMLInputElement | null)?.value.trim() ??
       promoCode;

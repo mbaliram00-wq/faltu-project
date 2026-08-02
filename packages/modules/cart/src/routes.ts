@@ -531,6 +531,17 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
+  /** Roadmap 2.5: AI reorder — best candidate among recent orders (LLM seam, deterministic fallback). */
+  cartRoutes.post(
+    '/reorder-ai',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const result = await service.reorderBest(user.sub, deps);
+      res.status(200).json(result);
+    }),
+  );
+
   /** Stage 3 lite: cart ← past order lines (last DELIVERED if orderId omitted). */
   cartRoutes.post(
     '/reorder',

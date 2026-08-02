@@ -253,6 +253,21 @@ export default function App() {
     [api],
   );
 
+  const aiReorder = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await api.reorderBest();
+      setCart(r.cart);
+      if (r.cart.storeId) setStoreId(String(r.cart.storeId));
+      setStatus(`AI reorder ${String(r.sourceOrderId).slice(0, 8)} (${r.candidate.status}) · ${r.cart.items.length} line(s)`);
+      await loadProducts(String(r.cart.storeId), query, category);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, query, category, loadProducts]);
+
   const toggleFavorite = useCallback(
     async (productId: string) => {
       if (!storeId) return;
@@ -604,6 +619,7 @@ export default function App() {
       <View style={styles.row}>
         <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
         <Button title="Order again" color="#64748b" onPress={() => void reorder()} />
+        <Button title="AI Reorder" color="#0f766e" onPress={() => void aiReorder()} />
         <Button title="Clear" color="#64748b" onPress={() => void clearCart()} />
       </View>
       <FlatList

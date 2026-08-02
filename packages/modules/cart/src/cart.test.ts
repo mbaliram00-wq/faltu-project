@@ -9,6 +9,8 @@ import {
   clearCart,
   checkout,
   reorderFromOrder,
+  reorderBest,
+  pickBestReorderCandidate,
   checkCartStock,
   evaluateCartStock,
   trimCartToStock,
@@ -385,6 +387,62 @@ describe('cart store', () => {
         getOrderLinesForReorder: vi.fn().mockResolvedValue(null),
       }),
     ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('pickBestReorderCandidate prefers DELIVERED over newer non-successful', () => {
+    const orders = [
+      { orderId: 'o-newest', storeId: 's1', status: 'PENDING_PAYMENT', createdAt: new Date().toISOString(), items: [{ productId: 'p', quantity: 1 }] },
+      { orderId: 'o-delivered', storeId: 's1', status: 'DELIVERED', createdAt: new Date(Date.now() - 86_400_000).toISOString(), items: [{ productId: 'p', quantity: 3 }] },
+      { orderId: 'o-cancelled', storeId: 's1', status: 'CANCELLED', createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), items: [{ productId: 'p', quantity: 1 }] },
+    ];
+    expect(pickBestReorderCandidate(orders)?.orderId).toBe('o-delivered');
+  });
+
+  it('pickBestReorderCandidate returns null when no items anywhere', () => {
+    expect(
+      pickBestReorderCandidate([
+        { orderId: 'a', storeId: 's1', status: 'DELIVERED', items: [] },
+      ]),
+    ).toBeNull();
+  });
+
+  it('reorderBest fills cart from picked candidate and reports it', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const listRecentOrdersForReorder = vi.fn().mockResolvedValue([
+      {
+        orderId: 'o-best',
+        storeId,
+        status: 'DELIVERED',
+        createdAt: new Date().toISOString(),
+        items: [{ productId: 'p1', quantity: 2 }],
+      },
+    ]);
+    const r = await reorderBest('u1', { listRecentOrdersForReorder });
+    expect(r.sourceOrderId).toBe('o-best');
+    expect(r.candidate.status).toBe('DELIVERED');
+    expect(r.cart.items).toEqual([{ productId: 'p1', quantity: 2 }]);
+    expect(listRecentOrdersForReorder).toHaveBeenCalledWith('u1', 5);
+  });
+
+  it('reorderBest 404 when no candidate', async () => {
+    await expect(
+      reorderBest('u1', { listRecentOrdersForReorder: vi.fn().mockResolvedValue([]) }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('reorderBest honors injected LLM picker', async () => {
+    const pickReorderCandidate = vi.fn().mockReturnValue({
+      orderId: 'o-llm',
+      storeId: 's1',
+      status: 'SETTLED',
+      items: [{ productId: 'p9', quantity: 1 }],
+    });
+    const r = await reorderBest('u1', {
+      listRecentOrdersForReorder: vi.fn().mockResolvedValue([]),
+      pickReorderCandidate,
+    });
+    expect(r.sourceOrderId).toBe('o-llm');
+    expect(pickReorderCandidate).toHaveBeenCalled();
   });
 
   it('reorderFromOrder blocked when flag off', async () => {

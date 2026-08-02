@@ -675,6 +675,18 @@ const cartDeps = {
     incCounter('orders_total', {});
     return createOrder(input, orderStock);
   },
+  listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
+    const history = await listOrders(buyerId);
+    return history
+      .slice(0, limit)
+      .map((o) => ({
+        orderId: o.id,
+        storeId: o.storeId,
+        status: o.status,
+        createdAt: o.createdAt,
+        items: o.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      }));
+  },
   getOrderLinesForReorder: async ({
     buyerId,
     orderId,

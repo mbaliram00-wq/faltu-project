@@ -14,6 +14,8 @@ export {
   clearCart,
   checkout,
   reorderFromOrder,
+  reorderBest,
+  pickBestReorderCandidate,
   checkCartStock,
   evaluateCartStock,
   trimCartToStock,
@@ -38,6 +40,7 @@ export type {
   FavoritesKv,
   ProductNameResolver,
 } from './favorites.js';
+export type { ReorderCandidate, ListRecentOrdersForReorder, PickReorderCandidate } from './service.js';
 export {
   listFavorites,
   listFavoritesWithNames,

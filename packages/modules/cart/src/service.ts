@@ -62,7 +62,24 @@ export type CityDeliveryFees = {
   freeDeliveryAbovePaisa: number;
 };
 
+export type ReorderCandidate = {
+  orderId: string;
+  storeId: string;
+  status: string;
+  createdAt?: string;
+  items: { productId: string; quantity: number }[];
+};
+
 export type GetCityDeliveryFees = (citySlug: string) => Promise<CityDeliveryFees | null>;
+
+/** Roadmap 2.5 — recent orders for AI-reorder candidate selection (composition root). */
+export type ListRecentOrdersForReorder = (
+  buyerId: string,
+  limit: number,
+) => Promise<ReorderCandidate[]>;
+
+/** Roadmap 2.5 — LLM seam: injectable candidate picker (deterministic fallback below). */
+export type PickReorderCandidate = (orders: ReorderCandidate[]) => ReorderCandidate | null;
 
 /** Stage 8 lite — throw conflict if city closed / pin out of range. */
 export type AssertCheckoutAllowed = (input: {
@@ -80,6 +97,9 @@ export type GetAvailableForCart = (
 export type CartServiceDeps = {
   createOrder?: CreateOrderFromCart;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
+  /** Roadmap 2.5 — AI reorder candidate source + picker. */
+  listRecentOrdersForReorder?: ListRecentOrdersForReorder;
+  pickReorderCandidate?: PickReorderCandidate;
   /** Stage 3 lite — resolve city delivery fee for checkout. */
   getCityDeliveryFees?: GetCityDeliveryFees;
   /** Default city when checkout omits citySlug. */
@@ -743,6 +763,60 @@ export async function checkout(
  * Stage 3 lite: fill cart from a past order (default = last DELIVERED, else newest with lines).
  * Replaces current cart contents for that store.
  */
+/**
+ * Roadmap 2.5 — deterministic fallback candidate picker (LLM seam in deps).
+ * Scores successful orders by status weight × recency; most items breaks ties.
+ */
+export function pickBestReorderCandidate(
+  orders: ReorderCandidate[],
+): ReorderCandidate | null {
+  const withItems = orders.filter((o) => o.items.length > 0);
+  if (withItems.length === 0) return null;
+  const STATUS_WEIGHT: Record<string, number> = {
+    DELIVERED: 100,
+    SETTLED: 100,
+    RETURNED: 60,
+    SETTLEMENT_PENDING: 60,
+  };
+  const scored = withItems.map((o) => {
+    const weight = STATUS_WEIGHT[String(o.status)] ?? 20;
+    const recency = Math.max(0, 30 - (Date.now() - Date.parse(String(o.createdAt ?? ''))) / 86_400_000);
+    return { o, score: weight + recency + Math.min(o.items.length, 10) };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]!.o;
+}
+
+/**
+ * Roadmap 2.5 — AI Reorder: pick best candidate among recent orders and fill
+ * cart. Deterministic fallback (pickBestReorderCandidate) when no LLM wired.
+ */
+export async function reorderBest(
+  userId: string,
+  deps: CartServiceDeps = {},
+): Promise<{ cart: Cart; sourceOrderId: string; candidate: ReorderCandidate }> {
+  if (deps.isFeatureEnabled && !(await deps.isFeatureEnabled('reorder'))) {
+    throw conflict('Feature disabled: reorder', {
+      code: 'FEATURE_DISABLED',
+      flag: 'reorder',
+    });
+  }
+  if (!deps.listRecentOrdersForReorder) {
+    throw conflict('AI reorder not wired', { code: 'REORDER_NOT_CONFIGURED' });
+  }
+  const recent = await deps.listRecentOrdersForReorder(userId, 5);
+  const pick = deps.pickReorderCandidate ?? pickBestReorderCandidate;
+  const candidate = pick(recent);
+  if (!candidate) {
+    throw notFound('No reorderable orders');
+  }
+  if (candidate.items.length === 0) {
+    throw conflict('Order has no items to reorder', { code: 'EMPTY_ORDER' });
+  }
+  const cart = await store.setCart(userId, candidate.storeId, candidate.items);
+  return { cart, sourceOrderId: candidate.orderId, candidate };
+}
+
 export async function reorderFromOrder(
   userId: string,
   orderId: string | undefined,

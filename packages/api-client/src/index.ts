@@ -1184,6 +1184,18 @@ export type WeroneApiClient = {
   ) => Promise<PromoCode>;
   /** Stage 3 lite: fill cart from past order (default last DELIVERED). */
   reorderCart: (orderId?: string) => Promise<{ cart: Cart; sourceOrderId: string }>;
+  /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
+  reorderBest: () => Promise<{
+    cart: Cart;
+    sourceOrderId: string;
+    candidate: {
+      orderId: string;
+      storeId: string;
+      status: string;
+      createdAt?: string;
+      items: { productId: string; quantity: number }[];
+    };
+  }>;
   listCities: (opts?: {
     q?: string;
     limit?: number;
@@ -2635,6 +2647,18 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
         '/cart/reorder',
         orderId ? { orderId } : {},
       ),
+    reorderBest: () =>
+      request<{
+        cart: Cart;
+        sourceOrderId: string;
+        candidate: {
+          orderId: string;
+          storeId: string;
+          status: string;
+          createdAt?: string;
+          items: { productId: string; quantity: number }[];
+        };
+      }>('POST', '/cart/reorder-ai', {}),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

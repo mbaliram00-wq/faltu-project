@@ -14,6 +14,13 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Roadmap 2.5: AI Reorder — 2026-08-02
+
+- `POST /cart/reorder-ai`: best candidate among last 5 orders (status weight × recency × items), fills cart, reports source.
+- Deterministic fallback `pickBestReorderCandidate` + injectable LLM seam `pickReorderCandidate` dep.
+- `reorderBest` service, route, monolith wiring (`listRecentOrdersForReorder`), api-client method.
+- buyer-web + buyer-mobile "AI Reorder" buttons. 5 new unit tests (379 total).
+
 ### Mobile refund status — 2026-08-02
 
 - buyer-mobile: cancel status reports refund amount when refunded.
