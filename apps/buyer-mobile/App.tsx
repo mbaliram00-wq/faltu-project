@@ -305,6 +305,22 @@ export default function App() {
     [api, storeId],
   );
 
+  const setQty = useCallback(
+    async (productId: string, next: number) => {
+      setLoading(true);
+      try {
+        const c = await api.setCartItemQuantity(productId, Math.min(Math.max(next, 0), 99));
+        setCart(c);
+        setStatus(next === 0 ? 'Removed from cart' : `Qty ${productId.slice(0, 8)} → ${next}`);
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api],
+  );
+
   const removeFromCart = useCallback(
     async (productId: string) => {
       setLoading(true);
@@ -591,11 +607,11 @@ export default function App() {
               <Text style={styles.mono}>{String(item.productId).slice(0, 8)}…</Text>
               <Text style={styles.muted}>× {item.quantity}</Text>
             </View>
-            <Button
-              title="Remove"
-              color="#64748b"
-              onPress={() => void removeFromCart(String(item.productId))}
-            />
+            <View style={styles.row}>
+              <Button title="−" color="#64748b" onPress={() => void setQty(String(item.productId), item.quantity - 1)} />
+              <Button title="+" color="#64748b" onPress={() => void setQty(String(item.productId), item.quantity + 1)} />
+              <Button title="Remove" color="#b91c1c" onPress={() => void removeFromCart(String(item.productId))} />
+            </View>
           </View>
         )}
       />
