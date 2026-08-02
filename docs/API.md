@@ -1361,6 +1361,32 @@ A: Admin may pass `buyerId`. There is no unscoped “list all orders” query wi
 
 ---
 
+## 24. Extended route groups (Phase 3.5–5, added 2026-08-02)
+
+Stage 1 contract above covers the core commerce surface. The following groups
+were shipped after the Stage 1 contract freeze — see
+[IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for the full route table
+and per-route auth. OpenAPI coverage for these groups is pending; the contract
+checker scans their sources (`check-api-contract.mjs` ROUTE_SOURCES).
+
+| Group | Mount | Notable routes |
+| --- | --- | --- |
+| Auth / identity | `/auth/*` | `POST /auth/register` · `/auth/passkey/register|login/{options,verify}` · `/auth/sessions` (+`:id` DELETE) · `/auth/history` · `/auth/passkey/credentials` |
+| Supplier (B2B) | `/supplier/*` | `POST /suppliers` · `/orders` + `/:id/transition` · `/statements` + `generate` + `/:id/paid` |
+| Kitchen | `/kitchen/*` | `/kitchens` + `/:id/menu` · `/orders` + `/:id/transition` |
+| Pharmacy | `/pharmacy/*` | `/pharmacies` + `/:id/items` · `/prescriptions` (+`/:id/review`, `/mine`) · `/orders` + `/:id/transition` |
+| Subscriptions | `/subscriptions/*` | `/invites` · `/claim` · `/me` · `/coins` (+`/redeem`) · `/renew` |
+| Gourmet | `/gourmet/*` | `GET /section` · `POST /curate` |
+| Assistant | `/assistant/*` | `POST /plan` |
+| Images | `/images/*` | `GET /meta/:productId` |
+| Pickpath | `/pickpath/*` | `POST /batch` · `POST /sequence` |
+| DR | `/dr/*` | `GET /status` · `POST /tick` · `POST /reset` |
+| Experiments | `/experiments/*` | `POST /run` |
+| Cart | `/cart/*` | `POST /reorder-ai` (AI reorder, added alongside) |
+
+SCIM 2.0 (`/scim/v2/*` — Users/Groups/Schemas) and MCP (stdio JSON-RPC, non-HTTP)
+also shipped; both documented in their module packages.
+
 ## 25. References
 
 | Document | Description |

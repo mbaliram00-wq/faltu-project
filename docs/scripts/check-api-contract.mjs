@@ -34,6 +34,19 @@ const ROUTE_SOURCES = [
   'packages/modules/config/src/routes.ts',
   'packages/modules/compliance/src/routes.ts',
   'packages/modules/returns/src/routes.ts',
+  // Phase 3.5–5 route groups (added 2026-08-02)
+  'packages/modules/supplier/src/routes.ts',
+  'packages/modules/kitchen/src/routes.ts',
+  'packages/modules/pharmacy/src/routes.ts',
+  'packages/modules/subscriptions/src/routes.ts',
+  'packages/modules/gourmet/src/routes.ts',
+  'packages/modules/images/src/routes.ts',
+  'packages/modules/pickpath/src/routes.ts',
+  'packages/modules/dr/src/routes.ts',
+  'packages/modules/experiments/src/routes.ts',
+  'packages/modules/shopping-assistant/src/routes.ts',
+  'packages/modules/scim/src/routes.ts',
+  'packages/modules/passkey/src/routes.ts',
 ];
 
 /** Paths served only from monolith server.ts (not module routers). */
