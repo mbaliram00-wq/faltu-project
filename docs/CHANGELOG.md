@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### Returns observability + rider transparency — 2026-08-02
+
+- `returns_created_total` counter (return request creation) + `HighReturnRate` alert (returns vs delivered >20%/1h).
+- Rider console: per-ride welfare accrual rows (order, fee, state — latest 8) under the quarter table.
+
 ### Security hardening — 2026-08-02
 
 - Return evidence URLs and welfare filing `receiptUrl` restricted to http(s) — `javascript:`/`data:`/`file:` schemes rejected (zod refine); 4 tests.
