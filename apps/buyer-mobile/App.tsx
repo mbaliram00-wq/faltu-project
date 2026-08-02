@@ -701,9 +701,18 @@ export default function App() {
               </Text>
               <Text style={styles.muted}>{item.body}</Text>
             </View>
-            {!item.read ? (
-              <Button title="Read" onPress={() => void markRead(String(item.id))} />
-            ) : null}
+            <View style={styles.row}>
+              {!item.read ? (
+                <Button title="Read" onPress={() => void markRead(String(item.id))} />
+              ) : null}
+              {typeof item.data?.orderId === 'string' ? (
+                <Button
+                  title="Track"
+                  color="#0f766e"
+                  onPress={() => void track(String(item.data.orderId))}
+                />
+              ) : null}
+            </View>
           </View>
         )}
       />

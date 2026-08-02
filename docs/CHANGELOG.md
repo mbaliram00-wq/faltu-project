@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile notify→track — 2026-08-02
+
+- buyer-mobile: Track button on notifications carrying orderId (opens timeline).
+
 ### Rider items column — 2026-08-02
 
 - rider-web: item lines (qty + product, ⇄ for substituted) on active orders — rider must verify package at pickup.
