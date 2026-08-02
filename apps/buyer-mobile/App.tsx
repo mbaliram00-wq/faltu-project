@@ -344,6 +344,7 @@ export default function App() {
       />
       <View style={styles.row}>
         <Button title="Load / search" onPress={() => void load()} />
+        <Button title="Refresh" color="#64748b" onPress={() => void load()} />
       </View>
 
       {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
