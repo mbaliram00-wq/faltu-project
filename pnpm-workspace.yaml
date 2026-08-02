@@ -28,4 +28,5 @@ packages:
   - 'packages/mcp-gateway'
   - 'packages/ai-gateway'
   - 'packages/session-manager'
+  - 'packages/modules/risk-engine'
   - 'packages/modules/partners'
