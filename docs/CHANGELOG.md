@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Rider items column — 2026-08-02
+
+- rider-web: item lines (qty + product, ⇄ for substituted) on active orders — rider must verify package at pickup.
+
 ### Admin welfare quarter view — 2026-08-02
 
 - admin-web: quarter selector (last 4 quarters) for welfare summary; Mark filed applies to viewed quarter.

@@ -218,7 +218,7 @@ function render() {
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Active (${active.length}) · all store (${orders.length})</h2>
         <table>
-          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Asg</th><th>Note</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Items</th><th>Asg</th><th>Note</th><th></th></tr></thead>
           <tbody>
             ${
               orders.length
@@ -232,6 +232,9 @@ function render() {
                       const note = o.deliveryNote
                         ? String(o.deliveryNote).slice(0, 32)
                         : '—';
+                      const items = (o.items ?? [])
+                        .map((it) => `${it.quantity}× ${short(String(it.productId))}${it.substituteOfProductId ? ' ⇄' : ''}`)
+                        .join(' · ') || '—';
                       let actions = '';
                       if (st === 'ASSIGNED') {
                         actions = `<button type="button" data-pickup="${o.id}">Pick up</button>`;
@@ -258,7 +261,7 @@ function render() {
               </tr>`;
                     })
                     .join('')
-                : '<tr><td colspan="6" class="muted">No store orders</td></tr>'
+                : '<tr><td colspan="7" class="muted">No store orders</td></tr>'
             }
           </tbody>
         </table>
