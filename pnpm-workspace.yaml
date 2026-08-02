@@ -27,3 +27,4 @@ packages:
   - 'packages/api-client'
   - 'packages/mcp-gateway'
   - 'packages/ai-gateway'
+  - 'packages/modules/partners'

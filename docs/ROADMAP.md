@@ -177,7 +177,9 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
 - [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy
       Nectr/NOICE trajectory, ₹527→₹700 in 4 quarters).
-- [ ] **Category Expansion Platform** — Partner-fulfilment framework for regulated utilities (LPG cylinders via
+- [x] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
+      verification, tiered per-partner rate limits (T1 500/min, T2 2000/min), `Accept-Version` negotiation (latest 2
+      parallel), 3σ 7-day rolling-mean volume anomaly detection. Partner-fulfilment framework for regulated utilities (LPG cylinders via
       HPCL-style partnership, pharmacy). **API contract versioning:** `Accept-Version: 2026-10` header-based, breaking
       changes increment version, parallel support for 2 versions minimum. **SLA tiers:** Tier 1 (regulated: LPG,
       pharmacy) — 99.9% uptime, Tier 2 (standard: pet, electronics, beauty) — 99.5% uptime. **Fraud detection:** verify

@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Roadmap: Category Expansion Platform primitives — 2026-08-02
+
+- New `@faltu/modules/partners`: HMAC webhook verify, tiered rate limits, Accept-Version negotiation, 3σ anomaly detection. 4 tests (391 total).
+
 ### Roadmap: Chaos dispatch surge — 2026-08-02
 
 - `scripts/chaos-dispatch.mjs`: N-concurrent auto-assign + order-create surge, asserts zero 5xx.
