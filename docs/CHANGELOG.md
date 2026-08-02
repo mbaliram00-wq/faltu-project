@@ -1,3 +1,11 @@
+## 2026-08-02 — Authorization: ABAC + ReBAC lite (ADR-026, Phase 3.5)
+
+- New `@faltu/modules/policy`: pure-TS `PolicyEngine` — no OPA/Cedar/OpenFGA dependency; `Pdp` seam for later engine swap.
+- Static role×resource matrix with first-match-wins; explicit deny rules override allow.
+- ABAC conditions: eq/neq/in/lt/lte/gt/gte on user/resource attrs + `same-store` + `same-org` helpers.
+- ReBAC: `requireOwnership` rules — direct resource owner OR org-ancestor chain (hierarchy traversal).
+- Tests: 436 → 447.
+
 ## 2026-08-02 — Passkey-First Authentication (ADR-023, Phase 3.5)
 
 - New `@faltu/modules/passkey`: WebAuthn ceremonies over `@simplewebauthn/server` — registration (attestation, `attestationType: none`) + login (assertion, `userVerification: preferred`).

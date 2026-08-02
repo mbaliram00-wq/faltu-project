@@ -146,7 +146,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
 - [ ] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
       history, recovery codes, emergency lock.
-- [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
+- [x] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
 - [x] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
       Just-in-time provisioning + automated deprovisioning. See ADR-028.
