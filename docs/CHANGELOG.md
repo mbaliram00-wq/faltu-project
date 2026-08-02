@@ -1,3 +1,10 @@
+## 2026-08-02 — BNPL / Pay Later at checkout (Phase 4)
+
+- New `@faltu/modules/bnpl`: deterministic credit engine — eligibility (30+ day account age, <2 delinquent installments), credit line (₹5,000 base + ₹500/account-year, cap ₹20,000), 3x/6x installment schedules (paisa-exact, remainder to last).
+- Lifecycle: `approve` (pre-checkout, checks limit headroom) → `lockCredit` + `saveSchedule` (post-checkout) → `payInstallment` (reduces outstanding; double-pay rejected) → `recordMissedInstallment` (delinquency gates future approval).
+- Checkout seam: payment `provider: 'bnpl'`; monolith wires approve→checkout→lock.
+- Tests: 456 → 465.
+
 ## 2026-08-02 — Semantic Search RRF Fusion (Phase 2.5)
 
 - New `@faltu/modules/search-rrf`: pure-TS Reciprocal Rank Fusion over BM25 lexical + vector ANN semantic rankings.
