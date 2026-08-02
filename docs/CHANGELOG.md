@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Partner delivery note — 2026-08-02
+
+- partner-web: delivery note snippet on order rows.
+
 ### Ops cancel reasons — 2026-08-02
 
 - admin/support-web: cancel prompts for reason, annotated on CANCELLED event (audit trail; matches buyer/web cancel).

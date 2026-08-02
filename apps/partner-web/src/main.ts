@@ -161,7 +161,7 @@ function render() {
                 <td><span class="badge">${escapeHtml(String(o.status))}</span>${
                   subCount > 0 ? ` <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''
                 }</td>
-                <td class="muted" style="max-width:24rem">${escapeHtml(lines || '—')}</td>
+                <td class="muted" style="max-width:24rem">${escapeHtml(lines || '—')}${o.deliveryNote ? ` · <span title="delivery note">“${escapeHtml(String(o.deliveryNote).slice(0, 30))}”</span>` : ''}</td>
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
                   ${
