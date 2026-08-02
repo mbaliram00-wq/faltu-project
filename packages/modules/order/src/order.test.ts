@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { rankCandidates, memPairStatsKv } from './acceptance.js';
 import { createOrderSchema, updateStatusSchema } from './validators.js';
 import { AppError } from '@faltu/utils/error';
 
@@ -11,7 +12,7 @@ vi.mock('@faltu/db', () => {
   };
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
-  const product = { findFirst: vi.fn() };
+  const product = { findFirst: vi.fn(), findMany: vi.fn() };
   const tx = { order, orderEvent, orderItem };
   return {
     prisma: {
@@ -53,6 +54,7 @@ import {
   orderPhase,
   RETURN_WINDOW_MS,
   substituteOrderItem,
+  suggestSubstituteCandidates,
   SUBSTITUTE_PRICE_MULTIPLIER,
 } from './service.js';
 import { clearMemoryRatings, readStoreRating } from './rating.js';
@@ -1508,5 +1510,91 @@ describe('rateOrder (Stage 17)', () => {
     expect(got?.status).toBe('PACKED');
     expect(got?.returnWindowMsRemaining).toBeUndefined();
     expect(got?.returnExpiresAt).toBeUndefined();
+  });
+});
+
+describe('rankCandidates', () => {
+  it('prefers nearer price when no cohort stats', () => {
+    const ranked = rankCandidates(
+      [
+        { productId: 'far', pricePaisa: 1900, category: 'Dairy' },
+        { productId: 'near', pricePaisa: 1050, category: 'Dairy' },
+      ],
+      1000,
+      {},
+    );
+    expect(ranked[0]!.productId).toBe('near');
+    expect(ranked[1]!.productId).toBe('far');
+  });
+
+  it('boosts candidates with proven acceptance', () => {
+    const ranked = rankCandidates(
+      [
+        { productId: 'near-no-stats', pricePaisa: 1000, category: 'Dairy' },
+        { productId: 'far-loved', pricePaisa: 1100, category: 'Dairy' },
+      ],
+      1000,
+      { 'far-loved': { offered: 10, accepted: 10 } },
+    );
+    expect(ranked[0]!.productId).toBe('far-loved');
+    expect(ranked[0]!.acceptanceRate).toBe(1);
+  });
+});
+
+describe('suggestSubstituteCandidates', () => {
+  const storeId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
+  const orderId = crypto.randomUUID();
+  const fromProductId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      totalPaisa: 10_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
+    } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({
+      productId: fromProductId,
+      pricePaisa: 1000,
+      category: 'Dairy',
+    } as never);
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      { id: 'c1', pricePaisa: 1050, category: 'Dairy' },
+      { id: 'c2', pricePaisa: 1300, category: 'Dairy' },
+    ] as never);
+  });
+
+  it('ranks candidates and records offered', async () => {
+    const kv = memPairStatsKv();
+    const ranked = await suggestSubstituteCandidates(orderId, fromProductId, {
+      pairStatsKv: kv,
+      isFeatureEnabled: async () => true,
+      ratingKv: undefined,
+    });
+    expect(ranked).toHaveLength(2);
+    expect(ranked[0]!.productId).toBe('c1');
+    expect(kv.stats.get(fromProductId)?.['c1']).toMatchObject({ offered: 1 });
+  });
+
+  it('rejects when order not PICKING', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 10_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
+    } as never);
+    await expect(
+      suggestSubstituteCandidates(orderId, fromProductId, {}),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
   });
 });

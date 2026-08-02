@@ -311,6 +311,40 @@ const ratingKv = {
 /** Stage 5 lite — kill switches via GET /config/flags overlay. */
 const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
 
+const pairStatsKv = {
+  // werone:subst:{from} → hash {to: JSON {offered, accepted}}
+  getPairStats: async (fromProductId: string) => {
+    try {
+      const raw = await redis.hgetall(`werone:subst:${fromProductId}`);
+      const out: Record<string, { offered: number; accepted: number }> = {};
+      for (const [to, v] of Object.entries(raw)) {
+        try {
+          out[to] = JSON.parse(v) as { offered: number; accepted: number };
+        } catch {
+          // skip corrupt entry
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  },
+  bump: async (fromProductId: string, toProductId: string, stat: 'offered' | 'accepted') => {
+    try {
+      const key = `werone:subst:${fromProductId}`;
+      const raw = await redis.hget(key, toProductId);
+      const cur: { offered: number; accepted: number } = raw
+        ? (JSON.parse(raw) as { offered: number; accepted: number })
+        : { offered: 0, accepted: 0 };
+      cur[stat] += 1;
+      await redis.hset(key, toProductId, JSON.stringify(cur));
+      await redis.expire(key, 60 * 60 * 24 * 90); // 90-day cohort window
+    } catch {
+      // learning is best-effort
+    }
+  },
+};
+
 const orderStock: OrderServiceDeps = {
   reserveLines,
   releaseLines,
@@ -318,6 +352,7 @@ const orderStock: OrderServiceDeps = {
   restockLines,
   isFeatureEnabled,
   ratingKv,
+  pairStatsKv,
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
     try {

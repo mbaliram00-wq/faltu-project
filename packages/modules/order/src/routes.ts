@@ -438,6 +438,19 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const orderRoutes: ReturnType<typeof Router> = Router();
 
+  /** Substitution V2: ranked candidate suggestions (picker, before swapping). */
+  orderRoutes.get(
+    '/:id/substitute-candidates',
+    requireAuth,
+    requireRole('picker'),
+    asyncHandler(async (req, res) => {
+      const id = req.params['id'] as string;
+      const productId = req.query['productId'] ? String(req.query['productId']) : undefined;
+      if (!productId) throw badRequest('productId query required');
+      res.json(await service.suggestSubstituteCandidates(id, productId, deps));
+    }),
+  );
+
   /** Substitution V1: picker marks item out-of-stock, swaps in a same-category product. */
   orderRoutes.post(
     '/:id/substitute',

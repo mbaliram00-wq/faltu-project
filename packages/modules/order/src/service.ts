@@ -4,6 +4,8 @@ import { canAccessOrder, canRequestTransition } from './access.js';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import type { Order, CreateOrderInput } from './types.js';
+import { rankCandidates } from './acceptance.js';
+import type { PairStatsKv, SubstitutionCandidate } from './acceptance.js';
 import {
   applyStoreRating,
   deleteRating,
@@ -160,6 +162,12 @@ export interface OrderServiceDeps {
    * (same Redis adapter at composition root).
    */
   noteKv?: NoteKv;
+  /** V2: cohort acceptance stats for substitution suggestion ranking. */
+  pairStatsKv?: PairStatsKv;
+  /** V2: optional LLM rerank seam (AI Gateway). Applied after deterministic rank. */
+  rerankCandidates?: (
+    ranked: Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>,
+  ) => Promise<Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>>;
 }
 
 /** Shared refund meta on cancel / return complete. */
@@ -452,7 +460,61 @@ export async function substituteOrderItem(
       // notification must not fail the substitution
     }
   }
+  try {
+    await deps.pairStatsKv?.bump(fromProductId, toProductId, 'accepted');
+  } catch {
+    // acceptance learning is best-effort
+  }
   return { ...updated, substitutionDeltaPaisa: deltaPaisa };
+}
+
+/**
+ * V2: suggest ranked substitute candidates for a PICKING order item.
+ * Same-category + price-capped candidates, ranked by price proximity ×
+ * cohort acceptance rate; optional LLM rerank seam applied last.
+ * Bumps `offered` stats so acceptance rates can learn.
+ */
+export async function suggestSubstituteCandidates(
+  orderId: string,
+  fromProductId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'PICKING') {
+    throw conflict('Substitution allowed only while PICKING', {
+      code: 'NOT_PICKING',
+      status: order.status,
+    });
+  }
+  const item = order.items.find((i) => i.productId === fromProductId);
+  if (!item) throw notFound('Order item');
+  const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
+  if (!orig) throw notFound('Product');
+  const maxPaisa = Math.floor(orig.pricePaisa * SUBSTITUTE_PRICE_MULTIPLIER);
+  const candidates = await repo.listSubstituteCandidates(
+    order.storeId,
+    orig.category,
+    maxPaisa,
+    fromProductId,
+  );
+  const stats = (await deps.pairStatsKv?.getPairStats(fromProductId)) ?? {};
+  let ranked = rankCandidates(candidates, orig.pricePaisa, stats);
+  if (deps.rerankCandidates) {
+    try {
+      ranked = await deps.rerankCandidates(ranked);
+    } catch {
+      // LLM unavailable → deterministic rank stands
+    }
+  }
+  try {
+    for (const c of ranked) {
+      await deps.pairStatsKv?.bump(fromProductId, c.productId, 'offered');
+    }
+  } catch {
+    // learning best-effort
+  }
+  return ranked;
 }
 
 /** Stage 4 lite — minutes after PAYMENT_CONFIRMED to allow add-items. */

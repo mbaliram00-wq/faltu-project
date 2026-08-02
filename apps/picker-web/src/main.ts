@@ -123,11 +123,12 @@ function render() {
                                   p.category === (cur?.category ?? '') &&
                                   p.available !== 0,
                               )
-                              // nearest-price candidate first (deterministic V2 preview)
                               .sort(
                                 (a, b) =>
-                                  Math.abs((a.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)) -
-                                  Math.abs((b.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)),
+                                  (a.score ?? 0) - (b.score ?? 0) !== 0
+                                    ? (b.score ?? 0) - (a.score ?? 0)
+                                    : Math.abs((a.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)) -
+                                      Math.abs((b.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)),
                               );
                             if (opts.length === 0) return '';
                             return `<div class="swap-row">

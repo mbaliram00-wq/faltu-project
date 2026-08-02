@@ -43,6 +43,7 @@ export async function lookupProductPrice(productId: string, storeId: string): Pr
 }
 
 export type ProductForSubstitute = {
+  productId: string;
   pricePaisa: number;
   category: string | null;
 };
@@ -53,9 +54,40 @@ export async function lookupProductForSubstitute(
 ): Promise<ProductForSubstitute | null> {
   const product = await prisma.product.findFirst({
     where: { id: productId, storeId },
-    select: { pricePaisa: true, category: true },
+    select: { id: true, pricePaisa: true, category: true },
   });
-  return product;
+  if (!product) return null;
+  return {
+    productId: product.id,
+    pricePaisa: product.pricePaisa,
+    category: product.category,
+  };
+}
+
+/** V2: same-category, price-capped candidate products for substitution suggestion. */
+export async function listSubstituteCandidates(
+  storeId: string,
+  category: string | null,
+  maxPricePaisa: number,
+  excludeProductId: string,
+  limit = 20,
+): Promise<ProductForSubstitute[]> {
+  const rows = await prisma.product.findMany({
+    where: {
+      storeId,
+      id: { not: excludeProductId },
+      category: category ?? undefined,
+      pricePaisa: { lte: maxPricePaisa },
+    },
+    orderBy: { pricePaisa: 'asc' },
+    take: limit,
+    select: { id: true, pricePaisa: true, category: true },
+  });
+  return rows.map((r) => ({
+    productId: r.id,
+    pricePaisa: r.pricePaisa,
+    category: r.category,
+  }));
 }
 
 /** Replace the item's product in place (total unchanged — platform absorbs price delta). */
