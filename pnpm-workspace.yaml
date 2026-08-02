@@ -41,4 +41,5 @@ packages:
   - 'packages/modules/pharmacy'
   - 'packages/modules/images'
   - 'packages/modules/gourmet'
+  - 'packages/modules/pickpath'
   - 'packages/modules/partners'
