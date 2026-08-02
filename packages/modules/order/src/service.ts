@@ -1337,12 +1337,13 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
+  opts: { note?: string } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
 
-  const updated = await repo.updateOrderStatus(id, status, actorId);
+  const updated = await repo.updateOrderStatus(id, status, actorId, opts.note ? { note: opts.note } : {});
   if (!updated) return null;
 
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
@@ -1592,7 +1593,9 @@ export async function cancelOrder(
       : undefined,
   };
 
-  const updated = await transitionOrder(orderId, 'CANCELLED', actorId, depsWithCapture);
+  const updated = await transitionOrder(orderId, 'CANCELLED', actorId, depsWithCapture, {
+    note: cancelMeta ? (formatCancelReason(cancelMeta) ?? undefined) : undefined,
+  });
   if (!updated) throw notFound('Order');
   // Refund path may have advanced CANCELLED → REFUNDED
   const final = (await repo.findOrderById(orderId)) ?? updated;

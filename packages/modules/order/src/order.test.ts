@@ -961,6 +961,14 @@ describe('cancelOrder', () => {
     expect(out.cancelReason).toBe('found better deal');
     expect(out.cancelCode).toBe('FOUND_CHEAPER');
     expect(out.status).toBe('CANCELLED');
+    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          toStatus: 'CANCELLED',
+          note: expect.stringContaining('found better deal'),
+        }),
+      }),
+    );
 
     const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
     expect(tl.cancelReason).toBe('found better deal');
