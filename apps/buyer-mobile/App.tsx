@@ -377,9 +377,15 @@ export default function App() {
                 color={citySlug === c.slug ? undefined : '#64748b'}
                 onPress={() => {
                   setCitySlug(c.slug);
-                  if (c.defaultStoreId) setStoreId(String(c.defaultStoreId));
+                  const sid = c.defaultStoreId ? String(c.defaultStoreId) : storeId;
+                  setStoreId(sid);
                   setStatus(
                     `${c.name}: fee ${c.deliveryFeePaisa}p · SLA ${c.slaMinutes}m · free above ${c.freeDeliveryAbovePaisa}`,
+                  );
+                  void loadProducts(sid, query, category).then((r) =>
+                    setStatus(
+                      `${c.name}: fee ${c.deliveryFeePaisa}p · SLA ${c.slaMinutes}m · free above ${c.freeDeliveryAbovePaisa}${r.backend ? ` · ${r.backend}` : ''}`,
+                    ),
                   );
                 }}
               />

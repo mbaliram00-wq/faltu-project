@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile city-switch reload — 2026-08-02
+
+- buyer-mobile: switching city reloads catalog for the new store (web parity; stale products before).
+
 ### Mobile promo + tip — 2026-08-02
 
 - buyer-mobile: promo-code and tip inputs on cart checkout (web parity; tip ₹→paisa, clamp ₹500).
