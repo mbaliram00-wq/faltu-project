@@ -12,6 +12,11 @@
       "import": "./dist/auth.js",
       "default": "./dist/auth.js"
     },
+    "./dpop": {
+      "types": "./dist/dpop.d.ts",
+      "import": "./dist/dpop.js",
+      "default": "./dist/dpop.js"
+    },
     "./env": {
       "types": "./dist/env.d.ts",
       "import": "./dist/env.js",
