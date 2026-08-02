@@ -50,6 +50,9 @@ export type Order = {
   }>;
   createdAt?: string;
   updatedAt?: string;
+  /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
+  returnWindowMsRemaining?: number;
+  returnExpiresAt?: string;
   [key: string]: unknown;
 };
 

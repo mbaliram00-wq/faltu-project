@@ -553,7 +553,7 @@ export default function App() {
                   onPress={() => void cancelOrder(String(item.id))}
                 />
               ) : null}
-              {String(item.status) === 'DELIVERED' ? (
+              {String(item.status) === 'DELIVERED' && (item.returnWindowMsRemaining ?? 0) > 0 ? (
                 <Button
                   title="Return"
                   color="#b45309"
