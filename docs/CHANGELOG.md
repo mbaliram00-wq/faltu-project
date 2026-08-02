@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+### CS/ops search parity — 2026-08-02
+
+- Support console: buyer-ID filter on recent orders (empty = all).
+- Admin console: buyer filter combinable with status filter.
+- Buyer mobile: explicit Refresh button (full reload: inbox/cart/orders/catalog).
+
 ### Returns observability + rider transparency — 2026-08-02
 
 - `returns_created_total` counter (return request creation) + `HighReturnRate` alert (returns vs delivered >20%/1h).
