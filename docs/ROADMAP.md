@@ -172,7 +172,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       (`POST /orders/:id/substitute`): same-category + ≤1.3× price rule, reserve/release stock swap, buyer notified
       via ws push + inbox, delta shown (order total unchanged). Auto-suggested candidates via cosine scoring deferred
       to V2 (no embeddings service yet); LLM-free.
-- [ ] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
+- [x] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
       benchmark: Zomato Hyperpure ₹1,840 Cr/qtr (+93% YoY).
 - [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy

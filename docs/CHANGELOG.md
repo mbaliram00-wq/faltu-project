@@ -1,3 +1,12 @@
+## 2026-08-02 — B2B Supply Chain core (Supplier App, Phase 3 §3.3.3)
+
+- New `@faltu/modules/supplier`: supplier accounts (payout cycle, commission %, per-order deduction), supply-order lifecycle, settlement engine.
+- Bulk pricing: MOQ tiers applied per line (`base`/`moq10`/`moq50`…), tier label on order.
+- Lifecycle guards: CREATED → ACCEPTED/REJECTED → FULFILLED (illegal hops throw).
+- Settlements: Monday-aligned weekly/fortnightly windows; statement = fulfilled orders in window with gross/commission/deduction/net per line; `markPaid` idempotent. Paisa-exact (commission = round(gross·pct/100), net floored at 0).
+- Route-optimized delivery + QC queue sharing deferred (rides dispatch infra, Phase 4); supplier-web/mobile shells consume this module next.
+- Tests: 484 → 492.
+
 ## 2026-08-02 — Auth stack wired into monolith
 
 - `POST /auth/passkey/register|login/options|verify` mounted: login verify → RiskEngine evaluate (block-kill/block-flag rejects with `RISK_BLOCKED` 403) → SessionManager.create (device-bound, 24h absolute / 30min idle) → `signToken` JWT.
