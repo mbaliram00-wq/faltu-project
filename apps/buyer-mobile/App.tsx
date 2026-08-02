@@ -731,7 +731,7 @@ export default function App() {
             {stores.map((st) => (
               <Button
                 key={String(st.id)}
-                title={String(st.id).slice(0, 8)}
+                title={`${String(st.id).slice(0, 8)}${st.rating?.count ? ` · ${st.rating.average}★` : ''}`}
                 color={storeId === String(st.id) ? undefined : '#64748b'}
                 onPress={() => {
                   setStoreId(String(st.id));

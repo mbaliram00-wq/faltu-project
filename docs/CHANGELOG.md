@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile store ratings — 2026-08-02
+
+- buyer-mobile: store rating (avg★ count) on store switcher buttons.
+
 ### Mobile product images — 2026-08-02
 
 - buyer-mobile: product thumbnails on catalog cards (web parity; Image typed in shims).
