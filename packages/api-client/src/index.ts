@@ -1208,6 +1208,22 @@ export type WeroneApiClient = {
   deleteCredential: (credentialId: string) => Promise<void>;
   /** Security Center: login history (risk engine auth events). */
   loginHistory: () => Promise<Array<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }>>;
+  /** Gourmet curated section. */
+  gourmetSection: () => Promise<
+    Array<{ id: string; name: string; pricePaisa: number; rank: number; badge: string; premium: boolean }>
+  >;
+  /** AI shopping assistant plan. */
+  assistantPlan: (query: string, budgetPaisa: number, vegOnly?: boolean) => Promise<{
+    lines: Array<{ productId: string; quantity: number }>;
+    totalPaisa: number;
+    abortedStage?: string;
+  }>;
+  /** Subscription: claim invite code. */
+  claimInvite: (code: string) => Promise<{ userId: string; tier: string; status: string; expiresAt: string }>;
+  /** Subscription: my membership (null when none). */
+  getMembership: () => Promise<{ userId: string; tier: string; status: string; expiresAt: string } | null>;
+  /** Subscription: Z-Coins balance. */
+  getCoins: () => Promise<{ balancePaisa: number; totalEarnedPaisa: number; totalRedeemedPaisa: number }>;
   /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
   reorderBest: () => Promise<{
     cart: Cart;
@@ -2689,6 +2705,12 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     deleteCredential: (credentialId) =>
       request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
     loginHistory: () => request('GET', '/auth/history'),
+    gourmetSection: () => request('GET', '/gourmet/section'),
+    assistantPlan: (query, budgetPaisa, vegOnly) =>
+      request('POST', '/assistant/plan', { query, budgetPaisa, vegOnly }),
+    claimInvite: (code) => request('POST', '/subscriptions/claim', { code }),
+    getMembership: () => request('GET', '/subscriptions/me'),
+    getCoins: () => request('GET', '/subscriptions/coins'),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

@@ -46,6 +46,9 @@ let notifications: Notification[] = [];
 let mySessions: Array<{ sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }> = [];
 let myCredentials: Array<{ credentialId: string; createdAt: string }> = [];
 let loginHistory: Array<{ deviceId: string; ip: string; at: string }> = [];
+let gourmet: Array<{ id: string; name: string; pricePaisa: number; badge: string; premium: boolean }> = [];
+let membership: { tier: string; status: string; expiresAt: string } | null = null;
+let coinsPaisa = 0;
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
 let notifUnreadOnly = false;
@@ -431,6 +434,27 @@ function render() {
     <main class="wrap">
       <h1>WerOne Buyer</h1>
       <p class="muted">Stage 1 demo · API <code>${API_BASE}</code></p>
+
+      <section class="card">
+        <label>Smart (AI + loyalty)</label>
+        <input id="askQuery" placeholder="e.g. milk, eggs and paneer for the week" />
+        <div class="row">
+          <input id="askBudget" type="number" value="50000" style="max-width:7rem" aria-label="budget paisa" />
+          <button type="button" id="askAssistant" class="ghost">AI plan</button>
+          <button type="button" id="loadGourmet" class="ghost">Gourmet</button>
+        </div>
+        <ul class="plain">
+          ${gourmet
+            .map((g) => `<li>${g.badge} · ${escapeHtml(g.name)} · ₹${(g.pricePaisa / 100).toFixed(2)}</li>`)
+            .join('') || '<li class="muted">Gourmet section loads on demand</li>'}
+        </ul>
+        <div class="row" style="margin-top:.5rem">
+          <input id="inviteCode" placeholder="INVITE-CODE" style="max-width:10rem" />
+          <button type="button" id="claimInvite" class="ghost">Claim Pro</button>
+          <button type="button" id="loadMember" class="ghost">My Pro</button>
+        </div>
+        <p class="muted">${membership ? `Pro ${membership.status} till ${new Date(membership.expiresAt).toLocaleDateString()} · coins ₹${(coinsPaisa / 100).toFixed(2)}` : 'No membership yet'}</p>
+      </section>
 
       <section class="card">
         <label>Security (sessions + passkeys)</label>
@@ -1051,6 +1075,64 @@ function render() {
     </main>
   `;
 
+on(document.querySelector('#askAssistant'), 'click', () => {
+    const query = (document.querySelector('#askQuery') as HTMLInputElement).value.trim();
+    const budget = Number((document.querySelector('#askBudget') as HTMLInputElement).value || 0);
+    if (!query || budget <= 0) {
+      setStatus('Enter a query and budget');
+      return;
+    }
+    void client()
+      .assistantPlan(query, budget)
+      .then(async (plan) => {
+        for (const line of plan.lines) {
+          await client().setCartItemQuantity(line.productId, line.quantity);
+        }
+        await loadCart();
+        setStatus(
+          plan.lines.length > 0
+            ? `AI plan added: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (stage ${plan.abortedStage} timed out)` : ''}`
+            : 'AI plan empty',
+        );
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#loadGourmet'), 'click', () => {
+    void client()
+      .gourmetSection()
+      .then((g) => {
+        gourmet = g;
+        setStatus('Gourmet loaded');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#claimInvite'), 'click', () => {
+    const code = (document.querySelector('#inviteCode') as HTMLInputElement).value.trim();
+    if (!code) {
+      setStatus('Enter an invite code');
+      return;
+    }
+    void client()
+      .claimInvite(code)
+      .then(() => {
+        setStatus('Pro claimed!');
+        void client().getCoins().then((c) => { coinsPaisa = c.balancePaisa; });
+      })
+      .catch((e) => setStatus(`Claim failed: ${String(e)}`));
+  });
+on(document.querySelector('#loadMember'), 'click', () => {
+    void client()
+      .getMembership()
+      .then((m) => {
+        membership = m;
+        return client().getCoins();
+      })
+      .then((c) => {
+        coinsPaisa = c.balancePaisa;
+        setStatus('Membership loaded');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
 on(document.querySelector('#loadSecurity'), 'click', () => {
     void (async () => {
       try {
