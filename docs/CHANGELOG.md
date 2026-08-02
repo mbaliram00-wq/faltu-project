@@ -1,3 +1,12 @@
+## 2026-08-02 — Geospatial Indexing (geohash buckets)
+
+- `packages/modules/dispatch/src/geohash.ts`: pure-TS base32 geohash encode/decode + fixed-precision radius cells (25km radius @ p4 → ≤9 bucket lookups).
+- `geo-index.ts`: `geoIndexUpsert` (moves cells on drift, 24h TTL), `findNearbyRiders` (bucket scan + exact haversine filter, nearest-first).
+- `autoDispatch` hot path: geo-candidate ranking via index when `geoIndexKv` injected; per-rider KV fallback for pool members the index missed (no GPS / beyond 25km) — behavior identical to old path, just fewer reads.
+- `updateRiderLocation` upserts index (best-effort, index failure never fails the ping).
+- Monolith: Redis HASH `werone:geo:{cell}` + tracker `werone:geo:idx:{riderId}`, `expire` refresh per bucket.
+- Tests: 395 → 399.
+
 ## 2026-08-02 — Substitution V2 (acceptance learning)
 
 - `packages/modules/order/src/acceptance.ts`: `rankCandidates` (price proximity 70% + cohort acceptance 30%), `memPairStatsKv` (test/memory KV).

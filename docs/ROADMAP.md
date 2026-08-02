@@ -77,7 +77,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       Firestore fully gone from the repo; mobile shells carry the pattern forward.
 - [x] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
       (subscribe → checkout → push asserted on `user:{id}` channel).
-- [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
+- [x] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
 - [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
 - [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
@@ -113,7 +113,7 @@ production data volume._
       (RRF, k=60). BM25 + vector ANN hybrid scoring. Configurable weights per query type: navigational (70% lexical),
       exploratory (60% semantic). Already defined in `SEARCH_ARCHITECTURE.md` — pull forward for highest immediate user
       impact.
-- [ ] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
+- [x] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
       with one tap. Tuned prompt, no multi-step graph. Proven retention driver (Blinkit "Reorder", Zomato "Order
       Again"). Falls back to "last order" if LLM unavailable. Minimal latency, zero hallucination risk, clear user
       value.
