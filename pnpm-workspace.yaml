@@ -27,4 +27,5 @@ packages:
   - 'packages/api-client'
   - 'packages/mcp-gateway'
   - 'packages/ai-gateway'
+  - 'packages/session-manager'
   - 'packages/modules/partners'
