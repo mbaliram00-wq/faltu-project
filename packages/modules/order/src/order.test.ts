@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { rankCandidates, memPairStatsKv } from './acceptance.js';
+import { rankCandidates, memPairStatsKv, dietaryRerank, vegFit } from './acceptance.js';
 import { createOrderSchema, updateStatusSchema } from './validators.js';
 import { AppError } from '@faltu/utils/error';
 
@@ -1596,5 +1596,44 @@ describe('suggestSubstituteCandidates', () => {
     await expect(
       suggestSubstituteCandidates(orderId, fromProductId, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
+  });
+});
+
+describe('dietaryRerank', () => {
+  const base = (over: Partial<{ productId: string; pricePaisa: number; name: string; acceptanceRate: number; score: number }> = {}) => ({
+    productId: 'x',
+    pricePaisa: 1000,
+    name: 'Milk 1L',
+    category: null,
+    acceptanceRate: 0,
+    score: 0.5,
+    ...over,
+  });
+
+  it('vegOnly buyer demotes non-veg candidates', () => {
+    const veg = base({ productId: 'veg', name: 'Paneer 200g' });
+    const chicken = base({ productId: 'chicken', name: 'Chicken 500g' });
+    const ranked = dietaryRerank([chicken, veg], { pricePaisa: 1000, name: 'Milk 1L' }, { vegOnly: true });
+    expect(ranked[0]!.productId).toBe('veg');
+  });
+
+  it('veg original demotes non-veg substitute', () => {
+    const chicken = base({ productId: 'chicken', name: 'Chicken 500g' });
+    const paneer = base({ productId: 'paneer', name: 'Paneer 200g' });
+    const ranked = dietaryRerank([chicken, paneer], { pricePaisa: 1000, name: 'Paneer 200g' });
+    expect(ranked[0]!.productId).toBe('paneer');
+  });
+
+  it('price comfort band boosts affordable candidates', () => {
+    const within = base({ productId: 'a', pricePaisa: 1100 });
+    const beyond = base({ productId: 'b', pricePaisa: 1500 }); // > 25% band
+    const ranked = dietaryRerank([beyond, within], { pricePaisa: 1000 });
+    expect(ranked[0]!.productId).toBe('a');
+  });
+
+  it('vegFit classification', () => {
+    expect(vegFit('Chicken Biryani')).toBe('nonveg');
+    expect(vegFit('Paneer Tikka')).toBe('veg');
+    expect(vegFit('Gadget')).toBe('unknown');
   });
 });

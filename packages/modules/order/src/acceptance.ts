@@ -38,6 +38,52 @@ export function rankCandidates(
     .sort((a, b) => b.score - a.score);
 }
 
+/**
+ * Deterministic dietary/context rerank (LLM fallback — roadmap "LLM-Enhanced
+ * Substitution V2"): veg-preference fit, price comfort band, acceptance.
+ * Monolith wires this as the default `rerankCandidates`; an LLM adapter
+ * (ai-gateway) can replace it later without changing the seam.
+ */
+export type DietContext = {
+  /** original item name — used for keyword fit (milk→milk, paneer→paneer…) */
+  name?: string | null;
+  /** buyer veg preference (default false = no restriction) */
+  vegOnly?: boolean;
+  /** how far above original price is acceptable, as fraction (default 0.25) */
+  comfortBandPct?: number;
+};
+
+const VEG_KEYWORDS = /\b(veg|paneer|tofu|dal|lentil|soy|vegetable|salad|raita|idli|dosa|aloo|poha|upma)\b/i;
+
+export function vegFit(name: string | null | undefined): 'veg' | 'nonveg' | 'unknown' {
+  if (!name) return 'unknown';
+  if (/\b(chicken|mutton|fish|prawn|egg|biryani|kebab|tandoori|sausage|bacon|ham|pork|beef)\b/i.test(name)) {
+    return 'nonveg';
+  }
+  if (VEG_KEYWORDS.test(name)) return 'veg';
+  return 'unknown';
+}
+
+export function dietaryRerank(
+  candidates: Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>,
+  orig: { pricePaisa: number; name?: string | null },
+  ctx: DietContext = {},
+): Array<SubstitutionCandidate & { acceptanceRate: number; score: number }> {
+  const band = ctx.comfortBandPct ?? 0.25;
+  const maxPrice = Math.round(orig.pricePaisa * (1 + band));
+  const origVeg = vegFit(orig.name);
+  return candidates
+    .map((c) => {
+      let adj = 0;
+      if (ctx.vegOnly && vegFit(c.name) === 'nonveg') adj -= 0.3;
+      if (origVeg === 'veg' && vegFit(c.name) === 'nonveg') adj -= 0.15;
+      if (c.pricePaisa <= maxPrice) adj += 0.05;
+      if (c.pricePaisa > orig.pricePaisa * 1.3) adj -= 0.1;
+      return { ...c, score: Math.max(0, c.score + adj) };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
 /** In-memory pair stats for tests (monolith uses Redis hash). */
 export function memPairStatsKv(): PairStatsKv & { stats: Map<string, Record<string, PairStats>> } {
   const stats = new Map<string, Record<string, PairStats>>();
