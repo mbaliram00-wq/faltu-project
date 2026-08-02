@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Rider delivery note — 2026-08-02
+
+- rider-web: delivery-note column on active orders (rider needs note at door).
+
 ### Partner substituted badge — 2026-08-02
 
 - partner-web: substituted count on order rows (parity with admin/support/buyer).

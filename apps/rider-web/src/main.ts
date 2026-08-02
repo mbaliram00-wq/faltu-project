@@ -218,7 +218,7 @@ function render() {
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Active (${active.length}) · all store (${orders.length})</h2>
         <table>
-          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Asg</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Asg</th><th>Note</th><th></th></tr></thead>
           <tbody>
             ${
               orders.length
@@ -228,6 +228,9 @@ function render() {
                       const asg = assignmentFor(String(o.id));
                       const asgLabel = asg?.assignment?.riderId
                         ? short(String(asg.assignment.riderId))
+                        : '—';
+                      const note = o.deliveryNote
+                        ? String(o.deliveryNote).slice(0, 32)
                         : '—';
                       let actions = '';
                       if (st === 'ASSIGNED') {
@@ -255,7 +258,7 @@ function render() {
               </tr>`;
                     })
                     .join('')
-                : '<tr><td colspan="5" class="muted">No store orders</td></tr>'
+                : '<tr><td colspan="6" class="muted">No store orders</td></tr>'
             }
           </tbody>
         </table>
