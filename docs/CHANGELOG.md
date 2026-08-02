@@ -1,3 +1,9 @@
+## 2026-08-02 — Security Center complete (Phase 3.5)
+
+- `GET /auth/history` — login history from risk-engine auth events (last 20).
+- buyer-web security card now shows: active sessions (revoke), passkeys (remove), login history timeline.
+- Covers the Security Center surface: passkey list ✓, active sessions ✓, login history ✓ (trusted devices + recovery codes + emergency lock deferred — no device attestation infra).
+
 ## 2026-08-02 — LLM-Enhanced Substitution V2 (deterministic fallback)
 
 - `dietaryRerank` in order module: dietary fit (veg-preference buyer −0.3 non-veg, veg original −0.15), price comfort band (+0.05 within ±25%), >1.3× original −0.1.

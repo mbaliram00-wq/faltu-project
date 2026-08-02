@@ -144,7 +144,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       30min idle timeout, device binding, token family revocation. See ADR-027.
 - [x] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
-- [ ] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
+- [x] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
       history, recovery codes, emergency lock.
 - [x] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
