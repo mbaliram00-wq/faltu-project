@@ -45,6 +45,7 @@ let recentOrders: Order[] = [];
 let notifications: Notification[] = [];
 let mySessions: Array<{ sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }> = [];
 let myCredentials: Array<{ credentialId: string; createdAt: string }> = [];
+let loginHistory: Array<{ deviceId: string; ip: string; at: string }> = [];
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
 let notifUnreadOnly = false;
@@ -448,6 +449,13 @@ function render() {
                 `<li>passkey ${c.credentialId.slice(0, 8)}… <button type="button" class="ghost" data-del-cred="${c.credentialId}">Remove</button></li>`,
             )
             .join('') || '<li class="muted">No passkeys (register one above)</li>'}
+        </ul>
+        <ul class="plain">
+          ${loginHistory
+            .slice()
+            .reverse()
+            .map((h) => `<li class="muted">${new Date(h.at).toLocaleString()} · ${h.ip} · ${h.deviceId.slice(0, 8)}…</li>`)
+            .join('') || '<li class="muted">No login history</li>'}
         </ul>
         <button type="button" id="loadSecurity" class="ghost">Load security</button>
       </section>
@@ -1048,6 +1056,7 @@ on(document.querySelector('#loadSecurity'), 'click', () => {
       try {
         mySessions = await client().listSessions();
         myCredentials = await client().listCredentials();
+        loginHistory = await client().loginHistory();
         setStatus('Security loaded');
       } catch (e) {
         setStatus(`Security failed: ${String(e)}`);

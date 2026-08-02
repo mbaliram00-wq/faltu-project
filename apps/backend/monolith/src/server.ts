@@ -635,6 +635,15 @@ app.delete(
     res.status(ok ? 204 : 404).end();
   }),
 );
+/** Security Center: login history (risk-engine auth events). */
+app.get(
+  '/auth/history',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    res.json(await riskHistoryKv.recent(user.sub, 20));
+  }),
+);
 /** Security Center: passkey management (own credentials only). */
 app.get(
   '/auth/passkey/credentials',

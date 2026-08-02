@@ -1206,6 +1206,8 @@ export type WeroneApiClient = {
   >;
   /** Security Center: delete one passkey. */
   deleteCredential: (credentialId: string) => Promise<void>;
+  /** Security Center: login history (risk engine auth events). */
+  loginHistory: () => Promise<Array<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }>>;
   /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
   reorderBest: () => Promise<{
     cart: Cart;
@@ -2686,6 +2688,7 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     listCredentials: () => request('GET', '/auth/passkey/credentials'),
     deleteCredential: (credentialId) =>
       request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
+    loginHistory: () => request('GET', '/auth/history'),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
