@@ -1,3 +1,11 @@
+## 2026-08-02 — Passkey-First Authentication (ADR-023, Phase 3.5)
+
+- New `@faltu/modules/passkey`: WebAuthn ceremonies over `@simplewebauthn/server` — registration (attestation, `attestationType: none`) + login (assertion, `userVerification: preferred`).
+- One-shot challenges in KV (5min TTL, delete-on-verify) — replay of a verify call fails with `CHALLENGE_MISSING`.
+- Credential store: id, publicKey, counter, transports per user; counter bumped on every login (replay protection); `excludeCredentials`/`allowCredentials` scoped to registered passkeys.
+- Routes: `POST /auth/passkey/register|login/options|verify`; `issueToken` seam for monolith to compose JWT + SessionManager + RiskEngine.
+- Tests: 430 → 436.
+
 ## 2026-08-02 — SCIM 2.0 Enterprise Provisioning (ADR-028, Phase 3.5)
 
 - New `@faltu/modules/scim`: RFC 7643/7644 `/Users` `/Groups` `/Schemas`, inbound IdP provisioning (Okta/Entra/Google).

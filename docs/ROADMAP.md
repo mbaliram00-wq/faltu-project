@@ -133,7 +133,7 @@ _Focus: Fault tolerance and automated recovery._
 
 _Focus: Modern auth, secure tokens, and enterprise provisioning._
 
-- [ ] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
+- [x] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
       ceremony, `@simplewebauthn/browser` for client. Conditional UI autofill. Cross-subdomain rpID (`faltu.app`). See
       ADR-023.
 - [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
