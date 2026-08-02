@@ -137,11 +137,15 @@ export function levelFor(score: number): RiskLevel {
  * event, return verdict. Wires into login flow + SessionManager termination.
  */
 export class RiskEngine {
-  constructor(
-    private readonly kv: RiskHistoryKv,
-    private readonly ipReputation?: IpReputation,
-    private readonly historyLimit = 10,
-  ) {}
+  private readonly kv: RiskHistoryKv;
+  private readonly ipReputation?: IpReputation;
+  private readonly historyLimit: number;
+
+  constructor(kv: RiskHistoryKv, ipReputation?: IpReputation, historyLimit = 10) {
+    this.kv = kv;
+    this.ipReputation = ipReputation;
+    this.historyLimit = historyLimit;
+  }
 
   async evaluate(input: RiskInput, ctx: RiskContext = {}): Promise<RiskVerdict> {
     const history = await this.kv.recent(input.userId, this.historyLimit);
