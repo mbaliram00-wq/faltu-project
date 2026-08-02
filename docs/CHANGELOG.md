@@ -1,3 +1,10 @@
+## 2026-08-02 — Auth stack wired into monolith
+
+- `POST /auth/passkey/register|login/options|verify` mounted: login verify → RiskEngine evaluate (block-kill/block-flag rejects with `RISK_BLOCKED` 403) → SessionManager.create (device-bound, 24h absolute / 30min idle) → `signToken` JWT.
+- `GET /auth/sessions` (enumerate own sessions) + `DELETE /auth/sessions/:id` (revoke) — Security Center lite surface.
+- `@faltu/modules/passkey`, `@faltu/modules/risk-engine`, `@faltu/session-manager` now emit dist (composite tsconfigs) and are monolith workspace deps; browser ceremony client + full account registration deferred (no user store yet).
+- Tests: 484 unchanged (monolith covered by typecheck + node --check).
+
 ## 2026-08-02 — Retail Media / Ad Platform lite (Phase 3)
 
 - New `@faltu/modules/ads`: sponsored search + brand campaigns, KV-backed.
