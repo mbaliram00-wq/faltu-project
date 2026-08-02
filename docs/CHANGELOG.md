@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Partner buyer filter — 2026-08-02
+
+- Partner console: buyer-id filter on store orders (parity with admin/support; empty = all).
+
 ### CS/ops search parity — 2026-08-02
 
 - Support console: buyer-ID filter on recent orders (empty = all).

@@ -23,6 +23,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_partner_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
+let buyerFilter = '';
 let returnsById = new Map<string, ReturnRequest>();
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
@@ -85,7 +86,7 @@ async function refresh() {
   const api = client();
   me = await api.me();
   const sid = storeId();
-  orders = await api.listOrders();
+  orders = await api.listOrders(buyerFilter ? { buyerId: buyerFilter } : undefined);
   try {
     const returns = await api.listReturnRequests({ limit: 200 });
     returnsById = new Map(returns.map((r) => [r.orderId, r]));
@@ -133,7 +134,11 @@ function render() {
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Store orders (${orders.length})</h2>
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Store orders (${orders.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}</h2>
+        <p style="margin:0 0 .6rem">
+          <input id="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="buyer id (empty = all)" style="min-width:14rem" />
+          <button type="button" class="ghost" id="applyBuyer">Filter</button>
+        </p>
         <table>
           <thead><tr><th>Id</th><th>Status</th><th>Items</th><th>Total</th><th></th></tr></thead>
           <tbody>
@@ -354,7 +359,14 @@ on(document.querySelector('#reload'), 'click', () => {
         .catch((e) => setStatus(String(e)));
     });
   });
-on(document.querySelector('#auto-assign'), 'click', () => {
+on(document.querySelector('#applyBuyer'), 'click', () => {
+    const input = document.querySelector('#buyerFilter') as HTMLInputElement | null;
+    buyerFilter = input?.value.trim() ?? '';
+    void refresh()
+      .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All store orders'))
+      .catch((e) => setStatus(String(e)));
+  });
+  on(document.querySelector('#auto-assign'), 'click', () => {
     void client()
       .autoAssignDispatch()
       .then((r) => refresh().then(() => r))
