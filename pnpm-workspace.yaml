@@ -29,4 +29,5 @@ packages:
   - 'packages/ai-gateway'
   - 'packages/session-manager'
   - 'packages/modules/risk-engine'
+  - 'packages/modules/scim'
   - 'packages/modules/partners'
