@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Mobile promo + tip — 2026-08-02
+
+- buyer-mobile: promo-code and tip inputs on cart checkout (web parity; tip ₹→paisa, clamp ₹500).
+
 ### Mobile delivery note — 2026-08-02
 
 - buyer-mobile: delivery-note input on cart (passed to checkoutCart; web parity).

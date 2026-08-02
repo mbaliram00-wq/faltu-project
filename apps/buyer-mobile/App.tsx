@@ -60,6 +60,8 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [deliveryNote, setDeliveryNote] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [tipRupees, setTipRupees] = useState('');
 
   const api = useMemo(
     () =>
@@ -288,9 +290,12 @@ export default function App() {
   const checkoutCart = useCallback(async () => {
     setLoading(true);
     try {
+      const tip = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
       const { order, pricing } = await api.checkoutCart({
         citySlug,
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+        ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
+        ...(tip > 0 ? { tipPaisa: tip } : {}),
       });
       const payment = await api.createPaymentCheckout(order.id);
       await api.confirmPayment(payment.id, `mobile_cart_${Date.now()}`);
@@ -498,6 +503,21 @@ export default function App() {
         value={deliveryNote}
         onChangeText={setDeliveryNote}
       />
+      <View style={styles.row}>
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="Promo code"
+          value={promoCode}
+          onChangeText={setPromoCode}
+        />
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="Tip ₹"
+          keyboardType="numeric"
+          value={tipRupees}
+          onChangeText={setTipRupees}
+        />
+      </View>
       <View style={styles.row}>
         <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
         <Button title="Order again" color="#64748b" onPress={() => void reorder()} />
