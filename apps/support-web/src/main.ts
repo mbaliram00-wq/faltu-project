@@ -29,6 +29,7 @@ let events: OrderEvent[] = [];
 let payment: Payment | null = null;
 let advice: { score: number; verdict: string; triggeredRules: string[] } | null = null;
 let recent: Order[] = [];
+let buyerFilter = '';
 let notifications: Notification[] = [];
 let riderIdInput = DEMO_RIDER;
 let riderJobs: DispatchQueueItem[] = [];
@@ -117,7 +118,7 @@ async function advanceToDelivered(orderId: string) {
 async function loadRecent() {
   const api = client();
   me = await api.me();
-  recent = await api.listOrders();
+  recent = await api.listOrders(buyerFilter ? { buyerId: buyerFilter } : undefined);
   try {
     notifications = await api.listNotifications({ limit: 30 });
   } catch {
@@ -375,7 +376,11 @@ function render() {
       }
 
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Recent orders</h2>
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .5rem;gap:.5rem">
+          <h2 style="margin:0;font-size:1rem">Recent orders${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}</h2>
+          <input id="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="buyer id (empty = all)" style="min-width:14rem" />
+          <button type="button" class="ghost" id="applyBuyer">Filter</button>
+        </div>
         <table>
           <thead><tr><th>Id</th><th>Status</th><th>Total</th><th></th></tr></thead>
           <tbody>
@@ -444,6 +449,13 @@ function render() {
     void loadRecent()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
+  });
+  document.querySelector('#applyBuyer')?.addEventListener('click', () => {
+    const input = document.querySelector('#buyerFilter') as HTMLInputElement | null;
+    buyerFilter = input?.value.trim() ?? '';
+    void loadRecent()
+      .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All recent orders'))
+      .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
   document.querySelector('#lookup')?.addEventListener('click', () => {
     const id = (document.querySelector('#orderId') as HTMLInputElement).value.trim();
