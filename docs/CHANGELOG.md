@@ -1,3 +1,12 @@
+## 2026-08-02 — SCIM 2.0 Enterprise Provisioning (ADR-028, Phase 3.5)
+
+- New `@faltu/modules/scim`: RFC 7643/7644 `/Users` `/Groups` `/Schemas`, inbound IdP provisioning (Okta/Entra/Google).
+- User lifecycle: create (duplicate userName/externalId → 409), get, list with `eq` filters, PATCH replace (active deactivate fires `onDeactivate`), DELETE.
+- Group lifecycle: create, list, PATCH member add/remove (`members[value eq "…"]`), DELETE; membership reflected on user `groups`.
+- Deprovisioning: `onDeactivate` (suspend + revoke sessions within 5 min), `onDeleted` hooks; `onProvisioned` maps external → internal userId for audit.
+- State in string KV (Redis in prod) — no Prisma migration; bearer auth via `SCIM_TOKEN`.
+- Tests: 423 → 430.
+
 ## 2026-08-02 — Adaptive Risk Engine (Phase 3.5)
 
 - New `@faltu/modules/risk-engine`: deterministic weighted scoring on every login/high-value action.

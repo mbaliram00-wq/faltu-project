@@ -148,7 +148,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       history, recovery codes, emergency lock.
 - [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
-- [ ] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
+- [x] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
       Just-in-time provisioning + automated deprovisioning. See ADR-028.
 
 ## Phase 4: Smart Commerce Operations (2026 H2–2027)
