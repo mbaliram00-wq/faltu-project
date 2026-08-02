@@ -125,7 +125,8 @@ _Focus: Fault tolerance and automated recovery._
 - [x] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — in use across
       Order, Notification, Analytics, Location, and Fraud Detection services.
 - [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
-- [ ] **Chaos Engineering**: Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
+- [x] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
+      zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
 - [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
 
 ## Phase 3.5: Identity Platform (2026 Q3–Q4)

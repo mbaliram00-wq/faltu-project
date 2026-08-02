@@ -14,6 +14,10 @@
 - Fix: render() rebinds click listeners — `on()` helper dedupes per node+type; repeated renders (polls, ws events, actions) no longer stack duplicate handlers across all 9 consoles.
 - `dispatch_assigns_total` counter (auto + manual assignments).
 
+### Roadmap: Chaos dispatch surge — 2026-08-02
+
+- `scripts/chaos-dispatch.mjs`: N-concurrent auto-assign + order-create surge, asserts zero 5xx.
+
 ### Roadmap 2.5: AI Gateway core — 2026-08-02
 
 - New package `@faltu/ai-gateway`: `AiGateway` (interface + provider routing + semantic cache + budgets), `MockProvider`/`OllamaProvider` adapters. 4 unit tests (387 total).
