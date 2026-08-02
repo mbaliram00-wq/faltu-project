@@ -64,7 +64,6 @@ Mount prefix: `/orders`
 | `order-tip-edit` | PATCH | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderTipExtra` | Stage 55 edit tip (must exist) |
 | `order-tip-delete` | DELETE | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderTipExtra` | Stage 56 remove tip |
 | `order-add-items` | POST | `/orders/:id/items` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderItems` | +lines 5 min; payment amount sync |
-| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | `requestOrderReturn` | Stage 6 + 32 `{ reason?, code? }` |
 | `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
 | `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL | `cancelOrder` | Refund + Stage 29–31 `{ reason?, code? }` |
 | `order-settle` | POST | `/orders/:id/settle` | `packages/modules/order/src/routes.ts` | admin/support/manager | `settleOrder` | Stage 11 settle to SETTLED |

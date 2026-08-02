@@ -390,17 +390,6 @@ export type WeroneApiClient = {
     paymentAmountPaisa?: number | null;
     addedPaisa?: number;
   }>;
-  /** Stage 6 lite: buyer return within 24h of DELIVERED. */
-  requestOrderReturn: (
-    orderId: string,
-    reason?: string,
-    opts?: { code?: string },
-  ) => Promise<Order & {
-    returnWindowMsRemaining?: number;
-    returnExpiresAt?: string;
-    reason?: string | null;
-    returnCode?: string | null;
-  }>;
   /** Stage 6 lite: ops complete return (restock). */
   completeOrderReturn: (orderId: string) => Promise<
     Order & {
@@ -2004,16 +1993,6 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
     addOrderItems: (orderId, items) =>
       request<Order>('POST', `/orders/${orderId}/items`, { items }),
-    requestOrderReturn: (orderId, reason, opts) => {
-      const body: { reason?: string; code?: string } = {};
-      if (reason) body.reason = reason;
-      if (opts?.code) body.code = opts.code;
-      return request<Order>(
-        'POST',
-        `/orders/${orderId}/return`,
-        Object.keys(body).length ? body : {},
-      );
-    },
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {
