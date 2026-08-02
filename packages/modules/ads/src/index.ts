@@ -172,7 +172,7 @@ export class AdPlatform {
   }
 
   async recordImpressions(campaignId: string, count: number): Promise<boolean> {
-    return recordImpressions(this.kv, campaignId);
+    return recordImpressions(this.kv, campaignId, count);
   }
 
   private async _index(key: string, campaignId: string): Promise<void> {
