@@ -39,4 +39,6 @@ packages:
   - 'packages/modules/supplier'
   - 'packages/modules/kitchen'
   - 'packages/modules/pharmacy'
+  - 'packages/modules/images'
+  - 'packages/modules/gourmet'
   - 'packages/modules/partners'
