@@ -1224,6 +1224,34 @@ export type WeroneApiClient = {
   getMembership: () => Promise<{ userId: string; tier: string; status: string; expiresAt: string } | null>;
   /** Subscription: Z-Coins balance. */
   getCoins: () => Promise<{ balancePaisa: number; totalEarnedPaisa: number; totalRedeemedPaisa: number }>;
+  /** Supplier: my supply orders. */
+  listSupplyOrders: () => Promise<
+    Array<{
+      id: string;
+      supplierId: string;
+      storeId: string;
+      status: string;
+      grossPaisa: number;
+      commissionPaisa: number;
+      netPaisa: number;
+      createdAt: string;
+    }>
+  >;
+  /** Supplier: accept/reject/fulfill a supply order. */
+  transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
+  /** Supplier: my settlement statements. */
+  listSupplierStatements: () => Promise<
+    Array<{
+      id: string;
+      cycleStart: string;
+      cycleEnd: string;
+      grossPaisa: number;
+      commissionPaisa: number;
+      deductionsPaisa: number;
+      netPaisa: number;
+      status: string;
+    }>
+  >;
   /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
   reorderBest: () => Promise<{
     cart: Cart;
@@ -2711,6 +2739,9 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     claimInvite: (code) => request('POST', '/subscriptions/claim', { code }),
     getMembership: () => request('GET', '/subscriptions/me'),
     getCoins: () => request('GET', '/subscriptions/coins'),
+    listSupplyOrders: () => request('GET', '/supplier/orders'),
+    transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
+    listSupplierStatements: () => request('GET', '/supplier/statements'),
     listCities: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);

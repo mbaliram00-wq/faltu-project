@@ -22,6 +22,8 @@ let store: Store | null = null;
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
 let q = '';
+let supplyOrders: Array<{ id: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }> = [];
+let statements: Array<{ id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }> = [];
 let statusMsg = '';
 
 function client() {
@@ -101,6 +103,63 @@ function render() {
       </section>
 
       <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders (${supplyOrders.length})</h2>
+        <table>
+          <thead><tr><th>Order</th><th>Store</th><th>Gross</th><th>Commission</th><th>Net</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            ${
+              supplyOrders.length
+                ? supplyOrders
+                    .map(
+                      (o) => `<tr>
+                <td><code>${short(o.id)}</code></td>
+                <td><code>${short(o.storeId)}</code></td>
+                <td>₹${(o.grossPaisa / 100).toFixed(2)}</td>
+                <td>₹${(o.commissionPaisa / 100).toFixed(2)}</td>
+                <td>₹${(o.netPaisa / 100).toFixed(2)}</td>
+                <td><span class="badge">${o.status}</span></td>
+                <td class="row">${
+                  o.status === 'CREATED'
+                    ? `<button type="button" data-so="${o.id}" data-so-to="ACCEPTED">Accept</button><button type="button" class="ghost" data-so="${o.id}" data-so-to="REJECTED">Reject</button>`
+                    : o.status === 'ACCEPTED'
+                      ? `<button type="button" data-so="${o.id}" data-so-to="FULFILLED">Fulfil</button>`
+                      : '<span class="muted">—</span>'
+                }</td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="7" class="muted">No supply orders</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Settlements (${statements.length})</h2>
+        <table>
+          <thead><tr><th>Cycle</th><th>Gross</th><th>Commission</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead>
+          <tbody>
+            ${
+              statements.length
+                ? statements
+                    .map(
+                      (st) => `<tr>
+                <td class="muted">${new Date(st.cycleStart).toLocaleDateString()} → ${new Date(st.cycleEnd).toLocaleDateString()}</td>
+                <td>₹${(st.grossPaisa / 100).toFixed(2)}</td>
+                <td>₹${(st.commissionPaisa / 100).toFixed(2)}</td>
+                <td>₹${(st.deductionsPaisa / 100).toFixed(2)}</td>
+                <td><strong>₹${(st.netPaisa / 100).toFixed(2)}</strong></td>
+                <td><span class="badge">${st.status}</span></td>
+              </tr>`,
+                    )
+                    .join('')
+                : '<tr><td colspan="6" class="muted">No statements yet</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
         <label>Search products</label>
         <div class="row">
           <input id="q" value="${escapeHtml(q)}" placeholder="name contains…" style="flex:1" />
@@ -144,19 +203,33 @@ on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('werone_supplier_token', token);
     void refresh()
+      .then(() => loadSupply())
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
 on(document.querySelector('#reload'), 'click', () => {
     void refresh()
+      .then(() => loadSupply())
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
 on(document.querySelector('#search'), 'click', () => {
     q = (document.querySelector('#q') as HTMLInputElement).value.trim();
     void refresh()
+      .then(() => loadSupply())
       .then(() => setStatus(q ? `Filter “${q}”` : 'All products'))
       .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-so]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['so']!;
+      const to = (btn as HTMLElement).dataset['soTo'] as 'ACCEPTED' | 'REJECTED' | 'FULFILLED';
+      void client()
+        .transitionSupplyOrder(id, to)
+        .then(() => refresh())
+        .then(() => setStatus(`Supply order ${to}`))
+        .catch((e) => setStatus(String(e)));
+    });
   });
   document.querySelectorAll('[data-restock]').forEach((btn) => {
     on(btn, 'click', () => {
@@ -171,5 +244,22 @@ on(document.querySelector('#search'), 'click', () => {
   });
 }
 
+async function loadSupply() {
+  try {
+    const [orders, stmts] = await Promise.all([
+      client().listSupplyOrders(),
+      client().listSupplierStatements(),
+    ]);
+    supplyOrders = orders;
+    statements = stmts;
+    render();
+  } catch {
+    // supplier endpoints need a supplier-role token; catalog still works
+  }
+}
+
 render();
-if (token) void refresh().catch((e) => setStatus(String(e)));
+if (token) {
+  void refresh().catch((e) => setStatus(String(e)));
+  void loadSupply();
+}
