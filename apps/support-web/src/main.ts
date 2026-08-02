@@ -12,6 +12,7 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
   type ReturnRequest,
+  type WelfareAccrual,
 } from '@faltu/api-client';
 import './style.css';
 
@@ -32,6 +33,8 @@ let notifications: Notification[] = [];
 let riderIdInput = DEMO_RIDER;
 let riderJobs: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
+let welfare: { riderId: string; totalRides: number; totalPaisa: number; quarters: Array<{ quarter: string; rides: number; feePaisa: number }>; rows: WelfareAccrual[] } | null = null;
+let welfareRiderId = '';
 let returns: ReturnRequest[] = [];
 let statusMsg = '';
 
@@ -42,6 +45,32 @@ function client() {
 function setStatus(msg: string) {
   statusMsg = msg;
   render();
+}
+
+function welfareHtml(
+  w: { riderId: string; totalRides: number; totalPaisa: number; quarters: Array<{ quarter: string; rides: number; feePaisa: number }>; rows: WelfareAccrual[] },
+) {
+  return `
+    <p style="margin:.5rem 0 .25rem"><b>${escapeHtml(w.riderId)}</b> · ${w.totalRides} rides · ₹${(w.totalPaisa / 100).toFixed(2)} total welfare</p>
+    <table style="margin:.25rem 0 .5rem">
+      <tr><th>Quarter</th><th>Rides</th><th>Fee</th></tr>
+      ${w.quarters
+        .map(
+          (q) => `<tr><td>${escapeHtml(q.quarter)}</td><td>${q.rides}</td><td>₹${(q.feePaisa / 100).toFixed(2)}</td></tr>`,
+        )
+        .join('')}
+    </table>
+    <p class="muted" style="margin:0 0 .25rem">Latest ${w.rows.length} accrual rows</p>
+    <table>
+      <tr><th>Quarter</th><th>Ride</th><th>Fee</th><th>State</th></tr>
+      ${w.rows
+        .slice(0, 12)
+        .map(
+          (r) =>
+            `<tr><td>${escapeHtml(r.quarter)}</td><td><code>${short(r.orderId)}</code></td><td>₹${(r.feePaisa / 100).toFixed(2)}</td><td>${escapeHtml(r.state)}</td></tr>`,
+        )
+        .join('')}
+    </table>`;
 }
 
 function short(id: string) {
@@ -129,6 +158,15 @@ function render() {
         <div class="row">
           <button type="button" id="lookup">Lookup</button>
         </div>
+      </section>
+
+      <section class="card">
+        <label>Rider welfare lookup (compliance accruals)</label>
+        <input id="welfareRider" value="${escapeHtml(welfareRiderId)}" placeholder="rider id" />
+        <div class="row">
+          <button type="button" id="lookupWelfare">Lookup welfare</button>
+        </div>
+        ${welfare ? welfareHtml(welfare) : '<p class="muted" style="margin:.5rem 0 0">No lookup yet</p>'}
       </section>
 
       <section class="card">
@@ -382,6 +420,43 @@ function render() {
       .then(() => setStatus('Order loaded'))
       .catch((e) => setStatus(String(e)));
   });
+  document.querySelector('#lookupWelfare')?.addEventListener('click', () => {
+    const api = client();
+    const input = document.querySelector('#welfareRider') as HTMLInputElement | null;
+    const riderId = input?.value.trim() ?? '';
+    welfareRiderId = riderId;
+    if (!riderId) {
+      welfare = null;
+      render();
+      return;
+    }
+    void api
+      .listWelfareAccruals({ riderId, limit: 200 })
+      .then((rows: WelfareAccrual[]) => {
+        const totalPaisa = rows.reduce((sum, r) => sum + r.feePaisa, 0);
+        const byQuarter = new Map<string, { rides: number; feePaisa: number }>();
+        for (const r of rows) {
+          const q = byQuarter.get(r.quarter) ?? { rides: 0, feePaisa: 0 };
+          q.rides += 1;
+          q.feePaisa += r.feePaisa;
+          byQuarter.set(r.quarter, q);
+        }
+        welfare = {
+          riderId,
+          totalRides: rows.length,
+          totalPaisa,
+          quarters: [...byQuarter.entries()].map(([quarter, v]) => ({ quarter, ...v })),
+          rows,
+        };
+        render();
+      })
+      .catch((e: unknown) => {
+        welfare = null;
+        render();
+        setStatus(e instanceof Error ? e.message : String(e));
+      });
+  });
+
   document.querySelector('#lookupRider')?.addEventListener('click', () => {
     const id = (document.querySelector('#riderId') as HTMLInputElement).value.trim();
     void lookupRider(id)
