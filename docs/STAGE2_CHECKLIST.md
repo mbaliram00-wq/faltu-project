@@ -1,7 +1,7 @@
 # Stage 2 Lite Checklist
 
-**Last Updated:** 2026-07-25  
-**Status: Implemented** — Stage 2 **lite** done enough (optional Typesense + dispatch load/distance); not full geo/product freeze
+**Last Updated:** 2026-08-03  
+**Status: Implemented** — Stage 2 **lite** done enough (optional Typesense + dispatch load/distance); H3 nearest-rider + Hungarian solver shipped on top
 
 > Complements [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Stage 1 remains the baseline.
 > Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)
@@ -34,8 +34,11 @@ Without Typesense: Postgres search + facets still green — do not block Stage 1
 | B6 | Seed pool | `pnpm db:seed` → `riderId` + `rider2Id`; `pnpm mint-token rider2` |
 | B7 | UIs | partner/manager/admin auto-assign + loads (km); rider **Share location** + my jobs; support loads |
 | B8 | Smoke | `pnpm demo:e2e` (auto-assign, facets, loads, location ping) |
+| B9 | H3 nearest | `GET /dispatch/nearest?lat&lng&k_ring&limit` — res-9 hex membership + kRing (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget) |
+| B10 | Batch solver | `solveBatchAssignment` — Hungarian O(n³), greedy fallback >100 riders (window collector not built) |
+| B11 | Ingest throttle | `POST /dispatch/location` 1 ping/5s per rider → 429 `RATE_LIMITED` + `Retry-After` |
 
-Explicitly **not** required for this checklist: H3, Valhalla, full scoring v2, batching.
+Explicitly **not** required for this checklist: Valhalla/OSRM map-match, full scoring v2, peak-window batch collector.
 
 ---
 
@@ -52,7 +55,7 @@ Explicitly **not** required for this checklist: H3, Valhalla, full scoring v2, b
 
 ## D. Explicitly still deferred
 
-- Geo matching / H3 / location ingestion
+- Map-match / Valhalla / OSRM
 - Push providers (FCM/APNs/SMS)
 - Firebase Auth / passkeys / BFF
 - Temporal, Redpanda, microservices split

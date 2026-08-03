@@ -50,7 +50,7 @@
 - AI reorder / LLM ranking
 - Semantic search RRF
 - Full MULTI_CITY_CONFIG (admin write, tax, compliance packs)
-- H3 / map-match location pipeline
+- H3 / map-match location pipeline → H3 index + kRing nearest live (see Stage 2); Valhalla/OSRM map-match still deferred
 - Push providers, Temporal, Redpanda
 
 ---
