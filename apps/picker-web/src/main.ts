@@ -125,8 +125,8 @@ function render() {
                               )
                               .sort(
                                 (a, b) =>
-                                  (a.score ?? 0) - (b.score ?? 0) !== 0
-                                    ? (b.score ?? 0) - (a.score ?? 0)
+                                  (Number(a.score) || 0) - (Number(b.score) || 0) !== 0
+                                    ? (Number(b.score) || 0) - (Number(a.score) || 0)
                                     : Math.abs((a.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)) -
                                       Math.abs((b.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)),
                               );
@@ -224,5 +224,5 @@ render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
 // ponytail: 30s poll instead of ws for stage-1 console
 setInterval(() => {
-  if (token) void refresh().catch(() => {});
+  if (token) void refresh().catch(() => undefined);
 }, 30_000);
