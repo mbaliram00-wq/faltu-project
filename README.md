@@ -1,17 +1,17 @@
 # WerOne — Hyperlocal 10-Minute Delivery Platform
 
 > Instant q-commerce constrained by one SLO: **10 minutes order-to-doorstep, p95** (product target).  
-> **Stage 1 (live):** modular monolith with **7 domain modules**, WebSocket gateway, 9 Vite + 9 Expo role UIs.
+> **Stage 1 (live spine):** modular monolith — order/payment/inventory/cart/catalog/dispatch/notification + WS.  
+> Prototypes exist beyond spine; trust [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
 
 | Start here | Link |
 | --- | --- |
 | **New engineer (short path)** | [`docs/STAGE1_READING_LIST.md`](docs/STAGE1_READING_LIST.md) |
 | **Stage 1 freeze / sign-off** | [`docs/STAGE1_CHECKLIST.md`](docs/STAGE1_CHECKLIST.md) |
-| **Stage 2 lite checklist** | [`docs/STAGE2_CHECKLIST.md`](docs/STAGE2_CHECKLIST.md) |
-| **Stage 3 lite checklist** | [`docs/STAGE3_CHECKLIST.md`](docs/STAGE3_CHECKLIST.md) |
-| **Stage 4 lite checklist** | [`docs/STAGE4_CHECKLIST.md`](docs/STAGE4_CHECKLIST.md) |
+| **Stage 2–5 lite** | [`STAGE2`](docs/STAGE2_CHECKLIST.md) · [`STAGE3`](docs/STAGE3_CHECKLIST.md) · [`STAGE4`](docs/STAGE4_CHECKLIST.md) · [`STAGE5`](docs/STAGE5_CHECKLIST.md) |
 | Clone → first API call | [`docs/ONBOARDING.md`](docs/ONBOARDING.md) |
 | Live vs planned | [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) |
+| Forward stages (A–E) | [`docs/IMPLEMENTATION_STAGES.md`](docs/IMPLEMENTATION_STAGES.md) |
 | HTTP API | [`docs/API.md`](docs/API.md) · [`docs/openapi.yml`](docs/openapi.yml) |
 | Docs index | [`docs/README.md`](docs/README.md) |
 | Security disclosure | [`SECURITY.md`](SECURITY.md) · License: [`LICENSE`](LICENSE) |

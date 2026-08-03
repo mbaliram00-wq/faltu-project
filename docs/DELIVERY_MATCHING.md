@@ -1,9 +1,9 @@
 # Delivery Matching Service
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-03
+**Status: Partial** — multi-factor RiderScore + H3 nearest-rider live in `@faltu/modules/dispatch` (matching.ts, h3-index.ts); Hungarian batch solver live (`batch.ts`, brute-force-verified); 500ms peak-window collector, Valhalla ETA, Hungarian integration into the assignment flow ❌.
 
-> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> Target / design document. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
 > Multi-factor rider scoring and assignment engine. Owns the Delivery Time Equation and optimizes for the critical path.

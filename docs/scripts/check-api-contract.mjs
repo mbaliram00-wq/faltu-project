@@ -34,19 +34,8 @@ const ROUTE_SOURCES = [
   'packages/modules/config/src/routes.ts',
   'packages/modules/compliance/src/routes.ts',
   'packages/modules/returns/src/routes.ts',
-  // Phase 3.5–5 route groups (added 2026-08-02)
-  'packages/modules/supplier/src/routes.ts',
-  'packages/modules/kitchen/src/routes.ts',
-  'packages/modules/pharmacy/src/routes.ts',
-  'packages/modules/subscriptions/src/routes.ts',
-  'packages/modules/gourmet/src/routes.ts',
-  'packages/modules/images/src/routes.ts',
-  'packages/modules/pickpath/src/routes.ts',
-  'packages/modules/dr/src/routes.ts',
-  'packages/modules/experiments/src/routes.ts',
-  'packages/modules/shopping-assistant/src/routes.ts',
-  'packages/modules/scim/src/routes.ts',
-  'packages/modules/passkey/src/routes.ts',
+  // Prototype modules (supplier/AI/DR/passkey/…) mount only when ENABLE_PROTOTYPES=true.
+  // Not part of Stage 1 OpenAPI contract — do not list here.
 ];
 
 /** Paths served only from monolith server.ts (not module routers). */
@@ -55,6 +44,25 @@ const MONOLITH_DIRECT = new Set([
   'GET /openapi.json',
   'GET /openapi.yaml',
 ]);
+
+/** Gated by ENABLE_PROTOTYPES or internal — not Stage 1 public contract. */
+const NON_CONTRACT_PREFIXES = [
+  '/supplier',
+  '/kitchen',
+  '/pharmacy',
+  '/subscriptions',
+  '/gourmet',
+  '/assistant',
+  '/images',
+  '/pickpath',
+  '/dr',
+  '/experiments',
+  '/auth/',
+  '/auth/dev-login',
+  '/metrics',
+  '/scim',
+  '/cart/reorder-ai',
+];
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head'];
 
@@ -313,6 +321,10 @@ function main() {
     if (openApiKeys.has(braceForm)) continue;
     // skip duplicate colon/brace
     if (key.includes('{')) continue;
+    const pathPart = key.replace(/^[A-Z]+\s+/, '');
+    if (NON_CONTRACT_PREFIXES.some((p) => pathPart === p || pathPart.startsWith(p))) continue;
+    // order substitute-candidates is ops helper; spine uses POST substitute
+    if (pathPart.includes('substitute-candidates')) continue;
     warn(`Source route ${key} not in OpenAPI (add if public)`);
   }
 

@@ -4,12 +4,12 @@
  * semantic caching (Redis), per-feature cost tracking with hard budgets.
  */
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
-export type ProviderComplete = {
+export interface ProviderComplete {
   text: string;
   usage: { inputTokens: number; outputTokens: number };
-};
+}
 
 /** Provider abstraction — swap OpenAI/Anthropic/Ollama without code changes. */
 export interface LlmProvider {
@@ -17,12 +17,12 @@ export interface LlmProvider {
   complete(messages: ChatMessage[]): Promise<ProviderComplete>;
 }
 
-export type CacheKv = {
+export interface CacheKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
-};
+}
 
-export type GatewayConfig = {
+export interface GatewayConfig {
   providers: LlmProvider[];
   /** feature → provider id (model routing: cheap for simple, frontier for complex). */
   routing?: Record<string, string>;
@@ -34,22 +34,22 @@ export type GatewayConfig = {
   cacheTtlSeconds?: number;
   /** per-feature hard budget in paisa; exceeded calls throw BudgetExceededError. */
   budgetPaisa?: Record<string, number>;
-};
+}
 
-export type GenerateInput = {
+export interface GenerateInput {
   feature: string;
   messages: ChatMessage[];
   /** normalize() output is the semantic-cache key; omit to skip caching. */
   cacheKey?: string;
-};
+}
 
-export type GenerateResult = {
+export interface GenerateResult {
   text: string;
   provider: string;
   costPaisa: number;
   cached: boolean;
   usage: { inputTokens: number; outputTokens: number };
-};
+}
 
 /** USD→paisa at demo rates: $1 = 1000 tokens ≈ ₹1 (1 paisa per 10 tokens, rounded). */
 export const TOKEN_COST_PAISA = 0.1;
@@ -61,8 +61,7 @@ export class BudgetExceededError extends Error {
   }
 }
 
-export class AiGateway {
-  private readonly providers: Map<string, LlmProvider>;
+export class AiGateway {  private readonly providers: Map<string, LlmProvider>;
   private readonly routing: Record<string, string>;
   private readonly defaultProviderId: string;
   private readonly cacheKv?: CacheKv;
@@ -124,7 +123,7 @@ export class AiGateway {
       usage: out.usage,
     };
     if (this.cacheKv) {
-      await this.cacheKv.set(key, JSON.stringify(result), this.cacheTtlSeconds).catch(() => {});
+      await this.cacheKv.set(key, JSON.stringify(result), this.cacheTtlSeconds).catch(() => undefined);
     }
     return result;
   }
@@ -133,3 +132,5 @@ export class AiGateway {
     return this.spendPaisa.get(feature) ?? 0;
   }
 }
+
+export { MockProvider, OllamaProvider } from './providers.js';

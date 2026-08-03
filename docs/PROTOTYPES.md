@@ -1,0 +1,32 @@
+# Prototype packages (gated)
+
+**Last Updated:** 2026-08-02  
+**Status: Implemented** (policy)
+
+Packages under `packages/modules/{supplier,kitchen,pharmacy,subscriptions,gourmet,shopping-assistant,images,pickpath,dr,experiments,passkey,scim,bnpl,ads,private-label,risk-engine,policy,partners,search-rrf}` and `packages/{ai-gateway,mcp-gateway,session-manager}` are **prototypes** until promoted.
+
+## Runtime
+
+| Flag | Effect |
+| --- | --- |
+| `ENABLE_PROTOTYPES` unset/false | Monolith spine only (Stage 1 contract) |
+| `ENABLE_PROTOTYPES=true` | Mount B2B/AI/DR/passkey/security-center routes |
+
+Health: `GET /health` → `checks.prototypes` = `on` \| `off`.
+
+Buyer-web hides Smart/Pharmacy/Security cards when prototypes off. Use **Dev login (seed buyer)**.
+
+## Promotion rule
+
+Promote only when **all** true:
+
+1. Prisma model + migration (no default `mem*Kv`)
+2. Mounted with tests + `demo:e2e` path
+3. OpenAPI + API_CONTRACT_MATRIX entry
+4. Documented in IMPLEMENTATION_STATUS as ✅
+
+Until then: leave packages in place (imports/tests), do not expand surface.
+
+## Quarantine
+
+Not deleted (workspace + unit tests still useful). Do not add new prototype modules without spine need.

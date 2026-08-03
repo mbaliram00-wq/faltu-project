@@ -42,11 +42,11 @@ export async function lookupProductPrice(productId: string, storeId: string): Pr
   return product ? product.pricePaisa : null;
 }
 
-export type ProductForSubstitute = {
+export interface ProductForSubstitute {
   productId: string;
   pricePaisa: number;
   category: string | null;
-};
+}
 
 export async function lookupProductForSubstitute(
   productId: string,
@@ -127,7 +127,7 @@ export async function findOrderById(id: string): Promise<Order | null> {
   return toOrder(row);
 }
 
-export type OrderListFilter = {
+export interface OrderListFilter {
   status?: string;
   /** Stage 52: max rows (1–200, default 200). */
   limit?: number;
@@ -202,7 +202,7 @@ export type OrderListFilter = {
   excludeBuyerId?: string;
   /** Stage 531 */
   exactTotalPaisa?: number;
-};
+}
 
 function listTake(filter: OrderListFilter): number {
   const n = filter.limit === undefined ? 200 : Math.floor(Number(filter.limit));
@@ -436,7 +436,14 @@ export async function createOrder(
   totalPaisa: number,
 ): Promise<Order> {
   const row = await prisma.order.create({
-    data: { buyerId: input.buyerId, storeId: input.storeId, totalPaisa, items: { create: items } },
+    data: {
+      buyerId: input.buyerId,
+      storeId: input.storeId,
+      totalPaisa,
+      deviceId: input.deviceId,
+      deliveryAddress: input.deliveryAddress,
+      items: { create: items },
+    },
     include: { items: true },
   });
   return toOrder(row);

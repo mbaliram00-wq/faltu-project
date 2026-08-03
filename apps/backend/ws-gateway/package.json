@@ -9,6 +9,7 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@faltu/utils": "workspace:*",
     "ioredis": "^5.0.0",
     "ws": "^8.18.0"
   },

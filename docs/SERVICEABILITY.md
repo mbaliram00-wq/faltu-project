@@ -1,7 +1,7 @@
 # Serviceability Service
 
 **Last Updated:** 2026-07-25  
-**Status: Partial** — Stage 7 **lite** runtime: `GET /config/serviceability` (see [STAGE7_CHECKLIST.md](./STAGE7_CHECKLIST.md)). Full GeoHash design below remains target.
+**Status: Partial** — runtime: `GET /config/serviceability` (config module). Full GeoHash design below remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 

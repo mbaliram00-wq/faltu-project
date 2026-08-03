@@ -52,7 +52,7 @@ export type { Order, CreateOrderInput } from './types.js';
 
 | Method | Path | AuthZ | Success |
 | --- | --- | --- | --- |
-| `POST` | `/orders` | Any JWT; `buyerId` forced from `sub` | `201` Order (`CREATED`) |
+| `POST` | `/orders` | Any JWT; `buyerId` forced from `sub` | `201` Order (`CREATED`); optional `deviceId`/`deliveryAddress` fingerprints feed fraud velocity rules (FRAUD_DETECTION.md) |
 | `GET` | `/orders` | Buyer → own; admin → optional `?buyerId=` / Stage 52 `?limit=` | `200` Order[] |
 | `GET` | `/orders/:id` | Owner or admin | `200` / `404` |
 | `GET` | `/orders/:id/timeline` | Same ACL | Stages 12–13 + 17 + 33 + 37 + 51: status, events, actions, ETA/phase, rating flags |

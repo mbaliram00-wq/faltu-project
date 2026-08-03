@@ -8,8 +8,14 @@ import {
   assignBodySchema,
   autoAssignBodySchema,
   locationBodySchema,
+  createOffersBodySchema,
+  acceptOfferBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
+import { haversineKm, assertPingAllowed } from './location.js';
+import { latLngToCell } from 'h3-js';
+import { H3_DISPATCH_RESOLUTION, H3_MAX_K_RING } from './h3-index.js';
+import { AppError } from '@faltu/utils/error';
 
 const DISPATCH_ROLES = new Set(['admin', 'partner', 'manager', 'support']);
 
@@ -772,8 +778,35 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (user.role !== 'rider') {
         throw forbidden('Only riders may update location');
       }
-      const { lat, lng, vehicleType } = req.body as { lat: number; lng: number; vehicleType?: string };
-      const loc = await service.updateRiderLocation(user.sub, lat, lng, deps, vehicleType);
+      // LOCATION_INGESTION.md: 1 ping / 5s per rider, burst 1 → 429 RATE_LIMITED.
+      if (deps.locationKv) {
+        await assertPingAllowed(deps.locationKv, user.sub);
+      }
+      const { lat, lng, at, vehicleType, speed, heading, accuracy, batteryLevel } = req.body as {
+        lat: number;
+        lng: number;
+        at?: string;
+        vehicleType?: string;
+        speed?: number;
+        heading?: number;
+        accuracy?: number;
+        batteryLevel?: number;
+      };
+      // ponytail: no batch endpoint (YAGNI — nothing consumes history yet);
+      // the guard is the honest part. Old sample (>30s) or future (>5s skew)
+      // would rank a rider "near" they no longer are, or leak a replayed ping.
+      if (at !== undefined) {
+        const ageMs = Date.now() - new Date(at).getTime();
+        if (ageMs > 30_000 || ageMs < -5_000) {
+          throw badRequest('at must be within 30s of now');
+        }
+      }
+      const loc = await service.updateRiderLocation(user.sub, lat, lng, deps, vehicleType, {
+        speed,
+        heading,
+        accuracy,
+        batteryLevel,
+      });
       res.status(200).json(loc);
     }),
   );
@@ -1000,7 +1033,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         throw forbidden('Only partner/manager/admin/support may auto-assign');
       }
       const body = (req.body ?? {}) as { riderId?: string };
-      let storeId = storeScope(user);
+      const storeId = storeScope(user);
       if ((user.role === 'partner' || user.role === 'manager') && !user.storeId) {
         res.json([]);
         return;
@@ -1008,6 +1041,110 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       // Admin may still scope via JWT store if present; otherwise all stores
       const assigned = await service.autoAssignPacked(storeId, user.sub, deps, body.riderId);
       res.status(201).json({ count: assigned.length, assignments: assigned });
+    }),
+  );
+
+  /** Create offers for a PACKED order to the best rider candidates (ops). */
+  dispatchRoutes.post(
+    '/offers',
+    requireAuth,
+    validate(createOffersBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may create offers');
+      }
+      const body = req.body as { orderId: string; riderId?: string };
+      const offers = await service.createOffers(body.orderId, undefined, deps, body.riderId);
+      res.status(201).json({ count: offers.length, offers });
+    }),
+  );
+
+  /** Rider: list my open offers (poll-friendly; lazy expiry sweeps stale). */
+  dispatchRoutes.get(
+    '/my-offers',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may view my-offers');
+      }
+      const offers = await service.listMyOffers(user.sub);
+      res.json(offers);
+    }),
+  );
+
+  /** Rider: accept an open offer (first acceptance wins, others withdrawn). */
+  dispatchRoutes.post(
+    '/offers/:orderId/accept',
+    requireAuth,
+    validate(acceptOfferBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may accept offers');
+      }
+      const orderId = req.params['orderId'] as string;
+      const offer = await service.acceptOffer(orderId, user.sub, user.sub, deps);
+      res.status(200).json(offer);
+    }),
+  );
+
+  /** Ops: current surge multiplier with demand/supply breakdown (DYNAMIC_PRICING.md). */
+  dispatchRoutes.get(
+    '/surge',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may view surge');
+      }
+      res.json(await service.currentSurgeStatus(deps));
+    }),
+  );
+
+  dispatchRoutes.get(
+    '/nearest',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      // LOCATION_INGESTION.md: H3 kRing nearest-rider query (res 9).
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider' && !DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Not allowed');
+      }
+      if (!deps.h3IndexKv) {
+        throw notFound('H3 index not configured');
+      }
+      const lat = Number(req.query['lat']);
+      const lng = Number(req.query['lng']);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new AppError(422, 'OUT_OF_BOUNDS', 'lat/lng out of bounds', { lat, lng });
+      }
+      const kRing = req.query['k_ring'] === undefined || req.query['k_ring'] === ''
+        ? 2
+        : Number(req.query['k_ring']);
+      if (!Number.isInteger(kRing) || kRing < 0 || kRing > H3_MAX_K_RING) {
+        throw badRequest(`k_ring must be an integer 0–${H3_MAX_K_RING}`);
+      }
+      let limit = 5;
+      if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+        const n = Number(req.query['limit']);
+        if (!Number.isInteger(n) || n < 1 || n > 20) {
+          throw badRequest('limit must be an integer 1–20');
+        }
+        limit = n;
+      }
+      const riders = await service.findNearestRidersH3({ lat, lng }, kRing, deps, limit);
+      res.json({
+        riders: riders.map((r) => ({
+          riderId: r.riderId,
+          lat: r.lat,
+          lng: r.lng,
+          h3Index: latLngToCell(r.lat, r.lng, H3_DISPATCH_RESOLUTION),
+          distanceKm: Math.round(haversineKm({ lat, lng }, r) * 1000) / 1000,
+          lastPingAgeSec: Math.round((Date.now() - new Date(r.updatedAt).getTime()) / 1000),
+        })),
+      });
     }),
   );
 

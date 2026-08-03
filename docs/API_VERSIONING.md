@@ -1,11 +1,14 @@
 # API Versioning & Deprecation Policy
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-03
+**Status: Partial**
 
-> This document defines the **planned** multi-version policy. The modular monolith does **not** enforce `Accept-Version`,
-> `Deprecation`, or `Sunset` headers today. Public paths are unversioned (`/orders`, `/payments`, `/inventory`).
-> Live contract: [API.md](./API.md).
+> Multi-version policy. The modular monolith **enforces** header negotiation today
+> (`Accept-Version`, `WerOne-Version`, `WerOne-Latest-Version`, RFC 9745 `Deprecation`, RFC 8594 `Sunset`;
+> 410 `version_sunset`, 400 `unknown_version`) via `apps/backend/monolith/src/versioning.ts` — one shared version
+> `2026-07-01` (the doc's per-service registry is identical across all 23 services). Per-version handler forks
+> (`orderHandlers['2026-04-01']` pattern) are not built; nothing serves two formats yet. Public paths remain
+> unversioned. Live contract: [API.md](./API.md).
 
 Defines how WerOne **will** version APIs once header negotiation ships: what constitutes a breaking change, how
 deprecation is communicated, and how clients coordinate upgrades.

@@ -1,0 +1,314 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('@faltu/db', () => {
+  const user = { findUnique: vi.fn() };
+  const order = { findMany: vi.fn() };
+  const fraudScore = { create: vi.fn() };
+  return { prisma: { user, order, fraudScore } };
+});
+
+import { prisma } from '@faltu/db';
+import {
+  scoreOrderFraud,
+  evaluateOrderFraud,
+  fraudDecision,
+  recordVelocity,
+  buildTier3Prompt,
+  parseLlmAdvisory,
+  LLM_TRIGGER_SCORE,
+  type VelocityKv,
+  type LlmAdvisoryOutput,
+} from './order-fraud.js';
+
+const BASE = {
+  totalPaisa: 50_000,
+  accountAgeDays: 30,
+  hour: 14,
+  recentTotalsPaisa: [] as number[],
+};
+
+describe('fraudDecision bands (doc escalation table)', () => {
+  it('ALLOW < 0.4, REVIEW 0.4–0.7, BLOCK ≥ 0.7', () => {
+    expect(fraudDecision(0.39)).toBe('ALLOW');
+    expect(fraudDecision(0.4)).toBe('REVIEW');
+    expect(fraudDecision(0.69)).toBe('REVIEW');
+    expect(fraudDecision(0.7)).toBe('BLOCK');
+  });
+});
+
+describe('scoreOrderFraud', () => {
+  it('clean daytime order from an old account → ALLOW', () => {
+    const v = scoreOrderFraud(BASE);
+    expect(v.score).toBe(0);
+    expect(v.decision).toBe('ALLOW');
+    expect(v.triggeredRules).toEqual([]);
+  });
+
+  it('temporal anomaly: 3AM order from an account < 24h old → REVIEW', () => {
+    const v = scoreOrderFraud({ ...BASE, accountAgeDays: 0, hour: 3 });
+    expect(v.score).toBe(0.5);
+    expect(v.decision).toBe('REVIEW');
+    expect(v.triggeredRules).toEqual(['temporal-anomaly']);
+  });
+
+  it('no temporal anomaly for the same account in daylight', () => {
+    expect(scoreOrderFraud({ ...BASE, accountAgeDays: 0, hour: 12 }).score).toBe(0);
+  });
+
+  it('no temporal anomaly for an old account at 3AM', () => {
+    expect(scoreOrderFraud({ ...BASE, accountAgeDays: 5, hour: 3 }).score).toBe(0);
+  });
+
+  it('amount spike: >3σ from 7-day average → REVIEW', () => {
+    const v = scoreOrderFraud({
+      ...BASE,
+      totalPaisa: 500_000,
+      recentTotalsPaisa: [1_000, 1_100, 900, 1_050, 950],
+    });
+    expect(v.score).toBe(0.5);
+    expect(v.triggeredRules).toEqual(['amount-spike']);
+  });
+
+  it('normal amount within history → no spike', () => {
+    const v = scoreOrderFraud({
+      ...BASE,
+      totalPaisa: 1_100,
+      recentTotalsPaisa: [1_000, 1_100, 900, 1_050, 950],
+    });
+    expect(v.score).toBe(0);
+  });
+
+  it('skips spike check with too little history (average would be noise)', () => {
+    const v = scoreOrderFraud({
+      ...BASE,
+      totalPaisa: 999_999_999,
+      recentTotalsPaisa: [1_000, 1_000],
+    });
+    expect(v.score).toBe(0);
+  });
+
+  it('address velocity: >2 distinct buyers on one address in 1h → REVIEW', () => {
+    const v = scoreOrderFraud({ ...BASE, addressDistinctBuyers: 3 });
+    expect(v.score).toBe(0.5);
+    expect(v.triggeredRules).toEqual(['address-batch']);
+    expect(scoreOrderFraud({ ...BASE, addressDistinctBuyers: 2 }).score).toBe(0);
+  });
+
+  it('device velocity: >5 distinct buyers on one device in 24h → BLOCK', () => {
+    const v = scoreOrderFraud({ ...BASE, deviceDistinctBuyers: 6 });
+    expect(v.score).toBe(0.8);
+    expect(v.decision).toBe('BLOCK');
+    expect(v.triggeredRules).toEqual(['device-velocity']);
+    expect(scoreOrderFraud({ ...BASE, deviceDistinctBuyers: 5 }).score).toBe(0);
+  });
+});
+
+describe('recordVelocity', () => {
+  let kv: VelocityKv;
+  const store = new Map<string, string>();
+  beforeEach(() => store.clear());
+  kv = {
+    get: (k) => Promise.resolve(store.get(k) ?? null),
+    set: async (k, v, _ttl) => {
+      store.set(k, v);
+    },
+  };
+
+  it('counts distinct buyers per address window and dedupes repeats', async () => {
+    await recordVelocity(kv, { buyerId: 'b1', deliveryAddress: 'Flat 4, MG Road' });
+    await recordVelocity(kv, { buyerId: 'b1', deliveryAddress: 'Flat 4, MG Road' });
+    const out = await recordVelocity(kv, { buyerId: 'b2', deliveryAddress: 'Flat 4, MG Road' });
+    expect(out).toEqual({ addressDistinctBuyers: 2, deviceDistinctBuyers: undefined });
+  });
+
+  it('separate keys for device and address windows', async () => {
+    await recordVelocity(kv, { buyerId: 'b1', deviceId: 'dev-1' });
+    const out = await recordVelocity(kv, { buyerId: 'b2', deviceId: 'dev-1' });
+    expect(out.deviceDistinctBuyers).toBe(2);
+    expect(store.has('fraud:addr:Flat 4, MG Road')).toBe(false);
+  });
+
+  it('no fingerprints → nothing recorded', async () => {
+    const out = await recordVelocity(kv, { buyerId: 'b1' });
+    expect(out).toEqual({});
+    expect(store.size).toBe(0);
+  });
+});
+
+describe('evaluateOrderFraud', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('scores from durable data and persists an append-only FraudScore', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 0 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { totalPaisa: 1_000 },
+      { totalPaisa: 1_100 },
+      { totalPaisa: 900 },
+      { totalPaisa: 1_050 },
+      { totalPaisa: 950 },
+    ] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o1',
+      buyerId: 'b1',
+      totalPaisa: 500_000,
+      now: new Date('2026-08-03T15:00:00'),
+    });
+    expect(v.decision).toBe('REVIEW');
+    expect(v.triggeredRules).toEqual(['amount-spike']);
+    expect(prisma.fraudScore.create).toHaveBeenCalledWith({
+      data: {
+        orderId: 'o1',
+        buyerId: 'b1',
+        rulesScore: 0.5,
+        finalScore: 0.5,
+        decision: 'REVIEW',
+        triggeredRules: ['amount-spike'],
+      },
+    });
+    // history query excludes the order being scored and windows to 7 days
+    expect(prisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ buyerId: 'b1', id: { not: 'o1' } }),
+      }) as never,
+    );
+  });
+
+  it('no velocityKv → velocity rules skipped (graceful seam)', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o2',
+      buyerId: 'b2',
+      totalPaisa: 1_000,
+      deviceId: 'dev-1',
+      deliveryAddress: 'Flat 4, MG Road',
+      now: new Date('2026-08-03T15:00:00'),
+    });
+    expect(v.triggeredRules).toEqual([]);
+  });
+
+  it('velocityKv wired → velocity counts feed the score', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const store = new Map<string, string>();
+    const kv: VelocityKv = {
+      get: (k) => Promise.resolve(store.get(k) ?? null),
+      set: async (k, v, _ttl) => {
+        store.set(k, v);
+      },
+    };
+    await recordVelocity(kv, { buyerId: 'b3', deliveryAddress: 'Addr X' });
+    await recordVelocity(kv, { buyerId: 'b4', deliveryAddress: 'Addr X' });
+    const v = await evaluateOrderFraud({
+      orderId: 'o3',
+      buyerId: 'b5',
+      totalPaisa: 1_000,
+      deliveryAddress: 'Addr X',
+      velocityKv: kv,
+      now: new Date('2026-08-03T15:00:00'),
+    });
+    expect(v.triggeredRules).toContain('address-batch');
+  });
+});
+
+describe('buildTier3Prompt / parseLlmAdvisory (Tier 3)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const ctx = {
+    orderId: 'o9',
+    totalPaisa: 500_000,
+    historySummary: { orderCount: 12, avgTotalPaisa: 1_050 },
+    triggeredRules: ['amount-spike'],
+  };
+
+  it('prompt carries order context and demands structured output', () => {
+    const [sys, user] = buildTier3Prompt(ctx);
+    expect(sys?.role).toBe('system');
+    expect(user?.content).toContain('order_id: o9');
+    expect(user?.content).toContain('12 orders');
+    expect(user?.content).toContain('amount-spike');
+  });
+
+  it('parses the structured reply', () => {
+    const out = parseLlmAdvisory(
+      'confidence: 0.82\nreasoning: amount 476x above average\nsuggestion: require OTP',
+    );
+    expect(out).toEqual({
+      confidence: 0.82,
+      reasoning: 'amount 476x above average',
+      suggestion: 'require OTP',
+    });
+  });
+
+  it('returns null on unparseable output (advisory is best-effort)', () => {
+    expect(parseLlmAdvisory('this is not the format')).toBeNull();
+  });
+
+  it('llmReasoner runs only above LLM_TRIGGER_SCORE and never changes the decision', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 0 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const llmReasoner = vi.fn(async (): Promise<LlmAdvisoryOutput | null> => ({
+      confidence: 0.1, // LLM says low risk — must NOT downgrade the BLOCK
+      reasoning: 'looks fine',
+    }));
+    const v = await evaluateOrderFraud({
+      orderId: 'o10',
+      buyerId: 'b10',
+      totalPaisa: 1_000,
+      deviceId: 'dev-x',
+      velocityKv: {
+        get: async () => JSON.stringify(['u1', 'u2', 'u3', 'u4', 'u5']), // 5 prior buyers
+        set: async () => {},
+      },
+      llmReasoner,
+      now: new Date('2026-08-04T03:00:00'), // 3AM + new account + 6th device buyer
+    });
+    expect(v.decision).toBe('BLOCK');
+    expect(llmReasoner).toHaveBeenCalledTimes(1);
+    expect(prisma.fraudScore.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        llmScore: 0.1,
+        llmReasoning: 'looks fine',
+        decision: 'BLOCK',
+      }),
+    });
+  });
+
+  it('llmReasoner not called at or below the trigger score', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const llmReasoner = vi.fn();
+    await evaluateOrderFraud({
+      orderId: 'o11',
+      buyerId: 'b11',
+      totalPaisa: 1_000,
+      llmReasoner: llmReasoner as never,
+      now: new Date('2026-08-04T15:00:00'),
+    });
+    expect(LLM_TRIGGER_SCORE).toBe(0.6);
+    expect(llmReasoner).not.toHaveBeenCalled();
+  });
+
+  it('llmReasoner throwing is swallowed (advisory never breaks creation)', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 0 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o12',
+      buyerId: 'b12',
+      totalPaisa: 1_000,
+      deviceId: 'dev-y',
+      velocityKv: {
+        get: async () => JSON.stringify(['a', 'b', 'c', 'd', 'e']),
+        set: async () => {},
+      },
+      llmReasoner: async () => {
+        throw new Error('ollama down');
+      },
+      now: new Date('2026-08-04T03:00:00'),
+    });
+    expect(v.decision).toBe('BLOCK');
+    expect(prisma.fraudScore.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ llmScore: undefined, llmReasoning: undefined }),
+    });
+  });
+});

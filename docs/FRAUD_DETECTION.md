@@ -1,9 +1,9 @@
 # Fraud Detection Service (:3023)
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-03
+**Status: Partial** — Tier 1 rule engine live on order creation (`@faltu/modules/risk-engine/src/order-fraud.ts`): temporal-anomaly, amount-spike, address velocity (Redis 1h window, >2 distinct accounts), device velocity (24h window, >5 accounts); `FraudScore` audit row per order. Tier-3 LLM advisory live (rules score > 0.6 → Ollama via `@faltu/ai-gateway`, `LLM_ENABLED=1`; logged, never used in decision). Tier 2 (ML ensemble) ❌.
 
-> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> Target / design document. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
 > Real-time fraud detection across order, payment, rider, and account surfaces. Every transaction scored in under 200ms.

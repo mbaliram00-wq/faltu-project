@@ -381,10 +381,17 @@ export async function reserveLines(
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of merged) {
-        const slot = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'AVAILABLE' } });
-        if (!slot || slot.quantity < quantity) throw new Error('Insufficient stock');
-        await tx.stockSlot.update({ where: { id: slot.id }, data: { quantity: { decrement: quantity } } });
-        // unique (storeId, productId, status) — upsert HARD
+        // Atomic conditional decrement — concurrent reserves cannot oversell
+        const dec = await tx.stockSlot.updateMany({
+          where: {
+            storeId,
+            productId,
+            status: 'AVAILABLE',
+            quantity: { gte: quantity },
+          },
+          data: { quantity: { decrement: quantity } },
+        });
+        if (dec.count !== 1) throw new Error('Insufficient stock');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
           create: { storeId, productId, quantity, status: 'HARD' },

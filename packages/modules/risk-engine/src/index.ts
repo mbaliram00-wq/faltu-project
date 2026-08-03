@@ -7,7 +7,7 @@
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 
-export type RiskInput = {
+export interface RiskInput {
   userId: string;
   deviceId: string;
   ip: string;
@@ -15,33 +15,33 @@ export type RiskInput = {
   at: string;
   lat?: number;
   lng?: number;
-};
+}
 
-export type RiskHistoryEntry = {
+export interface RiskHistoryEntry {
   deviceId: string;
   ip: string;
   at: string;
   lat?: number;
   lng?: number;
-};
+}
 
 /** KV of last-N auth events per user (Redis list in prod, memory in tests). */
-export type RiskHistoryKv = {
+export interface RiskHistoryKv {
   push(userId: string, entry: RiskHistoryEntry): Promise<void>;
   recent(userId: string, limit?: number): Promise<RiskHistoryEntry[]>;
-};
+}
 
 /** Third-party feed seams — default: no-op (no IP reputation without a feed). */
-export type IpReputation = {
+export interface IpReputation {
   knownBad(ip: string): Promise<boolean>;
-};
+}
 
-export type RiskContext = {
+export interface RiskContext {
   /** optional overrides for scoring signals (defaults below) */
   maxSpeedKmh?: number;
   travelWindowSec?: number;
   recentWindowMs?: number;
-};
+}
 
 const DEFAULT_MAX_SPEED_KMH = 900; // commercial flight
 const DEFAULT_TRAVEL_WINDOW_SEC = 60 * 60; // 1h
@@ -62,12 +62,12 @@ export function haversineKm(
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-export type RiskVerdict = {
+export interface RiskVerdict {
   score: number;
   level: RiskLevel;
   action: 'allow' | 'step-up' | 'block-flag' | 'block-kill';
   reasons: string[];
-};
+}
 
 export function actionFor(score: number): RiskVerdict['action'] {
   if (score <= 30) return 'allow';
@@ -174,3 +174,21 @@ export function memRiskHistoryKv(): RiskHistoryKv & { entries: Map<string, RiskH
     },
   };
 }
+
+export {
+  scoreOrderFraud,
+  evaluateOrderFraud,
+  fraudDecision,
+  recordVelocity,
+  buildTier3Prompt,
+  parseLlmAdvisory,
+  LLM_TRIGGER_SCORE,
+} from './order-fraud.js';
+export type {
+  FraudDecision,
+  OrderFraudInput,
+  OrderFraudVerdict,
+  VelocityKv,
+  Tier3Context,
+  LlmAdvisoryOutput,
+} from './order-fraud.js';

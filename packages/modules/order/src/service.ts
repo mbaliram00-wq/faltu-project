@@ -104,6 +104,17 @@ export interface OrderServiceDeps {
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
   /**
+   * FRAUD_DETECTION.md: Tier-1 fraud scoring runs after the durable order row
+   * exists (best-effort — must never break order creation).
+   */
+  recordFraudScore?: (input: {
+    orderId: string;
+    buyerId: string;
+    totalPaisa: number;
+    deviceId?: string;
+    deliveryAddress?: string;
+  }) => Promise<void>;
+  /**
    * Fired after a successful substitution (best-effort — must not fail the swap).
    * Receives the updated order + swap details.
    */
@@ -166,16 +177,16 @@ export interface OrderServiceDeps {
   pairStatsKv?: PairStatsKv;
   /** V2: optional LLM rerank seam (AI Gateway). Applied after deterministic rank. */
   rerankCandidates?: (
-    ranked: Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>,
-  ) => Promise<Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>>;
+    ranked: (SubstitutionCandidate & { acceptanceRate: number; score: number })[],
+  ) => Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]>;
 }
 
 /** Shared refund meta on cancel / return complete. */
-export type OrderRefundMeta = {
+export interface OrderRefundMeta {
   paymentId: string;
   paymentStatus: string;
   amountPaisa: number;
-};
+}
 
 export type CreateOrderDeps = OrderServiceDeps;
 
@@ -231,7 +242,7 @@ export async function createOrder(
   deps: CreateOrderDeps = {},
 ): Promise<CreatedOrder> {
   const tipPaisa = normalizeTipPaisa(input.tipPaisa);
-  let noteMeta: DeliveryNoteMeta | null = null;
+  let noteMeta: DeliveryNoteMeta | null;
   try {
     noteMeta = normalizeDeliveryNoteMeta({
       note: input.deliveryNote,
@@ -303,6 +314,19 @@ export async function createOrder(
     );
     const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
     const order = await repo.createOrder(input, items, totalPaisa);
+    if (deps.recordFraudScore) {
+      try {
+        await deps.recordFraudScore({
+          orderId: order.id,
+          buyerId: input.buyerId,
+          totalPaisa,
+          deviceId: input.deviceId,
+          deliveryAddress: input.deliveryAddress,
+        });
+      } catch {
+        /* fraud audit must never break order creation */
+      }
+    }
     // Stage 20/38: best-effort note after durable order row exists
     if (noteMeta) {
       try {
@@ -478,7 +502,7 @@ export async function suggestSubstituteCandidates(
   orderId: string,
   fromProductId: string,
   deps: OrderServiceDeps = {},
-): Promise<Array<SubstitutionCandidate & { acceptanceRate: number; score: number }>> {
+): Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
   if (order.status !== 'PICKING') {
@@ -673,7 +697,7 @@ export async function requestReturn(
   const windowMsRemaining = Math.max(0, RETURN_WINDOW_MS - elapsed);
   const expiresAt = new Date(deliveredAt.getTime() + RETURN_WINDOW_MS).toISOString();
 
-  let returnMeta: ReturnReasonMeta | null = null;
+  let returnMeta: ReturnReasonMeta | null;
   try {
     returnMeta = normalizeReturnMeta({ reason, code: opts.code });
   } catch (e) {
@@ -738,8 +762,8 @@ export async function completeReturn(
       status: order.status,
     });
   }
-  // Capture refund from transition path (onReturnCompleted)
-  let refund: CompleteReturnResult['refund'] = null;
+    // Capture refund from transition path (onReturnCompleted)
+    let refund: CompleteReturnResult['refund'] = null;
   const depsWithCapture: OrderServiceDeps = {
     ...deps,
     onReturnCompleted: deps.onReturnCompleted
@@ -757,7 +781,7 @@ export async function completeReturn(
   return { ...final, refund };
 }
 
-export type ListOrdersFilter = {
+export interface ListOrdersFilter {
   status?: string;
   limit?: number;
   offset?: number;
@@ -826,7 +850,7 @@ export type ListOrdersFilter = {
   excludeBuyerIdContains?: string;
   /** Stage 512 */
   excludeBuyerId?: string;
-};
+}
 
 /** Pass null for admin “list all” (capped in repository). */
 export async function listOrders(buyerId: string | null, filter: ListOrdersFilter = {}): Promise<OrderWithReturnWindow[]> {
@@ -849,7 +873,7 @@ export async function listOrderEvents(
   return repo.findOrderEvents(orderId, opts);
 }
 
-export type OrderTimelineActions = {
+export interface OrderTimelineActions {
   canCancel: boolean;
   canReturn: boolean;
   canCompleteReturn: boolean;
@@ -868,9 +892,9 @@ export type OrderTimelineActions = {
   canEditTip: boolean;
   /** Stage 56: buyer may remove post-delivery tip. */
   canDeleteTip: boolean;
-};
+}
 
-export type OrderTimeline = {
+export interface OrderTimeline {
   orderId: string;
   status: string;
   storeId: string;
@@ -909,7 +933,7 @@ export type OrderTimeline = {
   returnReason: string | null;
   /** Stage 32: structured return code if set. */
   returnCode: ReturnReasonCode | null;
-};
+}
 
 const DEFAULT_SLA_MINUTES = 10;
 
@@ -1176,12 +1200,12 @@ export async function deleteOrderTipExtra(
   return { deleted: true, orderId };
 }
 
-export type UpdateDeliveryNoteResult = {
+export interface UpdateDeliveryNoteResult {
   orderId: string;
   status: string;
   deliveryNote: string | null;
   deliveryNoteCode: DeliveryNoteCode | null;
-};
+}
 
 /**
  * Stage 33/38 lite: buyer updates delivery note while order is pre-dispatch
@@ -1206,7 +1230,7 @@ export async function updateDeliveryNote(
     });
   }
 
-  let meta: DeliveryNoteMeta | null = null;
+  let meta: DeliveryNoteMeta | null;
   try {
     meta = normalizeDeliveryNoteMeta({
       note: rawNote ?? '',
@@ -1235,10 +1259,10 @@ export async function updateDeliveryNote(
   };
 }
 
-export type RateOrderInput = {
+export interface RateOrderInput {
   stars: number;
   comment?: string;
-};
+}
 
 /**
  * Stage 17 lite: buyer rates a delivered order (1–5 stars). One rating per order.
@@ -1630,7 +1654,7 @@ export async function cancelOrder(
     });
   }
 
-  let cancelMeta: CancelReasonMeta | null = null;
+  let cancelMeta: CancelReasonMeta | null;
   try {
     cancelMeta = normalizeCancelMeta({ reason: opts.reason, code: opts.code });
   } catch (e) {

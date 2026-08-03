@@ -1,26 +1,68 @@
 /** Stage 2 lite location helpers — no H3 / map-match. */
 
-export type LatLng = { lat: number; lng: number };
+import { AppError } from '@faltu/utils/error';
 
-export type RiderLocation = {
+export interface LatLng { lat: number; lng: number }
+
+export interface RiderLocation {
   riderId: string;
   lat: number;
   lng: number;
   updatedAt: string;
   /** Phase 2: vehicle type (bike, scooter, ev-bike, ev-scooter, car, ev-car). */
   vehicleType?: string;
-};
+  /** Client-reported GPS speed, km/h. */
+  speed?: number;
+  /** Degrees clockwise from north. */
+  heading?: number;
+  /** GPS accuracy radius, meters. */
+  accuracy?: number;
+  /** Device battery percent. */
+  batteryLevel?: number;
+}
+
+/** Optional telemetry a ping can carry beyond lat/lng (LOCATION_INGESTION.md). */
+export type LocationExtra = Pick<
+  RiderLocation,
+  'speed' | 'heading' | 'accuracy' | 'batteryLevel'
+>;
+
+/** Fraud ceiling (LOCATION_INGESTION.md): above this a ping is GPS spoof/teleport. */
+export const MAX_RIDER_SPEED_KMH = 250;
 
 const LOC_KEY = (riderId: string) => `werone:rider:loc:${riderId}`;
-const LOC_TTL_SEC = 86_400; // 24h
+// ponytail: TTL is the off-shift sweeper — rider app pings every 15s, so any
+// 60s with no ping means offline; drop them, never let a 23h-old fix rank "near"
+const LOC_TTL_SEC = 60;
 
 /** In-process fallback when Redis KV not injected. */
 const mem = new Map<string, RiderLocation>();
 
-export type LocationKv = {
+/** LOCATION_INGESTION.md: 1 ping / 5s per rider, burst 1. */
+export const LOCATION_PING_MIN_INTERVAL_SEC = 5;
+const RATE_KEY = (riderId: string) => `werone:loc:rate:${riderId}`;
+
+/**
+ * Throttle guard for GPS pings — 429 RATE_LIMITED + Retry-After when the last
+ * ping is < 5s old. Key presence is the gate (TTL clears it in Redis).
+ */
+export async function assertPingAllowed(kv: LocationKv, riderId: string): Promise<void> {
+  if (await kv.get(RATE_KEY(riderId))) {
+    throw new AppError(
+      429,
+      'RATE_LIMITED',
+      `Location pings limited to 1 per ${LOCATION_PING_MIN_INTERVAL_SEC} seconds`,
+      undefined,
+      { 'Retry-After': String(LOCATION_PING_MIN_INTERVAL_SEC) },
+    );
+  }
+  await kv.set(RATE_KEY(riderId), '1', LOCATION_PING_MIN_INTERVAL_SEC);
+}
+
+export interface LocationKv {
   get: (key: string) => Promise<string | null>;
   set: (key: string, value: string, ttlSec: number) => Promise<void>;
-};
+}
 
 /** Great-circle distance in km (WGS84 sphere). */
 export function haversineKm(a: LatLng, b: LatLng): number {
@@ -82,6 +124,7 @@ export async function saveRiderLocation(
   lng: number,
   kv?: LocationKv,
   vehicleType?: string,
+  extra?: LocationExtra,
 ): Promise<RiderLocation> {
   const loc: RiderLocation = {
     riderId,
@@ -89,6 +132,7 @@ export async function saveRiderLocation(
     lng,
     updatedAt: new Date().toISOString(),
     vehicleType,
+    ...extra,
   };
   const raw = JSON.stringify(loc);
   if (kv) {

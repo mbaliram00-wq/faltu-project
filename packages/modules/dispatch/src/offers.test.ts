@@ -1,0 +1,187 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('@faltu/db', () => {
+  const order = { findUnique: vi.fn(), findMany: vi.fn() };
+  const dispatchAssignment = { upsert: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() };
+  const dispatchOffer = {
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    createManyAndReturn: vi.fn(),
+  };
+  return { prisma: { order, dispatchAssignment, dispatchOffer } };
+});
+
+import { prisma } from '@faltu/db';
+import { createOffers, acceptOffer, expireStaleOffers, listMyOffers, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
+import { saveRiderLocation, type LocationKv } from './location.js';
+
+function memLocationKv(): LocationKv {
+  const m = new Map<string, string>();
+  return {
+    get: async (k) => m.get(k) ?? null,
+    set: async (k, v) => {
+      m.set(k, v);
+    },
+  };
+}
+
+const ORDER_ID = '22222222-2222-4222-8222-222222222222';
+const RIDER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const RIDER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+  vi.mocked(prisma.order.findUnique).mockResolvedValue({
+    id: ORDER_ID,
+    status: 'PACKED',
+  } as never);
+  vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 0 } as never);
+  vi.mocked(prisma.dispatchOffer.update).mockResolvedValue({} as never);
+  vi.mocked(prisma.dispatchOffer.findMany).mockResolvedValue([] as never);
+  vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({} as never);
+  vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function openOffer(status = 'OFFERED', expiresInMs = 10_000): Record<string, unknown> {
+  return {
+    id: 'offer-1',
+    orderId: ORDER_ID,
+    riderId: RIDER_A,
+    status,
+    expiresAt: new Date(Date.now() + expiresInMs),
+    createdAt: new Date(Date.now()),
+  };
+}
+
+describe('expireStaleOffers', () => {
+  it('sweeps OFFERED rows past their deadline', async () => {
+    vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 3 } as never);
+    const n = await expireStaleOffers();
+    expect(n).toBe(3);
+    expect(prisma.dispatchOffer.updateMany).toHaveBeenCalledWith({
+      where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
+      data: { status: 'EXPIRED' },
+    });
+  });
+});
+
+describe('createOffers', () => {
+  it('creates one offer per pool rider, ranked, with TTL', async () => {
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockResolvedValue([
+      { id: 'o1', orderId: ORDER_ID, riderId: RIDER_A, status: 'OFFERED', expiresAt: new Date(Date.now() + OFFER_TTL_MS), createdAt: new Date() },
+      { id: 'o2', orderId: ORDER_ID, riderId: RIDER_B, status: 'OFFERED', expiresAt: new Date(Date.now() + OFFER_TTL_MS), createdAt: new Date() },
+    ] as never);
+    const offers = await createOffers(ORDER_ID, [RIDER_A, RIDER_B]);
+    expect(offers).toHaveLength(2);
+    const neutralFactors = {
+      etaToStoreMin: null,
+      etaToBuyerMin: null,
+      surgeMultiplier: 1,
+      rating: null,
+      minsSinceLastAssignment: null,
+      storeFamiliarity: 0,
+    };
+    expect(prisma.dispatchOffer.createManyAndReturn).toHaveBeenCalledWith({
+      data: [
+        {
+          orderId: ORDER_ID,
+          riderId: RIDER_A,
+          expiresAt: new Date(Date.now() + OFFER_TTL_MS),
+          score: 0.5,
+          factors: neutralFactors,
+        },
+        {
+          orderId: ORDER_ID,
+          riderId: RIDER_B,
+          expiresAt: new Date(Date.now() + OFFER_TTL_MS),
+          score: 0.5,
+          factors: neutralFactors,
+        },
+      ],
+    });
+  });
+
+  it('ranks the nearer rider first and persists score + factors', async () => {
+    const locationKv = memLocationKv();
+    // B at the store anchor (ETA 0), A ~11km north (ETA ~27min).
+    await saveRiderLocation(RIDER_B, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat + 0.1, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `o${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+    const offers = await createOffers(ORDER_ID, [RIDER_A, RIDER_B], { locationKv });
+    expect(offers.map((o) => o.riderId)).toEqual([RIDER_B, RIDER_A]);
+    // near: 0.35*1 + 0.65*0.5 = 0.675 ; far: 0.35*0 + 0.65*0.5 = 0.325
+    expect(offers[0]!.score).toBeCloseTo(0.675, 3);
+    expect(offers[1]!.score).toBeCloseTo(0.325, 3);
+    expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBeCloseTo(0, 1);
+  });
+
+  it('rejects orders that are not PACKED', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: ORDER_ID, status: 'IN_TRANSIT' } as never);
+    await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toThrow('Order must be PACKED to offer');
+  });
+
+  it('withdraws prior open offers for the same order', async () => {
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockResolvedValue([] as never);
+    await createOffers(ORDER_ID, [RIDER_A]);
+    expect(prisma.dispatchOffer.updateMany).toHaveBeenCalledWith({
+      where: { orderId: ORDER_ID, status: 'OFFERED' },
+      data: { status: 'WITHDRAWN' },
+    });
+  });
+});
+
+describe('acceptOffer', () => {
+  it('accepts, withdraws rivals, persists assignment, transitions order', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    const offer = await acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+      transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+    });
+    expect(offer.status).toBe('ACCEPTED');
+    expect(prisma.dispatchOffer.updateMany).toHaveBeenCalledWith({
+      where: { orderId: ORDER_ID, status: 'OFFERED', riderId: { not: RIDER_A } },
+      data: { status: 'WITHDRAWN' },
+    });
+    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalled();
+  });
+
+  it('rejects an expired offer with OFFER_EXPIRED', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer('OFFERED', -1_000) as never);
+    await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A)).rejects.toThrow('Offer expired');
+  });
+
+  it('rejects offers that are not open', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer('EXPIRED') as never);
+    await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A)).rejects.toThrow('Offer not found or not open');
+  });
+});
+
+describe('listMyOffers', () => {
+  it('returns only open offers for the rider', async () => {
+    vi.mocked(prisma.dispatchOffer.findMany).mockResolvedValue([
+      { id: 'o1', orderId: ORDER_ID, riderId: RIDER_A, status: 'OFFERED', expiresAt: new Date(Date.now() + 5_000), createdAt: new Date() },
+    ] as never);
+    const offers = await listMyOffers(RIDER_A);
+    expect(offers).toHaveLength(1);
+    expect(prisma.dispatchOffer.findMany).toHaveBeenCalledWith({
+      where: { riderId: RIDER_A, status: 'OFFERED' },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+  });
+});

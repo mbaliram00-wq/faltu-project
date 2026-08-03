@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
+import { listRecommendations } from './recommendations.js';
 import type { CatalogServiceDeps } from './service.js';
 
 export type CatalogRouteDeps = CatalogServiceDeps;
@@ -315,6 +316,21 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const store = await service.getStore(storeId, deps);
       if (!store) throw notFound('Store');
       res.json(store);
+    }),
+  );
+
+  catalogRoutes.get(
+    '/stores/:storeId/recommendations',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const productId = req.query['productId'] ? String(req.query['productId']) : undefined;
+      if (productId && !service.isUuid(productId)) {
+        throw badRequest('productId must be a UUID');
+      }
+      const { limit } = parseProductQueryExtras(req as { query: Record<string, unknown> });
+      res.json(await listRecommendations(storeId, { productId, limit }, deps));
     }),
   );
 

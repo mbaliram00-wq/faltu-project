@@ -25,7 +25,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 | Bucket | Start here |
 | --- | --- |
-| **Stage 1 Live** | [STAGE1_READING_LIST](STAGE1_READING_LIST.md) · [STAGE1_CHECKLIST](STAGE1_CHECKLIST.md) · [STAGE2_CHECKLIST](STAGE2_CHECKLIST.md) · [ONBOARDING](ONBOARDING.md) · [API](API.md) · [BACKEND_CANONICAL](BACKEND_CANONICAL.md) · [MONOREPO](MONOREPO.md) · [TEST_CATALOG](TEST_CATALOG.md) |
+| **Stage 1 Live** | [STAGE1_READING_LIST](STAGE1_READING_LIST.md) · [STAGE1_CHECKLIST](STAGE1_CHECKLIST.md) · [STAGE2_CHECKLIST](STAGE2_CHECKLIST.md) · [PROTOTYPES](PROTOTYPES.md) · [ONBOARDING](ONBOARDING.md) · [API](API.md) · [BACKEND_CANONICAL](BACKEND_CANONICAL.md) · [MONOREPO](MONOREPO.md) · [TEST_CATALOG](TEST_CATALOG.md) |
 | **Operate** | [ON_CALL](ON_CALL.md) · [RUNBOOK](RUNBOOK.md) · [OBSERVABILITY](OBSERVABILITY.md) · [TROUBLESHOOTING](TROUBLESHOOTING.md) · [BACKUP_RESTORE](BACKUP_RESTORE.md) · [RELEASE_PROCESS](RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE](CI_CD_ARCHITECTURE.md) |
 | **Secure** | [AUTHENTICATION](AUTHENTICATION.md) · [AUTHORIZATION](AUTHORIZATION.md) · [SECURITY](SECURITY.md) · [PRIVACY](PRIVACY.md) · [COMPLIANCE_MATRIX](COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT](SECRETS_MANAGEMENT.md) |
 | **Planned product/domain** | Domain deep-dives below · [apps/](apps/) · [ROADMAP](ROADMAP.md) |
@@ -116,6 +116,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`STAGE2_CHECKLIST.md`](STAGE2_CHECKLIST.md) | Stage 2 lite: Typesense + auto-dispatch + my-jobs/loads |
 | [`STAGE3_CHECKLIST.md`](STAGE3_CHECKLIST.md) | Stage 3 lite: cart reorder / Order again |
 | [`STAGE4_CHECKLIST.md`](STAGE4_CHECKLIST.md) | Stage 4 lite: add items after payment (5 min) |
+| [`IMPLEMENTATION_STAGES.md`](IMPLEMENTATION_STAGES.md) | **Forward plan** — Stages A–E to production (HTTPS/PSP/push → H3 dispatch → settlement → AI → events) |
 | [`ONBOARDING.md`](ONBOARDING.md) | **Clone → first API call** with seed-aligned examples |
 | [`SETUP.md`](SETUP.md) | Local development environment details |
 | [`ENV.md`](ENV.md) | Environment variable reference (Stage 1 table + inventory) |

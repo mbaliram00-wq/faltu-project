@@ -1,9 +1,12 @@
-#!/usr/bin/env node
-/**
- * Stage 1 API smoke (no browser).
+* Stage 1 API smoke (no browser).
  * Requires: make dev + seeded DB.
  *
  *   pnpm demo:e2e
+ *
+ * The suite makes thousands of calls, so run the monolith with a high rate
+ * cap or the global limiter (default 200 req/min) 429s mid-run:
+ *
+ *   RATE_LIMIT_MAX=100000 make dev
  *
  * 1) Happy path: buy → pay → accept → pack → dispatch assign → deliver
  *    + buyer /notifications + mark read
@@ -51,12 +54,19 @@ function waitWsPush(channel, match, timeoutMs = 8000) {
 
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
+  adminId: '99999999-9999-4999-8999-999999999999',
   kitchenId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
   partnerId: '88888888-8888-4888-8888-888888888888',
   pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   storeId: '22222222-2222-4222-8222-222222222222',
   productId: '33333333-3333-4333-8333-333333333333',
+  product2Id: '44444444-4444-4444-8444-444444444444',
+  /** Amul Cheese — Dairy substitute for cross-category 409 smoke */
+  product3Id: '55550000-0000-4000-8000-000000000003',
+  /** Within the 1.3× substitute cap (butter 4500 → ≤5850); seed must match */
+  product3PricePaisa: 5000,
+  productPricePaisa: 4500,
 };
 
 if (!process.env.JWT_SECRET) {
@@ -466,8 +476,12 @@ async function main() {
   if (retFinal.status !== 'RETURNED' && retFinal.status !== 'SETTLED' && retFinal.status !== 'SETTLEMENT_PENDING') {
     throw new Error(`order should be RETURNED/SETTLED after approved return: ${retFinal.status}`);
   }
-  if (!retFinal.refund || retFinal.refund.paymentStatus !== 'REFUNDED') {
-    throw new Error(`approved return should auto-refund: ${JSON.stringify(retFinal.refund)}`);
+  // Refund meta lives on the POST responses (return/complete, cancel), not the GET order model.
+  // Verify auto-refund via the payment ledger instead.
+  const retPay = await json('GET', `/payments/by-order/${retOrder.id}`, { token: buyer });
+  const rev = Array.isArray(retPay) ? retPay[0] : retPay;
+  if (!rev || rev.status !== 'REFUNDED') {
+    throw new Error(`approved return should auto-refund: ${JSON.stringify(rev)}`);
   }
   console.log(
     '✓ returns lifecycle',

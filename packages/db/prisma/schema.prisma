@@ -59,11 +59,15 @@ model Order {
   totalPaisa Int         @default(0)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
+  /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */
+  deviceId         String?
+  deliveryAddress  String?
   buyer      User        @relation(fields: [buyerId], references: [id])
   store      Store       @relation(fields: [storeId], references: [id])
   items      OrderItem[]
   payment    Payment?
   dispatch   DispatchAssignment?
+  offers     DispatchOffer[]
   picklist   Picklist?
   events     OrderEvent[]
 
@@ -140,6 +144,45 @@ model DispatchAssignment {
 
   @@index([status])
   @@index([riderId])
+}
+
+/** Rider acceptance for a delivery (CONTEXT §6 DispatchOffer). */
+model DispatchOffer {
+  id        String   @id @default(uuid())
+  orderId   String
+  riderId   String
+  status    String   @default("OFFERED") // OFFERED | ACCEPTED | DECLINED | EXPIRED | WITHDRAWN
+  /** Delivery Matching: final RiderScore at offer time (audit, DELIVERY_MATCHING.md). */
+  score     Float?
+  /** Delivery Matching: raw factor values behind `score` (JSONB assignment log). */
+  factors   Json?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, riderId])
+  @@index([riderId, status])
+  @@index([status])
+}
+
+/** Tier-1 order fraud decision audit (FRAUD_DETECTION.md). Append-only. */
+model FraudScore {
+  id             String   @id @default(uuid())
+  orderId        String   @unique
+  buyerId        String
+  rulesScore     Float
+  finalScore     Float
+  decision       String // ALLOW | REVIEW | BLOCK
+  triggeredRules Json
+  /** Tier-3 LLM advisory (FRAUD_DETECTION.md) — logged, never used in decision. */
+  llmScore       Float?
+  llmReasoning   String?
+  llmSuggestion  String?
+  createdAt      DateTime @default(now())
+
+  @@index([buyerId])
+  @@index([decision])
 }
 
 model StockSlot {

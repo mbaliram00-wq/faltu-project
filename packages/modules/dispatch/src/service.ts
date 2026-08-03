@@ -1,13 +1,15 @@
 import { prisma } from '@faltu/db';
-import { badRequest, conflict, notFound } from '@faltu/utils/error';
-import type { DispatchAssignment, QueueOrder } from './types.js';
+import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
+import type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 import {
+  MAX_RIDER_SPEED_KMH,
   haversineKm,
   pickBestRider,
   readRiderLocation,
   readRiderLocations,
   saveRiderLocation,
   type LatLng,
+  type LocationExtra,
   type LocationKv,
   type RiderLocation,
 } from './location.js';
@@ -16,6 +18,15 @@ import {
   geoIndexUpsert,
   type GeoBucketKv,
 } from './geo-index.js';
+import { h3IndexUpsert, findNearestRidersH3 as findNearestRidersH3Impl } from './h3-index.js';
+import {
+  GOOD_MATCH_SCORE,
+  MIN_DISPATCH_SCORE,
+  kmToEtaMin,
+  rankCandidates,
+  type RiderFactorInput,
+} from './matching.js';
+import { computeSurgeMultiplier } from './surge.js';
 
 export type { LatLng, LocationKv, RiderLocation };
 
@@ -55,7 +66,7 @@ export type TransitionOrder = (
   actorId: string,
 ) => Promise<{ id: string; status: string } | null>;
 
-export type DispatchServiceDeps = {
+export interface DispatchServiceDeps {
   transitionOrder?: TransitionOrder;
   /** Default rider when body omits riderId and pool is empty (demo seed). */
   defaultRiderId?: string;
@@ -68,13 +79,21 @@ export type DispatchServiceDeps = {
   locationKv?: LocationKv;
   /** Phase 2: geohash-bucket index for sub-100ms neighbor ranking. */
   geoIndexKv?: GeoBucketKv;
+  /** H3 geo-indexing: res-9 hex membership for nearest-rider kRing queries. */
+  h3IndexKv?: GeoBucketKv;
   /** Store lat/lng for distance-aware auto-assign (defaults to demo Gurgaon). */
   storeAnchor?: LatLng;
   /** Geo index coverage for auto-assign candidate ranking (km). */
   geoNearRadiusKm?: number;
   /** Stage 5 lite — feature flag gate (missing = allow). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
-};
+  /** Delivery Matching: zone surge multiplier (Dynamic Pricing seam). Default 1.0. */
+  getSurgeMultiplier?: () => Promise<number>;
+  /** Delivery Matching: rider rating 0–5 (Ratings seam). Default null → neutral factor. */
+  getRiderRating?: (riderId: string) => Promise<number | null>;
+  /** Delivery Matching: buyer lat/lng for the ETA-to-buyer factor (missing → neutral). */
+  buyerAnchor?: LatLng;
+}
 
 /**
  * Pure least-load pick. On ties, prefers earlier pool entry (stable / FIFO bias).
@@ -582,6 +601,45 @@ function resolvePool(deps: DispatchServiceDeps, forcedRiderId?: string): string[
   return [FALLBACK_RIDER];
 }
 
+/** Demand signal: orders waiting on or out with a rider right now. */
+const SURGE_ACTIVE_STATUSES = ['PACKED', ...ACTIVE_ORDER_STATUSES] as const;
+
+export interface SurgeStatus {
+  multiplier: number;
+  activeOrders: number;
+  availableRiders: number;
+  poolSize: number;
+  computedAt: string;
+}
+
+/**
+ * Current zone surge from live demand/supply (DYNAMIC_PRICING.md rule-based
+ * threshold). Zone = the configured pool + store anchor city until per-zone
+ * keys exist. Wired into Delivery Matching via `getSurgeMultiplier`.
+ */
+export async function currentSurgeStatus(
+  deps: DispatchServiceDeps = {},
+  now: Date = new Date(),
+): Promise<SurgeStatus> {
+  const pool = resolvePool(deps);
+  const loads = await loadCounts(pool);
+  const idle = pool.filter((id) => (loads[id] ?? 0) === 0).length;
+  const activeOrders = await prisma.order.count({
+    where: { status: { in: [...SURGE_ACTIVE_STATUSES] } },
+  });
+  return {
+    multiplier: computeSurgeMultiplier({
+      activeOrders,
+      availableRiders: idle,
+      hour: now.getHours(),
+    }),
+    activeOrders,
+    availableRiders: idle,
+    poolSize: pool.length,
+    computedAt: now.toISOString(),
+  };
+}
+
 /**
  * Stage 2 lite: assign every PACKED order in queue.
  * - Explicit riderId → all to that rider.
@@ -642,17 +700,269 @@ export async function autoAssignPacked(
   return out;
 }
 
+/** Offer TTL — rider must answer inside this window, else EXPIRED. */
+export const OFFER_TTL_MS = 30_000;
+
+interface OfferRow {
+  id: string;
+  orderId: string;
+  riderId: string;
+  status: string;
+  score?: number | null;
+  factors?: unknown;
+  expiresAt: Date;
+  createdAt: Date;
+}
+
+/** Lazy expiry — ponytail: no timer job; any read sweeps stale OFFERED rows. */
+export async function expireStaleOffers(): Promise<number> {
+  const res = await prisma.dispatchOffer.updateMany({
+    where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
+    data: { status: 'EXPIRED' },
+  });
+  return res.count;
+}
+
+function mapOfferRow(row: OfferRow): DispatchOffer {
+  return {
+    id: row.id,
+    orderId: row.orderId,
+    riderId: row.riderId,
+    status: row.status,
+    score: row.score ?? null,
+    factors: row.factors ?? null,
+    expiresAt: row.expiresAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Gather the six Delivery Matching factors for a pool (docs/DELIVERY_MATCHING.md).
+ * Missing signals stay null → neutral 0.5 in normalization, never a silent zero.
+ */
+async function gatherFactorInputs(
+  pool: string[],
+  storeId: string,
+  anchor: LatLng,
+  deps: DispatchServiceDeps,
+  radiusKm: number,
+): Promise<RiderFactorInput[]> {
+  const locById = new Map<string, RiderLocation>();
+  if (deps.geoIndexKv) {
+    const near = await findNearbyRiders(anchor, radiusKm, deps.geoIndexKv, pool.length);
+    for (const l of near) locById.set(l.riderId, l);
+  }
+  for (const id of pool) {
+    if (!locById.has(id)) {
+      const loc = await readRiderLocation(id, deps.locationKv);
+      if (loc) locById.set(id, loc);
+    }
+  }
+  // One history query → last-assignment idle time + store familiarity.
+  const history = await prisma.dispatchAssignment.findMany({
+    where: { riderId: { in: pool } },
+    select: { riderId: true, createdAt: true, order: { select: { storeId: true } } },
+  });
+  const lastAt = new Map<string, number>();
+  const familiarity = new Map<string, number>();
+  for (const h of history) {
+    if (!h.riderId) continue;
+    lastAt.set(h.riderId, Math.max(lastAt.get(h.riderId) ?? 0, h.createdAt.getTime()));
+    if (h.order?.storeId === storeId) {
+      familiarity.set(h.riderId, (familiarity.get(h.riderId) ?? 0) + 1);
+    }
+  }
+  const idleMin = pool.map((id) =>
+    lastAt.has(id) ? (Date.now() - lastAt.get(id)!) / 60_000 : null,
+  );
+  // Never-assigned rider = waited longest (fairness), not "unknown".
+  const knownIdle = idleMin.filter((v): v is number => v != null);
+  const maxIdle = knownIdle.length > 0 ? Math.max(...knownIdle) : null;
+  const surge = deps.getSurgeMultiplier ? await deps.getSurgeMultiplier() : 1.0;
+  const etaToBuyerMin = deps.buyerAnchor
+    ? kmToEtaMin(haversineKm(anchor, deps.buyerAnchor))
+    : null;
+  return Promise.all(
+    pool.map(async (riderId, i) => {
+      const loc = locById.get(riderId);
+      return {
+        riderId,
+        etaToStoreMin: loc ? kmToEtaMin(haversineKm(anchor, loc)) : null,
+        etaToBuyerMin,
+        surgeMultiplier: surge,
+        rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,
+        minsSinceLastAssignment: idleMin[i] ?? maxIdle,
+        storeFamiliarity: familiarity.get(riderId) ?? 0,
+      };
+    }),
+  );
+}
+
+/**
+ * Open an offer for one order to the best-matched pool riders.
+ * Delivery Matching (docs/DELIVERY_MATCHING.md): weighted RiderScore ranking,
+ * riders < 0.2 dropped unless no option, radius expands once if best < 0.5.
+ */
+export async function createOffers(
+  orderId: string,
+  _poolHint?: string[],
+  deps: DispatchServiceDeps = {},
+  forcedRiderId?: string,
+): Promise<DispatchOffer[]> {
+  const pool = _poolHint && _poolHint.length > 0 ? _poolHint : resolvePool(deps, forcedRiderId);
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, status: true, storeId: true },
+  });
+  if (!order) throw notFound('Order');
+  if (order.status !== 'PACKED') {
+    throw conflict(`Order must be PACKED to offer (got ${order.status})`, {
+      code: 'INVALID_DISPATCH_STATUS',
+      status: order.status,
+    });
+  }
+  const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
+  const radiusKm = deps.geoNearRadiusKm ?? GEO_NEAR_RADIUS_KM;
+  let ranked = rankCandidates(
+    await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm),
+  );
+  // Doc thresholds: no rider > 0.5 → expand radius by 1 step and retry once.
+  if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.geoIndexKv) {
+    const wider = rankCandidates(
+      await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2),
+    );
+    if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
+  }
+  // Riders under 0.2 are not dispatched unless no other option exists.
+  const eligible = ranked.filter((r) => r.score >= MIN_DISPATCH_SCORE);
+  const chosen = eligible.length > 0 ? eligible : ranked.slice(0, 1);
+  const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
+  await expireStaleOffers();
+  await prisma.dispatchOffer.updateMany({
+    where: { orderId, status: 'OFFERED' },
+    data: { status: 'WITHDRAWN' },
+  });
+  return (
+    await prisma.dispatchOffer.createManyAndReturn({
+      data: chosen.map((r) => ({
+        orderId,
+        riderId: r.riderId,
+        expiresAt,
+        score: Math.round(r.score * 10_000) / 10_000,
+        factors: r.factors,
+      })),
+    })
+  ).map(mapOfferRow);
+}
+
+/** Rider accepts an offer → order becomes ASSIGNED (first acceptance wins). */
+export async function acceptOffer(
+  orderId: string,
+  riderId: string,
+  actorId: string,
+  deps: DispatchServiceDeps = {},
+): Promise<DispatchOffer> {
+  await expireStaleOffers();
+  const offer = await prisma.dispatchOffer.findUnique({
+    where: { orderId_riderId: { orderId, riderId } },
+  });
+  if (!offer || offer.status !== 'OFFERED') {
+    throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
+  }
+  if (offer.expiresAt < new Date()) {
+    await prisma.dispatchOffer.update({
+      where: { id: offer.id },
+      data: { status: 'EXPIRED' },
+    });
+    throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
+  }
+  await prisma.dispatchOffer.updateMany({
+    where: { orderId, status: 'OFFERED', riderId: { not: riderId } },
+    data: { status: 'WITHDRAWN' },
+  });
+  await prisma.dispatchOffer.update({
+    where: { id: offer.id },
+    data: { status: 'ACCEPTED' },
+  });
+  await prisma.dispatchAssignment.upsert({
+    where: { orderId },
+    create: { orderId, riderId, status: 'ASSIGNED' },
+    update: { riderId, status: 'ASSIGNED' },
+  });
+  if (deps.transitionOrder) {
+    const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
+    if (!updated) {
+      throw conflict('Assignment saved but order transition to ASSIGNED failed', {
+        code: 'ORDER_TRANSITION_FAILED',
+        orderId,
+      });
+    }
+  }
+  return {
+    id: offer.id,
+    orderId,
+    riderId,
+    status: 'ACCEPTED',
+    score: offer.score ?? null,
+    factors: offer.factors ?? null,
+    expiresAt: offer.expiresAt.toISOString(),
+    createdAt: offer.createdAt.toISOString(),
+  };
+}
+
+export async function listMyOffers(riderId: string): Promise<DispatchOffer[]> {
+  await expireStaleOffers();
+  const rows = await prisma.dispatchOffer.findMany({
+    where: { riderId, status: 'OFFERED' },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  });
+  return rows.map(mapOfferRow);
+}
+
 export async function updateRiderLocation(
   riderId: string,
   lat: number,
   lng: number,
   deps: DispatchServiceDeps = {},
   vehicleType?: string,
+  extra?: LocationExtra,
 ): Promise<RiderLocation> {
-  const loc = await saveRiderLocation(riderId, lat, lng, deps.locationKv, vehicleType);
+  // LOCATION_INGESTION.md ingest validation: reject spoofed/anomalous GPS instead
+  // of letting a bad fix rank the rider "near". Anomalies are 422s with details
+  // for fraud review; the bad point is never stored.
+  if (extra?.speed != null && extra.speed > MAX_RIDER_SPEED_KMH) {
+    throw new AppError(422, 'SPEED_ANOMALY', 'Reported speed exceeds rider maximum', {
+      speedKmh: extra.speed,
+      maxKmh: MAX_RIDER_SPEED_KMH,
+    });
+  }
+  const prev = await readRiderLocation(riderId, deps.locationKv);
+  if (prev) {
+    const dtMs = Date.now() - new Date(prev.updatedAt).getTime();
+    // ponytail: one derived-speed check covers the doc's hex-jump class too —
+    // >5 res-12 hexes in 5s is a teleport, same as >250 km/h derived.
+    if (dtMs >= 500) {
+      const derivedKmh = haversineKm(prev, { lat, lng }) / (dtMs / 3_600_000);
+      if (derivedKmh > MAX_RIDER_SPEED_KMH) {
+        throw new AppError(422, 'HEX_JUMP_ANOMALY', 'Position jump exceeds rider maximum speed', {
+          derivedSpeedKmh: Math.round(derivedKmh),
+          maxKmh: MAX_RIDER_SPEED_KMH,
+        });
+      }
+    }
+  }
+  const loc = await saveRiderLocation(riderId, lat, lng, deps.locationKv, vehicleType, extra);
   if (deps.geoIndexKv) {
     try {
       await geoIndexUpsert(loc, deps.geoIndexKv);
+    } catch {
+      // index is best-effort — per-rider KV still authoritative
+    }
+  }
+  if (deps.h3IndexKv) {
+    try {
+      await h3IndexUpsert(loc, deps.h3IndexKv);
     } catch {
       // index is best-effort — per-rider KV still authoritative
     }
@@ -665,6 +975,17 @@ export async function getRiderLocation(
   deps: DispatchServiceDeps = {},
 ): Promise<RiderLocation | null> {
   return readRiderLocation(riderId, deps.locationKv);
+}
+
+/** H3 kRing nearest-rider query (LOCATION_INGESTION.md). */
+export async function findNearestRidersH3(
+  anchor: { lat: number; lng: number },
+  kRing: number,
+  deps: DispatchServiceDeps = {},
+  limit = 5,
+): Promise<RiderLocation[]> {
+  if (!deps.h3IndexKv) return [];
+  return findNearestRidersH3Impl(anchor, kRing, deps.h3IndexKv, limit);
 }
 
 /** Locations for pool riders (ops board). */
@@ -819,7 +1140,7 @@ export async function listPoolLocations(
   return rows;
 }
 
-export type RiderLoad = {
+export interface RiderLoad {
   riderId: string;
   active: number;
   /** Present when rider has pinged GPS. */
@@ -830,7 +1151,7 @@ export type RiderLoad = {
   locationUpdatedAt?: string;
   /** Phase 2: vehicle type for fleet telemetry. */
   vehicleType?: string;
-};
+}
 
 /**
  * Active job counts for the configured rider pool (or default).

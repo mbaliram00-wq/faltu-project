@@ -11,6 +11,7 @@ export {
   isUuid,
 } from './service.js';
 export type { ProductQuery, CatalogServiceDeps } from './service.js';
+export { listRecommendations } from './recommendations.js';
 export type {
   Store,
   StoreProduct,

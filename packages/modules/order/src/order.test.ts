@@ -142,6 +142,39 @@ describe('createOrder (service)', () => {
     clearMemoryNotes();
   });
 
+  it('persists fraud fingerprints and forwards them to recordFraudScore', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    const recordFraudScore = vi.fn().mockResolvedValue(undefined);
+    await createOrder(
+      {
+        buyerId,
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        deviceId: 'dev-9',
+        deliveryAddress: 'Flat 4, MG Road',
+      },
+      { recordFraudScore },
+    );
+    expect(prisma.order.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ deviceId: 'dev-9', deliveryAddress: 'Flat 4, MG Road' }),
+      }),
+    );
+    expect(recordFraudScore).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'dev-9', deliveryAddress: 'Flat 4, MG Road' }),
+    );
+  });
+
   it('rejects unknown product instead of pricing at 0', async () => {
     vi.mocked(prisma.product.findFirst).mockResolvedValue(null);
     await expect(

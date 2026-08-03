@@ -1,6 +1,6 @@
 /**
  * Minimal buyer web UI for Stage 1 API (no Expo).
- * Paste a JWT from: pnpm mint-token
+ * Dev login: POST /auth/dev-login · or paste JWT from pnpm mint-token
  */
 import {
   createApiClient,
@@ -26,6 +26,10 @@ const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
 let token = localStorage.getItem('werone_token') ?? '';
+/** From GET /health checks.prototypes — hide AI/passkey/B2B cards when off */
+let prototypesOn = false;
+/** Seed buyer from demo:e2e / db seed */
+const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
 let ws: WebSocket | null = null;
 let stores: Store[] = [];
 let products: StoreProduct[] = [];
@@ -43,14 +47,14 @@ let productCategory = '';
 let lastOrder: Order | null = null;
 let recentOrders: Order[] = [];
 let notifications: Notification[] = [];
-let mySessions: Array<{ sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }> = [];
-let myCredentials: Array<{ credentialId: string; createdAt: string }> = [];
-let loginHistory: Array<{ deviceId: string; ip: string; at: string }> = [];
-let gourmet: Array<{ id: string; name: string; pricePaisa: number; badge: string; premium: boolean }> = [];
+let mySessions: { sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean }[] = [];
+let myCredentials: { credentialId: string; createdAt: string }[] = [];
+let loginHistory: { deviceId: string; ip: string; at: string }[] = [];
+let gourmet: { id: string; name: string; pricePaisa: number; badge: string; premium: boolean }[] = [];
 let membership: { tier: string; status: string; expiresAt: string } | null = null;
 let coinsPaisa = 0;
-let pharmacies: Array<{ id: string; name: string }> = [];
-let rxItems: Array<{ id: string; name: string; pricePaisa: number; schedule: string }> = [];
+let pharmacies: { id: string; name: string }[] = [];
+let rxItems: { id: string; name: string; pricePaisa: number; schedule: string }[] = [];
 let rxStatus = '';
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
@@ -58,18 +62,18 @@ let notifUnreadOnly = false;
 /** Stage 53: optional notification type filter (empty = all). */
 let notifTypeFilter = '';
 /** Stage 54: saved address book entries */
-let addressBook: Array<{
+let addressBook: {
   id: string;
   lat: number;
   lng: number;
   citySlug: string | null;
   label: string | null;
-}> = [];
+}[] = [];
 let cart: Cart | null = null;
 /** Stage 25: last stock-check for cart lines */
 let cartStock: {
   ok: boolean;
-  lines: Array<{ productId: string; quantity: number; available: number; ok: boolean }>;
+  lines: { productId: string; quantity: number; available: number; ok: boolean }[];
 } | null = null;
 let favorites: FavoritesList | null = null;
 let statusMsg = '';
@@ -436,8 +440,11 @@ function render() {
   root!.innerHTML = `
     <main class="wrap">
       <h1>WerOne Buyer</h1>
-      <p class="muted">Stage 1 demo · API <code>${API_BASE}</code></p>
+      <p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>${prototypesOn ? 'on' : 'off'}</strong></p>
 
+      ${
+        prototypesOn
+          ? `
       <section class="card">
         <label>Smart (AI + loyalty)</label>
         <input id="askQuery" placeholder="e.g. milk, eggs and paneer for the week" />
@@ -508,17 +515,25 @@ function render() {
         </ul>
         <button type="button" id="loadSecurity" class="ghost">Load security</button>
       </section>
+      `
+          : ''
+      }
 
       <section class="card">
-        <label>Email (account + passkey enrollment)</label>
-        <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+        <label>Auth</label>
+        ${
+          prototypesOn
+            ? `<input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
         <div class="row">
           <button type="button" id="register">Register + add passkey</button>
           <button type="button" id="passkeyLogin" class="ghost">Passkey login</button>
-        </div>
-        <label>JWT (from <code>pnpm mint-token</code>, or passkey login)</label>
+        </div>`
+            : ''
+        }
+        <label>JWT (dev-login or <code>pnpm mint-token</code>)</label>
         <textarea id="token" rows="3" placeholder="eyJ…">${token}</textarea>
         <div class="row">
+          <button type="button" id="devLogin">Dev login (seed buyer)</button>
           <button type="button" id="saveToken">Save token</button>
           <button type="button" id="whoami" class="ghost">Who am I</button>
           <button type="button" id="reload" class="ghost">Reload stores</button>
@@ -1242,6 +1257,27 @@ on(document.querySelector('#saveToken'), 'click', () => {
     connectSocket(jwtSub(token));
     setStatus('Token saved');
     void loadStores().catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#devLogin'), 'click', () => {
+    void fetch(`${API_BASE}/auth/dev-login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: SEED_BUYER_ID, role: 'buyer' }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(await res.text());
+        return res.json() as Promise<{ token: string }>;
+      })
+      .then((body) => {
+        token = body.token;
+        localStorage.setItem('werone_token', token);
+        const el = document.querySelector('#token') as HTMLTextAreaElement | null;
+        if (el) el.value = token;
+        connectSocket(jwtSub(token));
+        setStatus('Dev login OK (seed buyer)');
+        return loadStores();
+      })
+      .catch((e) => setStatus(`Dev login failed: ${String(e)}`));
   });
 on(document.querySelector('#whoami'), 'click', () => {
     void client()
@@ -2025,17 +2061,31 @@ function escapeHtml(s: string) {
     .replaceAll('"', '&quot;');
 }
 
-render();
-connectSocket(jwtSub(token));
-if (token) {
-  void loadStores().catch((e) => setStatus(String(e)));
-  void client()
-    .listPharmacies()
-    .then((p) => {
-      pharmacies = p;
-    })
-    .catch(() => undefined);
+async function refreshHealth() {
+  try {
+    const res = await fetch(`${API_BASE}/health`);
+    const body = (await res.json()) as { checks?: { prototypes?: string } };
+    prototypesOn = body.checks?.prototypes === 'on';
+  } catch {
+    prototypesOn = false;
+  }
 }
+
+void refreshHealth().then(() => {
+  render();
+  connectSocket(jwtSub(token));
+  if (token) {
+    void loadStores().catch((e) => setStatus(String(e)));
+    if (prototypesOn) {
+      void client()
+        .listPharmacies()
+        .then((p) => {
+          pharmacies = p;
+        })
+        .catch(() => undefined);
+    }
+  }
+});
 
 /** Decode JWT payload for `sub` — display/demo only, no signature verification. */
 function jwtSub(tokenRaw: string): string | null {
@@ -2074,7 +2124,7 @@ function connectSocket(userId: string | null) {
       void loadOrders()
         .then(() => loadNotifications())
         .then(() => render())
-        .catch(() => {});
+        .catch(() => undefined);
     }
   });
   s.addEventListener('close', () => {

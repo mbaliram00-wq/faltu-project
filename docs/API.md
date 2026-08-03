@@ -554,12 +554,15 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/dispatch/queue` | partner/manager/admin/support/rider | Queue; filters · Stage 147 sort · Stage 177 minTotal |
 | `GET` | `/dispatch/my-assignments` | rider (admin/support + `?riderId`) | Jobs; limit/status · Stage 127 offset |
 | `GET` | `/dispatch/loads` | partner/manager/admin/support | Loads; filters · Stage 137 withGps · Stage 156 sort |
-| `POST` | `/dispatch/location` | rider | Body `{ lat, lng }` GPS ping |
+| `POST` | `/dispatch/location` | rider | Body `{ lat, lng, at? }` GPS ping (stale>30s/future rejected) |
 | `GET` | `/dispatch/location/:riderId` | rider (self) / ops | One rider location |
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
+| `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
+| `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
+| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
 | `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |

@@ -8,6 +8,10 @@ import { haversineKm, type RiderLocation } from './location.js';
 import { geohashCells, geohashEncode } from './geohash.js';
 
 export const GEO_CELL_PRECISION = 4; // ~19km × 39km cells — 25km query → ≤9 buckets
+// ponytail: read-time freshness filter — TTL alone can't drop stale riders from a
+// busy cell (one ping refreshes the whole bucket TTL). 90s hard cap: beyond that a
+// fix is noise for nearest-rider queries. Revisit when trip history exists.
+export const STALE_MS = 90_000;
 const BUCKET_TTL_SEC = 86_400; // 24h
 const TRACK_TTL_SEC = 86_400;
 
@@ -15,14 +19,14 @@ const bucketKey = (cell: string) => `werone:geo:${cell}`;
 const trackKey = (riderId: string) => `werone:geo:idx:${riderId}`;
 
 /** Plain hash-KV surface (Redis HASH in monolith). `expire` optional TTL refresh. */
-export type GeoBucketKv = {
+export interface GeoBucketKv {
   hgetall(key: string): Promise<Record<string, string>>;
   hset(key: string, field: string, value: string): Promise<void>;
   hdel(key: string, field: string): Promise<void>;
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   expire?(key: string, ttlSec: number): Promise<void>;
-};
+}
 
 /** Insert/refresh a rider location in the geohash buckets (moves cells on drift). */
 export async function geoIndexUpsert(loc: RiderLocation, kv: GeoBucketKv): Promise<void> {
@@ -54,9 +58,11 @@ export async function findNearbyRiders(
   const out: RiderLocation[] = [];
   for (const cell of geohashCells(anchor.lat, anchor.lng, radiusKm, GEO_CELL_PRECISION)) {
     const entries = await kv.hgetall(bucketKey(cell));
+    const now = Date.now();
     for (const raw of Object.values(entries)) {
       try {
         const loc = JSON.parse(raw) as RiderLocation;
+        if (now - new Date(loc.updatedAt).getTime() > STALE_MS) continue;
         if (haversineKm(anchor, loc) <= radiusKm) out.push(loc);
       } catch {
         // skip corrupt entry

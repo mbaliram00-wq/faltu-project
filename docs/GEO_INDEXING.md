@@ -1,9 +1,9 @@
 # Geo-Indexing, GPS Ingestion & Map Matching
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-03
+**Status: Partial** — H3 res-9 hex membership index (`packages/modules/dispatch/src/h3-index.ts`, `h3-js` v4) + kRing nearest-rider query live on `GET /dispatch/nearest` (k_ring 0–4, limit ≤ 20, 422 OUT_OF_BOUNDS, 400 over-budget). Coarse geohash buckets still serve wide-radius pool scans. Location Ingestion Service (:3013), Redpanda cold path, Valhalla/OSRM map match ❌.
 
-> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> Target / design document. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
 > Real-time rider location is the backbone of dispatch. At scale, Firestore geo-queries are insufficient. This document

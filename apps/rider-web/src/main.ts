@@ -7,6 +7,7 @@ import {
   type AuthUser,
   type Order,
   type DispatchQueueItem,
+  type DispatchOffer,
   type MyWelfare,
 } from '@faltu/api-client';
 import './style.css';
@@ -20,6 +21,7 @@ let me: AuthUser | null = null;
 let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let myJobs: DispatchQueueItem[] = [];
+let offers: DispatchOffer[] = [];
 let vehicleType = '';
 let welfare: MyWelfare | null = null;
 let statusMsg = '';
@@ -79,6 +81,11 @@ async function refresh() {
     myJobs = [];
   }
   try {
+    offers = await api.listMyDispatchOffers();
+  } catch {
+    offers = [];
+  }
+  try {
     welfare = await api.getMyWelfare();
   } catch {
     welfare = null;
@@ -119,6 +126,33 @@ function render() {
                · my jobs <span class="badge">${myJobs.length}</span></p>`
             : ''
         }
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Offers (${offers.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/my-offers</code> · accept within the countdown · auto-expires in 30s</p>
+        <table>
+          <thead><tr><th>Order</th><th>Expires</th><th></th></tr></thead>
+          <tbody>
+            ${
+              offers.length
+                ? offers
+                    .map(
+                      (of) => {
+                        const ms = Math.max(0, new Date(of.expiresAt).getTime() - Date.now());
+                        return `
+              <tr>
+                <td><code>${short(of.orderId)}</code></td>
+                <td>${(ms / 1000).toFixed(0)}s</td>
+                <td><button type="button" data-accept-offer="${of.orderId}">Accept</button></td>
+              </tr>`;
+                      },
+                    )
+                    .join('')
+                : '<tr><td colspan="3" class="muted">No open offers — partner assigns or offers you a job</td></tr>'
+            }
+          </tbody>
+        </table>
       </section>
 
       <section class="card">
@@ -295,6 +329,17 @@ on(document.querySelector('#ping-loc'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 
+  document.querySelectorAll('[data-accept-offer]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['acceptOffer']!;
+      void client()
+        .acceptDispatchOffer(id)
+        .then(() => refresh())
+        .then(() => setStatus(`Accepted offer for ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
   document.querySelectorAll('[data-pickup]').forEach((btn) => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['pickup']!;
@@ -361,5 +406,5 @@ render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
 // ponytail: 30s poll instead of ws for stage-1 rider console
 setInterval(() => {
-  if (token) void refresh().catch(() => {});
+  if (token) void refresh().catch(() => undefined);
 }, 30_000);

@@ -13,10 +13,29 @@ export const autoAssignBodySchema = z
   })
   .default({});
 
+/** Open offers for one PACKED order; optional riderId forces a single offer. */
+export const createOffersBodySchema = z.object({
+  orderId: z.string().uuid(),
+  riderId: z.string().uuid().optional(),
+});
+
+/** Offer acceptance has no body. */
+export const acceptOfferBodySchema = z.object({}).default({});
+
 /** Rider GPS ping (Stage 2 lite — no map-match). */
 export const locationBodySchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  /** Client capture time (ISO). Optional — guard rejects stale/future samples. */
+  at: z.string().datetime({ offset: true }).optional(),
   /** Phase 2: EV/vehicle type for fleet telemetry. */
   vehicleType: z.string().max(32).optional(),
+  /** Client-reported GPS speed, km/h (LOCATION_INGESTION.md). >250 rejected as anomaly. */
+  speed: z.number().min(0).optional(),
+  /** Degrees clockwise from north. */
+  heading: z.number().min(0).max(360).optional(),
+  /** GPS accuracy radius, meters. */
+  accuracy: z.number().min(0).optional(),
+  /** Device battery percent. */
+  batteryLevel: z.number().int().min(0).max(100).optional(),
 });

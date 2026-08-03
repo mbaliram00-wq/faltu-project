@@ -17,6 +17,9 @@ export const createOrderSchema = z.object({
   deliveryNoteCode: z
     .enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER'])
     .optional(),
+  /** Fraud velocity fingerprints — optional (missing → rule skipped). */
+  deviceId: z.string().trim().max(128).optional(),
+  deliveryAddress: z.string().trim().max(500).optional(),
 });
 
 export const updateStatusSchema = z.object({

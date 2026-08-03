@@ -54,4 +54,12 @@ describe('geo index', () => {
     expect(await findNearbyRiders(anchor, 3, kv)).toHaveLength(0);
     expect(await findNearbyRiders(farSpot, 3, kv)).toHaveLength(1);
   });
+
+  it('drops riders whose fix is older than the freshness window', async () => {
+    const anchor = { lat: 28.4595, lng: 77.0266 };
+    await geoIndexUpsert(loc('r-stale', anchor.lat, anchor.lng, -10), kv); // 10 min old
+    await geoIndexUpsert(loc('r-fresh', anchor.lat, anchor.lng), kv);
+    const near = await findNearbyRiders(anchor, 3, kv);
+    expect(near.map((r) => r.riderId)).toEqual(['r-fresh']);
+  });
 });

@@ -4,16 +4,16 @@
  */
 import type { OrderStatus } from '@faltu/types';
 
-export type ApiClientOptions = {
+export interface ApiClientOptions {
   baseUrl: string;
   /** Bearer JWT; omit for public routes only */
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
-};
+}
 
-export type ApiErrorBody = {
+export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };
-};
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,57 +29,57 @@ export class ApiError extends Error {
   }
 }
 
-export type HealthResponse = {
+export interface HealthResponse {
   status: string;
   service?: string;
   timestamp?: string;
   [key: string]: unknown;
-};
+}
 
-export type Order = {
+export interface Order {
   id: string;
   userId: string;
   storeId: string;
   status: OrderStatus | string;
   totalPaisa: number;
-  items?: Array<{
+  items?: {
     productId: string;
     quantity: number;
     unitPricePaisa?: number;
     substituteOfProductId?: string | null;
-  }>;
+  }[];
   createdAt?: string;
   updatedAt?: string;
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
   [key: string]: unknown;
-};
+}
 
-export type CreateOrderInput = {
+export interface CreateOrderInput {
   storeId: string;
-  items: Array<{ productId: string; quantity: number }>;
-};
+  items: { productId: string; quantity: number }[];
+}
 
-export type Payment = {
+export interface Payment {
   id: string;
   orderId: string;
   amountPaisa: number;
   status: string;
   gatewayTxId?: string | null;
   [key: string]: unknown;
-};
+}
 
-export type InventoryLevel = {
+export interface InventoryLevel {
   storeId: string;
   productId: string;
   available: number;
   reserved: number;
   consumed?: number;
   [key: string]: unknown;
-};
+}
 
-export type StoreProduct = {
+export interface StoreProduct {
   id: string;
   storeId: string;
   name: string;
@@ -89,14 +89,14 @@ export type StoreProduct = {
   /** Stage 24: AVAILABLE stock (null if unknown). */
   available?: number | null;
   [key: string]: unknown;
-};
+}
 
-export type StoreRating = {
+export interface StoreRating {
   average: number;
   count: number;
-};
+}
 
-export type Store = {
+export interface Store {
   id: string;
   name: string;
   location?: string | null;
@@ -105,9 +105,9 @@ export type Store = {
   /** Stage 18: aggregate from order ratings; null when none. */
   rating?: StoreRating | null;
   [key: string]: unknown;
-};
+}
 
-export type OrderEvent = {
+export interface OrderEvent {
   id: string;
   orderId: string;
   fromStatus: string;
@@ -116,32 +116,32 @@ export type OrderEvent = {
   note?: string;
   createdAt: string;
   [key: string]: unknown;
-};
+}
 
-export type OrderRating = {
+export interface OrderRating {
   orderId: string;
   buyerId: string;
   stars: number;
   comment: string | null;
   createdAt: string;
   [key: string]: unknown;
-};
+}
 
-export type OrderTimeline = {
+export interface OrderTimeline {
   orderId: string;
   status: string;
   storeId: string;
   buyerId: string;
   totalPaisa: number;
   updatedAt: string;
-  events: Array<{
+  events: {
     id: string;
     fromStatus: string;
     toStatus: string;
     actorId: string;
     note?: string;
     createdAt: string;
-  }>;
+  }[];
   actions: {
     canCancel: boolean;
     canReturn: boolean;
@@ -182,7 +182,7 @@ export type OrderTimeline = {
   returnReason: string | null;
   /** Stage 32: structured return code if set. */
   returnCode: string | null;
-};
+}
 
 export const CANCEL_REASON_CODES = [
   'CHANGED_MIND',
@@ -207,39 +207,39 @@ export const RETURN_REASON_CODES = [
   'OTHER',
 ] as const;
 
-export type AuthUser = {
+export interface AuthUser {
   sub: string;
   role: string;
   storeId?: string;
   [key: string]: unknown;
-};
+}
 
-export type Cart = {
+export interface Cart {
   userId: string;
   storeId: string | null;
   items: { productId: string; quantity: number }[];
   updatedAt: string;
   [key: string]: unknown;
-};
+}
 
 /** Stage 19: saved product favorite. Stage 36: optional `name`. */
-export type FavoriteLine = {
+export interface FavoriteLine {
   productId: string;
   storeId: string;
   addedAt: string;
   /** Stage 36: catalog product name when resolved. */
   name?: string | null;
   [key: string]: unknown;
-};
+}
 
-export type FavoritesList = {
+export interface FavoritesList {
   userId: string;
   items: FavoriteLine[];
   updatedAt: string;
   [key: string]: unknown;
-};
+}
 
-export type Notification = {
+export interface Notification {
   id: string;
   userId: string;
   type: string;
@@ -249,9 +249,9 @@ export type Notification = {
   createdAt: string;
   read: boolean;
   [key: string]: unknown;
-};
+}
 
-export type WeroneApiClient = {
+export interface WeroneApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
   me: () => Promise<AuthUser>;
@@ -874,14 +874,14 @@ export type WeroneApiClient = {
     excludeCitySlugContains?: string;
 }) => Promise<{
     userId: string;
-    items: Array<{
+    items: {
       id: string;
       lat: number;
       lng: number;
       citySlug: string | null;
       label: string | null;
       updatedAt: string;
-    }>;
+    }[];
     updatedAt: string;
   }>;
   addDeliveryPin: (input: {
@@ -891,39 +891,39 @@ export type WeroneApiClient = {
     label?: string | null;
   }) => Promise<{
     userId: string;
-    items: Array<{
+    items: {
       id: string;
       lat: number;
       lng: number;
       citySlug: string | null;
       label: string | null;
       updatedAt: string;
-    }>;
+    }[];
     updatedAt: string;
   }>;
   removeDeliveryPin: (addressId: string) => Promise<{
     userId: string;
-    items: Array<{
+    items: {
       id: string;
       lat: number;
       lng: number;
       citySlug: string | null;
       label: string | null;
       updatedAt: string;
-    }>;
+    }[];
     updatedAt: string;
   }>;
   /** Stage 68: clear entire address book. */
   clearDeliveryPins: () => Promise<{
     userId: string;
-    items: Array<{
+    items: {
       id: string;
       lat: number;
       lng: number;
       citySlug: string | null;
       label: string | null;
       updatedAt: string;
-    }>;
+    }[];
     updatedAt: string;
   }>;
   /** Stage 57: patch saved address fields. */
@@ -937,14 +937,14 @@ export type WeroneApiClient = {
     },
   ) => Promise<{
     userId: string;
-    items: Array<{
+    items: {
       id: string;
       lat: number;
       lng: number;
       citySlug: string | null;
       label: string | null;
       updatedAt: string;
-    }>;
+    }[];
     updatedAt: string;
   }>;
   useDeliveryPin: (addressId: string) => Promise<{
@@ -958,14 +958,14 @@ export type WeroneApiClient = {
     };
     book: {
       userId: string;
-      items: Array<{
+      items: {
         id: string;
         lat: number;
         lng: number;
         citySlug: string | null;
         label: string | null;
         updatedAt: string;
-      }>;
+      }[];
       updatedAt: string;
     };
   }>;
@@ -973,16 +973,16 @@ export type WeroneApiClient = {
   checkCartStock: (opts?: { shortOnly?: boolean }) => Promise<{
     ok: boolean;
     storeId: string | null;
-    lines: Array<{
+    lines: {
       productId: string;
       quantity: number;
       available: number;
       ok: boolean;
-    }>;
+    }[];
   }>;
   /** Stage 50: bulk set cart line quantities. */
   setCartItemQuantities: (
-    items: Array<{ productId: string; quantity: number }>,
+    items: { productId: string; quantity: number }[],
   ) => Promise<Cart>;
   /** Stage 26: reduce cart qtys to AVAILABLE stock. */
   trimCartStock: () => Promise<{
@@ -992,12 +992,12 @@ export type WeroneApiClient = {
     stock: {
       ok: boolean;
       storeId: string | null;
-      lines: Array<{
+      lines: {
         productId: string;
         quantity: number;
         available: number;
         ok: boolean;
-      }>;
+      }[];
     };
   }>;
   replaceCart: (
@@ -1186,7 +1186,7 @@ export type WeroneApiClient = {
   reorderCart: (orderId?: string) => Promise<{ cart: Cart; sourceOrderId: string }>;
   /** Security Center: enumerate own sessions (SessionManager). */
   listSessions: () => Promise<
-    Array<{
+    {
       sessionId: string;
       userId: string;
       role: string;
@@ -1196,25 +1196,25 @@ export type WeroneApiClient = {
       lastActiveAt: string;
       expiresAt: string;
       revoked: boolean;
-    }>
+    }[]
   >;
   /** Security Center: revoke one session. */
   revokeSession: (sessionId: string) => Promise<void>;
   /** Security Center: list own passkeys. */
   listCredentials: () => Promise<
-    Array<{ credentialId: string; userId: string; counter: number; createdAt: string }>
+    { credentialId: string; userId: string; counter: number; createdAt: string }[]
   >;
   /** Security Center: delete one passkey. */
   deleteCredential: (credentialId: string) => Promise<void>;
   /** Security Center: login history (risk engine auth events). */
-  loginHistory: () => Promise<Array<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }>>;
+  loginHistory: () => Promise<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }[]>;
   /** Gourmet curated section. */
   gourmetSection: () => Promise<
-    Array<{ id: string; name: string; pricePaisa: number; rank: number; badge: string; premium: boolean }>
+    { id: string; name: string; pricePaisa: number; rank: number; badge: string; premium: boolean }[]
   >;
   /** AI shopping assistant plan. */
   assistantPlan: (query: string, budgetPaisa: number, vegOnly?: boolean) => Promise<{
-    lines: Array<{ productId: string; quantity: number }>;
+    lines: { productId: string; quantity: number }[];
     totalPaisa: number;
     abortedStage?: string;
   }>;
@@ -1226,7 +1226,7 @@ export type WeroneApiClient = {
   getCoins: () => Promise<{ balancePaisa: number; totalEarnedPaisa: number; totalRedeemedPaisa: number }>;
   /** Supplier: my supply orders. */
   listSupplyOrders: () => Promise<
-    Array<{
+    {
       id: string;
       supplierId: string;
       storeId: string;
@@ -1235,7 +1235,7 @@ export type WeroneApiClient = {
       commissionPaisa: number;
       netPaisa: number;
       createdAt: string;
-    }>
+    }[]
   >;
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
@@ -1248,23 +1248,23 @@ export type WeroneApiClient = {
   /** Gourmet: curate a product into the section. */
   curateProduct: (productId: string, rank: number, badge?: string, pricePaisa?: number) => Promise<unknown>;
   /** Pharmacy: list pharmacies. */
-  listPharmacies: () => Promise<Array<{ id: string; name: string; license: string; status: string }>>;
+  listPharmacies: () => Promise<{ id: string; name: string; license: string; status: string }[]>;
   /** Pharmacy: items of one pharmacy. */
   listPharmacyItems: (pharmacyId: string) => Promise<
-    Array<{ id: string; name: string; pricePaisa: number; schedule: string; available: boolean }>
+    { id: string; name: string; pricePaisa: number; schedule: string; available: boolean }[]
   >;
   /** Pharmacy: submit a prescription (covers item ids). */
   submitPrescription: (issuedBy: string, expiresAt: string, coversItemIds: string[]) => Promise<unknown>;
   /** Pharmacy (ops/pharmacist): list all prescriptions. */
   listAllPrescriptions: () => Promise<
-    Array<{ id: string; userId: string; issuedBy: string; status: string; coversItemIds: string[]; createdAt: string }>
+    { id: string; userId: string; issuedBy: string; status: string; coversItemIds: string[]; createdAt: string }[]
   >;
   /** Pharmacy (pharmacist): approve/reject a prescription. */
   reviewPrescription: (id: string, status: 'APPROVED' | 'REJECTED') => Promise<unknown>;
   /** Pharmacy: place an order (Rx-gated). */
   createPharmacyOrder: (
     pharmacyId: string,
-    items: Array<{ itemId: string; quantity: number }>,
+    items: { itemId: string; quantity: number }[],
   ) => Promise<{ id: string; status: string; totalPaisa: number }>;
   /** Experiments: run the 7-agent loop. */
   runExperiment: (metric: string, baseline: number, variant: string, mdePct?: number) => Promise<{
@@ -1273,7 +1273,7 @@ export type WeroneApiClient = {
   }>;
   /** Supplier: my settlement statements. */
   listSupplierStatements: () => Promise<
-    Array<{
+    {
       id: string;
       cycleStart: string;
       cycleEnd: string;
@@ -1282,7 +1282,7 @@ export type WeroneApiClient = {
       deductionsPaisa: number;
       netPaisa: number;
       status: string;
-    }>
+    }[]
   >;
   /** Roadmap 2.5 — AI reorder: best candidate among recent orders, one tap. */
   reorderBest: () => Promise<{
@@ -1760,6 +1760,13 @@ export type WeroneApiClient = {
   autoAssignDispatch: (
     riderId?: string,
   ) => Promise<{ count: number; assignments: DispatchAssignment[] }>;
+  createDispatchOffers: (orderId: string, riderId?: string) => Promise<{
+    count: number;
+    offers: DispatchOffer[];
+  }>;
+  /** Rider: open offers polling-friendly via /dispatch/my-offers. */
+  listMyDispatchOffers: () => Promise<DispatchOffer[]>;
+  acceptDispatchOffer: (orderId: string) => Promise<DispatchOffer>;
   getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
   /** Rider transparency: own welfare accruals (rides, fee, per-quarter). */
   getMyWelfare: () => Promise<MyWelfare>;
@@ -1794,9 +1801,9 @@ export type WeroneApiClient = {
     id: string,
     body: { type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED'; amountPaisa?: number; notes?: string },
   ) => Promise<ReturnRequest>;
-};
+}
 
-export type RiderLoad = {
+export interface RiderLoad {
   riderId: string;
   active: number;
   lat?: number;
@@ -1804,25 +1811,25 @@ export type RiderLoad = {
   distanceKm?: number;
   locationUpdatedAt?: string;
   vehicleType?: string;
-};
+}
 
-export type RiderLocation = {
+export interface RiderLocation {
   riderId: string;
   lat: number;
   lng: number;
   updatedAt: string;
   vehicleType?: string;
-};
+}
 
-export type MyWelfare = {
+export interface MyWelfare {
   riderId: string;
   totalRides: number;
   totalPaisa: number;
-  quarters: Array<{ quarter: string; rides: number; feePaisa: number }>;
+  quarters: { quarter: string; rides: number; feePaisa: number }[];
   rows: WelfareAccrual[];
-};
+}
 
-export type WelfareSummary = {
+export interface WelfareSummary {
   state: string;
   quarter: string;
   rides2W: number;
@@ -1839,9 +1846,9 @@ export type WelfareSummary = {
     createdAt: string;
     updatedAt: string;
   } | null;
-};
+}
 
-export type WelfareAccrual = {
+export interface WelfareAccrual {
   id: string;
   orderId: string;
   riderId: string;
@@ -1850,9 +1857,9 @@ export type WelfareAccrual = {
   vehicleClass: '2W' | '3W' | '4W';
   feePaisa: number;
   createdAt: string;
-};
+}
 
-export type WelfareFiling = {
+export interface WelfareFiling {
   id: string;
   state: string;
   quarter: string;
@@ -1861,9 +1868,9 @@ export type WelfareFiling = {
   receiptUrl: string | null;
   createdAt: string;
   updatedAt: string;
-};
+}
 
-export type ReturnRequest = {
+export interface ReturnRequest {
   id: string;
   orderId: string;
   buyerId: string;
@@ -1880,9 +1887,9 @@ export type ReturnRequest = {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
-};
+}
 
-export type CityConfig = {  slug: string;
+export interface CityConfig {  slug: string;
   name: string;
   defaultStoreId: string | null;
   deliveryFeePaisa: number;
@@ -1896,9 +1903,9 @@ export type CityConfig = {  slug: string;
   lng?: number;
   radiusKm?: number;
   [key: string]: unknown;
-};
+}
 
-export type ServiceabilityHit = {
+export interface ServiceabilityHit {
   citySlug: string;
   cityName: string;
   storeId: string | null;
@@ -1909,25 +1916,25 @@ export type ServiceabilityHit = {
   openNow: boolean;
   openLocal: string;
   closeLocal: string;
-};
+}
 
-export type ServiceabilityResult = {
+export interface ServiceabilityResult {
   lat: number;
   lng: number;
   serviceable: boolean;
   best: ServiceabilityHit | null;
   hits: ServiceabilityHit[];
-};
+}
 
-export type FeatureFlag = {
+export interface FeatureFlag {
   key: string;
   description: string;
   enabled: boolean;
   killSwitch: boolean;
   [key: string]: unknown;
-};
+}
 
-export type PromoCode = {
+export interface PromoCode {
   code: string;
   description: string;
   kind: 'free_delivery' | 'fixed_discount' | 'percent_discount' | string;
@@ -1936,17 +1943,17 @@ export type PromoCode = {
   minSubtotalPaisa: number;
   enabled: boolean;
   [key: string]: unknown;
-};
+}
 
-export type CatalogCategoryFacet = { value: string; count: number };
+export interface CatalogCategoryFacet { value: string; count: number }
 
-export type CatalogSearchResult = {
+export interface CatalogSearchResult {
   backend: string;
   products: StoreProduct[];
   categories: CatalogCategoryFacet[];
-};
+}
 
-export type DispatchAssignment = {
+export interface DispatchAssignment {
   id: string;
   orderId: string;
   riderId: string | null;
@@ -1954,9 +1961,19 @@ export type DispatchAssignment = {
   createdAt: string;
   updatedAt: string;
   [key: string]: unknown;
-};
+}
 
-export type DispatchQueueItem = {
+export interface DispatchOffer {
+  id: string;
+  orderId: string;
+  riderId: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
+export interface DispatchQueueItem {
   id: string;
   storeId: string;
   status: string;
@@ -1964,7 +1981,7 @@ export type DispatchQueueItem = {
   buyerId: string;
   assignment: DispatchAssignment | null;
   [key: string]: unknown;
-};
+}
 
 export function createApiClient(options: ApiClientOptions): WeroneApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
@@ -2461,54 +2478,54 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<{
         userId: string;
-        items: Array<{
+        items: {
           id: string;
           lat: number;
           lng: number;
           citySlug: string | null;
           label: string | null;
           updatedAt: string;
-        }>;
+        }[];
         updatedAt: string;
       }>('GET', `/cart/pins${q}`);
     },
     addDeliveryPin: (input) =>
       request<{
         userId: string;
-        items: Array<{
+        items: {
           id: string;
           lat: number;
           lng: number;
           citySlug: string | null;
           label: string | null;
           updatedAt: string;
-        }>;
+        }[];
         updatedAt: string;
       }>('POST', '/cart/pins', input),
     removeDeliveryPin: (addressId) =>
       request<{
         userId: string;
-        items: Array<{
+        items: {
           id: string;
           lat: number;
           lng: number;
           citySlug: string | null;
           label: string | null;
           updatedAt: string;
-        }>;
+        }[];
         updatedAt: string;
       }>('DELETE', `/cart/pins/${addressId}`),
     clearDeliveryPins: () =>
       request<{
         userId: string;
-        items: Array<{
+        items: {
           id: string;
           lat: number;
           lng: number;
           citySlug: string | null;
           label: string | null;
           updatedAt: string;
-        }>;
+        }[];
         updatedAt: string;
       }>('DELETE', '/cart/pins'),
     updateDeliveryPin: (
@@ -2522,14 +2539,14 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     ) =>
       request<{
         userId: string;
-        items: Array<{
+        items: {
           id: string;
           lat: number;
           lng: number;
           citySlug: string | null;
           label: string | null;
           updatedAt: string;
-        }>;
+        }[];
         updatedAt: string;
       }>('PATCH', `/cart/pins/${addressId}`, input),
     useDeliveryPin: (addressId) =>
@@ -2544,14 +2561,14 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
         };
         book: {
           userId: string;
-          items: Array<{
+          items: {
             id: string;
             lat: number;
             lng: number;
             citySlug: string | null;
             label: string | null;
             updatedAt: string;
-          }>;
+          }[];
           updatedAt: string;
         };
       }>('POST', `/cart/pins/${addressId}/use`),
@@ -2562,12 +2579,12 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
       return request<{
         ok: boolean;
         storeId: string | null;
-        lines: Array<{
+        lines: {
           productId: string;
           quantity: number;
           available: number;
           ok: boolean;
-        }>;
+        }[];
       }>('GET', `/cart/stock-check${q}`);
     },
     trimCartStock: () =>
@@ -2578,12 +2595,12 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
         stock: {
           ok: boolean;
           storeId: string | null;
-          lines: Array<{
+          lines: {
             productId: string;
             quantity: number;
             available: number;
             ok: boolean;
-          }>;
+          }[];
         };
       }>('POST', '/cart/trim-stock'),
     replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
@@ -3109,6 +3126,15 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
         '/dispatch/auto-assign',
         riderId ? { riderId } : {},
       ),
+    createDispatchOffers: (orderId, riderId) =>
+      request<{ count: number; offers: DispatchOffer[] }>(
+        'POST',
+        '/dispatch/offers',
+        riderId ? { orderId, riderId } : { orderId },
+      ),
+    listMyDispatchOffers: () => request<DispatchOffer[]>('GET', '/dispatch/my-offers'),
+    acceptDispatchOffer: (orderId) =>
+      request<DispatchOffer>('POST', `/dispatch/offers/${orderId}/accept`, {}),
     getWelfareSummary: (state, quarter) =>
       request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
     getMyWelfare: () => request<MyWelfare>('GET', '/compliance/welfare/me'),

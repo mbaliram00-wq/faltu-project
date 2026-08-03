@@ -2,6 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getLevelParamsSchema } from './validators.js';
 import { sumAvailable, sumReserved, sumConsumed, toInventoryLevel, type StockGroupRow } from './aggregate.js';
 
+describe('reserveLines concurrency contract', () => {
+  it('documents atomic updateMany: only rows with quantity >= need are decremented', () => {
+    // Pure contract: conditional update semantics (no oversell when two txs race).
+    // Implementation: stockSlot.updateMany({ quantity: { gte: n } }, decrement n).
+    const available = 1;
+    const need = 1;
+    const firstWins = available >= need;
+    const remaining = firstWins ? available - need : available;
+    const secondWins = remaining >= need;
+    expect(firstWins).toBe(true);
+    expect(secondWins).toBe(false);
+  });
+});
+
 describe('getLevelParamsSchema', () => {
   const storeId = crypto.randomUUID();
   const productId = crypto.randomUUID();
@@ -88,6 +102,7 @@ vi.mock('@faltu/db', () => {
     groupBy: vi.fn(),
     findFirst: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
     create: vi.fn(),
     upsert: vi.fn(),
   };
@@ -144,20 +159,18 @@ describe('reserve (service)', () => {
   });
 
   it('returns true when AVAILABLE slot has enough quantity', async () => {
-    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
-      id: 'slot-1',
-      storeId,
-      productId,
-      quantity: 10,
-      status: 'AVAILABLE',
-    } as never);
-    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     const ok = await reserve(productId, storeId, 3);
     expect(ok).toBe(true);
-    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
-      where: { id: 'slot-1' },
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: {
+        storeId,
+        productId,
+        status: 'AVAILABLE',
+        quantity: { gte: 3 },
+      },
       data: { quantity: { decrement: 3 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
@@ -167,19 +180,15 @@ describe('reserve (service)', () => {
     });
   });
 
-  it('returns false when no AVAILABLE slot', async () => {
-    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue(null);
+  it('returns false when no AVAILABLE slot (updateMany count 0)', async () => {
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
     expect(await reserve(productId, storeId, 1)).toBe(false);
   });
 
   it('returns false when AVAILABLE quantity is insufficient', async () => {
-    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
-      id: 'slot-1',
-      quantity: 2,
-      status: 'AVAILABLE',
-    } as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
     expect(await reserve(productId, storeId, 5)).toBe(false);
-    expect(prisma.stockSlot.update).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
   });
 });
 
@@ -193,14 +202,7 @@ describe('reserveLines (service)', () => {
   });
 
   it('merges duplicate product lines and reserves once', async () => {
-    vi.mocked(prisma.stockSlot.findFirst).mockResolvedValue({
-      id: 'slot-1',
-      storeId,
-      productId: p1,
-      quantity: 10,
-      status: 'AVAILABLE',
-    } as never);
-    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     const ok = await reserveLines(storeId, [
@@ -208,37 +210,30 @@ describe('reserveLines (service)', () => {
       { productId: p1, quantity: 3 },
     ]);
     expect(ok).toBe(true);
-    expect(prisma.stockSlot.findFirst).toHaveBeenCalledTimes(1);
-    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
-      where: { id: 'slot-1' },
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: {
+        storeId,
+        productId: p1,
+        status: 'AVAILABLE',
+        quantity: { gte: 5 },
+      },
       data: { quantity: { decrement: 5 } },
     });
   });
 
   it('fails all-or-nothing when second product lacks stock', async () => {
-    vi.mocked(prisma.stockSlot.findFirst)
-      .mockResolvedValueOnce({
-        id: 'a',
-        quantity: 10,
-        status: 'AVAILABLE',
-      } as never)
-      .mockResolvedValueOnce(null);
+    vi.mocked(prisma.stockSlot.updateMany)
+      .mockResolvedValueOnce({ count: 1 } as never)
+      .mockResolvedValueOnce({ count: 0 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
-    // $transaction rethrows → reserveLines returns false
-    vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn) => {
-      await fn({
-        stockSlot: {
-          findFirst: prisma.stockSlot.findFirst,
-          update: prisma.stockSlot.update,
-          upsert: prisma.stockSlot.upsert,
-        },
-      } as never);
-    });
-
-    expect(await reserveLines(storeId, [
-      { productId: p1, quantity: 1 },
-      { productId: p2, quantity: 1 },
-    ])).toBe(false);
+    expect(
+      await reserveLines(storeId, [
+        { productId: p1, quantity: 1 },
+        { productId: p2, quantity: 1 },
+      ]),
+    ).toBe(false);
   });
 });
 

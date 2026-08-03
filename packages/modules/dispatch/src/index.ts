@@ -10,9 +10,18 @@ export {
   getRiderLocation,
   assignOrder,
   autoAssignPacked,
+  createOffers,
+  acceptOffer,
+  listMyOffers,
+  expireStaleOffers,
+  currentSurgeStatus,
+  OFFER_TTL_MS,
   pickLeastLoaded,
   DEFAULT_STORE_ANCHOR,
 } from './service.js';
+export type { SurgeStatus } from './service.js';
+export { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP } from './surge.js';
+export type { SurgeInput } from './surge.js';
 export type {
   DispatchServiceDeps,
   TransitionOrder,
@@ -21,7 +30,18 @@ export type {
   LocationKv,
   RiderLocation,
 } from './service.js';
-export { haversineKm, pickBestRider, scoreRider } from './location.js';
+export { haversineKm, pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC } from './location.js';
+export type { LocationExtra } from './location.js';
+export {
+  scoreCandidates,
+  rankCandidates,
+  kmToEtaMin,
+  CITY_SPEED_KMH,
+  MIN_DISPATCH_SCORE,
+  GOOD_MATCH_SCORE,
+  RIDER_SCORE_WEIGHTS,
+} from './matching.js';
+export type { RiderFactorInput, RiderScore, RiderScoreFactors } from './matching.js';
 export { geohashEncode, geohashDecode, geohashCells } from './geohash.js';
 export {
   geoIndexUpsert,
@@ -30,9 +50,18 @@ export {
   GEO_CELL_PRECISION,
 } from './geo-index.js';
 export type { GeoBucketKv } from './geo-index.js';
-export type { DispatchAssignment, QueueOrder } from './types.js';
+export {
+  h3IndexUpsert,
+  findNearestRidersH3,
+  H3_DISPATCH_RESOLUTION,
+  H3_MAX_K_RING,
+} from './h3-index.js';
+export { hungarian, solveBatchAssignment, MAX_BATCH_RIDERS } from './batch.js';
+export type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 export {
   assignBodySchema,
   autoAssignBodySchema,
   locationBodySchema,
+  createOffersBodySchema,
+  acceptOfferBodySchema,
 } from './validators.js';

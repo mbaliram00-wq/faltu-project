@@ -10,13 +10,21 @@ export class AppError extends Error {
   statusCode: number;
   code: string;
   details?: unknown;
+  headers?: Record<string, string>;
 
-  constructor(statusCode: number, code: string, message: string, details?: unknown) {
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    details?: unknown,
+    headers?: Record<string, string>,
+  ) {
     super(message);
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;
     this.details = details;
+    this.headers = headers;
   }
 
   toJson(): ApiError {
@@ -56,4 +64,15 @@ export function forbidden(message = 'Forbidden') {
 
 export function conflict(message: string, details?: unknown) {
   return new AppError(409, 'CONFLICT', message, details);
+}
+
+/** 429 with RFC 6585 `Retry-After` (seconds). */
+export function rateLimited(message: string, retryAfterSec: number, details?: unknown) {
+  return new AppError(
+    429,
+    'RATE_LIMITED',
+    message,
+    details,
+    { 'Retry-After': String(retryAfterSec) },
+  );
 }

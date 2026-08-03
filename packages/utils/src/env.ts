@@ -11,6 +11,8 @@ const envSchema = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   KAFKA_BROKER: z.string().default('localhost:9092'),
+  /** Tier-3 fraud advisory (FRAUD_DETECTION.md): local Ollama when enabled. */
+  LLM_ENABLED: z.enum(['1', '0']).default('0'),
   RATE_LIMIT_MAX: z.coerce.number().default(200),
   WS_GATEWAY_URL: z.string().default('http://localhost:3001'),
   /** CORS allowed origin(s). Comma-separated list supported (Vite UIs). */
@@ -23,6 +25,15 @@ const envSchema = z.object({
         .flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`])
         .join(','),
     ),
+  /**
+   * Mount prototype route groups (B2B/AI/DR/passkey security center, etc.).
+   * Default off — spine-only. Set `true`/`1` to enable.
+   */
+  ENABLE_PROTOTYPES: z
+    .string()
+    .optional()
+    .transform((v) => v === '1' || v?.toLowerCase() === 'true')
+    .pipe(z.boolean()),
 });
 
 

@@ -97,6 +97,61 @@ describe('location scoring', () => {
     expect(got?.vehicleType).toBe('ev-scooter');
     clearMemoryLocations();
   });
+
+  it('round-trips optional telemetry fields (speed/heading/accuracy/battery)', async () => {
+    clearMemoryLocations();
+    await updateRiderLocation('r1', 28.46, 77.03, {}, undefined, {
+      speed: 32,
+      heading: 180,
+      accuracy: 8,
+      batteryLevel: 85,
+    });
+    const got = await getRiderLocation('r1');
+    expect(got?.speed).toBe(32);
+    expect(got?.heading).toBe(180);
+    expect(got?.accuracy).toBe(8);
+    expect(got?.batteryLevel).toBe(85);
+    clearMemoryLocations();
+  });
+
+  it('rejects reported speed > 250 km/h as SPEED_ANOMALY and never stores the point', async () => {
+    clearMemoryLocations();
+    await expect(
+      updateRiderLocation('r1', 28.46, 77.03, {}, undefined, { speed: 300 }),
+    ).rejects.toMatchObject({ statusCode: 422, code: 'SPEED_ANOMALY' });
+    expect(await getRiderLocation('r1')).toBeNull();
+    clearMemoryLocations();
+  });
+
+  it('rejects teleporting pings as HEX_JUMP_ANOMALY and keeps the last good fix', async () => {
+    clearMemoryLocations();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+    await updateRiderLocation('r1', 28.4595, 77.0266);
+    vi.setSystemTime(new Date('2026-08-03T00:00:02Z')); // 2s later
+    // ~111km north in 2s ≈ 200,000 km/h — GPS spoof/teleport
+    await expect(updateRiderLocation('r1', 29.4595, 77.0266)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'HEX_JUMP_ANOMALY',
+    });
+    const got = await getRiderLocation('r1');
+    expect(got?.lat).toBe(28.4595);
+    vi.useRealTimers();
+    clearMemoryLocations();
+  });
+
+  it('accepts a legal move between pings', async () => {
+    clearMemoryLocations();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+    await updateRiderLocation('r1', 28.4595, 77.0266);
+    vi.setSystemTime(new Date('2026-08-03T00:01:00Z')); // 60s later
+    // ~1.1km in 60s ≈ 67 km/h — city rider, fine
+    const saved = await updateRiderLocation('r1', 28.4695, 77.0266);
+    expect(saved.lat).toBe(28.4695);
+    vi.useRealTimers();
+    clearMemoryLocations();
+  });
 });
 
 describe('assignOrder', () => {

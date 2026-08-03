@@ -1,11 +1,12 @@
 # Technical Roadmap & Evolution
 
-**Last Updated:** 2026-07-24
-**Status: Planned** (product/engineering roadmap)
+**Last Updated:** 2026-08-02
+**Status: Planned** (aspirational — **not** a ship log)
 
-> **Context:** Stage 1 **code exists** (monolith + order/payment/inventory + WS gateway). Phases below remain
-> aspirational build targets beyond what is live today. Reality check: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
-> See [ECOSYSTEM_FUTURE_PROOF.md](ECOSYSTEM_FUTURE_PROOF.md) for refined build-order corrections:
+> **TRUTH:** [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) is live vs prototype vs missing.  
+> Many boxes below were flipped `[x]` when only seams/KV demos landed. Treat every `[x]` as **suspect** until status says ✅.  
+> Stage 6–530 checklist farm archived under `docs/archive/stage-theater/`.  
+> See [ECOSYSTEM_FUTURE_PROOF.md](ECOSYSTEM_FUTURE_PROOF.md) for build-order notes:
 >
 > **Key corrections:**
 > - Private labels moved from nowhere → **Phase 3 CRITICAL** (40-60% margins, #1 profitability lever)
@@ -63,38 +64,38 @@ gantt
 
 _Focus: Stability, Type Safety, and Observability._
 
-- [x] **Zero Any Initiative**: 100% type safety across all 11 apps and 8 monolith modules (see ADR-043).
-- [x] **Financial Integer Migration**: Transition all currency handling to Paisa (Int).
+- [ ] **Zero Any Initiative**: 100% type safety across all 11 apps and 8 monolith modules (see ADR-043).
+- [ ] **Financial Integer Migration**: Transition all currency handling to Paisa (Int).
 ^: Automated CI/CD pipeline enforcing AGENTS.md invariants.
-- [x] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
+- [ ] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
 
 ## Phase 2: Foundation & Compliance
 
 _Focus: Real-time efficiency, multi-store operations, and regulatory compliance._
 
-- [x] **WebSocket Migration**: Live order-status push — monolith publishes on every transition, ws-gateway
+- [ ] **WebSocket Migration**: Live order-status push — monolith publishes on every transition, ws-gateway
       (`:3001`, Redis pub/sub fan-out) delivers to per-user channels, buyer-web subscribes + refreshes on push.
       Firestore fully gone from the repo; mobile shells carry the pattern forward.
-- [x] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
+- [ ] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
       (subscribe → checkout → push asserted on `user:{id}` channel).
-- [x] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
+- [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
-- [x] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
-- [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
+- [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
+- [ ] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
       class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard + rider-facing
       `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, rider-web card). Shram Suvidha
       portal sync and other-state rates deferred to portal API availability. See
       [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md). **Pulled forward from Phase 5 — regulatory deadlines are
       immediate.**
-- [x] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
+- [ ] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
       accrual. TCO dashboard deferred. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
-- [x] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
+- [ ] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
       (verified → refund+restock, rejected), admin resolution override. AI image classification + pickup
       scheduling deferred (no CV infra). See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
-- [x] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
+- [ ] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
       buyer-web "Add to order" button, window remaining surfaced, demo + unit coverage. Charge-back alignment noted for
       payments rollout.
-- [x] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
+- [ ] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
       admin `PATCH /config/cities/:slug` hot-updates delivery fee, free-delivery threshold, SLA, hours, radius
       (whitelist, effective immediately). See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
 
@@ -103,17 +104,17 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 _Focus: Lightweight AI infrastructure that unlocks immediate value without over-investing before the platform has
 production data volume._
 
-- [x] **AI Gateway Service** — Core live (`@faltu/ai-gateway`): <20-line interface, provider abstraction (Mock/Ollama),
+- [ ] **AI Gateway Service** — Core live (`@faltu/ai-gateway`): <20-line interface, provider abstraction (Mock/Ollama),
       model routing per feature, semantic cache (Redis kv; normalized keys, TTL), per-feature cost tracking +
       hard budget (BudgetExceededError). OpenAI/Anthropic adapters plug into the same interface. Centralized LLM access layer (`packages/ai-gateway`). Single API contract all AI features
       call through. Provider abstraction (swap OpenAI/Anthropic/Ollama without code changes). Model routing (cheap model
       for simple tasks, frontier for complex). Semantic caching in Redis (repeated queries skip LLM). Per-feature cost
       tracking with hard budget alerts. Core interface < 20 lines, total ~200 lines. See `docs/ai-integration-plan.md`.
-- [x] **Semantic Search RRF Fusion** — Wire existing Qwen2 embeddings into Typesense search via Reciprocal Rank Fusion
+- [ ] **Semantic Search RRF Fusion** — Wire existing Qwen2 embeddings into Typesense search via Reciprocal Rank Fusion
       (RRF, k=60). BM25 + vector ANN hybrid scoring. Configurable weights per query type: navigational (70% lexical),
       exploratory (60% semantic). Already defined in `SEARCH_ARCHITECTURE.md` — pull forward for highest immediate user
       impact.
-- [x] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
+- [ ] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
       with one tap. Tuned prompt, no multi-step graph. Proven retention driver (Blinkit "Reorder", Zomato "Order
       Again"). Falls back to "last order" if LLM unavailable. Minimal latency, zero hallucination risk, clear user
       value.
@@ -124,31 +125,31 @@ _Focus: Fault tolerance and automated recovery._
 
 - [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — in use across
       Order, Notification, Analytics, Location, and Fraud Detection services.
-- [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
-- [x] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
+- [ ] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
+- [ ] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
-- [x] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
+- [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
 
 ## Phase 3.5: Identity Platform (2026 Q3–Q4)
 
 _Focus: Modern auth, secure tokens, and enterprise provisioning._
 
-- [x] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
+- [ ] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
       ceremony, `@simplewebauthn/browser` for client. Conditional UI autofill. Cross-subdomain rpID (`faltu.app`). See
       ADR-023.
-- [x] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
+- [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
       cookies only. Session Manager in Redis. See ADR-024.
-- [x] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Every access token carries `cnf.jkt` thumbprint. Every
+- [ ] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Every access token carries `cnf.jkt` thumbprint. Every
       request requires DPoP proof JWT. Stolen tokens become inert. See ADR-025.
-- [x] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
+- [ ] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
       30min idle timeout, device binding, token family revocation. See ADR-027.
-- [x] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
+- [ ] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
-- [x] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
+- [ ] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
       history, recovery codes, emergency lock.
-- [x] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
+- [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
-- [x] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
+- [ ] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
       Just-in-time provisioning + automated deprovisioning. See ADR-028.
 
 ## Phase 4: Smart Commerce Operations (2026 H2–2027)
@@ -162,22 +163,22 @@ Onboarding App (Phase 2), rider economics & retention features (delivery-app, Ph
 profitability lever — Instamart Noice/Zepto Relish pattern) and Retail Media (₹4,900 Cr market, 15% of Blinkit revenue).
 Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription models; Blinkit leads without one).
 
-- [x] **Private Labels Launch** — Start with 2-3 categories (staples, home cleaning, dairy). Target 25% mix (Instamart
+- [ ] **Private Labels Launch** — Start with 2-3 categories (staples, home cleaning, dairy). Target 25% mix (Instamart
       benchmark). Margins: 25-40% vs 9% third-party. Build contract manufacturing network. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.1`.
-- [x] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
+- [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
       shelves. Build after 100K+ orders/month. Billing: CPC ₹2-₹22 + CPM ₹120-₹850. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`.
-- [x] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
+- [ ] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
       (`POST /orders/:id/substitute`): same-category + ≤1.3× price rule, reserve/release stock swap, buyer notified
       via ws push + inbox, delta shown (order total unchanged). Auto-suggested candidates via cosine scoring deferred
       to V2 (no embeddings service yet); LLM-free.
-- [x] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
+- [ ] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
       benchmark: Zomato Hyperpure ₹1,840 Cr/qtr (+93% YoY).
-- [x] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
+- [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy
       Nectr/NOICE trajectory, ₹527→₹700 in 4 quarters).
-- [x] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
+- [ ] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
       verification, tiered per-partner rate limits (T1 500/min, T2 2000/min), `Accept-Version` negotiation (latest 2
       parallel), 3σ 7-day rolling-mean volume anomaly detection. Partner-fulfilment framework for regulated utilities (LPG cylinders via
       HPCL-style partnership, pharmacy). **API contract versioning:** `Accept-Version: 2026-10` header-based, breaking
@@ -186,7 +187,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       partner identity via HMAC-SHA256 webhook signature, rate-limit per partner (500 req/min Tier 1, 2000 req/min Tier
       2), anomaly detection on order volume (3σ deviation from 7-day rolling mean → flag for review). White-label
       onboarding SDK for non-grocery verticals.
-- [x] **MCP Consumer Gateway (pulled forward from Phase 5)** — Read-only tools live (`@faltu/mcp-gateway`, stdio JSON-RPC:
+- [ ] **MCP Consumer Gateway (pulled forward from Phase 5)** — Read-only tools live (`@faltu/mcp-gateway`, stdio JSON-RPC:
       `search_products`, `get_product`, `get_order_status`). Cart + checkout tools deferred to write-phase. Public MCP server implementing read-only tools first
       (search_products, get_product, get_order_status), then cart + checkout tools. All major AI vendors converged on
       MCP (97M+ SDK downloads, Linux Foundation). UCP live on Google AI Mode (Mar 2026). Build agent-ready catalog
@@ -201,17 +202,17 @@ _Focus: Conversational commerce, multi-modal ordering, external AI agent integra
 makes it table-stakes by 2027). Subscriptions and loyalty moved here from Phase 4 (Zepto killed 2 of 3 models; Blinkit
 leads without one — build only for cross-ecosystem bundling). Voice Commerce pulled forward to Phase 2 (Meesho Vaani + Swiggy+Sarvam + DoorDash all shipped voice — competitive window closing, see ai-integration-plan.md).
 
-- [x] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
+- [ ] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
       Candidate Retrieval (deterministic) → Semantic Relevance Judging (LLM rubric) → Price/Deal Enforcement
       (deterministic) → Quantity Selection (deterministic) → Guardrails → Cart Assembly → Content Refinement (LLM).
       Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s total. **Prerequisites:** AI Gateway must
       be live (Phase 2.5) with model routing, cost tracking, and semantic caching. Requires 50K+ historical orders for
       LLM-as-judge eval corpus and substitution acceptance data for LLM-enhanced scoring. See
       `docs/ai-integration-plan.md`.
-- [x] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
+- [ ] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
       brand preference, quality scoring via lightweight LLM (Qwen3-8B local or GPT-4o-mini). Learning from
       `substitution_acceptance` table — boost candidates with high cohort-level acceptance rates.
-- [x] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
+- [ ] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
       invite-only, 5% cashback Z-Coins, priority delivery) — their 3rd attempt after Pass and Daily. Invite-only model
       may differ from blanket discounts. WerOne position: low priority, Phase 5. If built, use invite-only exclusivity
       (Zepto Club pattern) > blanket offer, cross-ecosystem bundling (food + grocery + B2B) > single-app. See
@@ -224,13 +225,13 @@ _Focus: Self-driving operations, brand intelligence, physical automation._
 **⚠️ Corrections from deep research:** Dark Store Robotics moved to Phase 6 only (requires 10+ stores for AMR payback).
 Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration deferred (only 22% seller activation).
 
-- [x] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
+- [ ] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
       content deployment. 7-agent pipeline: Signal → Hypothesis → Design → Integrity → Results → Decision → Content.
       **Statistical guardrails:** α=0.05, MDE=10% relative lift, CUPED adjustment (30% variance reduction target).
       **Novelty window:** first 7 days excluded. **Early stopping:** SPRT with β=0.20. **Decision:** requires both p<α
       AND margin improvement >5%. **Integrity:** SRM detection via chi-square, auto-pause on p<0.01. Zero manual handoff
       from anomaly to promotion.
-- [x] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
+- [ ] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
       travel time across ambient/chilled/frozen zones). Event-driven via Redpanda (order.picked, order.packed events
       trigger AMR tote transport commands). AMR control plane over gRPC bidirectional stream. **Phasing:** Start with
       AMR-assisted picking (120-150 picks/hr, $25K-$50K/robot, 18-24mo payback) — not full automation. Full ASRS

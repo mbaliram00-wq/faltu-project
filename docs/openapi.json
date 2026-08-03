@@ -9356,6 +9356,175 @@
         }
       }
     },
+    "/dispatch/offers": {
+      "post": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Open offers on a PACKED order for the best rider candidates",
+        "description": "Stage B3. Top-N pool riders ranked by load\u00d710 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\n",
+        "operationId": "createDispatchOffers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "orderId"
+                ],
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "riderId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Offers created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "offers"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "offers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DispatchOffer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Order not PACKED"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/dispatch/my-offers": {
+      "get": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider open offers (poll-friendly)",
+        "description": "Lists OFFERED offers for the JWT rider; sweeps expired first.",
+        "operationId": "listMyDispatchOffers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open offers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DispatchOffer"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/dispatch/offers/{orderId}/accept": {
+      "post": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider accepts an open offer (first wins, rivals withdrawn)",
+        "description": "Rider-only. Offer must be OFFERED and unexpired; persists the assignment and transitions order \u2192 ASSIGNED.",
+        "operationId": "acceptDispatchOffer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOffer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Offer not open or expired"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/notifications": {
       "get": {
         "tags": [
@@ -11043,6 +11212,16 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "returnWindowMsRemaining": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Live return window remaining (ms) \u2014 DELIVERED orders only"
+          },
+          "returnExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Return window expiry \u2014 DELIVERED orders only"
           }
         }
       },
@@ -11910,6 +12089,43 @@
             "format": "date-time"
           },
           "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DispatchOffer": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "riderId",
+          "status",
+          "expiresAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "riderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "example": "OFFERED"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
             "type": "string",
             "format": "date-time"
           }

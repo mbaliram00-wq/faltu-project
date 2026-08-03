@@ -25,11 +25,13 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (**set ≥32 chars in production**) |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
+| `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` for `POST /payments/webhook` (**change in production**) |
+| `ENABLE_PROTOTYPES` | No | `false` | `true`/`1` mounts B2B/AI/DR/passkey routes; default **off** (spine only). Health reports `checks.prototypes` |
 | `OPENAPI_SPEC_DIR` | No | — | Optional directory containing `openapi.json` / `openapi.yml` |
 
 Copy [`.env.example`](../.env.example) to `.env` for local development.

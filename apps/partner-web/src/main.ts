@@ -241,7 +241,8 @@ function render() {
                 <td>
                   ${
                     canAssign
-                      ? `<button type="button" data-dispatch="${q.id}">Dispatch</button>`
+                      ? `<button type="button" data-dispatch="${q.id}">Dispatch</button>
+                         <button type="button" class="ghost" data-offer="${q.id}">Offer</button>`
                       : q.assignment
                         ? `<span class="badge">assigned</span>`
                         : ''
@@ -376,6 +377,16 @@ on(document.querySelector('#applyBuyer'), 'click', () => {
       .then((r) => setStatus(`Auto-assigned ${r.count} order(s)`))
       .catch((e) => setStatus(String(e)));
   });
+  document.querySelectorAll('[data-offer]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['offer']!;
+      void client()
+        .createDispatchOffers(id)
+        .then((r) => refresh().then(() => r))
+        .then((r) => setStatus(`Offered ${short(id)} to ${r.count} rider(s) — they must accept`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
@@ -392,5 +403,5 @@ render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
 // ponytail: 30s poll instead of ws for stage-1 console
 setInterval(() => {
-  if (token) void refresh().catch(() => {});
+  if (token) void refresh().catch(() => undefined);
 }, 30_000);

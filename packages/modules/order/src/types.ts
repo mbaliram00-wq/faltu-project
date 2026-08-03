@@ -42,6 +42,9 @@ export interface CreateOrderInput {
   promoMinSubtotalPaisa?: number;
   /** Stage 15 — applied promo code for audit (not persisted separately). */
   promoCode?: string;
+  /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */
+  deviceId?: string;
+  deliveryAddress?: string;
   /** Stage 20 lite — buyer delivery instruction (stored in Redis, not Prisma). */
   deliveryNote?: string;
   /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */

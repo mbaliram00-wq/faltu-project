@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
+import { apiVersionMiddleware } from './versioning.js';
 import { expressAuth, requireAuth, signToken } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler } from '@faltu/utils/error';
@@ -45,7 +46,7 @@ import {
 } from '@faltu/modules/inventory';
 import { createNotificationRoutes, recordNotification } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, getRiderLocation } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, currentSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
 import {
   createComplianceRoutes,
   accrueDelivery,
@@ -64,7 +65,9 @@ import { ImageService, imageRoutes } from '@faltu/modules/images';
 import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
-import { RiskEngine } from '@faltu/modules/risk-engine';
+import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
+import type { VelocityKv } from '@faltu/modules/risk-engine';
+import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { SessionManager } from '@faltu/session-manager';
 import {
   createCartRoutes,
@@ -86,8 +89,16 @@ import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 
 const env = getEnv();
+const isProd = env.NODE_ENV === 'production';
 
-// ---- Auth stack: passkey ceremony + risk-scored sessions + JWT issuance ----
+const app = express();
+// ponytail: one-hop trust for real client IP behind Caddy; required for rate-limit fairness
+if (isProd) app.set('trust proxy', 1);
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+// ponytail: nothing experimental mounts in prod, even if the flag is set by accident
+const enablePrototypes = isProd ? false : env.ENABLE_PROTOTYPES;
+
+// Shared Redis KV (cart/config always; prototype modules when enabled)
 const redisKv = {
   get: (k: string) => redis.get(k),
   set: async (k: string, v: string, ttlSec?: number) => {
@@ -98,42 +109,61 @@ const redisKv = {
     await redis.del(k);
   },
 };
-const sessions = new SessionManager(redisKv);
-const riskHistoryKv = {
-  push: async (userId: string, entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number }) => {
-    const key = `werone:risk:hist:${userId}`;
-    const raw = await redis.get(key);
-    const list: unknown[] = raw ? ((JSON.parse(raw) as unknown[]) ?? []) : [];
-    list.push(entry);
-    await redis.set(key, JSON.stringify(list.slice(-20)), 'EX', 90 * 86_400);
-  },
-  recent: async (userId: string, limit = 10) => {
-    const raw = await redis.get(`werone:risk:hist:${userId}`);
-    const list = raw ? ((JSON.parse(raw) as Array<{ deviceId: string; ip: string; at: string; lat?: number; lng?: number }>) ?? []) : [];
-    return list.slice(-limit);
-  },
-};
-const riskEngine = new RiskEngine(riskHistoryKv);
-const subscriptionService = new SubscriptionService(redisKv);
-const gourmetService = new GourmetService(redisKv);
-const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
-const drController = new DrController(redisKv, {
-  probePrimary: async () => redis.status === 'ready' && (await redis.ping()) === 'PONG',
-  fencePrimary: async () => true,
-  promoteSecondary: async () => {},
-  replay: async (from, limit) => ({ offset: from ?? 'e0', replayed: 0 }),
-});
-const supplierService = new SupplierService(redisKv);
-const kitchenService = new KitchenService(redisKv);
-const pharmacyService = new PharmacyService(redisKv);
-const passkeyService = new PasskeyService(redisKv, {
-  rpId: process.env['RP_ID'] ?? 'localhost',
-  rpName: process.env['RP_NAME'] ?? 'WerOne',
-  origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
-  requireResidentKey: true,
-});
-const app = express();
-const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+
+// ---- Prototype stack (B2B / AI / DR / passkey) — off unless ENABLE_PROTOTYPES ----
+const sessions = enablePrototypes ? new SessionManager(redisKv) : null;
+const riskHistoryKv = enablePrototypes
+  ? {
+      push: async (
+        userId: string,
+        entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number },
+      ) => {
+        const key = `werone:risk:hist:${userId}`;
+        const raw = await redis.get(key);
+        const list: unknown[] = raw ? ((JSON.parse(raw) as unknown[]) ?? []) : [];
+        list.push(entry);
+        await redis.set(key, JSON.stringify(list.slice(-20)), 'EX', 90 * 86_400);
+      },
+      recent: async (userId: string, limit = 10) => {
+        const raw = await redis.get(`werone:risk:hist:${userId}`);
+        const list = raw
+          ? ((JSON.parse(raw) as {
+              deviceId: string;
+              ip: string;
+              at: string;
+              lat?: number;
+              lng?: number;
+            }[]) ?? [])
+          : [];
+        return list.slice(-limit);
+      },
+    }
+  : null;
+const riskEngine = enablePrototypes && riskHistoryKv ? new RiskEngine(riskHistoryKv) : null;
+const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
+const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
+const imageService = enablePrototypes
+  ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
+  : null;
+const drController = enablePrototypes
+  ? new DrController(redisKv, {
+      probePrimary: async () => redis.status === 'ready' && (await redis.ping()) === 'PONG',
+      fencePrimary: async () => true,
+      promoteSecondary: async () => undefined,
+      replay: async (from, _limit) => ({ offset: from ?? 'e0', replayed: 0 }),
+    })
+  : null;
+const supplierService = enablePrototypes ? new SupplierService(redisKv) : null;
+const kitchenService = enablePrototypes ? new KitchenService(redisKv) : null;
+const pharmacyService = enablePrototypes ? new PharmacyService(redisKv) : null;
+const passkeyService = enablePrototypes
+  ? new PasskeyService(redisKv, {
+      rpId: process.env['RP_ID'] ?? 'localhost',
+      rpName: process.env['RP_NAME'] ?? 'Werone',
+      origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
+      requireResidentKey: true,
+    })
+  : null;
 
 /** Resolve OpenAPI artifacts from monorepo, package cwd, or Docker image layout. */
 function resolveOpenApiFile(name: 'openapi.json' | 'openapi.yml'): string | null {
@@ -184,6 +214,39 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   req.headers['x-request-id'] = id;
   next();
 });
+
+// Header API versioning (API_VERSIONING.md): Accept-Version negotiation,
+// WerOne-Version* response headers, 410 for sunset versions.
+app.use(apiVersionMiddleware());
+
+/** TTL counter KV for fraud velocity windows (Redis). */
+function velocityKv(redis: Redis): VelocityKv {
+  return {
+    get: (k) => redis.get(k),
+    set: async (k, v, ttl) => {
+      await redis.set(k, v, 'EX', ttl);
+    },
+  };
+}
+
+/**
+ * Tier-3 fraud advisory (FRAUD_DETECTION.md) — local Ollama when LLM_ENABLED=1,
+ * else undefined (rules-only scoring). Output is logged, never used in the decision.
+ */
+const fraudLlmReasoner: ((ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null>) | undefined =
+  env.LLM_ENABLED === '1'
+    ? async (ctx) => {
+        const gateway = new AiGateway({
+          providers: [new OllamaProvider('ollama')],
+          budgetPaisa: { 'fraud-advisory': 5_000 }, // 5₹ per run ceiling
+        });
+        const res = await gateway.generate({
+          feature: 'fraud-advisory',
+          messages: buildTier3Prompt(ctx),
+        });
+        return parseLlmAdvisory(res.text);
+      }
+    : undefined;
 
 app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
@@ -275,6 +338,7 @@ app.get('/health', async (_req: Request, res: Response) => {
   }
 
   checks['uptime'] = String(process.uptime());
+  checks['prototypes'] = enablePrototypes ? 'on' : 'off';
 
   if (!healthy) {
     res.status(503).json({ status: 'degraded', checks });
@@ -413,6 +477,10 @@ const orderStock: OrderServiceDeps = {
   isFeatureEnabled,
   ratingKv,
   pairStatsKv,
+  /** Tier-1 order fraud scoring (FRAUD_DETECTION.md) — audit row per order. */
+  recordFraudScore: async (o) => {
+    await evaluateOrderFraud({ ...o, velocityKv: velocityKv(redis), llmReasoner: fraudLlmReasoner });
+  },
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
     try {
@@ -581,54 +649,172 @@ const ALLOW_ROLES: Record<string, true> = Object.fromEntries(
   ['buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]),
 );
 
-app.use('/supplier', supplierRoutes({ service: supplierService, allowRoles: ALLOW_ROLES, actor }));
-app.use('/kitchen', kitchenRoutes({ service: kitchenService, actor }));
-app.use('/pharmacy', pharmacyRoutes({ service: pharmacyService, actor }));
-app.use('/subscriptions', subscriptionRoutes({ service: subscriptionService, actor }));
-app.use(
-  '/gourmet',
-  gourmetRoutes({
-    service: gourmetService,
-    catalogForSection: async () => {
-      const products = await prisma.product.findMany({ take: 100, select: { id: true, name: true, pricePaisa: true, category: true } });
-      return products.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category }));
-    },
-  }),
-);
-app.use(
-  '/assistant',
-  assistantRoutes({
-    graph: new ShoppingAssistantGraph({
-      retrieveCandidates: async (query) => {
-        const rows = await prisma.product.findMany({ take: 50, where: { name: { contains: query, mode: 'insensitive' } } });
-        return rows.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category, available: 5 }));
+if (
+  enablePrototypes &&
+  supplierService &&
+  kitchenService &&
+  pharmacyService &&
+  subscriptionService &&
+  gourmetService &&
+  imageService &&
+  drController &&
+  passkeyService &&
+  riskEngine &&
+  sessions &&
+  riskHistoryKv
+) {
+  app.use('/supplier', supplierRoutes({ service: supplierService, allowRoles: ALLOW_ROLES, actor }));
+  app.use('/kitchen', kitchenRoutes({ service: kitchenService, actor }));
+  app.use('/pharmacy', pharmacyRoutes({ service: pharmacyService, actor }));
+  app.use('/subscriptions', subscriptionRoutes({ service: subscriptionService, actor }));
+  app.use(
+    '/gourmet',
+    gourmetRoutes({
+      service: gourmetService,
+      catalogForSection: async () => {
+        const products = await prisma.product.findMany({
+          take: 100,
+          select: { id: true, name: true, pricePaisa: true, category: true },
+        });
+        return products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          pricePaisa: p.pricePaisa,
+          category: p.category,
+        }));
       },
     }),
-    searchProducts: async (query) => {
-      const rows = await prisma.product.findMany({ take: 50, where: { name: { contains: query, mode: 'insensitive' } } });
-      return rows.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, category: p.category, available: 5 }));
-    },
-  }),
-);
-app.use('/images', imageRoutes({ service: imageService }));
-app.use(
-  '/pickpath',
-  pickpathRoutes({
-    layout: { zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } } },
-    ordersForBatch: async () => [],
-  }),
-);
-app.use('/dr', drRoutes({ controller: drController }));
-app.use(
-  '/experiments',
-  experimentsRoutes({
-    pipeline: new ExperimentationPipeline({
-      // ponytail: ops wires real metric series (prometheus counter → array);
-      // default flat series = no signal, loop idles
-      getSeries: async (_metric) => [0],
+  );
+  app.use(
+    '/assistant',
+    assistantRoutes({
+      graph: new ShoppingAssistantGraph({
+        retrieveCandidates: async (query) => {
+          const rows = await prisma.product.findMany({
+            take: 50,
+            where: { name: { contains: query, mode: 'insensitive' } },
+          });
+          return rows.map((p) => ({
+            id: p.id,
+            name: p.name,
+            pricePaisa: p.pricePaisa,
+            category: p.category,
+            available: 5,
+          }));
+        },
+      }),
+      searchProducts: async (query) => {
+        const rows = await prisma.product.findMany({
+          take: 50,
+          where: { name: { contains: query, mode: 'insensitive' } },
+        });
+        return rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          pricePaisa: p.pricePaisa,
+          category: p.category,
+          available: 5,
+        }));
+      },
     }),
-  }),
-);
+  );
+  app.use('/images', imageRoutes({ service: imageService }));
+  app.use(
+    '/pickpath',
+    pickpathRoutes({
+      layout: {
+        zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
+      },
+      ordersForBatch: async () => [],
+    }),
+  );
+  app.use('/dr', drRoutes({ controller: drController }));
+  app.use(
+    '/experiments',
+    experimentsRoutes({
+      pipeline: new ExperimentationPipeline({
+        // ponytail: ops wires real metric series; flat = no signal
+        getSeries: async (_metric) => [0],
+      }),
+    }),
+  );
+  app.use(
+    '/auth/passkey',
+    passkeyRoutes({
+      service: passkeyService,
+      issueToken: async (input: { userId: string; credentialId: string }) => {
+        const { userId, credentialId } = input;
+        const verdict = await riskEngine.evaluate({
+          userId,
+          deviceId: credentialId,
+          ip: 'passkey',
+          at: new Date().toISOString(),
+        });
+        if (verdict.action === 'block-kill' || verdict.action === 'block-flag') {
+          throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
+        }
+        await sessions.create({
+          userId,
+          role: 'buyer',
+          deviceType: 'web',
+          deviceId: credentialId,
+        });
+        return signToken({ sub: userId, role: 'buyer' });
+      },
+    }),
+  );
+  app.get(
+    '/auth/sessions',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json(await sessions.listActive(user.sub));
+    }),
+  );
+  app.delete(
+    '/auth/sessions/:id',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const sessionId = req.params['id'] as string;
+      const ok = await sessions.terminate(sessionId);
+      res.status(ok ? 204 : 404).end();
+    }),
+  );
+  app.get(
+    '/auth/history',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json(await riskHistoryKv.recent(user.sub, 20));
+    }),
+  );
+  app.get(
+    '/auth/passkey/credentials',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const creds = await passkeyService.listCredentials(user.sub);
+      res.json(
+        creds.map((c) => ({
+          credentialId: c.credentialId,
+          userId: c.userId,
+          counter: c.counter,
+          createdAt: c.createdAt,
+        })),
+      );
+    }),
+  );
+  app.delete(
+    '/auth/passkey/credentials/:id',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const credentialId = req.params['id'] as string;
+      const ok = await passkeyService.deleteCredential(credentialId);
+      res.status(ok ? 204 : 404).end();
+    }),
+  );
+}
+
 app.use('/orders', createOrderRoutes(orderStock));
 app.use(
   '/payments',
@@ -670,82 +856,30 @@ app.post(
     res.status(201).json({ userId: user.id, email: user.email, phone: user.phone });
   }),
 );
-app.use(
-  '/auth/passkey',
-  passkeyRoutes({
-    service: passkeyService,
-    issueToken: async (input: { userId: string; credentialId: string }) => {
-      const { userId, credentialId } = input;
-      const verdict = await riskEngine.evaluate({
-        userId,
-        deviceId: credentialId,
-        ip: 'passkey',
-        at: new Date().toISOString(),
-      });
-      if (verdict.action === 'block-kill' || verdict.action === 'block-flag') {
-        throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
-      }
-      const session = await sessions.create({
-        userId,
-        role: 'buyer',
-        deviceType: 'web',
-        deviceId: credentialId,
-      });
-      return signToken({ sub: userId, role: 'buyer' });
-    },
-  }),
-);
-/** Security Center lite: session enumeration + revocation. */
-app.get(
-  '/auth/sessions',
-  requireAuth,
+
+/**
+ * Dev/local JWT mint without CLI. Disabled in production.
+ * Body: { userId, role?, storeId? } — userId must exist in User table (or seed UUID).
+ */
+app.post(
+  '/auth/dev-login',
   asyncHandler(async (req: Request, res: Response) => {
-    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-    res.json(await sessions.listActive(user.sub));
-  }),
-);
-app.delete(
-  '/auth/sessions/:id',
-  requireAuth,
-  asyncHandler(async (req: Request, res: Response) => {
-    const sessionId = req.params['id'] as string;
-    const ok = await sessions.terminate(sessionId);
-    res.status(ok ? 204 : 404).end();
-  }),
-);
-/** Security Center: login history (risk-engine auth events). */
-app.get(
-  '/auth/history',
-  requireAuth,
-  asyncHandler(async (req: Request, res: Response) => {
-    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-    res.json(await riskHistoryKv.recent(user.sub, 20));
-  }),
-);
-/** Security Center: passkey management (own credentials only). */
-app.get(
-  '/auth/passkey/credentials',
-  requireAuth,
-  asyncHandler(async (req: Request, res: Response) => {
-    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-    const creds = await passkeyService.listCredentials(user.sub);
-    res.json(
-      creds.map((c) => ({
-        credentialId: c.credentialId,
-        userId: c.userId,
-        counter: c.counter,
-        createdAt: c.createdAt,
-      })),
-    );
-  }),
-);
-app.delete(
-  '/auth/passkey/credentials/:id',
-  requireAuth,
-  asyncHandler(async (req: Request, res: Response) => {
-    const credentialId = req.params['id'] as string;
-    const ok = await passkeyService.deleteCredential(credentialId);
-    res.status(ok ? 204 : 404).end();
+    if (env.NODE_ENV === 'production') {
+      throw new AppError(404, 'NOT_FOUND', 'Not found');
+    }
+    const body = req.body as { userId?: string; role?: string; storeId?: string };
+    const userId = body.userId?.trim();
+    if (!userId) {
+      throw new AppError(400, 'BAD_REQUEST', 'userId required');
+    }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new AppError(404, 'NOT_FOUND', 'User not found — seed DB or register first');
+    }
+    const role = (body.role?.trim() || user.role || 'buyer').slice(0, 32);
+    const storeId = body.storeId?.trim() || undefined;
+    const token = await signToken({ sub: user.id, role, storeId });
+    res.json({ token, userId: user.id, role, storeId: storeId ?? null });
   }),
 );
 app.use(
@@ -758,15 +892,19 @@ app.use(
     completeReturn: (orderId, actorId) => completeReturn(orderId, actorId, orderStock),
   }),
 );
+// Seed riders — least-load (+ distance when locations known) auto-assign
+const DISPATCH_RIDER_POOL = [
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
+];
 app.use(
   '/dispatch',
   createDispatchRoutes({
-    // Seed riders — least-load (+ distance when locations known) auto-assign
     defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    riderPool: [
-      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-      'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
-    ],
+    riderPool: DISPATCH_RIDER_POOL,
+    // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
+    getSurgeMultiplier: async () =>
+      (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL })).multiplier,
     // Demo store ~ Gurgaon Sector 29
     storeAnchor: { lat: 28.4595, lng: 77.0266 },
     locationKv: {
@@ -791,9 +929,40 @@ app.use(
         await redis.expire(k, ttl);
       },
     },
+    h3IndexKv: {
+      hgetall: (k) => redis.hgetall(k),
+      hset: async (k, f, v) => {
+        await redis.hset(k, f, v);
+      },
+      hdel: async (k, f) => {
+        await redis.hdel(k, f);
+      },
+      get: (k) => redis.get(k),
+      set: async (k, v, ttl) => {
+        await redis.set(k, v, 'EX', ttl);
+      },
+      expire: async (k, ttl) => {
+        await redis.expire(k, ttl);
+      },
+    },
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
-      if (status === 'ASSIGNED') incCounter('dispatch_assigns_total', {});
+      if (status === 'ASSIGNED') {
+        incCounter('dispatch_assigns_total', {});
+        // ponytail: no PACKED_at column — updatedAt is the PACKED write time (orders
+        // aren't touched between PACKED and ASSIGNED). Enough to track the 60s p99 target.
+        const before = await prisma.order.findUnique({
+          where: { id: orderId },
+          select: { updatedAt: true },
+        });
+        if (before) {
+          observeDuration(
+            'assignment_delay_seconds',
+            {},
+            (Date.now() - before.updatedAt.getTime()) / 1000,
+          );
+        }
+      }
       const o = await transitionOrder(orderId, status, actorId, orderStock);
       if (!o) return null;
       return { id: o.id, status: o.status };
@@ -1011,6 +1180,11 @@ app.use(
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof AppError) {
     logger.warn({ err }, 'Application error');
+    if (err.headers) {
+      for (const [name, value] of Object.entries(err.headers)) {
+        res.set(name, value);
+      }
+    }
     res.status(err.statusCode).json(err.toJson());
     return;
   }

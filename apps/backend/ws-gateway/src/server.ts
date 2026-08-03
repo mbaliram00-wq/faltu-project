@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Redis } from 'ioredis';
+import { logger } from '@faltu/utils/logger';
 
 const PORT = parseInt(process.env['PORT'] ?? '3001', 10);
 const redisUrl = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
@@ -90,5 +91,5 @@ export function sendToUser(userId: string, payload: EventPayload): void {
 }
 
 server.listen(PORT, () => {
-  console.log(`ws-gateway :${PORT} (GET /health, WebSocket)`);
+  logger.info({ port: PORT }, 'ws-gateway started');
 });
