@@ -35,7 +35,7 @@ sequenceDiagram
 Client (JWT)
   → POST /payments/checkout { orderId, amountPaisa, provider }
   → Payment row status=PENDING
-  → (external PSP — not a public webhook route on Stage 1 monolith)
+  → (PSP out of band; sim webhook POST /payments/webhook or POST /payments/:id/confirm { gatewayTxId })
   → POST /payments/:id/confirm { gatewayTxId }
   → Payment status=CONFIRMED (idempotent if gatewayTxId already seen)
 ```
@@ -44,7 +44,7 @@ Client (JWT)
 | --- | --- |
 | Language | TypeScript (not Rust payment-rs) |
 | Providers | Free-form `provider` string on checkout (e.g. `razorpay`) |
-| Webhook HTTP | Not mounted on monolith |
+| Webhook HTTP | Mounted on monolith: `POST /payments/webhook` (`x-webhook-secret` shared secret **or** `x-razorpay-signature` HMAC) |
 | Multi-PSP failover | Not implemented |
 
 ## Design Principles (target)
@@ -105,6 +105,9 @@ If session creation exceeds timeout → circuit breaker opens → failover to ne
 
 ### State Machine
 
+> **Target design.** Live Payment statuses are only `PENDING | CONFIRMED | FAILED | REFUNDED`
+> (`packages/modules/payment/src/types.ts`) — no separate capture step.
+
 ```
 INITIATED → PENDING → CAPTURED → SETTLED
               └→ FAILED
@@ -135,9 +138,14 @@ RBI mandates Strong Customer Authentication (SCA) for card payments above ₹5,0
 
 ### Idempotency Key Strategy
 
-| Operation | Idempotency Key | Scope | | --- | -----------|----------------|-------| | Checkout creation |
-`userId:vendorId:amount` | Application-level dedup | | Webhook processing | `providerId:eventId` | Unique constraint on
-`processed_webhooks` | | Refund | `transactionId:attempt` | Upsert on refund table |
+> **Stage 1 reality:** dedup is keyed by `gatewayTxId` — `ProcessedWebhook.gatewayTxId` is
+> `@unique`; `Payment.gatewayTxId` is not, so concurrent duplicates can double-confirm.
+
+| Operation | Idempotency Key | Scope |
+| --- | ----------- | --- |
+| Checkout creation | `userId:vendorId:amount` | Application-level dedup |
+| Webhook/confirm processing | `gatewayTxId` | `ProcessedWebhook` upsert (`@unique`) |
+| Refund | `transactionId:attempt` | Upsert on refund table |
 
 ## Webhook Processing Flow
 
@@ -208,6 +216,11 @@ reconciliation | Flag for manual review, auto-refund excess | | Refund failure |
 with exponential backoff (max 3), escalate to Ops |
 
 ## Database Schema (Key Tables)
+
+> **Stage 1 reality:** there is **no** `transactions`, `reconciliation_log`, or `processed_webhooks`
+> with the columns below. Live models (`packages/db/prisma/schema.prisma`): `Payment`
+> (orderId, status `PENDING|CONFIRMED|FAILED|REFUNDED`, gatewayTxId, amountPaisa, provider) and
+> `ProcessedWebhook` (`id`, `gatewayTxId @unique`, `processedAt`). Tables below are target design.
 
 ### `transactions`
 

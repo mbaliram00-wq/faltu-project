@@ -102,19 +102,20 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `GET /openapi.json` | Monolith | OpenAPI 3.1 (JSON) |
 | `GET /openapi.yaml` | Monolith | OpenAPI 3.1 (YAML) |
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
-| `/payments` | `@faltu/modules/payment` | Checkout, get, confirm |
+| `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
 
 ### Out of scope (not implemented on this surface)
 
 The following appear in historical roadmap, ADR, or older draft docs but are **not** mounted on the Stage 1 monolith and are **not** part of this contract:
 
-- Catalog, cart, search, users, dispatch, picker, logistics, webhooks, notifications
+- Catalog, cart, search, users, dispatch, picker, logistics, notifications
 - Path prefix `/v1/`
 - Header versioning (`Accept-Version`)
 - RFC 9457 Problem Details
 - Cursor pagination, sparse fieldsets, bulk operations
-- Public webhook receiver endpoints
+
+(The webhook receiver `POST /payments/webhook` **is** mounted — see the Payments section below.)
 
 Target architecture and future extraction are documented in [ARCHITECTURE.md](./ARCHITECTURE.md), [API_VERSIONING.md](./API_VERSIONING.md), and [adr/](./adr/). Do not treat those as live API contracts until endpoints are implemented and listed here.
 
@@ -442,7 +443,8 @@ All application errors use:
 | --- | --- | --- | --- |
 | `GET /orders` | `buyerId` (query, string) | `admin` only | Lists orders for that buyer. Non-admin callers ignore client `buyerId` and always use JWT `sub`. |
 
-No status filter, date range, cursor, or sort parameters are implemented on list endpoints.
+List endpoints support status filters and sort on `/payments` (and query filters on most others); cursor
+pagination, date ranges, and sparse fieldsets are not implemented.
 
 ---
 
@@ -497,7 +499,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
 | `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
-| `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret`) |
+| `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
@@ -1359,7 +1361,8 @@ A: Those describe target or historical designs. This reference documents the run
 A: There are no public catalog or user APIs in Stage 1. Seed via Prisma / database tooling for local development.
 
 **Q: Is payment checkout talking to Razorpay?**
-A: Checkout creates a local `Payment` row. External PSP orchestration is not exposed as a separate Stage 1 webhook route on this monolith.
+A: Checkout creates a local `Payment` row. PSP orchestration is out of band; the sim webhook route
+`POST /payments/webhook` (shared secret or HMAC) or `POST /payments/:id/confirm` confirms payment.
 
 **Q: Can I list all orders as admin?**
 A: Admin may pass `buyerId`. There is no unscoped “list all orders” query without a buyer id.

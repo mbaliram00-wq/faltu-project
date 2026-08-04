@@ -260,7 +260,7 @@ docker compose up -d redis
 
 # 4. Rebuild derived data
 #    - Inventory stock: drain Redis DECR counters, reconcile from PostgreSQL
-#    - Serviceability GeoHash: run `pnpm seed:geohash`
+#    - Serviceability: no GeoHash index exists — coverage is haversine over seeded city anchors (no `seed:geohash` script)
 #    - Rate limit counters: auto-regenerate on first request
 #    - Session data: users re-authenticate (session loss = degraded login)
 pnpm eco db:rebuild-cache

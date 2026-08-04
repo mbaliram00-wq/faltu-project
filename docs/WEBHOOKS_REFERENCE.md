@@ -1,7 +1,7 @@
 # Webhooks Reference
 
-**Last Updated:** 2026-07-25
-**Status: Partial** — Stage 1 has sim webhook `POST /payments/webhook` (shared secret). Real PSP HMAC still Planned.
+**Last Updated:** 2026-08-04
+**Status: Partial** — Stage 1 has sim webhook `POST /payments/webhook` (shared secret **or** Razorpay-style HMAC). Real PSP capture still Planned.
 
 > **Related:** [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [API.md](./API.md) · [SECURITY.md](./SECURITY.md) · [ADR-011](./adr/011-payment-webhook-idempotency.md)
 
@@ -13,8 +13,8 @@
 | --- | --- |
 | Public webhook endpoints on monolith | `POST /payments/webhook` (shared secret **or** Razorpay HMAC) |
 | Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
-| Idempotency store | `ProcessedWebhook` / gateway tx dedup in payment module |
-| Signature verification of PSP callbacks | Planned with real Razorpay (or other) webhook route |
+| Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
+| Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC) — real PSP events remain target |
 
 ```mermaid
 sequenceDiagram
@@ -35,7 +35,7 @@ sequenceDiagram
 | --- | --- |
 | Auth | JWT required |
 | Body | `{ "gatewayTxId": string }` (see OpenAPI) |
-| Replay | Same `gatewayTxId` does not double-charge / double-confirm |
+| Replay | Same `gatewayTxId` does not double-charge / double-confirm (sequential dedup; `gatewayTxId` is not `@unique` on Payment, so concurrent duplicates can double-confirm — known gap) |
 
 Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
 

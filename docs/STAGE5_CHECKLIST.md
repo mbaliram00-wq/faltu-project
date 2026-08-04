@@ -33,6 +33,17 @@
 | `auto_dispatch` | `POST /dispatch/auto-assign` → 409 | 409 |
 | `city_delivery_fees` | Checkout ignores city fee (fee 0) | soft |
 | `typesense_search` | Search forces Postgres backend | soft |
+| `buyer_returns` | `POST /orders/:id/return` → 409 | 409 |
+| `serviceability_enforcement` | Checkout skips hours/pin gate | soft |
+| `auto_refund_on_return` | Return completes without ledger refund | soft |
+| `auto_refund_on_cancel` | Cancel skips ledger refund | soft |
+| `auto_settle_on_refund` | Refund skips auto-settle advance | soft |
+| `tips_enabled` | Checkout zeroes tip | soft |
+| `promos_enabled` | Checkout ignores promo | soft |
+| `cart_stock_check` | Cart ops skip stock checks/holds | soft |
+| `soft_stock_hold` | Cart add skips SOFT TTL hold | soft |
+
+All 14 defaults in `packages/modules/config/src/defaults.ts` have live read sites (none dead).
 
 Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
 

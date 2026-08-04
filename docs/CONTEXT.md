@@ -500,8 +500,11 @@ _Deprecated aliases:_ none
 
 ### Serviceability
 
-The ability for a given location to receive delivery from a given Store. Checked at store selection and checkout.
-Powered by GeoHash index for O(1) resolution (see [SERVICEABILITY.md](SERVICEABILITY.md)).
+The ability for a given location to receive delivery from a given Store. Live surface
+(`packages/modules/config`): haversine distance to the seeded city anchor vs `radiusKm`,
+plus city hours (`openLocal`/`closeLocal` in `timezone`). Enforced at checkout
+(`serviceability_enforcement` flag); the store-selection check and the GeoHash O(1)
+index are target design (see [SERVICEABILITY.md](SERVICEABILITY.md)).
 
 _Deprecated aliases:_ `coverage check`, `eligible store`
 
@@ -509,13 +512,14 @@ _Deprecated aliases:_ `coverage check`, `eligible store`
 
 The platform uses two complementary geospatial indexing systems. **Do not conflate them:**
 
-| System | Used For | Resolution | Owner |
-|---|---|---|---|
-| **H3** (Uber hexagonal grid) | Rider location storage, nearest-rider kRing queries | 12 (~9m) for position, 9 (~170m) for dispatch | Location Ingestion / Delivery Matching |
-| **GeoHash** | Store serviceability coverage index | 7 (~1.2km) | Serviceability |
+| System | Used For | Resolution | Owner | Status |
+|---|---|---|---|---|
+| **H3** (Uber hexagonal grid) | Rider location storage, nearest-rider kRing queries | 9 (~170m) live | Dispatch module (`h3-index.ts`, `GET /dispatch/nearest`) | Implemented |
+| **GeoHash** | Store serviceability coverage index | 7 (~1.2km) | Serviceability | Target (not implemented — haversine over city anchors today) |
 
-H3's hexagon shape means all neighbors are equidistant — critical for nearest-rider queries. GeoHash is pre-computed
-into Redis for O(1) store-storeability lookup. See ADR-039 for the rationale behind the dual-system approach.
+H3's hexagon shape means all neighbors are equidistant — critical for nearest-rider queries. The res-12 (~9m)
+position index and the GeoHash→Redis O(1) store-storeability lookup are target design (ADR-039); do not treat them
+as live.
 
 _Deprecated aliases:_ `geospatial index`
 

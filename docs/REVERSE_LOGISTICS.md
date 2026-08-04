@@ -1,6 +1,6 @@
 # Reverse Logistics & Returns Architecture
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-08-04  
 **Status: Partial** — Stage 6 lite runtime + `/returns` lifecycle (2026-07-31): buyer request with reason/evidence → ops inspect (verified → refund+restock / rejected) → admin resolve override. Pickup scheduling, partial lines, AI classification remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
@@ -12,11 +12,12 @@
 | Graph | `DELIVERED → RETURN_REQUESTED → RETURNED` |
 | Request | `POST /orders/:id/return` buyer · 24h after DELIVERED · optional `reason` |
 | Complete | `POST /orders/:id/return/complete` ops · restocks AVAILABLE |
+| `/returns` lifecycle | `POST /returns` (request w/ evidence) · `GET /returns/:id` · `POST /returns/:id/cancel` · `POST /returns/:id/inspect` (ops, verified → refund+restock / rejected) · `POST /returns/:id/resolve` (admin override) |
 | RTO path | Existing `FAILED_DELIVERY → RETURNED` still releases HARD |
 | Flag | `buyer_returns` |
 | Auto-refund (Stage 9) | Complete return → payment ledger `REFUNDED` (`auto_refund_on_return`) |
 
-**Not yet:** pickup scheduling, inspection, partial lines, PSP refund, FSSAI pipeline.
+**Not yet:** pickup scheduling, partial lines, PSP refund, FSSAI pipeline.
 
 
 > Returns management, FSSAI claims processing, RTO handling, and quality assurance for WerOne's q-commerce platform.
@@ -104,13 +105,18 @@ A lightweight service (or module within Order Service) managing the return lifec
 
 | Endpoint | Purpose |
 |----------|---------|
-| `POST /v1/returns` | Initiate return request |
-| `GET /v1/returns/:id` | Get return status |
-| `POST /v1/returns/:id/cancel` | Cancel pending return |
-| `POST /v1/returns/:id/inspect` | Record inspection result |
-| `POST /v1/returns/:id/resolve` | Resolve (refund/reject/replace) |
+| `POST /returns` | Initiate return request (buyer) |
+| `GET /returns/:id` | Get return status |
+| `POST /returns/:id/cancel` | Cancel pending return |
+| `POST /returns/:id/inspect` | Record inspection result (ops) |
+| `POST /returns/:id/resolve` | Resolve override (admin) |
 
 ### Data Model
+
+> **Stage 6 lite reality:** the live `ReturnRequest` (`packages/modules/returns/src/types.ts`)
+> has `orderId`, `reason`, `description`, `evidenceUrls` — **no `orderItemIds`** (partial-line
+> returns are still target). Reason enum on the `/returns` module is 7 codes; the order route
+> `POST /orders/:id/return` accepts a 5-code subset (no `UNDERWEIGHT`/`MISSING`).
 
 ```typescript
 interface ReturnRequest {
@@ -139,6 +145,8 @@ interface ReturnRequest {
 ```
 
 ### Return Status Lifecycle
+
+> **Target design.** Live statuses are only `PENDING | CANCELLED | RESOLVED` (`returns/src/types.ts`).
 
 ```
 PENDING → AWAITING_PICKUP → IN_TRANSIT → INSPECTING → RESOLVED

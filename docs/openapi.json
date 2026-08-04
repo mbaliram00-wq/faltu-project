@@ -2663,13 +2663,21 @@
           "Payments"
         ],
         "summary": "Payment webhook (Stage 1 sim)",
-        "description": "Confirms a payment without JWT. Auth: header `x-webhook-secret` **or** `x-razorpay-signature` (HMAC-SHA256 of raw body) using PAYMENT_WEBHOOK_SECRET.\nAdvances order to PAYMENT_CONFIRMED (same side effects as confirm). Idempotent for already-CONFIRMED payments.\n",
+        "description": "Accepts sim webhook bodies: flat {paymentId, gatewayTxId} or a Razorpay-like {payload.payment.entity} envelope (entity.id = gatewayTxId, entity.notes.paymentId). Auth: either x-webhook-secret (shared secret) or x-razorpay-signature (HMAC of raw body) \u2014 at least one required.",
         "operationId": "paymentWebhook",
         "parameters": [
           {
             "name": "x-webhook-secret",
             "in": "header",
-            "required": true,
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-razorpay-signature",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -2957,7 +2965,7 @@
           "Payments"
         ],
         "summary": "Confirm payment",
-        "description": "Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).\nOwner or admin only. Advances order CREATED\u2192PENDING_PAYMENT\u2192PAYMENT_CONFIRMED via monolith inject.\nInvalid body \u2192 400 VALIDATION_ERROR.\n",
+        "description": "Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).\nOwner, admin, or support only. Advances order CREATED\u2192PENDING_PAYMENT\u2192PAYMENT_CONFIRMED via monolith inject.\nInvalid body \u2192 400 VALIDATION_ERROR.\n",
         "operationId": "confirmPayment",
         "security": [
           {

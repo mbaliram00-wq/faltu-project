@@ -1868,10 +1868,19 @@ paths:
 
         '
       operationId: paymentWebhook
+      description: 'Accepts sim webhook bodies: flat {paymentId, gatewayTxId} or a
+        Razorpay-like {payload.payment.entity} envelope (entity.id = gatewayTxId,
+        entity.notes.paymentId). Auth: either x-webhook-secret (shared secret) or
+        x-razorpay-signature (HMAC of raw body) — at least one required.'
       parameters:
       - name: x-webhook-secret
         in: header
-        required: true
+        required: false
+        schema:
+          type: string
+      - name: x-razorpay-signature
+        in: header
+        required: false
         schema:
           type: string
       requestBody:
@@ -2052,7 +2061,7 @@ paths:
       summary: Confirm payment
       description: 'Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).
 
-        Owner or admin only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.
+        Owner, admin, or support only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.
 
         Invalid body → 400 VALIDATION_ERROR.
 
