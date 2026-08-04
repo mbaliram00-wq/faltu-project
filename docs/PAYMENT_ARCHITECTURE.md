@@ -138,8 +138,9 @@ RBI mandates Strong Customer Authentication (SCA) for card payments above ₹5,0
 
 ### Idempotency Key Strategy
 
-> **Stage 1 reality:** dedup is keyed by `gatewayTxId` — `ProcessedWebhook.gatewayTxId` is
-> `@unique`; `Payment.gatewayTxId` is not, so concurrent duplicates can double-confirm.
+> **Stage 1 reality:** dedup is keyed by `gatewayTxId` — `ProcessedWebhook.gatewayTxId` and
+> `Payment.gatewayTxId` are `@unique`; confirm uses an atomic `PENDING → CONFIRMED` conditional
+> update, so concurrent duplicate webhooks cannot double-confirm (side effects fire once).
 
 | Operation | Idempotency Key | Scope |
 | --- | ----------- | --- |

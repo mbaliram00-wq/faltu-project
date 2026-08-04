@@ -7,12 +7,25 @@ vi.mock('@faltu/db', () => ({
       findUnique: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     processedWebhook: { upsert: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         payment: {
           update: vi.fn().mockResolvedValue({
+            id: 'pay-1',
+            orderId: 'ord-1',
+            userId: 'user-1',
+            amountPaisa: 100,
+            status: 'CONFIRMED',
+            provider: 'razorpay',
+            gatewayTxId: 'gw-1',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({
             id: 'pay-1',
             orderId: 'ord-1',
             userId: 'user-1',
@@ -93,6 +106,35 @@ describe('confirmPayment (service)', () => {
     const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
     expect(payment?.status).toBe('CONFIRMED');
     expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
+  });
+
+  it('double-confirm race: loser re-fetches winner, onConfirmed fires once', async () => {
+    const winner = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never;
+    vi.mocked(prisma.payment.findFirst)
+      .mockResolvedValueOnce(null) // both requests miss
+      .mockResolvedValueOnce(winner); // loser re-fetch after losing the update
+    const txCb = (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        payment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        processedWebhook: { upsert: vi.fn().mockResolvedValue({}) },
+      });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementationOnce(txCb as any);
+    const onConfirmed = vi.fn().mockResolvedValue(undefined);
+    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
+    expect(payment?.status).toBe('CONFIRMED');
+    expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
+    expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 });
 

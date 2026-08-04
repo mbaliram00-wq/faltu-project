@@ -322,6 +322,33 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
   return toPayment(row);
 }
 
+/**
+ * Race-safe confirm: atomically flips PENDING → CONFIRMED only if not already
+ * confirmed, then returns the row. Returns null when the payment was already
+ * CONFIRMED (under any tx id) or when another payment claimed the tx id
+ * (P2002 on the @unique gatewayTxId) — callers re-fetch by tx id then.
+ */
+export async function confirmById(id: string, gatewayTxId: string): Promise<Payment | null> {
+  try {
+    const row = await prisma.$transaction(async (tx) => {
+      await tx.processedWebhook
+        .upsert({ where: { gatewayTxId }, create: { gatewayTxId }, update: {} })
+        .catch(() => undefined);
+      const res = await tx.payment.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'CONFIRMED', gatewayTxId },
+      });
+      if (res.count === 0) return null;
+      return tx.payment.findUnique({ where: { id } });
+    });
+    return row ? toPayment(row) : null;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'P2002') return null;
+    throw err;
+  }
+}
+
 /** Stage 4 lite: raise ledger amount when order total grows after add-items. */
 export async function updateAmount(id: string, amountPaisa: number): Promise<Payment | null> {
   const row = await prisma.payment.update({

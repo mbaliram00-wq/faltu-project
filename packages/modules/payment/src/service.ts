@@ -106,13 +106,23 @@ export async function confirmPayment(
     return existing;
   }
 
-  const confirmed = await repo.updateStatus(id, 'CONFIRMED', gatewayTxId);
-  if (!confirmed) return null;
-
-  if (deps.onConfirmed) {
-    await deps.onConfirmed(confirmed.orderId, actorId);
+  const confirmed = await repo.confirmById(id, gatewayTxId);
+  if (confirmed) {
+    if (deps.onConfirmed) {
+      await deps.onConfirmed(confirmed.orderId, actorId);
+    }
+    return confirmed;
   }
-  return confirmed;
+
+  // Lost a race (already CONFIRMED under this tx id or a different one) — re-fetch.
+  const byTx = await repo.findByGatewayTxId(gatewayTxId);
+  if (byTx) {
+    if (deps.onConfirmed && byTx.status === 'CONFIRMED') {
+      await deps.onConfirmed(byTx.orderId, actorId);
+    }
+    return byTx;
+  }
+  return repo.findById(id);
 }
 
 /** Webhook path: shared secret or Razorpay HMAC + confirm by paymentId (no JWT). */

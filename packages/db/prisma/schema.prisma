@@ -116,7 +116,7 @@ model Payment {
   amountPaisa Int
   status      String   @default("PENDING")
   provider    String   @default("razorpay")
-  gatewayTxId String?
+  gatewayTxId String? @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   order       Order    @relation(fields: [orderId], references: [id])

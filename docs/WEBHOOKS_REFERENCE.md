@@ -35,7 +35,7 @@ sequenceDiagram
 | --- | --- |
 | Auth | JWT required |
 | Body | `{ "gatewayTxId": string }` (see OpenAPI) |
-| Replay | Same `gatewayTxId` does not double-charge / double-confirm (sequential dedup; `gatewayTxId` is not `@unique` on Payment, so concurrent duplicates can double-confirm — known gap) |
+| Replay | Same `gatewayTxId` does not double-charge / double-confirm — `ProcessedWebhook.gatewayTxId` **and** `Payment.gatewayTxId` are `@unique`; confirm is an atomic `PENDING → CONFIRMED` conditional update (loser of a concurrent race re-fetches, side effects fire once) |
 
 Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
 
