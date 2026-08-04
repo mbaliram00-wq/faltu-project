@@ -397,12 +397,14 @@ An offer of a delivery assignment sent to a specific Rider. Implemented lifecycl
 
 ```
 OFFERED → ACCEPTED
+        → DECLINED   (rider actively rejects — own offer closes, rivals stay open)
         → EXPIRED    (rider did not respond in time)
         → WITHDRAWN  (system retracted due to better match)
 ```
 
-`DECLINED` (rider actively rejects) is **not implemented** — no decline path exists in code;
-riders ignore offers until EXPIRED. Do not document decline behaviour as live.
+A decline leaves the order PACKED; ops re-offer via `POST /dispatch/offers`
+(withdraws survivors, re-ranks pool). Decline does not feed the RiderScore
+surge-acceptance factor yet.
 
 _Deprecated aliases:_ `offer`
 

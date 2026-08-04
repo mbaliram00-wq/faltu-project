@@ -12,6 +12,7 @@ export {
   autoAssignPacked,
   createOffers,
   acceptOffer,
+  declineOffer,
   listMyOffers,
   expireStaleOffers,
   currentSurgeStatus,

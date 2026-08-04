@@ -562,6 +562,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
+| `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |

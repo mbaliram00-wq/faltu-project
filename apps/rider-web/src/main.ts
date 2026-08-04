@@ -144,7 +144,8 @@ function render() {
               <tr>
                 <td><code>${short(of.orderId)}</code></td>
                 <td>${(ms / 1000).toFixed(0)}s</td>
-                <td><button type="button" data-accept-offer="${of.orderId}">Accept</button></td>
+                <td><button type="button" data-accept-offer="${of.orderId}">Accept</button>
+                  <button type="button" data-decline-offer="${of.orderId}">Decline</button></td>
               </tr>`;
                       },
                     )
@@ -336,6 +337,17 @@ on(document.querySelector('#ping-loc'), 'click', () => {
         .acceptDispatchOffer(id)
         .then(() => refresh())
         .then(() => setStatus(`Accepted offer for ${short(id)}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-decline-offer]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['declineOffer']!;
+      void client()
+        .declineDispatchOffer(id)
+        .then(() => refresh())
+        .then(() => setStatus(`Declined offer for ${short(id)}`))
         .catch((e) => setStatus(String(e)));
     });
   });

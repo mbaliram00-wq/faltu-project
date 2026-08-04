@@ -1767,6 +1767,7 @@ export interface WeroneApiClient {
   /** Rider: open offers polling-friendly via /dispatch/my-offers. */
   listMyDispatchOffers: () => Promise<DispatchOffer[]>;
   acceptDispatchOffer: (orderId: string) => Promise<DispatchOffer>;
+  declineDispatchOffer: (orderId: string) => Promise<DispatchOffer>;
   getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
   /** Rider transparency: own welfare accruals (rides, fee, per-quarter). */
   getMyWelfare: () => Promise<MyWelfare>;
@@ -3135,6 +3136,8 @@ export function createApiClient(options: ApiClientOptions): WeroneApiClient {
     listMyDispatchOffers: () => request<DispatchOffer[]>('GET', '/dispatch/my-offers'),
     acceptDispatchOffer: (orderId) =>
       request<DispatchOffer>('POST', `/dispatch/offers/${orderId}/accept`, {}),
+    declineDispatchOffer: (orderId) =>
+      request<DispatchOffer>('POST', `/dispatch/offers/${orderId}/decline`, {}),
     getWelfareSummary: (state, quarter) =>
       request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
     getMyWelfare: () => request<MyWelfare>('GET', '/compliance/welfare/me'),

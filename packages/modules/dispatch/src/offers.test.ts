@@ -14,7 +14,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, acceptOffer, expireStaleOffers, listMyOffers, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
+import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
 import { saveRiderLocation, type LocationKv } from './location.js';
 
 function memLocationKv(): LocationKv {
@@ -168,6 +168,38 @@ describe('acceptOffer', () => {
   it('rejects offers that are not open', async () => {
     vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer('EXPIRED') as never);
     await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A)).rejects.toThrow('Offer not found or not open');
+  });
+});
+
+describe('declineOffer', () => {
+  it('closes only the declining rider offer as DECLINED, no assignment', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    const offer = await declineOffer(ORDER_ID, RIDER_A, RIDER_A);
+    expect(offer.status).toBe('DECLINED');
+    expect(prisma.dispatchOffer.update).toHaveBeenCalledWith({
+      where: { id: 'offer-1' },
+      data: { status: 'DECLINED' },
+    });
+    expect(prisma.dispatchOffer.updateMany).not.toHaveBeenCalledWith({
+      where: { orderId: ORDER_ID, status: 'OFFERED' },
+      data: { status: 'WITHDRAWN' },
+    });
+    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired offer with OFFER_EXPIRED', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer('OFFERED', -1_000) as never);
+    await expect(declineOffer(ORDER_ID, RIDER_A, RIDER_A)).rejects.toThrow('Offer expired');
+    expect(prisma.dispatchOffer.update).toHaveBeenCalledWith({
+      where: { id: 'offer-1' },
+      data: { status: 'EXPIRED' },
+    });
+  });
+
+  it('rejects offers that are not open', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer('WITHDRAWN') as never);
+    await expect(declineOffer(ORDER_ID, RIDER_A, RIDER_A)).rejects.toThrow('Offer not found or not open');
+    expect(prisma.dispatchOffer.update).not.toHaveBeenCalled();
   });
 });
 

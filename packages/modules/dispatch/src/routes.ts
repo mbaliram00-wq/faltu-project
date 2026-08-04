@@ -1090,6 +1090,22 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Rider: decline an open offer (own offer closes; rivals stay open). */
+  dispatchRoutes.post(
+    '/offers/:orderId/decline',
+    requireAuth,
+    validate(acceptOfferBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may decline offers');
+      }
+      const orderId = req.params['orderId'] as string;
+      const offer = await service.declineOffer(orderId, user.sub, user.sub, deps);
+      res.status(200).json(offer);
+    }),
+  );
+
   /** Ops: current surge multiplier with demand/supply breakdown (DYNAMIC_PRICING.md). */
   dispatchRoutes.get(
     '/surge',

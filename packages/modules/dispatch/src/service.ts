@@ -910,6 +910,47 @@ export async function acceptOffer(
   };
 }
 
+/**
+ * Rider declines an open offer. Closes only this rider's offer (rivals stay
+ * open); order remains PACKED — ops re-offer via `createOffers`, which
+ * withdraws survivors and re-ranks the pool.
+ */
+export async function declineOffer(
+  orderId: string,
+  riderId: string,
+  actorId: string,
+  deps: DispatchServiceDeps = {},
+): Promise<DispatchOffer> {
+  await expireStaleOffers();
+  const offer = await prisma.dispatchOffer.findUnique({
+    where: { orderId_riderId: { orderId, riderId } },
+  });
+  if (!offer || offer.status !== 'OFFERED') {
+    throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
+  }
+  if (offer.expiresAt < new Date()) {
+    await prisma.dispatchOffer.update({
+      where: { id: offer.id },
+      data: { status: 'EXPIRED' },
+    });
+    throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
+  }
+  await prisma.dispatchOffer.update({
+    where: { id: offer.id },
+    data: { status: 'DECLINED' },
+  });
+  return {
+    id: offer.id,
+    orderId,
+    riderId,
+    status: 'DECLINED',
+    score: offer.score ?? null,
+    factors: offer.factors ?? null,
+    expiresAt: offer.expiresAt.toISOString(),
+    createdAt: offer.createdAt.toISOString(),
+  };
+}
+
 export async function listMyOffers(riderId: string): Promise<DispatchOffer[]> {
   await expireStaleOffers();
   const rows = await prisma.dispatchOffer.findMany({
