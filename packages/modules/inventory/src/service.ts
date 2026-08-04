@@ -513,10 +513,15 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
   if (expired.length === 0) return 0;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     for (const row of expired) {
-      await tx.stockSlot.update({
-        where: { id: row.id },
-        data: { quantity: { decrement: row.quantity }, status: 'AVAILABLE', reservedUntil: null },
+      // Decrement in place, then delete the emptied SOFT row — never flip the
+      // row's status, or the (storeId, productId, status) unique key collides
+      // with the AVAILABLE row that still exists (qty 0).
+      const dec = await tx.stockSlot.updateMany({
+        where: { id: row.id, quantity: { gte: row.quantity } },
+        data: { quantity: { decrement: row.quantity }, reservedUntil: null },
       });
+      if (dec.count !== 1) continue; // concurrent expirer already drained this row
+      await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
       await tx.stockSlot.upsert({
         where: {
           storeId_productId_status: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE' },

@@ -104,6 +104,7 @@ vi.mock('@faltu/db', () => {
     findMany: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
+    deleteMany: vi.fn(),
     create: vi.fn(),
     upsert: vi.fn(),
   };
@@ -430,19 +431,36 @@ describe('expireSoftReservations (service)', () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([
       { id: 'soft-1', storeId, productId: p1, quantity: 3 },
     ] as never);
-    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.deleteMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     expect(await expireSoftReservations(new Date('2026-08-03T00:01:00Z'))).toBe(1);
-    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
-      where: { id: 'soft-1' },
-      data: { quantity: { decrement: 3 }, status: 'AVAILABLE', reservedUntil: null },
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: { id: 'soft-1', quantity: { gte: 3 } },
+      data: { quantity: { decrement: 3 }, reservedUntil: null },
+    });
+    expect(prisma.stockSlot.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'soft-1', quantity: 0 },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status: { storeId, productId: p1, status: 'AVAILABLE' } },
       create: { storeId, productId: p1, quantity: 3, status: 'AVAILABLE' },
       update: { quantity: { increment: 3 } },
     });
+    // no in-place status flip — would collide with the existing AVAILABLE row
+    expect(prisma.stockSlot.update).not.toHaveBeenCalled();
+  });
+
+  it('skips rows a concurrent expirer already drained', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([
+      { id: 'soft-1', storeId, productId: p1, quantity: 3 },
+    ] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await expireSoftReservations(new Date('2026-08-03T00:01:00Z'))).toBe(1);
+    expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
   });
 
   it('no-ops when nothing expired', async () => {
