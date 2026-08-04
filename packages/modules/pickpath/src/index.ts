@@ -8,7 +8,7 @@
 
 export type Zone = 'ambient' | 'chilled' | 'frozen';
 
-export type PickItem = {
+export interface PickItem {
   productId: string;
   /** (x, y) grid position in the store layout */
   x: number;
@@ -16,12 +16,12 @@ export type PickItem = {
   zone: Zone;
   /** units to pick at this location */
   quantity: number;
-};
+}
 
-export type Layout = {
+export interface Layout {
   /** zone origin offsets (cold zones cluster together) */
   zoneOrigin: Record<Zone, { x: number; y: number }>;
-};
+}
 
 /** Manhattan distance on the store grid. */
 export function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
@@ -34,7 +34,7 @@ export function itemPos(layout: Layout, item: PickItem): { x: number; y: number 
   return { x: o.x + item.x, y: o.y + item.y };
 }
 
-export type PickSequence = {
+export interface PickSequence {
   /** product ids in pick order */
   items: PickItem[];
   /** total travel distance (grid units) including return to start */
@@ -42,8 +42,8 @@ export type PickSequence = {
   /** zone transition count (cold-chain walking: minimize) */
   zoneTransitions: number;
   /** per-zone run groups (consecutive picks in same zone) */
-  runs: Array<{ zone: Zone; count: number }>;
-};
+  runs: { zone: Zone; count: number }[];
+}
 
 /**
  * Greedy nearest-neighbor TSP from the start position. Not globally optimal
@@ -76,7 +76,7 @@ export function sequencePicks(
   }
   totalDistance += dist(current, start); // return to dock
   let zoneTransitions = 0;
-  const runs: Array<{ zone: Zone; count: number }> = [];
+  const runs: { zone: Zone; count: number }[] = [];
   for (const item of out) {
     const last = runs[runs.length - 1];
     if (last && last.zone === item.zone) {
@@ -99,7 +99,7 @@ export function sequenceByZone(layout: Layout, items: PickItem[]): PickSequence 
   const sorted = [...items].sort((a, b) => zoneOrder.indexOf(a.zone) - zoneOrder.indexOf(b.zone));
   let current = { x: 0, y: 0 };
   let totalDistance = 0;
-  const runs: Array<{ zone: Zone; count: number }> = [];
+  const runs: { zone: Zone; count: number }[] = [];
   for (const item of sorted) {
     totalDistance += dist(current, itemPos(layout, item));
     current = itemPos(layout, item);
@@ -116,10 +116,10 @@ export function sequenceByZone(layout: Layout, items: PickItem[]): PickSequence 
   };
 }
 
-export type BatchResult = {
-  batches: Array<{ pickIds: string[]; distance: number }>;
+export interface BatchResult {
+  batches: { pickIds: string[]; distance: number }[];
   totalDistance: number;
-};
+}
 
 /**
  * Greedy order batching: pack orders into batches of ≤ maxBatchSize items,
@@ -127,11 +127,11 @@ export type BatchResult = {
  */
 export function batchOrders(opts: {
   layout: Layout;
-  orders: Array<{ orderId: string; items: PickItem[] }>;
+  orders: { orderId: string; items: PickItem[] }[];
   maxBatchSize?: number;
 }): BatchResult {
   const maxBatchSize = opts.maxBatchSize ?? 12;
-  const batches: Array<{ pickIds: string[]; distance: number }> = [];
+  const batches: { pickIds: string[]; distance: number }[] = [];
   const remaining = opts.orders.map((o, i) => ({ idx: i, zones: new Set(o.items.map((it) => it.zone)), items: o.items }));
   let totalDistance = 0;
   while (remaining.length > 0) {

@@ -1,7 +1,7 @@
 /** Stage 17 lite: buyer order ratings — Redis `werone:order:rating:{orderId}` + memory fallback. */
 /** Stage 18 lite: store aggregates — Redis `werone:store:rating:{storeId}`. */
 
-export type OrderRating = {
+export interface OrderRating {
   orderId: string;
   buyerId: string;
   stars: number;
@@ -9,23 +9,23 @@ export type OrderRating = {
   createdAt: string;
   /** Stage 51: set when stars/comment patched. */
   updatedAt?: string | null;
-};
+}
 
 /** Running aggregate for a store (Stage 18). */
-export type StoreRatingSummary = {
+export interface StoreRatingSummary {
   storeId: string;
   /** Mean stars, 1 decimal (e.g. 4.5). */
   average: number;
   count: number;
   sum: number;
-};
+}
 
-export type RatingKv = {
+export interface RatingKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   /** Stage 37: optional delete for rating keys. */
   del?(key: string): Promise<void>;
-};
+}
 
 const KEY = (orderId: string) => `werone:order:rating:${orderId}`;
 const STORE_KEY = (storeId: string) => `werone:store:rating:${storeId}`;

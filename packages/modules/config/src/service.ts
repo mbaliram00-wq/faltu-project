@@ -19,10 +19,10 @@ export const REDIS_FLAGS_KEY = 'werone:flags';
 /** Stage 15: map of promo code → partial PromoCode. */
 export const REDIS_PROMOS_KEY = 'werone:promos';
 
-export type ConfigServiceDeps = {
+export interface ConfigServiceDeps {
   /** Optional Redis JSON overlay (city keys + werone:flags). */
   kv?: CityConfigKv;
-};
+}
 
 function cloneCityDefaults(): CityConfig[] {
   return DEFAULT_CITIES.map((c) => ({ ...c }));
@@ -61,7 +61,7 @@ function mergeFlag(
   });
 }
 
-export type ListCitiesOpts = {
+export interface ListCitiesOpts {
   /** Stage 67: filter slug/name contains (case-insensitive). */
   q?: string;
   /** Stage 77: max cities (1–50, default all). */
@@ -172,7 +172,7 @@ export type ListCitiesOpts = {
   /** Stage 467/468 */
   currencyPrefix?: string;
   currencySuffix?: string;
-};
+}
 
 export async function listCities(
   deps: ConfigServiceDeps = {},
@@ -556,7 +556,7 @@ async function loadFlagOverlay(deps: ConfigServiceDeps): Promise<FlagOverlayMap>
   }
 }
 
-export type ListFlagsOpts = {
+export interface ListFlagsOpts {
   /** Stage 70: when set, filter by enabled state. */
   enabled?: boolean;
   /** Stage 72: key/description contains (case-insensitive). */
@@ -607,7 +607,7 @@ export type ListFlagsOpts = {
   description?: string;
   /** Stage 516: exclude exact description */
   excludeDescription?: string;
-};
+}
 
 export async function listFlags(
   deps: ConfigServiceDeps = {},
@@ -857,7 +857,7 @@ function mergePromo(
   };
 }
 
-export type ListPromosOpts = {
+export interface ListPromosOpts {
   /**
    * Stage 66: when true, include disabled promos.
    * Default false — only enabled (Stage 15 behavior).
@@ -914,7 +914,7 @@ export type ListPromosOpts = {
   descriptionContains?: string;
   /** Stage 482 */
   description?: string;
-};
+}
 
 export async function listPromos(
   deps: ConfigServiceDeps = {},
@@ -1105,7 +1105,7 @@ export async function getPromo(
   return promo;
 }
 
-export type ResolvedPromo = {
+export interface ResolvedPromo {
   code: string;
   kind: PromoCode['kind'];
   description: string;
@@ -1115,7 +1115,7 @@ export type ResolvedPromo = {
   discountPercent: number;
   freeDelivery: boolean;
   minSubtotalPaisa: number;
-};
+}
 
 /**
  * Stage 15–16: validate promo against subtotal; throw 409 if invalid/min not met.
@@ -1291,7 +1291,7 @@ export function isOpenAt(
   return nowM >= openM || nowM < closeM;
 }
 
-export type CheckServiceabilityOpts = {
+export interface CheckServiceabilityOpts {
   lat: number;
   lng: number;
   /** Optional filter to one city slug. */
@@ -1299,7 +1299,7 @@ export type CheckServiceabilityOpts = {
   /** Optional filter to city whose defaultStoreId matches. */
   storeId?: string;
   now?: Date;
-};
+}
 
 /**
  * Stage 7 lite: which cities can deliver to lat/lng (haversine ≤ radiusKm).

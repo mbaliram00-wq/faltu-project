@@ -34,7 +34,7 @@ let notifications: Notification[] = [];
 let riderIdInput = DEMO_RIDER;
 let riderJobs: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
-let welfare: { riderId: string; totalRides: number; totalPaisa: number; quarters: Array<{ quarter: string; rides: number; feePaisa: number }>; rows: WelfareAccrual[] } | null = null;
+let welfare: { riderId: string; totalRides: number; totalPaisa: number; quarters: { quarter: string; rides: number; feePaisa: number }[]; rows: WelfareAccrual[] } | null = null;
 let welfareRiderId = '';
 let returns: ReturnRequest[] = [];
 let statusMsg = '';
@@ -64,7 +64,7 @@ function setStatus(msg: string) {
 }
 
 function welfareHtml(
-  w: { riderId: string; totalRides: number; totalPaisa: number; quarters: Array<{ quarter: string; rides: number; feePaisa: number }>; rows: WelfareAccrual[] },
+  w: { riderId: string; totalRides: number; totalPaisa: number; quarters: { quarter: string; rides: number; feePaisa: number }[]; rows: WelfareAccrual[] },
 ) {
   return `
     <p style="margin:.5rem 0 .25rem"><b>${escapeHtml(w.riderId)}</b> · ${w.totalRides} rides · ₹${(w.totalPaisa / 100).toFixed(2)} total welfare</p>
@@ -662,5 +662,5 @@ if (token) {
 }
 // ponytail: 30s poll instead of ws for stage-1 CS console
 setInterval(() => {
-  if (token) void loadRecent().catch(() => {});
+  if (token) void loadRecent().catch(() => undefined);
 }, 30_000);

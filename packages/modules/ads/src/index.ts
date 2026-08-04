@@ -5,7 +5,7 @@
  * ranking in catalog search.
  */
 
-export type Campaign = {
+export interface Campaign {
   id: string;
   brandId: string;
   brandName: string;
@@ -23,18 +23,18 @@ export type Campaign = {
     cpmPaisa: number;
   };
   createdAt: string;
-};
+}
 
-export type AdsKv = {
+export interface AdsKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
-export type SponsoredItem = {
+export interface SponsoredItem {
   productId: string;
   campaignId: string;
   bidPaisa: number;
-};
+}
 
 const CAMPAIGN_KEY = (id: string) => `werone:ads:campaign:${id}`;
 const BRAND_KEY = (brandId: string) => `werone:ads:brand:${brandId}`;
@@ -61,15 +61,15 @@ export function matchCampaigns(campaigns: Campaign[], ctx: { category?: string; 
  * with a `sponsored` flag for the buyer UI.
  */
 export function boostSponsored(
-  organic: Array<{ id: string }>,
+  organic: { id: string }[],
   campaigns: Campaign[],
   ctx: { category?: string; query?: string },
   opts: { maxSponsored?: number } = {},
-): Array<{ id: string; sponsored?: boolean; campaignId?: string }> {
+): { id: string; sponsored?: boolean; campaignId?: string }[] {
   const max = opts.maxSponsored ?? 3;
   const matched = matchCampaigns(campaigns, ctx).sort((a, b) => b.bids.cpcPaisa - a.bids.cpcPaisa);
   const organicIds = new Set(organic.map((p) => p.id));
-  const out: Array<{ id: string; sponsored?: boolean; campaignId?: string }> = [];
+  const out: { id: string; sponsored?: boolean; campaignId?: string }[] = [];
   const inserted = new Set<string>();
   let sponsoredCount = 0;
   for (const c of matched) {

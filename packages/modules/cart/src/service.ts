@@ -57,18 +57,18 @@ export type GetOrderLinesForReorder = (input: {
   items: { productId: string; quantity: number }[];
 } | null>;
 
-export type CityDeliveryFees = {
+export interface CityDeliveryFees {
   deliveryFeePaisa: number;
   freeDeliveryAbovePaisa: number;
-};
+}
 
-export type ReorderCandidate = {
+export interface ReorderCandidate {
   orderId: string;
   storeId: string;
   status: string;
   createdAt?: string;
   items: { productId: string; quantity: number }[];
-};
+}
 
 export type GetCityDeliveryFees = (citySlug: string) => Promise<CityDeliveryFees | null>;
 
@@ -94,7 +94,7 @@ export type GetAvailableForCart = (
   productIds: string[],
 ) => Promise<Record<string, number>>;
 
-export type CartServiceDeps = {
+export interface CartServiceDeps {
   createOrder?: CreateOrderFromCart;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
@@ -112,20 +112,20 @@ export type CartServiceDeps = {
   resolvePromo?: ResolvePromo;
   /** Stage 25 lite — pre-checkout stock levels (AVAILABLE). */
   getAvailableForCart?: GetAvailableForCart;
-};
+}
 
-export type CartStockLine = {
+export interface CartStockLine {
   productId: string;
   quantity: number;
   available: number;
   ok: boolean;
-};
+}
 
-export type CartStockCheck = {
+export interface CartStockCheck {
   ok: boolean;
   storeId: string | null;
   lines: CartStockLine[];
-};
+}
 
 /** Pure Stage 25 stock evaluation (exported for unit tests). */
 export function evaluateCartStock(
@@ -234,7 +234,7 @@ export async function setItemQuantity(
   return cart;
 }
 
-export type FavoritesToCartResult = {
+export interface FavoritesToCartResult {
   cart: Cart;
   added: number;
   storeId: string;
@@ -242,9 +242,9 @@ export type FavoritesToCartResult = {
   skipped: number;
   /** Stage 42: how many favorites removed when clear requested. */
   cleared: number;
-};
+}
 
-export type FavoritesToCartOpts = {
+export interface FavoritesToCartOpts {
   productId?: string;
   /** Stage 42: clear favorites after successful add (default false). */
   clear?: boolean;
@@ -257,7 +257,7 @@ export type FavoritesToCartOpts = {
    * Stage 48: quantity per favorite line when adding (default 1, max 99).
    */
   quantity?: number;
-};
+}
 
 /**
  * Stage 23 lite: copy favorites into cart (qty +1 each via merge).
@@ -296,7 +296,7 @@ export async function favoritesToCart(
     }
   }
   // Stage 45: explicit store, else first line's store
-  let storeId = opts.storeId?.trim() || lines[0]!.storeId;
+  const storeId = opts.storeId?.trim() || lines[0]!.storeId;
   if (opts.storeId) {
     const forStore = lines.filter((i) => i.storeId === storeId);
     if (forStore.length === 0) {
@@ -412,14 +412,14 @@ export async function checkCartStock(
   return { ok, storeId: cart.storeId, lines };
 }
 
-export type TrimCartStockResult = {
+export interface TrimCartStockResult {
   cart: Cart;
   /** Lines whose qty changed or were removed. */
   trimmed: number;
   /** Lines removed entirely (available was 0). */
   removed: number;
   stock: CartStockCheck;
-};
+}
 
 /**
  * Stage 26 lite: reduce cart line qtys to AVAILABLE stock.
@@ -474,7 +474,7 @@ export async function trimCartToStock(
   return { cart: updated, trimmed, removed, stock };
 }
 
-export type CheckoutResult = {
+export interface CheckoutResult {
   order: {
     id: string;
     status: string;
@@ -511,7 +511,7 @@ export type CheckoutResult = {
     stockTrimmed?: number;
     stockRemoved?: number;
   };
-};
+}
 
 export async function checkout(
   userId: string,

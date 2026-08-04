@@ -24,18 +24,18 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('werone_admin_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
-let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
+const lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
-let drState: string | null = null;
-let drStreak: number | null = null;
-let drReason: string | null = null;
-let platformMsg = '';
-let prescriptions: Array<{ id: string; userId: string; issuedBy: string; status: string }> = [];
+const drState: string | null = null;
+const drStreak: number | null = null;
+const drReason: string | null = null;
+const platformMsg = '';
+let prescriptions: { id: string; userId: string; issuedBy: string; status: string }[] = [];
 let statusFilter = '';
 let buyerFilter = '';
 let statusMsg = '';
@@ -790,5 +790,5 @@ if (token) {
 }
 // ponytail: 30s poll instead of ws for stage-1 ops console
 setInterval(() => {
-  if (token) void refresh().catch(() => {});
+  if (token) void refresh().catch(() => undefined);
 }, 30_000);

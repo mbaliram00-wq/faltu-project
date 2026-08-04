@@ -6,22 +6,22 @@
  * wiring lives in catalog at composition time.
  */
 
-export type RankedItem = {
+export interface RankedItem {
   id: string;
   /** 1-based rank within the engine's result list */
   rank: number;
   /** engine's raw score (unused by RRF — kept for tie-break/debug) */
   score?: number;
-};
+}
 
 export type QueryType = 'navigational' | 'exploratory';
 
-export type FusionConfig = {
+export interface FusionConfig {
   /** RRF k constant — SEARCH_ARCHITECTURE pins 60 */
   k?: number;
   /** per-query-type engine weights (must sum to 1) */
   weights?: Record<QueryType, { lexical: number; semantic: number }>;
-};
+}
 
 export const DEFAULT_FUSION_CONFIG: Required<FusionConfig> = {
   k: 60,
@@ -31,13 +31,13 @@ export const DEFAULT_FUSION_CONFIG: Required<FusionConfig> = {
   },
 };
 
-export type FusedResult = {
+export interface FusedResult {
   id: string;
   score: number;
   lexicalScore: number;
   semanticScore: number;
   rank: number;
-};
+}
 
 /**
  * RRF: doc score = Σ weight_engine · 1/(k + rank_engine). Docs present in
@@ -131,10 +131,10 @@ export function classifyQueryType(query: string): QueryType {
   return q.split(/\s+/).length <= 2 ? 'navigational' : 'exploratory';
 }
 
-export type SearchRetrievers = {
+export interface SearchRetrievers {
   lexical(query: string, opts: { limit: number }): Promise<RankedItem[]>;
   semantic(query: string, opts: { limit: number }): Promise<RankedItem[]>;
-};
+}
 
 /** Orchestration seam: catalog wires Typesense + HNSW/Qwen2 here. */
 export async function hybridSearch(

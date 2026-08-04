@@ -43,7 +43,7 @@ export function setGauge(name: string, labels: Record<string, string>, value: nu
 }
 
 function renderGauges(): string {
-  const byName = new Map<string, Array<[Record<string, string>, number]>>();
+  const byName = new Map<string, [Record<string, string>, number][]>();
   for (const [k, v] of gauges) {
     const [name, ...rest] = k.split('\u0000');
     const labels: Record<string, string> = {};
@@ -67,7 +67,7 @@ function labelString(labels: Record<string, string>): string {
 }
 
 function renderCounters(): string {
-  const byName = new Map<string, Array<[Record<string, string>, number]>>();
+  const byName = new Map<string, [Record<string, string>, number][]>();
   for (const [k, v] of counters) {
     const [name, ...rest] = k.split('\u0000');
     const labels: Record<string, string> = {};

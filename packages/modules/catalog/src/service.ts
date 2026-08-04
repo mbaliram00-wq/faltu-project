@@ -20,7 +20,7 @@ export function isUuid(id: string): boolean {
   return UUID_RE.test(id);
 }
 
-export type CatalogServiceDeps = {
+export interface CatalogServiceDeps {
   /** Stage 5 lite — feature flag gate (missing = allow). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /**
@@ -36,7 +36,7 @@ export type CatalogServiceDeps = {
     storeId: string,
     productIds: string[],
   ) => Promise<Record<string, number>>;
-};
+}
 
 async function attachRating(
   base: Omit<Store, 'rating'>,
@@ -52,7 +52,7 @@ async function attachRating(
 }
 
 /** Stage 64: optional name/location filter. */
-export type ListStoresOpts = {
+export interface ListStoresOpts {
   q?: string;
   /** Stage 76: max stores (1–100, default 100). */
   limit?: number;
@@ -97,7 +97,7 @@ export type ListStoresOpts = {
   locationContains?: string;
   /** Stage 449 */
   excludeNameContains?: string;
-};
+}
 
 function isCatalogDeps(v: unknown): v is CatalogServiceDeps {
   if (!v || typeof v !== 'object') return false;
@@ -407,7 +407,7 @@ export async function getStore(
 /** Stage 63: product sort keys. */
 export type ProductSort = 'name' | 'price_asc' | 'price_desc';
 
-export type ProductQuery = {
+export interface ProductQuery {
   q?: string;
   category?: string;
   /** Stage 122: category startsWith (ignored when category exact set). */
@@ -476,7 +476,7 @@ export type ProductQuery = {
   minPricePaisa?: number;
   /** Stage 75: max price paisa inclusive. */
   maxPricePaisa?: number;
-};
+}
 
 function productTake(limit?: number): number {
   const n = limit === undefined ? 200 : Math.floor(Number(limit));

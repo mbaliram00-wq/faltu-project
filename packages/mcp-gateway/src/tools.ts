@@ -4,18 +4,18 @@
  * http is injectable for tests (global fetch default).
  */
 
-export type McpTool = {
+export interface McpTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   run: (args: Record<string, unknown>) => Promise<unknown>;
-};
+}
 
-export type GatewayConfig = {
+export interface GatewayConfig {
   baseUrl: string;
   token: string;
   http?: (url: string, init: RequestInit) => Promise<Response>;
-};
+}
 
 export function jsonRpcError(code: number, message: string) {
   return { isError: true, content: [{ type: 'text', text: message }] as const };

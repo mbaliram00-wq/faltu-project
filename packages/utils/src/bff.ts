@@ -8,7 +8,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { AuthPayload } from './auth.js';
 
-export type CookieOptions = {
+export interface CookieOptions {
   name?: string;
   /** set true behind TLS */
   secure?: boolean;
@@ -16,7 +16,7 @@ export type CookieOptions = {
   /** seconds; undefined = session cookie */
   maxAgeSec?: number;
   path?: string;
-};
+}
 
 export const SESSION_COOKIE = 'werone_session';
 export const CSRF_COOKIE = 'werone_csrf';
@@ -99,13 +99,13 @@ export function csrfProtect(opts: CookieOptions = {}): (req: Request, res: Respo
   };
 }
 
-export type BffAuthOpts = {
+export interface BffAuthOpts {
   /** verify the session cookie JWT → AuthPayload (jose jwtVerify seam) */
   verifyToken: (token: string) => Promise<AuthPayload | null>;
   cookie?: CookieOptions;
   /** challenge mutating requests without a session */
   requireAuth?: boolean;
-};
+}
 
 /**
  * Cookie auth middleware: session cookie JWT → req.user. Anonymous fallback

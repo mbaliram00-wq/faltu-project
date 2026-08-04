@@ -2,10 +2,10 @@
 import { Router, type Request, type Response } from 'express';
 import { SubscriptionService } from './index.js';
 
-export type SubscriptionRouteDeps = {
+export interface SubscriptionRouteDeps {
   service: SubscriptionService;
   actor: (req: Request) => { role: string; sub: string } | null;
-};
+}
 
 export function subscriptionRoutes(deps: SubscriptionRouteDeps): Router {
   const r = Router();

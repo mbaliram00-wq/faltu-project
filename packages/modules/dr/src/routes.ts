@@ -2,9 +2,9 @@
 import { Router, type Request, type Response } from 'express';
 import { DrController } from './index.js';
 
-export type DrRouteDeps = {
+export interface DrRouteDeps {
   controller: DrController;
-};
+}
 
 export function drRoutes(deps: DrRouteDeps): Router {
   const r = Router();

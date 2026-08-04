@@ -60,24 +60,18 @@ export function createApp(options: CreateAppOptions = {}): AppInstance {
     refundPayment: (paymentId) => api.refundPayment(paymentId),
     getRefundAdvice: (paymentId, reason) => api.getRefundAdvice(paymentId, reason),
     async cancelAndRefund(orderId) {
-      let order: Order;
-      try {
-        order = await api.transitionOrderStatus(orderId, 'CANCELLED');
-      } catch {
-        order = await api.getOrder(orderId);
-      }
-      let payment: Payment | null = null;
+      await api.transitionOrderStatus(orderId, 'CANCELLED').catch(() => undefined);
+      const order = await api.getOrder(orderId);
+      let payment: Payment | null;
       try {
         const found = await api.getPaymentByOrder(orderId);
-        if (found.status === 'CONFIRMED' || found.status === 'REFUNDED') {
-          payment = await api.refundPayment(found.id);
-        } else {
-          payment = found;
-        }
+        payment =
+          found.status === 'CONFIRMED' || found.status === 'REFUNDED'
+            ? await api.refundPayment(found.id)
+            : found;
       } catch {
         payment = null;
       }
-      order = await api.getOrder(orderId);
       return { order, payment };
     },
   };

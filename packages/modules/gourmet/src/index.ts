@@ -4,7 +4,7 @@
  * AOV tracking (target ₹550 → ₹700+). KV overlay, no schema migration.
  */
 
-export type GourmetOverlay = {
+export interface GourmetOverlay {
   productId: string;
   /** curation order within the section (lower = higher) */
   rank: number;
@@ -13,20 +13,20 @@ export type GourmetOverlay = {
   /** premium list price (paisa) — computed from base + premiumPct */
   pricePaisa?: number;
   updatedAt: string;
-};
+}
 
-export type GourmetKv = {
+export interface GourmetKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
-export type CurationInput = {
+export interface CurationInput {
   id: string;
   name: string;
   pricePaisa: number;
   rating?: number | null;
   sales30d?: number;
-};
+}
 
 /** Premium price: 20-30% above mass-market list, paisa-exact. */
 export function premiumPrice(basePaisa: number, premiumPct: number): number {
@@ -41,7 +41,7 @@ export function curatedSection(
   products: CurationInput[],
   overlay: Record<string, GourmetOverlay>,
   opts: { limit?: number; premiumPct?: number } = {},
-): Array<CurationInput & { rank: number; badge: string; pricePaisa: number; premium: boolean }> {
+): (CurationInput & { rank: number; badge: string; pricePaisa: number; premium: boolean })[] {
   const limit = opts.limit ?? 50;
   const premiumPct = opts.premiumPct ?? 25;
   return products
@@ -62,17 +62,17 @@ export function curatedSection(
 
 // ---------- AOV tracking ----------
 
-export type AovEvent = {
+export interface AovEvent {
   basketPaisa: number;
   hasGourmet: boolean;
   at: string;
-};
+}
 
-export type AovStats = {
+export interface AovStats {
   count: number;
   totalPaisa: number;
   averagePaisa: number;
-};
+}
 
 /** Aggregate stats for two cohorts (gourmet vs standard). */
 export function aovStats(events: AovEvent[]): { gourmet: AovStats; standard: AovStats } {

@@ -1,10 +1,10 @@
 /** Stage 18: store rating aggregate from order ratings. */
-export type StoreRating = {
+export interface StoreRating {
   average: number;
   count: number;
-};
+}
 
-export type Store = {
+export interface Store {
   id: string;
   name: string;
   location: string | null;
@@ -12,9 +12,9 @@ export type Store = {
   updatedAt: string;
   /** Stage 18: null when no ratings yet. */
   rating: StoreRating | null;
-};
+}
 
-export type StoreProduct = {
+export interface StoreProduct {
   id: string;
   storeId: string;
   name: string;
@@ -28,16 +28,16 @@ export type StoreProduct = {
    * `null` when stock hook not wired; `0` when no AVAILABLE slots.
    */
   available: number | null;
-};
+}
 
-export type CategoryFacet = {
+export interface CategoryFacet {
   value: string;
   count: number;
-};
+}
 
-export type ProductSearchResult = {
+export interface ProductSearchResult {
   backend: 'postgres' | 'typesense';
   products: StoreProduct[];
   /** Category facet counts for the store (respects q when possible). */
   categories: CategoryFacet[];
-};
+}

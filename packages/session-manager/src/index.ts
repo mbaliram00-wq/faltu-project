@@ -7,7 +7,7 @@
 
 export type SessionDevice = 'web' | 'mobile' | 'admin' | 'partner' | 'supplier';
 
-export type SessionRecord = {
+export interface SessionRecord {
   sessionId: string;
   userId: string;
   role: string;
@@ -21,13 +21,13 @@ export type SessionRecord = {
   revoked: boolean;
   ip?: string;
   userAgent?: string;
-};
+}
 
-export type SessionKv = {
+export interface SessionKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   del(key: string): Promise<void>;
-};
+}
 
 export const SESSION_ABSOLUTE_TTL_SEC = 86_400; // 24h
 export const SESSION_IDLE_TTL_SEC = 1_800; // 30min
@@ -38,7 +38,7 @@ const FAMILY_INDEX = (familyId: string) => `werone:session:family:${familyId}`;
 const DEVICE_INDEX = (userId: string, deviceType: SessionDevice) =>
   `werone:session:dev:${userId}:${deviceType}`;
 
-export type CreateSessionInput = {
+export interface CreateSessionInput {
   userId: string;
   role: string;
   deviceType: SessionDevice;
@@ -46,7 +46,7 @@ export type CreateSessionInput = {
   ip?: string;
   userAgent?: string;
   now?: Date;
-};
+}
 
 export class SessionManager {
   private readonly kv: SessionKv;
@@ -161,9 +161,9 @@ export class SessionManager {
   }
 
   /** Session ids per device type (boundary enforcement input). */
-  async listDevices(userId: string): Promise<Array<{ deviceType: SessionDevice; count: number }>> {
+  async listDevices(userId: string): Promise<{ deviceType: SessionDevice; count: number }[]> {
     const types: SessionDevice[] = ['web', 'mobile', 'admin', 'partner', 'supplier'];
-    const out: Array<{ deviceType: SessionDevice; count: number }> = [];
+    const out: { deviceType: SessionDevice; count: number }[] = [];
     for (const deviceType of types) {
       const ids = await this._indexIds(DEVICE_INDEX(userId, deviceType));
       let count = 0;

@@ -7,10 +7,10 @@
 import { Router, type Request, type Response } from 'express';
 import { KitchenService } from './index.js';
 
-export type KitchenRouteDeps = {
+export interface KitchenRouteDeps {
   service: KitchenService;
   actor: (req: Request) => { role: string; sub: string } | null;
-};
+}
 
 const OPS = ['ops', 'admin', 'manager'];
 const KITCHEN = ['kitchen', 'ops', 'admin', 'manager'];
@@ -80,7 +80,7 @@ export function kitchenRoutes(deps: KitchenRouteDeps): Router {
     '/orders',
     guard(OPS),
     async (req: Request, res: Response) => {
-      const b = req.body as { kitchenId: string; buyerOrderId: string; items: Array<{ menuItemId: string; quantity: number }> };
+      const b = req.body as { kitchenId: string; buyerOrderId: string; items: { menuItemId: string; quantity: number }[] };
       try {
         res.status(201).json(await deps.service.routeOrder(b));
       } catch (e) {

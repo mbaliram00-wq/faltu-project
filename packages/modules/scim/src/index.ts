@@ -6,55 +6,55 @@
  * schema migration; internal user mapping via `onProvisioned` callback.
  */
 
-export type ScimEmail = { value: string; primary?: boolean; type?: string };
+export interface ScimEmail { value: string; primary?: boolean; type?: string }
 
-export type ScimMeta = {
+export interface ScimMeta {
   resourceType: 'User' | 'Group';
   created: string;
   lastModified: string;
   version: string;
-};
+}
 
-export type ScimUserRecord = {
+export interface ScimUserRecord {
   id: string;
   externalId?: string;
   userName: string;
   displayName?: string;
   emails: ScimEmail[];
   active: boolean;
-  groups: Array<{ value: string; display?: string }>;
+  groups: { value: string; display?: string }[];
   internalUserId?: string;
   meta: ScimMeta;
-};
+}
 
-export type ScimGroupRecord = {
+export interface ScimGroupRecord {
   id: string;
   displayName: string;
-  members: Array<{ value: string; display?: string }>;
+  members: { value: string; display?: string }[];
   meta: ScimMeta;
-};
+}
 
-export type ScimListResponse = {
+export interface ScimListResponse {
   schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'];
   totalResults: number;
   Resources: unknown[];
   startIndex: number;
   itemsPerPage: number;
-};
+}
 
-export type ScimKv = {
+export interface ScimKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   del(key: string): Promise<void>;
-};
+}
 
-export type ScimProvisionDeps = {
+export interface ScimProvisionDeps {
   /** wire to internal user create — returns internal user id (audit too) */
   onProvisioned: (record: ScimUserRecord) => Promise<{ userId: string }>;
   /** deprovisioning: suspend + revoke all sessions within 5 min */
   onDeactivate?: (record: ScimUserRecord) => Promise<void>;
   onDeleted?: (record: ScimUserRecord) => Promise<void>;
-};
+}
 
 const USER_KEY = (id: string) => `werone:scim:user:${id}`;
 const GROUP_KEY = (id: string) => `werone:scim:group:${id}`;
@@ -144,7 +144,7 @@ export class ScimProvisioning {
   /** PATCH operations subset: `replace active/userName/displayName/emails/externalId`. */
   async patchUser(
     id: string,
-    operations: Array<{ op: 'replace' | 'add' | 'remove'; path?: string; value?: unknown }>,
+    operations: { op: 'replace' | 'add' | 'remove'; path?: string; value?: unknown }[],
   ): Promise<ScimUserRecord> {
     const u = await this._getUser(id);
     if (!u) throw scimError('urn:ietf:params:scim:api:messages:2.0:Error', 404, `User ${id} not found`);
@@ -183,7 +183,7 @@ export class ScimProvisioning {
 
   // ---------- Groups ----------
 
-  async createGroup(input: { displayName: string; members?: Array<{ value: string; display?: string }> }): Promise<ScimGroupRecord> {
+  async createGroup(input: { displayName: string; members?: { value: string; display?: string }[] }): Promise<ScimGroupRecord> {
     const now = new Date().toISOString();
     const group: ScimGroupRecord = {
       id: crypto.randomUUID(),
@@ -221,7 +221,7 @@ export class ScimProvisioning {
 
   async patchGroup(
     id: string,
-    operations: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }>,
+    operations: { op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }[],
   ): Promise<ScimGroupRecord> {
     const g = await this.getGroup(id);
     if (!g) throw scimError('urn:ietf:params:scim:api:messages:2.0:Error', 404, `Group ${id} not found`);
@@ -231,7 +231,7 @@ export class ScimProvisioning {
         g.displayName = String(op.value);
       } else if (op.op === 'add' && (path === 'members' || path === '')) {
         const incoming = Array.isArray(op.value)
-          ? (op.value as Array<{ value: string; display?: string }>)
+          ? (op.value as { value: string; display?: string }[])
           : [op.value as { value: string; display?: string }];
         for (const m of incoming) {
           if (!g.members.some((x) => x.value === m.value)) {

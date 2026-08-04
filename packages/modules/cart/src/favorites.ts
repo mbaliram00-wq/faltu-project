@@ -1,25 +1,25 @@
 /** Stage 19 lite: buyer favorites — Redis `werone:favorites:{userId}` + memory fallback. */
 
-export type FavoriteLine = {
+export interface FavoriteLine {
   productId: string;
   storeId: string;
   addedAt: string;
   /** Stage 36: resolved product name when catalog hook wired; null if unknown. */
   name?: string | null;
-};
+}
 
-export type FavoritesList = {
+export interface FavoritesList {
   userId: string;
   items: FavoriteLine[];
   updatedAt: string;
-};
+}
 
 /** Same surface as cart KV (get/set/del). */
-export type FavoritesKv = {
+export interface FavoritesKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
   del(key: string): Promise<void>;
-};
+}
 
 const PREFIX = 'werone:favorites:';
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days

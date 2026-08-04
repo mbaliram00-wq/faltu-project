@@ -2,9 +2,9 @@
 import { Router, type Request, type Response } from 'express';
 import { ExperimentationPipeline } from './index.js';
 
-export type ExperimentsRouteDeps = {
+export interface ExperimentsRouteDeps {
   pipeline: ExperimentationPipeline;
-};
+}
 
 export function experimentsRoutes(deps: ExperimentsRouteDeps): Router {
   const r = Router();

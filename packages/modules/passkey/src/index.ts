@@ -16,22 +16,22 @@ import {
 
 type WebAuthnTransport = 'usb' | 'nfc' | 'ble' | 'internal' | 'hybrid';
 
-export type PasskeyKv = {
+export interface PasskeyKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   del(key: string): Promise<void>;
-};
+}
 
-export type PasskeyCredential = {
+export interface PasskeyCredential {
   credentialId: string;
   userId: string;
   publicKey: Uint8Array<ArrayBuffer>;
   counter: number;
   transports?: string[];
   createdAt: string;
-};
+}
 
-export type PasskeyConfig = {
+export interface PasskeyConfig {
   rpId: string; // e.g. faltu.app
   rpName: string; // e.g. WerOne
   origin: string; // e.g. https://app.faltu.app
@@ -39,7 +39,7 @@ export type PasskeyConfig = {
   challengeTtlSec?: number;
   /** resident (discoverable) keys → passkey login without userId */
   requireResidentKey?: boolean;
-};
+}
 
 const CHAL_TTL = 5 * 60; // 5min
 const CRED_KEY = (id: string) => `werone:passkey:cred:${id}`;

@@ -3,7 +3,7 @@ import { SCREENS } from './screens.js';
 
 export type AppPlatform = 'mobile' | 'web';
 
-export type AppConfig = {
+export interface AppConfig {
   id: string;
   title: string;
   platform: AppPlatform;
@@ -13,7 +13,7 @@ export type AppConfig = {
   capabilities: readonly string[];
   /** Stage 1 monolith base URL */
   defaultApiBaseUrl: string;
-};
+}
 
 export const APP_CONFIG: AppConfig = {
   id: 'delivery-app',

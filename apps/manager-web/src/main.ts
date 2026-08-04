@@ -336,5 +336,5 @@ if (token) void refresh().catch((e) => setStatus(String(e)));
 // ponytail: stage-1 console — 30s poll beats ws wiring; buyer keeps ws
 // (module level: render() re-runs on every setStatus, would leak timers)
 setInterval(() => {
-  if (token) void refresh().catch(() => {});
+  if (token) void refresh().catch(() => undefined);
 }, 30_000);

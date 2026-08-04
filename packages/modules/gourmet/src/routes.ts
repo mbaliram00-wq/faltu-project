@@ -2,11 +2,11 @@
 import { Router, type Request, type Response } from 'express';
 import { GourmetService, curatedSection, type GourmetOverlay, type CurationInput } from './index.js';
 
-export type GourmetRouteDeps = {
+export interface GourmetRouteDeps {
   service: GourmetService;
   /** catalog products for the section (monolith wires catalog lookup) */
   catalogForSection: () => Promise<CurationInput[]>;
-};
+}
 
 export function gourmetRoutes(deps: GourmetRouteDeps): Router {
   const r = Router();

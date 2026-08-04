@@ -13,11 +13,11 @@ import {
   type AuthenticationResponseJSON,
 } from './index.js';
 
-export type PasskeyRouteDeps = {
+export interface PasskeyRouteDeps {
   service: PasskeyService;
   /** success → session-bound token (monolith composes signToken + session + risk) */
   issueToken: (input: { userId: string; credentialId: string }) => Promise<string>;
-};
+}
 
 export function passkeyRoutes(deps: PasskeyRouteDeps): Router {
   const r = Router();

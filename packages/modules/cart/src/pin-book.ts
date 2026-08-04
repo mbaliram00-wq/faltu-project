@@ -10,20 +10,20 @@ import {
 
 export const MAX_SAVED_ADDRESSES = 5;
 
-export type SavedAddress = {
+export interface SavedAddress {
   id: string;
   lat: number;
   lng: number;
   citySlug: string | null;
   label: string | null;
   updatedAt: string;
-};
+}
 
-export type AddressBook = {
+export interface AddressBook {
   userId: string;
   items: SavedAddress[];
   updatedAt: string;
-};
+}
 
 const PREFIX = 'werone:buyer:pins:';
 const TTL_SECONDS = 90 * 24 * 60 * 60;

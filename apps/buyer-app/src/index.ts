@@ -6,11 +6,11 @@ export type { AppConfig, ScreenId };
 export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
 
-export type CreateAppOptions = {
+export interface CreateAppOptions {
   baseUrl?: string;
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
-};
+}
 
 export interface PlaceAndPayInput {
   storeId: string;
@@ -25,7 +25,7 @@ export interface PlaceAndPayResult {
   payment: Payment;
 }
 
-export type AppInstance = {
+export interface AppInstance {
   config: AppConfig;
   api: WeroneApiClient;
   /** Smoke path against Stage 1 surface for this role */
@@ -44,7 +44,7 @@ export type AppInstance = {
   me: () => ReturnType<WeroneApiClient['me']>;
   /** Create order → checkout (amount from order) → confirm payment. */
   placeAndPay: (input: PlaceAndPayInput) => Promise<PlaceAndPayResult>;
-};
+}
 
 /**
  * Buyer App — mobile shell (Phase 1).

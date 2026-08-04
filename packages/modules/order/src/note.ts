@@ -1,9 +1,9 @@
 /** Stage 20 lite: delivery notes — Redis `werone:order:note:{orderId}` + memory fallback. */
 
-export type NoteKv = {
+export interface NoteKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
-};
+}
 
 const KEY = (orderId: string) => `werone:order:note:${orderId}`;
 const CANCEL_KEY = (orderId: string) => `werone:order:cancel-reason:${orderId}`;
@@ -29,10 +29,10 @@ export const CANCEL_REASON_CODES = [
 
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
 
-export type CancelReasonMeta = {
+export interface CancelReasonMeta {
   code: CancelReasonCode | null;
   reason: string | null;
-};
+}
 
 /** Stage 32: structured return codes. */
 export const RETURN_REASON_CODES = [
@@ -45,10 +45,10 @@ export const RETURN_REASON_CODES = [
 
 export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
 
-export type ReturnReasonMeta = {
+export interface ReturnReasonMeta {
   code: ReturnReasonCode | null;
   reason: string | null;
-};
+}
 
 /** Stage 38: structured delivery note types. */
 export const DELIVERY_NOTE_CODES = [
@@ -60,10 +60,10 @@ export const DELIVERY_NOTE_CODES = [
 
 export type DeliveryNoteCode = (typeof DELIVERY_NOTE_CODES)[number];
 
-export type DeliveryNoteMeta = {
+export interface DeliveryNoteMeta {
   code: DeliveryNoteCode | null;
   note: string | null;
-};
+}
 
 const mem = new Map<string, DeliveryNoteMeta>();
 const cancelMem = new Map<string, CancelReasonMeta>();
@@ -109,12 +109,7 @@ export function normalizeDeliveryNoteMeta(input: {
     }
     code = c;
   }
-  let note: string | null = null;
-  try {
-    note = normalizeDeliveryNote(input.note);
-  } catch (e) {
-    throw e;
-  }
+  const note = normalizeDeliveryNote(input.note);
   if (!code && !note) return null;
   return { code, note };
 }
@@ -293,12 +288,7 @@ export function normalizeCancelMeta(input: {
     }
     code = c;
   }
-  let reason: string | null = null;
-  try {
-    reason = normalizeCancelReason(input.reason);
-  } catch (e) {
-    throw e;
-  }
+  const reason = normalizeCancelReason(input.reason);
   if (!code && !reason) return null;
   return { code, reason };
 }

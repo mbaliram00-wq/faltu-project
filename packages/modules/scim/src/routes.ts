@@ -12,11 +12,11 @@ import {
   CORE_EXT_SCHEMA,
 } from './index.js';
 
-export type ScimRouteDeps = {
+export interface ScimRouteDeps {
   provisioning: ScimProvisioning;
   /** bearer token from env — monolith reads SCIM_TOKEN */
   token: string;
-};
+}
 
 const schemasDoc = {
   schemas: [CORE_EXT_SCHEMA],
@@ -55,7 +55,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.post('/Users', async (req, res) => {
     try {
-      const b = req.body as { externalId?: string; userName?: string; displayName?: string; emails?: Array<{ value: string; primary?: boolean; type?: string }> };
+      const b = req.body as { externalId?: string; userName?: string; displayName?: string; emails?: { value: string; primary?: boolean; type?: string }[] };
       if (!b.userName) {
         res.status(400).json(scimErrorBody(400, 'userName required'));
         return;
@@ -93,7 +93,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.patch('/Users/:id', async (req, res) => {
     try {
-      const ops = (req.body as { Operations?: Array<{ op: 'replace'; path?: string; value?: unknown }> }).Operations;
+      const ops = (req.body as { Operations?: { op: 'replace'; path?: string; value?: unknown }[] }).Operations;
       if (!ops) {
         res.status(400).json(scimErrorBody(400, 'Operations required'));
         return;
@@ -115,7 +115,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.post('/Groups', async (req, res) => {
     try {
-      const b = req.body as { displayName?: string; members?: Array<{ value: string; display?: string }> };
+      const b = req.body as { displayName?: string; members?: { value: string; display?: string }[] };
       if (!b.displayName) {
         res.status(400).json(scimErrorBody(400, 'displayName required'));
         return;
@@ -141,7 +141,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
 
   r.patch('/Groups/:id', async (req, res) => {
     try {
-      const ops = (req.body as { Operations?: Array<{ op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }> }).Operations;
+      const ops = (req.body as { Operations?: { op: 'add' | 'remove' | 'replace'; path?: string; value?: unknown }[] }).Operations;
       if (!ops) {
         res.status(400).json(scimErrorBody(400, 'Operations required'));
         return;

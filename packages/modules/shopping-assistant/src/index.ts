@@ -5,16 +5,16 @@
  * Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s.
  */
 
-export type AssistantProduct = {
+export interface AssistantProduct {
   id: string;
   name: string;
   pricePaisa: number;
   category?: string | null;
   available: number;
   veg?: boolean;
-};
+}
 
-export type AssistantContext = {
+export interface AssistantContext {
   userId: string;
   /** free-text request (LLM-plan input) */
   query: string;
@@ -23,25 +23,25 @@ export type AssistantContext = {
   stock: Record<string, number>;
   /** user veg preference (guardrail) */
   vegOnly?: boolean;
-};
+}
 
-export type CartLine = {
+export interface CartLine {
   productId: string;
   quantity: number;
-};
+}
 
-export type AssistantResult = {
+export interface AssistantResult {
   lines: CartLine[];
   totalPaisa: number;
-  stages: Array<{ name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }>;
+  stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
   abortedStage?: string;
-};
+}
 
 // ---------- stage seams ----------
 
 export type LlmStage<T> = (input: T, ctx: AssistantContext) => Promise<unknown>;
 
-export type AssistantSeams = {
+export interface AssistantSeams {
   /** catalog candidate retrieval (deterministic: catalog module) */
   retrieveCandidates?: (query: string, ctx: AssistantContext) => Promise<AssistantProduct[]>;
   /** LLM: cart plan generation (fallback: category heuristic) */
@@ -50,14 +50,14 @@ export type AssistantSeams = {
   relevanceJudging?: LlmStage<{ candidates: AssistantProduct[] }>;
   /** LLM: content refinement of the final lines (fallback: pass-through) */
   contentRefinement?: LlmStage<{ lines: CartLine[] }>;
-};
+}
 
-export type StageBudget = {
+export interface StageBudget {
   planMs: number; // <1s
   retrieveMs: number; // <500ms
   judgeMs: number; // <2s
   totalMs: number; // <5s
-};
+}
 
 export const DEFAULT_BUDGETS: StageBudget = { planMs: 1_000, retrieveMs: 500, judgeMs: 2_000, totalMs: 5_000 };
 
@@ -97,7 +97,7 @@ export class ShoppingAssistantGraph {
         return this.seams.planGeneration({ query: ctx.query }, ctx);
       }
       return null; // fallback path below
-    })) as Array<{ category?: string; keywords?: string[] }> | null | undefined;
+    })) as { category?: string; keywords?: string[] }[] | null | undefined;
 
     // 2. Candidate Retrieval (deterministic, <500ms)
     const candidates = (await timed('retrieve', 'deterministic', this.budgets.retrieveMs, async () => {

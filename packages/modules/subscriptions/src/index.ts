@@ -5,7 +5,7 @@
  * exclusivity per roadmap correction — no blanket discounts.
  */
 
-export type Membership = {
+export interface Membership {
   userId: string;
   tier: 'pro';
   status: 'active' | 'expired' | 'cancelled';
@@ -14,33 +14,33 @@ export type Membership = {
   expiresAt: string;
   /** how acquired: invite code or renewal */
   via: string;
-};
+}
 
-export type Benefits = {
+export interface Benefits {
   cashbackPct: number;
   priorityDelivery: boolean;
-};
+}
 
 export const PRO_BENEFITS: Benefits = { cashbackPct: 5, priorityDelivery: true };
 
-export type InviteCode = {
+export interface InviteCode {
   code: string;
   issuedBy: string;
   usedBy?: string;
   usedAt?: string;
   maxUses: number;
   uses: number;
-};
+}
 
-export type SubscriptionsKv = {
+export interface SubscriptionsKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
-export type SubscriptionConfig = {
+export interface SubscriptionConfig {
   pricePaisaPerMonth: number;
   monthLengthMs?: number;
-};
+}
 
 export const DEFAULT_CONFIG: SubscriptionConfig = { pricePaisaPerMonth: 9_900, monthLengthMs: 30 * 86_400_000 };
 
@@ -48,12 +48,12 @@ const MEMBERSHIP_KEY = (userId: string) => `werone:sub:mem:${userId}`;
 const INVITE_KEY = (code: string) => `werone:sub:invite:${code.toUpperCase()}`;
 const COINS_KEY = (userId: string) => `werone:sub:coins:${userId}`;
 
-export type CoinLedger = {
+export interface CoinLedger {
   balancePaisa: number;
   /** cashback accrual history summary (full ledger is an event stream) */
   totalEarnedPaisa: number;
   totalRedeemedPaisa: number;
-};
+}
 
 /** Z-Coins: 5% of order value as loyalty credit (1 coin = 1 paisa). */
 export function cashbackPaisa(orderPaisa: number, pct: number): number {

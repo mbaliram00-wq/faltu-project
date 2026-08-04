@@ -2,10 +2,10 @@ import type { StoreProduct } from './types.js';
 
 const COLLECTION = 'products';
 
-export type TypesenseConfig = {
+export interface TypesenseConfig {
   url: string;
   apiKey: string;
-};
+}
 
 /** Read from process env so catalog stays free of @faltu/utils env bootstrap. */
 export function getTypesenseConfig(): TypesenseConfig | null {
@@ -151,10 +151,10 @@ export async function upsertProducts(
     }).length;
 }
 
-export type TypesenseSearchResult = {
+export interface TypesenseSearchResult {
   products: StoreProduct[];
-  categories: Array<{ value: string; count: number }>;
-};
+  categories: { value: string; count: number }[];
+}
 
 /**
  * Search products. Returns null if Typesense unavailable / errors (caller falls back to Postgres).
@@ -185,11 +185,11 @@ export async function searchTypesenseProducts(
     );
     if (!res.ok) return null;
     const body = (await res.json()) as {
-      hits?: Array<{ document?: Record<string, unknown> }>;
-      facet_counts?: Array<{
+      hits?: { document?: Record<string, unknown> }[];
+      facet_counts?: {
         field_name?: string;
-        counts?: Array<{ value?: string; count?: number }>;
-      }>;
+        counts?: { value?: string; count?: number }[];
+      }[];
     };
     const hits = body.hits ?? [];
     const products: StoreProduct[] = hits.map((h) => {

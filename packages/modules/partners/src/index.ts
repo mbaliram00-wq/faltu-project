@@ -23,10 +23,10 @@ export function verifyPartnerWebhook(
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export type RateLimitKv = {
+export interface RateLimitKv {
   /** increment counter, return new value; ttlSeconds resets window. */
   incr(key: string, ttlSeconds: number): Promise<number>;
-};
+}
 
 /** Fixed-window per-partner limit. Returns {allowed, remaining, retryAfterSeconds}. */
 export async function checkRateLimit(
@@ -59,12 +59,12 @@ export function negotiateVersion(
   return supported[0] ?? '';
 }
 
-export type AnomalyResult = {
+export interface AnomalyResult {
   mean: number;
   std: number;
   z: number;
   anomalous: boolean;
-};
+}
 
 /**
  * 3σ anomaly detection on a 7-day rolling mean: |today − mean| > 3σ → flag.

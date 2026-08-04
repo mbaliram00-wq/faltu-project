@@ -23,13 +23,13 @@ export function zScoreAnomaly(series: number[], minHistory = 10): { z: number; a
 
 // ---------- Hypothesis ----------
 
-export type Hypothesis = {
+export interface Hypothesis {
   signal: { metric: string; z: number };
   metric: string;
   variant: string;
   expectedLiftPct: number;
   generatedBy: 'deterministic' | 'llm';
-};
+}
 
 // ---------- Design: sample size + bucketing ----------
 
@@ -113,7 +113,7 @@ export function zTestPValue(meanA: number, varA: number, nA: number, meanB: numb
 
 // ---------- Early stopping: SPRT ----------
 
-export type SprtState = { llr: number; decision: 'continue' | 'accept-h0' | 'reject-h0' };
+export interface SprtState { llr: number; decision: 'continue' | 'accept-h0' | 'reject-h0' }
 
 /**
  * Wald SPRT for normal mean with known-ish variance. Boundaries from
@@ -137,7 +137,7 @@ export function sprtUpdate(
 
 // ---------- Decision ----------
 
-export type Decision = { action: 'promote' | 'hold' | 'stop'; reasons: string[] };
+export interface Decision { action: 'promote' | 'hold' | 'stop'; reasons: string[] }
 
 /** Promote only when p<α AND margin > minMarginPct (default 5%). */
 export function decide(p: number, marginPct: number, opts: { alpha?: number; minMarginPct?: number } = {}): Decision {
@@ -152,14 +152,14 @@ export function decide(p: number, marginPct: number, opts: { alpha?: number; min
 
 // ---------- Pipeline ----------
 
-export type ExperimentPipelineSeams = {
+export interface ExperimentPipelineSeams {
   /** metrics time series per metric (signal detection input) */
   getSeries: (metric: string) => Promise<number[]>;
   /** LLM hypothesis generation (seam; fallback deterministic) */
   generateHypothesis?: (signal: Hypothesis['signal']) => Promise<Hypothesis | null>;
   /** content deployment on promote (seam) */
   deployContent?: (hypothesis: Hypothesis) => Promise<void>;
-};
+}
 
 export class ExperimentationPipeline {
   private readonly seams: ExperimentPipelineSeams;
@@ -303,12 +303,14 @@ function qcf(a: number, x: number): number {
 }
 
 function lnGamma(x: number): number {
-  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  // eslint-disable-next-line no-loss-of-precision -- Lanczos coefficients, meaningful digits
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
   let y = x;
   let tmp = x + 5.5;
   tmp -= (x + 0.5) * Math.log(tmp);
   let ser = 1.000000000190015;
   for (let j = 0; j < 6; j++) ser += c[j]! / ++y;
+  // eslint-disable-next-line no-loss-of-precision -- sqrt(2π) coefficient, meaningful digits
   return -tmp + Math.log((2.5066282746310005 * ser) / x);
 }
 

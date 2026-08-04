@@ -14,7 +14,7 @@ export type DrState =
   | 'FAILED_OVER' // secondary active, primary fenced
   | 'RECOVERING'; // old primary healthy again, rejoining as standby
 
-export type DrStatus = {
+export interface DrStatus {
   state: DrState;
   /** consecutive probe failures on the primary */
   failureStreak: number;
@@ -26,9 +26,9 @@ export type DrStatus = {
   replayOffset?: string;
   /** reason of current state (for alerting) */
   reason?: string;
-};
+}
 
-export type DrSeams = {
+export interface DrSeams {
   /** heartbeat probe: resolves true when primary is healthy */
   probePrimary: () => Promise<boolean>;
   /** fence the old primary — revoke write creds; must succeed before promote */
@@ -37,14 +37,14 @@ export type DrSeams = {
   promoteSecondary: () => Promise<void>;
   /** replay missed events from offset (bounded by replayLimit) */
   replay: (fromOffset: string | undefined, limit: number) => Promise<{ offset: string; replayed: number }>;
-};
+}
 
-export type DrConfig = {
+export interface DrConfig {
   /** consecutive failures before declaring PRIMARY_DOWN */
   quorum: number;
   /** max events replayed per failover */
   replayLimit?: number;
-};
+}
 
 export const DEFAULT_DR_CONFIG: DrConfig = { quorum: 3, replayLimit: 10_000 };
 
@@ -139,10 +139,10 @@ export class DrController {
   }
 }
 
-export type DrKv = {
+export interface DrKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 const STATUS_KEY = 'werone:dr:status';
 

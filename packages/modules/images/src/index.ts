@@ -5,14 +5,14 @@
  * infra seams — this module owns the contract both sides work against.
  */
 
-export type ImageVariant = {
+export interface ImageVariant {
   width: number;
   format: 'webp' | 'avif' | 'original';
   /** quality hint 0-100 */
   quality: number;
-};
+}
 
-export type ImageMeta = {
+export interface ImageMeta {
   productId: string;
   url: string;
   width: number;
@@ -20,12 +20,12 @@ export type ImageMeta = {
   /** content hash for cache-busting */
   version: string;
   updatedAt: string;
-};
+}
 
-export type ImagesKv = {
+export interface ImagesKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 /** Standard responsive ladder (mobile → desktop). */
 export const VARIANT_LADDER: ImageVariant[] = [
@@ -49,12 +49,12 @@ export function pickVariant(
   return best;
 }
 
-export type CdnConfig = {
+export interface CdnConfig {
   /** e.g. https://cdn.faltu.app */
   baseUrl: string;
   /** cache-busting query param name */
   versionParam?: string;
-};
+}
 
 /**
  * CDN URL for a variant: /products/{productId}/{version}/{width}.webp

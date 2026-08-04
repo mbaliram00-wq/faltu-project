@@ -3,10 +3,10 @@
  * Supports flat Stage 1 body and a minimal Razorpay-like event envelope.
  */
 
-export type NormalizedWebhook = {
+export interface NormalizedWebhook {
   paymentId: string;
   gatewayTxId: string;
-};
+}
 
 function isUuid(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);

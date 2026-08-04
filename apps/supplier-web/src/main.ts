@@ -22,8 +22,8 @@ let store: Store | null = null;
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
 let q = '';
-let supplyOrders: Array<{ id: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }> = [];
-let statements: Array<{ id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }> = [];
+let supplyOrders: { id: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }[] = [];
+let statements: { id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }[] = [];
 let statusMsg = '';
 
 function client() {

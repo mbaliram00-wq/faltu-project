@@ -1,4 +1,4 @@
-export type NotificationRecord = {
+export interface NotificationRecord {
   id: string;
   userId: string;
   type: string;
@@ -7,12 +7,12 @@ export type NotificationRecord = {
   data: Record<string, unknown>;
   createdAt: string;
   read: boolean;
-};
+}
 
-export type CreateNotificationInput = {
+export interface CreateNotificationInput {
   userId: string;
   type: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
-};
+}

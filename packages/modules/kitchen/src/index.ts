@@ -5,7 +5,7 @@
  * network via `onReady`).
  */
 
-export type KitchenAccount = {
+export interface KitchenAccount {
   id: string;
   name: string;
   cuisine: string;
@@ -16,9 +16,9 @@ export type KitchenAccount = {
   prepSlaMin: number;
   hours: { open: string; close: string }; // "HH:MM" local
   createdAt: string;
-};
+}
 
-export type MenuItem = {
+export interface MenuItem {
   id: string;
   kitchenId: string;
   name: string;
@@ -26,13 +26,13 @@ export type MenuItem = {
   veg: boolean;
   available: boolean;
   prepMinutes: number;
-};
+}
 
-export type KitchenOrder = {
+export interface KitchenOrder {
   id: string;
   kitchenId: string;
   buyerOrderId: string;
-  items: Array<{ menuItemId: string; name: string; quantity: number; unitPaisa: number; prepMinutes: number }>;
+  items: { menuItemId: string; name: string; quantity: number; unitPaisa: number; prepMinutes: number }[];
   totalPaisa: number;
   commissionPaisa: number;
   netPaisa: number;
@@ -42,12 +42,12 @@ export type KitchenOrder = {
   readyAt?: string;
   /** ready-by deadline (confirmedAt + SLA) — lateness vs this */
   dueAt?: string;
-};
+}
 
-export type KitchenKv = {
+export interface KitchenKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 const KITCHEN_KEY = (id: string) => `werone:kitchen:${id}`;
 const MENU_KEY = (id: string) => `werone:kitchen:menu:${id}`;
@@ -124,7 +124,7 @@ export class KitchenService {
   async routeOrder(input: {
     kitchenId: string;
     buyerOrderId: string;
-    items: Array<{ menuItemId: string; quantity: number }>;
+    items: { menuItemId: string; quantity: number }[];
     at?: string;
   }): Promise<KitchenOrder> {
     const kitchen = await this.getKitchen(input.kitchenId);
@@ -193,13 +193,14 @@ export class KitchenService {
     if (!o) return null;
     const now = new Date(opts.at ?? Date.now()).toISOString();
     switch (to) {
-      case 'CONFIRMED':
+      case 'CONFIRMED': {
         if (o.status !== 'ROUTED') throw new Error('only ROUTED can confirm');
         const kitchen = await this.getKitchen(o.kitchenId);
         const maxPrep = Math.max(...o.items.map((i) => i.prepMinutes));
         o.dueAt = new Date(Date.parse(now) + (kitchen?.prepSlaMin ?? maxPrep) * 60_000).toISOString();
         o.confirmedAt = now;
         break;
+      }
       case 'REJECTED':
         if (o.status !== 'ROUTED') throw new Error('only ROUTED can reject');
         break;

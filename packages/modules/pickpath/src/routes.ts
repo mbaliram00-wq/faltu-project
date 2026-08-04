@@ -2,11 +2,11 @@
 import { Router, type Request, type Response } from 'express';
 import { batchOrders, sequenceByZone, type Layout, type PickItem } from './index.js';
 
-export type PickpathRouteDeps = {
+export interface PickpathRouteDeps {
   layout: Layout;
   /** orders with item positions (monolith wires store layout + order items) */
-  ordersForBatch: () => Promise<Array<{ orderId: string; items: PickItem[] }>>;
-};
+  ordersForBatch: () => Promise<{ orderId: string; items: PickItem[] }[]>;
+}
 
 export function pickpathRoutes(deps: PickpathRouteDeps): Router {
   const r = Router();

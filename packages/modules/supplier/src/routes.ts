@@ -7,12 +7,12 @@
 import { Router, type Request, type Response } from 'express';
 import { SupplierService } from './index.js';
 
-export type SupplierRouteDeps = {
+export interface SupplierRouteDeps {
   service: SupplierService;
   /** map AuthPayload role → actor id (sub) for audit; null when role not allowed */
   allowRoles: Record<string, true>;
   actor: (req: Request) => { role: string; sub: string } | null;
-};
+}
 
 export function supplierRoutes(deps: SupplierRouteDeps): Router {
   const r = Router();
@@ -66,9 +66,9 @@ export function supplierRoutes(deps: SupplierRouteDeps): Router {
         const b = req.body as {
           supplierId: string;
           storeId: string;
-          items: Array<{ productId: string; quantity: number }>;
+          items: { productId: string; quantity: number }[];
           baseUnitPaisa: Record<string, number>;
-          tiers?: Array<{ moq: number; unitPaisa: number }>;
+          tiers?: { moq: number; unitPaisa: number }[];
         };
         res.status(201).json(await deps.service.createSupplyOrder(b));
       } catch (e) {

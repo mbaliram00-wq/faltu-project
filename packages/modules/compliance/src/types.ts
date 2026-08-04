@@ -2,7 +2,7 @@
 
 export type VehicleClass = '2W' | '3W' | '4W';
 
-export type WelfareSummary = {
+export interface WelfareSummary {
   state: string;
   quarter: string;
   rides2W: number;
@@ -14,9 +14,9 @@ export type WelfareSummary = {
     depositDate: string | null;
     receiptUrl: string | null;
   } | null;
-};
+}
 
-export type WelfareAccrualRow = {
+export interface WelfareAccrualRow {
   id: string;
   orderId: string;
   riderId: string;
@@ -25,9 +25,9 @@ export type WelfareAccrualRow = {
   vehicleClass: VehicleClass;
   feePaisa: number;
   createdAt: string;
-};
+}
 
-export type WelfareFilingRow = {
+export interface WelfareFilingRow {
   id: string;
   state: string;
   quarter: string;
@@ -36,4 +36,4 @@ export type WelfareFilingRow = {
   receiptUrl: string | null;
   createdAt: string;
   updatedAt: string;
-};
+}

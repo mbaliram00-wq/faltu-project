@@ -2,9 +2,9 @@
 import { Router, type Request, type Response } from 'express';
 import { ImageService } from './index.js';
 
-export type ImageRouteDeps = {
+export interface ImageRouteDeps {
   service: ImageService;
-};
+}
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
   const r = Router();

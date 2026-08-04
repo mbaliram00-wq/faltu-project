@@ -1,6 +1,6 @@
 /** Stage 3 lite city config — subset of MULTI_CITY_CONFIG.md */
 
-export type CityConfig = {
+export interface CityConfig {
   slug: string;
   name: string;
   /** Store id for demo routing (optional). */
@@ -19,10 +19,10 @@ export type CityConfig = {
   lng: number;
   /** Delivery radius km from anchor. */
   radiusKm: number;
-};
+}
 
 /** Stage 7 lite serviceability hit for one city. */
-export type ServiceabilityHit = {
+export interface ServiceabilityHit {
   citySlug: string;
   cityName: string;
   storeId: string | null;
@@ -34,55 +34,55 @@ export type ServiceabilityHit = {
   openNow: boolean;
   openLocal: string;
   closeLocal: string;
-};
+}
 
-export type ServiceabilityResult = {
+export interface ServiceabilityResult {
   lat: number;
   lng: number;
   serviceable: boolean;
   /** Nearest serviceable hit (or null). */
   best: ServiceabilityHit | null;
   hits: ServiceabilityHit[];
-};
+}
 
 /** Stage 5 lite feature flag — subset of FEATURE_FLAGS.md */
-export type FeatureFlag = {
+export interface FeatureFlag {
   key: string;
   description: string;
   /** Effective on/off after killSwitch. */
   enabled: boolean;
   /** True = force-disable regardless of enabled overlay. */
   killSwitch: boolean;
-};
+}
 
-export type CityConfigKv = {
+export interface CityConfigKv {
   get: (key: string) => Promise<string | null>;
   /** Optional write for Stage 5 admin flag PATCH. */
   set?: (key: string, value: string) => Promise<void>;
-};
+}
 
 /** Same Redis surface as city overlay (shared kv). */
 export type FeatureFlagKv = CityConfigKv;
 
-export type UpdateFlagInput = {
+export interface UpdateFlagInput {
   enabled?: boolean;
   killSwitch?: boolean;
-};
+}
 
 /** Hot-updatable per-city parameters (whitelist; anchors/timezone stay code-bound). */
-export type UpdateCityInput = {
+export interface UpdateCityInput {
   deliveryFeePaisa?: number;
   freeDeliveryAbovePaisa?: number;
   slaMinutes?: number;
   openLocal?: string;
   closeLocal?: string;
   radiusKm?: number;
-};
+}
 
 /** Stage 15–16 promo kinds. */
 export type PromoKind = 'free_delivery' | 'fixed_discount' | 'percent_discount';
 
-export type PromoCode = {
+export interface PromoCode {
   code: string;
   description: string;
   kind: PromoKind;
@@ -93,13 +93,13 @@ export type PromoCode = {
   /** Minimum cart subtotal (paisa) to apply. */
   minSubtotalPaisa: number;
   enabled: boolean;
-};
+}
 
-export type UpdatePromoInput = {
+export interface UpdatePromoInput {
   enabled?: boolean;
   description?: string;
   discountPaisa?: number;
   discountPercent?: number;
   minSubtotalPaisa?: number;
   kind?: PromoKind;
-};
+}

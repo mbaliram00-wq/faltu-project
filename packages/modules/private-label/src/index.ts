@@ -5,26 +5,26 @@
  * deterministic; product metadata lives in a KV overlay (no schema migration).
  */
 
-export type PlProduct = {
+export interface PlProduct {
   id: string;
   name: string;
   category: string | null;
   pricePaisa: number;
-};
+}
 
-export type PlMeta = {
+export interface PlMeta {
   productId: string;
   /** house brand, e.g. 'WerOne' */
   brand: string;
   /** landed cost per unit (paisa) */
   costPaisa: number;
   createdAt: string;
-};
+}
 
-export type PlKv = {
+export interface PlKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 const META_KEY = (productId: string) => `werone:pl:meta:${productId}`;
 
@@ -67,7 +67,7 @@ export function planPrivateLabelAssortment(opts: {
   targetCount?: number;
   targetMarginPct?: number;
   costFactor?: number;
-}): Array<{
+}): {
   productId: string;
   name: string;
   category: string;
@@ -78,7 +78,7 @@ export function planPrivateLabelAssortment(opts: {
   targetMarginPct: number;
   marginLiftPct: number;
   unitsSold: number;
-}> {
+}[] {
   const categories = opts.categories ?? PL_CATEGORIES;
   const targetCount = opts.targetCount ?? 20;
   const targetMarginPct = opts.targetMarginPct ?? 35;

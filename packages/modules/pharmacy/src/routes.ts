@@ -7,10 +7,10 @@
 import { Router, type Request, type Response } from 'express';
 import { PharmacyService } from './index.js';
 
-export type PharmacyRouteDeps = {
+export interface PharmacyRouteDeps {
   service: PharmacyService;
   actor: (req: Request) => { role: string; sub: string } | null;
-};
+}
 
 const OPS = ['ops', 'admin'];
 const PHARMACIST = ['pharmacist', 'ops', 'admin'];
@@ -125,7 +125,7 @@ export function pharmacyRoutes(deps: PharmacyRouteDeps): Router {
     guard(['buyer', 'ops']),
     async (req: Request, res: Response) => {
       const u = deps.actor(req)!;
-      const b = req.body as { pharmacyId: string; items: Array<{ itemId: string; quantity: number }> };
+      const b = req.body as { pharmacyId: string; items: { itemId: string; quantity: number }[] };
       try {
         res.status(201).json(await deps.service.createOrder({ pharmacyId: b.pharmacyId, userId: u.sub, items: b.items }));
       } catch (e) {

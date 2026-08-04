@@ -5,7 +5,7 @@
  * net = gross − commission − deductions (never negative).
  */
 
-export type SupplierAccount = {
+export interface SupplierAccount {
   id: string;
   name: string;
   /** payout cadence */
@@ -16,14 +16,14 @@ export type SupplierAccount = {
   perOrderDeductionPaisa: number;
   productIds: string[];
   createdAt: string;
-};
+}
 
-export type SupplyOrder = {
+export interface SupplyOrder {
   id: string;
   supplierId: string;
   storeId: string;
   status: 'CREATED' | 'ACCEPTED' | 'REJECTED' | 'FULFILLED';
-  items: Array<{ productId: string; quantity: number; unitPaisa: number }>;
+  items: { productId: string; quantity: number; unitPaisa: number }[];
   /** bulk tier applied (MOQ) */
   tier: string;
   grossPaisa: number;
@@ -33,17 +33,17 @@ export type SupplyOrder = {
   fulfilledAt?: string;
   /** delivery window slot (B2B pickup/delivery windows) */
   deliveryAt?: string;
-};
+}
 
-export type SettlementLine = {
+export interface SettlementLine {
   orderId: string;
   grossPaisa: number;
   commissionPaisa: number;
   deductionsPaisa: number;
   netPaisa: number;
-};
+}
 
-export type SettlementStatement = {
+export interface SettlementStatement {
   id: string;
   supplierId: string;
   /** ISO week start (Monday) or fortnight start */
@@ -56,12 +56,12 @@ export type SettlementStatement = {
   netPaisa: number;
   status: 'PENDING' | 'PAID';
   paidAt?: string;
-};
+}
 
-export type SupplierKv = {
+export interface SupplierKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 const ACCOUNT_KEY = (id: string) => `werone:sup:acct:${id}`;
 const ORDER_KEY = (id: string) => `werone:sup:order:${id}`;
@@ -70,7 +70,7 @@ const SUPPLIER_ORDERS = (supplierId: string) => `werone:sup:orders:${supplierId}
 const SUPPLIER_SETTLEMENTS = (supplierId: string) => `werone:sup:settlements:${supplierId}`;
 
 /** Bulk pricing: unit price breaks by MOQ tier (ascending). */
-export function bulkUnitPricePaisa(basePaisa: number, qty: number, tiers: Array<{ moq: number; unitPaisa: number }>): {
+export function bulkUnitPricePaisa(basePaisa: number, qty: number, tiers: { moq: number; unitPaisa: number }[]): {
   unitPaisa: number;
   tier: string;
 } {
@@ -134,10 +134,10 @@ export class SupplierService {
   async createSupplyOrder(input: {
     supplierId: string;
     storeId: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items: { productId: string; quantity: number }[];
     /** productId → base unit price (from store catalog) */
     baseUnitPaisa: Record<string, number>;
-    tiers?: Array<{ moq: number; unitPaisa: number }>;
+    tiers?: { moq: number; unitPaisa: number }[];
     deliveryAt?: string;
   }): Promise<SupplyOrder> {
     const acct = await this.getAccount(input.supplierId);

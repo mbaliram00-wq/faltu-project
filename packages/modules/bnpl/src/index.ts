@@ -5,7 +5,7 @@
  * remainder lands on the last installment.
  */
 
-export type BnplAccount = {
+export interface BnplAccount {
   userId: string;
   /** approved credit line in paisa */
   limitPaisa: number;
@@ -14,9 +14,9 @@ export type BnplAccount = {
   /** unpaid installments missed so far */
   delinquentCount: number;
   createdAt: string;
-};
+}
 
-export type Installment = {
+export interface Installment {
   orderId: string;
   installmentNumber: number;
   totalInstallments: number;
@@ -24,12 +24,12 @@ export type Installment = {
   dueAt: string;
   paid: boolean;
   paidAt?: string;
-};
+}
 
-export type BnplKv = {
+export interface BnplKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 export type BnplDecision =
   | { approved: true; installments: Installment[]; schedule: '3x' | '6x'; limitRemainingPaisa: number }

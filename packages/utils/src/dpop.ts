@@ -7,14 +7,14 @@
 
 import { SignJWT, jwtVerify, exportJWK, importJWK, calculateJwkThumbprint, decodeProtectedHeader } from 'jose';
 
-export type DpopPayload = {
+export interface DpopPayload {
   htm: string;
   htu: string;
   iat: number;
   jti: string;
   nonce?: string;
   ath?: string;
-};
+}
 
 const DEFAULT_CLOCK_TOLERANCE_SEC = 300; // ±5min
 

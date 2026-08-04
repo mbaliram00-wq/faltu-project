@@ -10,14 +10,14 @@ export type Action = string;
 export type Role = string;
 
 /** ABAC condition over the request context — all must pass. */
-export type Condition = {
+export interface Condition {
   /** attr path on context (e.g. "user.storeId") */
   attr: string;
   op: 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'same-store' | 'same-org';
   value?: unknown;
-};
+}
 
-export type PolicyRule = {
+export interface PolicyRule {
   id: string;
   resource: Resource;
   action: Action;
@@ -27,27 +27,27 @@ export type PolicyRule = {
   /** ReBAC: allow when subject owns the resource (or org ancestor) */
   requireOwnership?: boolean;
   effect?: 'allow' | 'deny';
-};
+}
 
-export type PolicyContext = {
+export interface PolicyContext {
   user: Record<string, unknown>;
   resource?: Record<string, unknown>;
   /** ownable relations: resourceId → ownerId (ReBAC ownership graph) */
   owners?: Record<string, string>;
   /** org tree: memberId → orgId chain, ancestor check via orgParent */
   orgParents?: Record<string, string | undefined>;
-};
+}
 
-export type Decision = {
+export interface Decision {
   allowed: boolean;
   ruleId?: string;
   reason: string;
-};
+}
 
 /** PDP seam — OPA/Cedar can implement this later without touching callers. */
-export type Pdp = {
+export interface Pdp {
   authorize(input: { role: Role; resource: Resource; action: Action; context: PolicyContext }): Promise<Decision>;
-};
+}
 
 /** Ordered rules — first match wins (deny rules can override allow). */
 export class PolicyEngine implements Pdp {
@@ -145,6 +145,6 @@ export function staticDecision(role: Role, resource: Resource, action: Action, r
 }
 
 /** In-memory ownership map helper for ReBAC tests/composition. */
-export function ownershipMap(entries: Array<[string, string]>): Record<string, string> {
+export function ownershipMap(entries: [string, string][]): Record<string, string> {
   return Object.fromEntries(entries);
 }

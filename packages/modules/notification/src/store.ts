@@ -1,12 +1,12 @@
 import { prisma, type Prisma } from '@faltu/db';
 import type { CreateNotificationInput, NotificationRecord } from './types.js';
 
-type ContentShape = {
+interface ContentShape {
   title?: string;
   body?: string;
   data?: Record<string, unknown>;
   read?: boolean;
-};
+}
 
 function asJson(value: ContentShape): Prisma.InputJsonValue {
   return value as unknown as Prisma.InputJsonValue;
@@ -57,7 +57,7 @@ export async function recordNotification(
   return toRecord(row);
 }
 
-export type ListNotificationsOpts = {
+export interface ListNotificationsOpts {
   limit?: number;
   /** Stage 34: only rows with status ≠ READ. */
   unreadOnly?: boolean;
@@ -137,7 +137,7 @@ export type ListNotificationsOpts = {
   excludeTitle?: string;
   /** Stage 497 */
   excludeBody?: string;
-};
+}
 
 function typeFilter(type?: string): string | undefined {
   if (!type) return undefined;

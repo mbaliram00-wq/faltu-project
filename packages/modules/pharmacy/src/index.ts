@@ -5,25 +5,25 @@
  * Pure TS over a string KV; money path paisa-exact.
  */
 
-export type PharmacyAccount = {
+export interface PharmacyAccount {
   id: string;
   name: string;
   license: string;
   status: 'active' | 'paused';
   createdAt: string;
-};
+}
 
 /** Rx schedule: 'H' (prescription) | 'S' (schedule H1) | 'OTC'. */
-export type RxItem = {
+export interface RxItem {
   id: string;
   pharmacyId: string;
   name: string;
   pricePaisa: number;
   schedule: 'H' | 'S' | 'OTC';
   available: boolean;
-};
+}
 
-export type Prescription = {
+export interface Prescription {
   id: string;
   userId: string;
   /** doctor issuing the Rx */
@@ -36,24 +36,24 @@ export type Prescription = {
   /** upload/document ref (seam: storage + pharmacist review) */
   uploadRef?: string;
   createdAt: string;
-};
+}
 
-export type PharmacyOrder = {
+export interface PharmacyOrder {
   id: string;
   pharmacyId: string;
   userId: string;
-  items: Array<{ itemId: string; name: string; quantity: number; unitPaisa: number; schedule: string }>;
+  items: { itemId: string; name: string; quantity: number; unitPaisa: number; schedule: string }[];
   totalPaisa: number;
   status: 'CREATED' | 'DISPENSING' | 'READY' | 'PICKED_UP' | 'REJECTED';
   /** prescriptions that passed the gate for this order */
   rxApproved: string[];
   createdAt: string;
-};
+}
 
-export type PharmacyKv = {
+export interface PharmacyKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
-};
+}
 
 const PHARM_KEY = (id: string) => `werone:rx:pharm:${id}`;
 const PHARM_INDEX = 'werone:rx:pharms';
@@ -78,7 +78,7 @@ export type RxGateResult =
  * The gate: every H/S item needs a usable Rx covering it. OTC never gated.
  */
 export function gateOrder(
-  items: Array<{ itemId: string; schedule: string }>,
+  items: { itemId: string; schedule: string }[],
   prescriptions: Prescription[],
   atIso: string,
 ): RxGateResult {
@@ -218,7 +218,7 @@ export class PharmacyService {
   async createOrder(input: {
     pharmacyId: string;
     userId: string;
-    items: Array<{ itemId: string; quantity: number }>;
+    items: { itemId: string; quantity: number }[];
     at?: string;
   }): Promise<PharmacyOrder> {
     const pharmacy = await this.getPharmacy(input.pharmacyId);

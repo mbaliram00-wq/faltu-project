@@ -6,18 +6,18 @@ export type { AppConfig, ScreenId };
 export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
 
-export type CreateAppOptions = {
+export interface CreateAppOptions {
   baseUrl?: string;
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
-};
+}
 
-export type AppInstance = {
+export interface AppInstance {
   config: AppConfig;
   api: WeroneApiClient;
   /** Smoke path against Stage 1 surface for this role */
   bootstrap: () => Promise<{ health: string; screenCount: number }>;
-};
+}
 
 /**
  * Supplier Onboarding App — mobile shell (Phase 3).

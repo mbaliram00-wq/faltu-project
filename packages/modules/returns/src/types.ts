@@ -25,7 +25,7 @@ export const RETURN_STATUSES = ['PENDING', 'CANCELLED', 'RESOLVED'] as const;
 
 export type ReturnStatus = (typeof RETURN_STATUSES)[number];
 
-export type ReturnRequest = {
+export interface ReturnRequest {
   id: string;
   orderId: string;
   buyerId: string;
@@ -42,4 +42,4 @@ export type ReturnRequest = {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
-};
+}

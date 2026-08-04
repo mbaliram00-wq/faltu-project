@@ -1,11 +1,11 @@
 import type { Cart, CartLine } from './types.js';
 
 /** Minimal KV so cart does not depend on ioredis. Wired to Redis at composition root. */
-export type CartKv = {
+export interface CartKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
   del(key: string): Promise<void>;
-};
+}
 
 const PREFIX = 'werone:cart:';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days

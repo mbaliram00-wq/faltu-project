@@ -18,14 +18,14 @@ export function verifyHmacSignature(rawBody: string, signature: string, secret: 
   }
 }
 
-export type WebhookAuthInput = {
+export interface WebhookAuthInput {
   /** Header x-webhook-secret (Stage 1 sim). */
   sharedSecret?: string;
   /** Header x-razorpay-signature (HMAC-SHA256 of raw body). */
   razorpaySignature?: string;
   /** Unparsed JSON body bytes as utf8. */
   rawBody?: string;
-};
+}
 
 /**
  * Accept shared secret OR valid Razorpay HMAC using the same webhook secret.

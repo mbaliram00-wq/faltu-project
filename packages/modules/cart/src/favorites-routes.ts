@@ -28,12 +28,12 @@ export const favoritesToCartBodySchema = z
   })
   .default({});
 
-export type FavoritesRouteDeps = {
+export interface FavoritesRouteDeps {
   /** Stage 36: resolve product display names for list. */
   resolveProductNames?: favorites.ProductNameResolver;
   /** Stage 48: stock-aware add (same deps as cart routes). */
   cartDeps?: service.CartServiceDeps;
-};
+}
 
 /**
  * Stage 19: favorites routes — mount at `/favorites`.

@@ -2,11 +2,11 @@
 import { Router, type Request, type Response } from 'express';
 import { ShoppingAssistantGraph, type AssistantProduct } from './index.js';
 
-export type AssistantRouteDeps = {
+export interface AssistantRouteDeps {
   graph: ShoppingAssistantGraph;
   /** catalog search seam (monolith wires catalog module) */
   searchProducts: (query: string) => Promise<AssistantProduct[]>;
-};
+}
 
 export function assistantRoutes(deps: AssistantRouteDeps): Router {
   const r = Router();
