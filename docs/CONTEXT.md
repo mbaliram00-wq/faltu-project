@@ -235,25 +235,30 @@ _Deprecated aliases:_ `handoff rack`, `packing shelf`
 ### StockSlot
 
 An atomic unit of stock — one physical instance of one SKU at one facility at one point in time.
-Implemented lifecycle (`packages/db/prisma/schema.prisma`):
+Implemented lifecycle (`packages/db/prisma/schema.prisma`; aggregate quantities per status):
 
-| Status      | Meaning                                              |
-| ----------- | ---------------------------------------------------- |
-| `AVAILABLE` | Sellable stock at the facility                       |
-| `HARD`      | Reserved at checkout initiation                      |
-| `CONSUMED`  | Order delivered, stock permanently deducted          |
+| Status      | Meaning                                                      |
+| ----------- | ------------------------------------------------------------ |
+| `AVAILABLE` | Sellable stock at the facility                               |
+| `SOFT`      | Held by a cart add, TTL-bound (`reservedUntil`, 60 s)        |
+| `HARD`      | Reserved at checkout initiation (promoted from SOFT)         |
+| `CONSUMED`  | Order delivered, stock permanently deducted                  |
 
-Reserve uses a conditional `updateMany` (race-safe); cancel/failed-delivery release flips
-`HARD → AVAILABLE`. The originally designed `SOFT` (cart-add TTL hold), `EXPIRED`, and
-`RELEASED` states are **not implemented** — cart additions do not hold stock today. Do not
-use them in new work until the reservation path lands.
+All transitions use conditional `updateMany` (race-safe):
+`AVAILABLE → SOFT` on cart add (`soft_stock_hold` flag); `SOFT → HARD` on order
+create (promote; falls back to a fresh `AVAILABLE` reserve for never-held lines);
+`SOFT → AVAILABLE` on cart remove/abandon (best-effort — the TTL sweep catches leaks);
+`HARD → AVAILABLE` on cancel/failed-delivery. The unit-model `EXPIRED`/`RELEASED`
+statuses are **not stored** — expiry and abandonment return quantity to `AVAILABLE`
+directly (no ghost rows). Do not use them in new work.
 
 _Deprecated aliases:_ `stock unit`, `inventory slot`
 
 ### SoftReservation
 
-**Designed, not implemented.** A temporary, TTL-bound hold on a StockSlot created when a Buyer
-adds an item to cart. Promotion to HARD at checkout exists; the cart-add SOFT hold does not.
+A temporary, TTL-bound hold on a StockSlot created when a Buyer adds an item to cart —
+implemented as the `SOFT` status with `reservedUntil` (60 s), swept lazily. Promoted to
+HARD at checkout. Gated by the `soft_stock_hold` feature flag.
 
 ### FEFO
 

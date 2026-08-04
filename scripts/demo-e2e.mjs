@@ -1,4 +1,6 @@
-* Stage 1 API smoke (no browser).
+#!/usr/bin/env node
+/**
+ * Stage 1 API smoke (no browser).
  * Requires: make dev + seeded DB.
  *
  *   pnpm demo:e2e

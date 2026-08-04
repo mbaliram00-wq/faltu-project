@@ -39,6 +39,9 @@ import {
 import {
   inventoryRoutes,
   reserveLines,
+  promoteLines,
+  softReserveLines,
+  releaseSoftLines,
   releaseLines,
   consumeLines,
   restockLines,
@@ -470,7 +473,13 @@ const pairStatsKv = {
 };
 
 const orderStock: OrderServiceDeps = {
-  reserveLines,
+  // SOFT hold at checkout: promote the cart's hold first; fall back to a
+  // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
+  reserveLines: async (storeId: string, lines: { productId: string; quantity: number }[]) => {
+    const promoted = await promoteLines(storeId, lines);
+    if (promoted) return true;
+    return reserveLines(storeId, lines);
+  },
   releaseLines,
   consumeLines,
   restockLines,
@@ -1033,6 +1042,10 @@ const cartDeps = {
     }
     return out;
   },
+  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → SOFT w/ 60s TTL. */
+  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => softReserveLines(storeId, lines),
+  /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
+  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => releaseSoftLines(storeId, lines),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });

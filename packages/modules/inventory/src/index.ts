@@ -14,5 +14,10 @@ export {
   restockLines,
   consume,
   consumeLines,
+  softReserveLines,
+  promoteLines,
+  releaseSoftLines,
+  expireSoftReservations,
+  SOFT_HOLD_MS,
 } from './service.js';
 

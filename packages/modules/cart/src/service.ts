@@ -2,7 +2,7 @@ import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import * as store from './store.js';
 import * as favorites from './favorites.js';
 import * as pin from './pin.js';
-import type { Cart } from './types.js';
+import type { Cart, CartLine } from './types.js';
 
 /** Injected at composition root — creates order without cart→order package import. */
 export type CreateOrderFromCart = (input: {
@@ -112,6 +112,10 @@ export interface CartServiceDeps {
   resolvePromo?: ResolvePromo;
   /** Stage 25 lite — pre-checkout stock levels (AVAILABLE). */
   getAvailableForCart?: GetAvailableForCart;
+  /** StockSlot SOFT hold on cart add (CONTEXT §4). Missing → no hold. */
+  softReserveStock?: (storeId: string, lines: CartLine[]) => Promise<boolean>;
+  /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
+  releaseSoftStock?: (storeId: string, lines: CartLine[]) => Promise<boolean>;
 }
 
 export interface CartStockLine {
@@ -186,11 +190,53 @@ export async function addItem(
     }
   }
 
+  // SOFT stock hold (CONTEXT §4): reserve before mutating cart; fail hard
+  // when the hold cannot be placed (stock vanished between check and hold).
+  if (deps.softReserveStock) {
+    const holdOn =
+      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
+    if (holdOn) {
+      const current = await store.getCart(userId);
+      // store switch clears the old cart in store.addItem — free its holds
+      if (current.storeId && current.storeId !== storeId && deps.releaseSoftStock) {
+        try {
+          await deps.releaseSoftStock(current.storeId, current.items);
+        } catch {
+          // best-effort — expired holds are swept by TTL
+        }
+      }
+      const ok = await deps.softReserveStock(storeId, [{ productId, quantity }]);
+      if (!ok) {
+        throw conflict('Requested quantity exceeds available stock', {
+          code: 'CART_INSUFFICIENT_STOCK',
+          productId,
+          quantity,
+        });
+      }
+    }
+  }
+
   return store.addItem(userId, storeId, productId, quantity);
 }
 
-export async function removeItem(userId: string, productId: string): Promise<Cart> {
-  return store.removeItem(userId, productId);
+export async function removeItem(
+  userId: string,
+  productId: string,
+  deps: CartServiceDeps = {},
+): Promise<Cart> {
+  const before = await store.getCart(userId);
+  const cart = await store.removeItem(userId, productId);
+  if (deps.releaseSoftStock && before.storeId) {
+    const qty = before.items.find((i) => i.productId === productId)?.quantity;
+    if (qty && qty > 0) {
+      try {
+        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: qty }]);
+      } catch {
+        // best-effort — TTL sweeps any leaked hold
+      }
+    }
+  }
+  return cart;
 }
 
 /**
@@ -207,13 +253,14 @@ export async function setItemQuantity(
     throw badRequest('quantity must be an integer 0–99');
   }
 
+  const before = await store.getCart(userId);
+
   // Stage 41: stock cap (qty 0 always allowed — remove line)
   if (quantity > 0 && deps.getAvailableForCart) {
     const stockOn =
       !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
     if (stockOn) {
-      const current = await store.getCart(userId);
-      const storeId = current.storeId;
+      const storeId = before.storeId;
       if (storeId) {
         const map = await deps.getAvailableForCart(storeId, [productId]);
         const available = map[productId] ?? 0;
@@ -231,6 +278,17 @@ export async function setItemQuantity(
 
   const cart = await store.setItemQuantity(userId, productId, quantity);
   if (!cart) throw notFound('Cart item');
+  if (deps.releaseSoftStock && before.storeId) {
+    const oldQty = before.items.find((i) => i.productId === productId)?.quantity ?? 0;
+    const delta = oldQty - quantity;
+    if (delta > 0) {
+      try {
+        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: delta }]);
+      } catch {
+        // best-effort — TTL sweeps any leaked hold
+      }
+    }
+  }
   return cart;
 }
 
@@ -370,8 +428,20 @@ export async function replaceCart(
   return store.setCart(userId, storeId, items);
 }
 
-export async function clearCart(userId: string): Promise<Cart> {
-  return store.clearCart(userId);
+export async function clearCart(
+  userId: string,
+  deps: CartServiceDeps = {},
+): Promise<Cart> {
+  const before = await store.getCart(userId);
+  const cart = await store.clearCart(userId);
+  if (deps.releaseSoftStock && before.storeId && before.items.length > 0) {
+    try {
+      await deps.releaseSoftStock(before.storeId, before.items);
+    } catch {
+      // best-effort — TTL sweeps any leaked hold
+    }
+  }
+  return cart;
 }
 
 /**
@@ -727,6 +797,17 @@ export async function checkout(
   const appliedDeliveryFeePaisa =
     order.appliedDeliveryFeePaisa ??
     Math.max(0, order.totalPaisa - subtotalPaisa - tipApplied + discountApplied);
+  // Order now owns HARD stock for every line (promote-or-reserve at the root).
+  // Free any SOFT holds the cart still carries — including lines that fell
+  // back to a fresh AVAILABLE reserve (their holds would otherwise linger
+  // until TTL). Best-effort: nothing left to release is a no-op.
+  if (deps.releaseSoftStock && cart.storeId) {
+    try {
+      await deps.releaseSoftStock(cart.storeId, cart.items);
+    } catch {
+      // TTL sweeps leaks
+    }
+  }
   const cleared = await store.clearCart(userId);
   return {
     order: {

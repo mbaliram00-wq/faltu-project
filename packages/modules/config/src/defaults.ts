@@ -121,6 +121,12 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
     enabled: true,
     killSwitch: false,
   },
+  {
+    key: 'soft_stock_hold',
+    description: 'Cart add reserves AVAILABLE → SOFT with 60s TTL (CONTEXT §4)',
+    enabled: true,
+    killSwitch: false,
+  },
 ];
 
 /**

@@ -190,14 +190,17 @@ model StockSlot {
   storeId   String
   productId String
   quantity  Int      @default(0)
-  status    String   @default("AVAILABLE")
-  version   Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  store     Store    @relation(fields: [storeId], references: [id])
+  // AVAILABLE | SOFT | HARD | CONSUMED — SOFT rows carry a TTL hold
+  // (cart add → SOFT w/ reservedUntil; checkout → HARD; expiry/abandon → AVAILABLE)
+  status        String    @default("AVAILABLE")
+  reservedUntil DateTime?
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  store         Store     @relation(fields: [storeId], references: [id])
 
   @@index([storeId, productId])
-  @@index([status])
+  @@index([status, reservedUntil])
   @@unique([storeId, productId, status])
 }
 

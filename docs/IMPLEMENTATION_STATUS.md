@@ -20,7 +20,7 @@
 | **Production** (HTTPS, real PSP, push, multi-region, alerting) | ❌ |
 | **Dev login** | ✅ `POST /auth/dev-login` (non-prod) |
 | **Mock PSP seam** | ✅ webhook secret/HMAC + `mockPspWebhook` |
-| **Stock reserve race** | ✅ conditional `updateMany` |
+| **Stock reserve race** | ✅ conditional `updateMany` + cart SOFT TTL hold (`soft_stock_hold` flag) |
 
 Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROTOTYPES.md](./PROTOTYPES.md).
 

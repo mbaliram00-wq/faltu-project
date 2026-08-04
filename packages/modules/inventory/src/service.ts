@@ -497,3 +497,156 @@ export async function consumeLines(
     return false;
   }
 }
+
+/** Soft-hold TTL — cart add holds stock this long before checkout (CONTEXT StockSlot). */
+export const SOFT_HOLD_MS = 60_000;
+
+/**
+ * Lazy expiry — no timer job; any SOFT entry point sweeps rows whose hold
+ * lapsed, returning quantity to AVAILABLE. Mirrors offer expiry.
+ */
+export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
+  const expired = await prisma.stockSlot.findMany({
+    where: { status: 'SOFT', reservedUntil: { lt: now } },
+    select: { id: true, productId: true, storeId: true, quantity: true },
+  });
+  if (expired.length === 0) return 0;
+  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    for (const row of expired) {
+      await tx.stockSlot.update({
+        where: { id: row.id },
+        data: { quantity: { decrement: row.quantity }, status: 'AVAILABLE', reservedUntil: null },
+      });
+      await tx.stockSlot.upsert({
+        where: {
+          storeId_productId_status: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE' },
+        },
+        create: {
+          storeId: row.storeId,
+          productId: row.productId,
+          quantity: row.quantity,
+          status: 'AVAILABLE',
+        },
+        update: { quantity: { increment: row.quantity } },
+      });
+    }
+  });
+  return expired.length;
+}
+
+/**
+ * Atomic multi-line cart-add hold: AVAILABLE → SOFT with reservedUntil TTL
+ * (all-or-nothing). Same conditional-decrement pattern as reserveLines.
+ */
+export async function softReserveLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  ttlMs: number = SOFT_HOLD_MS,
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+
+  await expireSoftReservations();
+  try {
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const [productId, quantity] of merged) {
+        const dec = await tx.stockSlot.updateMany({
+          where: {
+            storeId,
+            productId,
+            status: 'AVAILABLE',
+            quantity: { gte: quantity },
+          },
+          data: { quantity: { decrement: quantity } },
+        });
+        if (dec.count !== 1) throw new Error('Insufficient stock');
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status: { storeId, productId, status: 'SOFT' } },
+          create: {
+            storeId,
+            productId,
+            quantity,
+            status: 'SOFT',
+            reservedUntil: new Date(Date.now() + ttlMs),
+          },
+          update: {
+            quantity: { increment: quantity },
+            reservedUntil: new Date(Date.now() + ttlMs),
+          },
+        });
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Atomic multi-line SOFT → HARD at checkout (all-or-nothing). */
+export async function promoteLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+
+  await expireSoftReservations();
+  try {
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const [productId, quantity] of merged) {
+        const dec = await tx.stockSlot.updateMany({
+          where: {
+            storeId,
+            productId,
+            status: 'SOFT',
+            quantity: { gte: quantity },
+          },
+          data: { quantity: { decrement: quantity }, reservedUntil: null },
+        });
+        if (dec.count !== 1) throw new Error('No soft hold');
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
+          create: { storeId, productId, quantity, status: 'HARD' },
+          update: { quantity: { increment: quantity } },
+        });
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Atomic multi-line SOFT → AVAILABLE (cart abandon / line removal). */
+export async function releaseSoftLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+
+  try {
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const [productId, quantity] of merged) {
+        const dec = await tx.stockSlot.updateMany({
+          where: {
+            storeId,
+            productId,
+            status: 'SOFT',
+            quantity: { gte: quantity },
+          },
+          data: { quantity: { decrement: quantity }, reservedUntil: null },
+        });
+        if (dec.count !== 1) throw new Error('No soft hold');
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+          create: { storeId, productId, quantity, status: 'AVAILABLE' },
+          update: { quantity: { increment: quantity } },
+        });
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

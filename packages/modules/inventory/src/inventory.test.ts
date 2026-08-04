@@ -101,6 +101,7 @@ vi.mock('@faltu/db', () => {
   const stockSlot = {
     groupBy: vi.fn(),
     findFirst: vi.fn(),
+    findMany: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
     create: vi.fn(),
@@ -117,7 +118,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock } from './service.js';
+import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
 
 describe('getLevel (service)', () => {
   beforeEach(() => {
@@ -326,6 +327,127 @@ describe('restock (service)', () => {
 
   it('rejects non-positive quantity', async () => {
     expect(await restock(productId, storeId, 0)).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('softReserveLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves AVAILABLE to SOFT with reservedUntil TTL', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await softReserveLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: { storeId, productId: p1, status: 'AVAILABLE', quantity: { gte: 2 } },
+      data: { quantity: { decrement: 2 } },
+    });
+    const upsertCall = vi.mocked(prisma.stockSlot.upsert).mock.calls[0]![0];
+    expect(upsertCall.create.status).toBe('SOFT');
+    expect(upsertCall.create.reservedUntil).toBeInstanceOf(Date);
+  });
+
+  it('fails all-or-nothing when stock is short', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
+    expect(await softReserveLines(storeId, [{ productId: p1, quantity: 5 }])).toBe(false);
+  });
+});
+
+describe('promoteLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves SOFT to HARD and clears the hold', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: { storeId, productId: p1, status: 'SOFT', quantity: { gte: 2 } },
+      data: { quantity: { decrement: 2 }, reservedUntil: null },
+    });
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId: p1, status: 'HARD' } },
+      create: { storeId, productId: p1, quantity: 2, status: 'HARD' },
+      update: { quantity: { increment: 2 } },
+    });
+  });
+
+  it('fails when no SOFT hold exists', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
+    expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(false);
+  });
+});
+
+describe('releaseSoftLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('moves SOFT back to AVAILABLE', async () => {
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await releaseSoftLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
+      where: { storeId, productId: p1, status: 'SOFT', quantity: { gte: 2 } },
+      data: { quantity: { decrement: 2 }, reservedUntil: null },
+    });
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId: p1, status: 'AVAILABLE' } },
+      create: { storeId, productId: p1, quantity: 2, status: 'AVAILABLE' },
+      update: { quantity: { increment: 2 } },
+    });
+  });
+});
+
+describe('expireSoftReservations (service)', () => {
+  const storeId = crypto.randomUUID();
+  const p1 = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns SOFT rows to AVAILABLE after TTL lapse', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([
+      { id: 'soft-1', storeId, productId: p1, quantity: 3 },
+    ] as never);
+    vi.mocked(prisma.stockSlot.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await expireSoftReservations(new Date('2026-08-03T00:01:00Z'))).toBe(1);
+    expect(prisma.stockSlot.update).toHaveBeenCalledWith({
+      where: { id: 'soft-1' },
+      data: { quantity: { decrement: 3 }, status: 'AVAILABLE', reservedUntil: null },
+    });
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId: p1, status: 'AVAILABLE' } },
+      create: { storeId, productId: p1, quantity: 3, status: 'AVAILABLE' },
+      update: { quantity: { increment: 3 } },
+    });
+  });
+
+  it('no-ops when nothing expired', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    expect(await expireSoftReservations()).toBe(0);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
