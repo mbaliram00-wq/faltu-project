@@ -157,9 +157,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 
 ## 7. Versioning Strategy
 
-**Current (Stage 1):** Single unversioned surface. Breaking changes require coordinated client updates and an entry in [Changelog](#19-changelog).
-
-**Planned (see [API_VERSIONING.md](./API_VERSIONING.md)):** Date-based `Accept-Version` header negotiation with deprecation and sunset headers. That policy is **not enforced** by the current monolith. When it ships, this section and OpenAPI will be updated in the same change as the gateway code.
+**Current:** Date-based `Accept-Version` header negotiation enforced on the monolith (see [API_VERSIONING.md](./API_VERSIONING.md)). Single shared version `2026-07-01`; responses carry `WerOne-Version` / `WerOne-Latest-Version`, RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers, `410 version_sunset` / `400 unknown_version`. Per-version handler forks are not built yet — new breaking changes bump the version date or are flagged on the changelog.
 
 ---
 
@@ -511,6 +509,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation |
 | `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory |
+| `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
 | `GET` | `/cart/stock-check` | Yes | Stage 25 stock; Stage 101 `?shortOnly=` |
@@ -563,6 +562,8 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
+| `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
+| `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
 | `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |

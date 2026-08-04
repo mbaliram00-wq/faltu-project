@@ -123,8 +123,8 @@ production data volume._
 
 _Focus: Fault tolerance and automated recovery._
 
-- [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — in use across
-      Order, Notification, Analytics, Location, and Fraud Detection services.
+- [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — planned across
+      Order, Notification, Analytics, Location, and Fraud Detection services (not in compose today).
 - [ ] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
 - [ ] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.

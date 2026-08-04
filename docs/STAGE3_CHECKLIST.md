@@ -1,6 +1,6 @@
 # Stage 3 Lite Checklist
 
-**Last Updated:** 2026-07-25  
+**Last Updated:** 2026-08-03  
 **Status: Implemented** — Stage 3 **lite** done enough (reorder + city config + checkout fee)
 
 > Complements [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md) and [STAGE2_CHECKLIST.md](./STAGE2_CHECKLIST.md).

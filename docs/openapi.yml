@@ -2958,6 +2958,54 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/recommendations:
+    get:
+      tags:
+      - Catalog
+      summary: Co-purchase + popularity recommendations for a store
+      description: >-
+        OrderItem history driven. With `productId`: co-purchase rank first,
+        popularity fills the rest; without: popularity only. Results carry
+        live stock via `available`.
+      operationId: listStoreRecommendations
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: productId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 10
+      responses:
+        '200':
+          description: Recommended products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /cart:
     get:
       tags:
@@ -6735,6 +6783,141 @@ paths:
           description: Offer not open or expired
         '429':
           $ref: '#/components/responses/RateLimited'
+  /dispatch/surge:
+    get:
+      tags:
+      - Dispatch
+      summary: Current zone surge multiplier with demand/supply breakdown
+      description: >-
+        Ops-only (partner/manager/admin/support). Rule-based multiplier
+        (demand/supply × peak-hour × rain), capped at 3.0. Zone = configured
+        pool + store anchor until per-zone keys exist. Consumed by Delivery
+        Matching via the `getSurgeMultiplier` seam.
+      operationId: getSurgeStatus
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Surge status
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - multiplier
+                - activeOrders
+                - availableRiders
+                - poolSize
+                - computedAt
+                properties:
+                  multiplier:
+                    type: number
+                    example: 1.25
+                  activeOrders:
+                    type: integer
+                  availableRiders:
+                    type: integer
+                  poolSize:
+                    type: integer
+                  computedAt:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/nearest:
+    get:
+      tags:
+      - Dispatch
+      summary: H3 res-9 kRing nearest-rider query
+      description: >-
+        Rider or ops. Finds riders whose GPS hex is within k_ring hops of the
+        query point (default 2, max 4). 422 OUT_OF_BOUNDS on invalid lat/lng;
+        400 when k_ring/limit out of range. Requires H3 index configured.
+      operationId: findNearestRidersH3
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          minimum: -90
+          maximum: 90
+      - name: lng
+        in: query
+        required: true
+        schema:
+          type: number
+          minimum: -180
+          maximum: 180
+      - name: k_ring
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 4
+          default: 2
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 5
+      responses:
+        '200':
+          description: Nearest riders
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - riders
+                properties:
+                  riders:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - riderId
+                      - lat
+                      - lng
+                      - h3Index
+                      - distanceKm
+                      - lastPingAgeSec
+                      properties:
+                        riderId:
+                          type: string
+                          format: uuid
+                        lat:
+                          type: number
+                        lng:
+                          type: number
+                        h3Index:
+                          type: string
+                        distanceKm:
+                          type: number
+                        lastPingAgeSec:
+                          type: integer
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: OUT_OF_BOUNDS — lat/lng out of bounds
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /notifications:
     get:
       tags:
@@ -7793,6 +7976,7 @@ components:
       - PICKED_UP
       - IN_TRANSIT
       - DELIVERED
+      - RETURN_REQUESTED
       - FAILED_DELIVERY
       - RE_ATTEMPT
       - RETURNED

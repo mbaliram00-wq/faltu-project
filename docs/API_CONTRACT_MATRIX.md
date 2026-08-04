@@ -203,6 +203,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N offers on PACKED; 30s expiry |
 | `dispatch-my-offers` | GET | `/dispatch/my-offers` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchOffers` | open offers; lazy expiry sweep |
 | `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED |
+| `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
+| `dispatch-nearest-h3` | GET | `/dispatch/nearest` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `findNearestRidersH3` | res-9 kRing ≤ 4; 422 OUT_OF_BOUNDS |
+| `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
 | `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |

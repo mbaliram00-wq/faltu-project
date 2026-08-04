@@ -34,7 +34,7 @@ Optimizes rider utilization by grouping multiple orders into a single delivery t
 
 - **Invariants**:
   - **Max Batch Size**: 3 orders.
-  - **Vendor Constraint**: Orders in a batch MUST originate from the same `vendorId`.
+  - **Vendor Constraint**: Orders in a batch MUST originate from the same `storeId`.
   - **Spatial Constraint**: Max deviation of 2.0 km between delivery points.
   - **Capacity Constraint**: Max 15 items total per batch (rider payload limit).
 
@@ -131,7 +131,7 @@ bundling with **50%+ fulfillment cost savings**:
 | Efficiency-max       | 8         | 20-25 min | -40-50% lower     | High (requires demand forecasting + ML routing) |
 
 - Introduce dynamic batch sizing based on real-time demand density, rider availability, and SLA tolerance
-- Remove hard `vendorId` constraint for non-perishable items (allow multi-vendor batches within same zone)
+- Remove hard `storeId` constraint for non-perishable items (allow multi-store batches within same zone)
 - Spatial constraint remains 2.0 km max deviation
 
 ## State Invariants

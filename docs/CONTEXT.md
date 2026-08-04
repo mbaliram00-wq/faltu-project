@@ -44,28 +44,44 @@ ADR-010.
 | `ASSIGNED`           | Rider assigned to the order                           | No       | Not `DRIVER_ASSIGNED`                               |
 | `PICKED_UP`          | Rider scanned and collected the order                 | No       |                                                     |
 | `IN_TRANSIT`         | Rider en route to customer                            | No       | Not `OUT_FOR_DELIVERY`                              |
-| `DELIVERED`          | Order delivered to customer                           | Yes      |                                                     |
+| `DELIVERED`          | Order delivered to customer                           | No       | Fulfilment endpoint; `RETURN_REQUESTED` reopen path |
+| `RETURN_REQUESTED`   | Buyer requested a post-delivery quality return        | No       | Within `RETURN_WINDOW_MS` of DELIVERED              |
 | `FAILED_DELIVERY`    | Rider could not complete delivery                     | No       | Triggers RE_ATTEMPT or RETURNED                     |
 | `RE_ATTEMPT`         | Second delivery attempt                               | No       | Max 2 retries → RETURNED on 3rd failure             |
 | `RETURNED`           | Order returned to store/warehouse                     | No       |                                                     |
-| `CANCELLED`          | Order cancelled before rider departure                | Yes      | Allowed from CREATED through PACKED                 |
-| `REFUNDED`           | Money returned to buyer                               | Yes      | Follows CANCELLED or RETURNED when payment occurred |
+| `CANCELLED`          | Order cancelled before rider departure                | No       | Allowed from CREATED through PACKED; → REFUNDED     |
+| `REFUNDED`           | Money returned to buyer                               | No       | Follows CANCELLED when payment occurred             |
 | `SETTLEMENT_PENDING` | Payout Settlement calculation in progress             | No       |                                                     |
 | `SETTLED`            | Payout to rider/vendor completed                      | Yes      |                                                     |
 
 ### Allowed Transitions (canonical)
 
+Adjacency list — mirrors `packages/modules/order/src/state-machine.ts` 1:1:
+
 ```
-CREATED → PENDING_PAYMENT → PAYMENT_CONFIRMED → STORE_ACCEPTED → PICKING → PACKED → ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED
-                                                      ↓                                                                     ↓
-                                                 CANCELLED                                                          FAILED_DELIVERY → RE_ATTEMPT → IN_TRANSIT
-                                                 (pre-PICKED_UP)                                                             ↓
-                                                                                                                     RETURNED
-                                                                                                                         ↓
-                                                                                                                   SETTLEMENT_PENDING → SETTLED
-                                                                                                                         ↓
-                                                                                                                     REFUNDED
+CREATED            → PENDING_PAYMENT | CANCELLED
+PENDING_PAYMENT    → PAYMENT_CONFIRMED | CANCELLED
+PAYMENT_CONFIRMED  → STORE_ACCEPTED | CANCELLED
+STORE_ACCEPTED     → PICKING | CANCELLED
+PICKING            → PACKED | CANCELLED
+PACKED             → ASSIGNED | CANCELLED
+ASSIGNED           → PICKED_UP
+PICKED_UP          → IN_TRANSIT
+IN_TRANSIT         → DELIVERED | FAILED_DELIVERY
+FAILED_DELIVERY    → RE_ATTEMPT | RETURNED
+RE_ATTEMPT         → IN_TRANSIT | RETURNED
+DELIVERED          → RETURN_REQUESTED
+RETURN_REQUESTED   → RETURNED
+RETURNED           → SETTLEMENT_PENDING
+CANCELLED          → REFUNDED
+REFUNDED           → SETTLEMENT_PENDING
+SETTLEMENT_PENDING → SETTLED
+SETTLED            → (terminal)
 ```
+
+Note: `REFUNDED → SETTLEMENT_PENDING` is the implemented direction (refund of a paid cancel
+still leaves rider/vendor payout to settle). `RETURNED` reaches settlement directly; the refund
+for a post-delivery return fires on the `RETURN_REQUESTED → RETURNED` transition.
 
 ### Picklist
 
@@ -218,21 +234,26 @@ _Deprecated aliases:_ `handoff rack`, `packing shelf`
 
 ### StockSlot
 
-An atomic unit of stock — one physical instance of one SKU at one facility at one point in time. Lifecycle:
+An atomic unit of stock — one physical instance of one SKU at one facility at one point in time.
+Implemented lifecycle (`packages/db/prisma/schema.prisma`):
 
-| Status     | Meaning                                       |
-| ---------- | --------------------------------------------- |
-| `SOFT`     | Reserved via cart addition, TTL-bound (60 s)  |
-| `HARD`     | Promoted at checkout initiation, TTL removed  |
-| `CONSUMED` | Payment confirmed, stock permanently deducted |
-| `EXPIRED`  | TTL expired on SOFT, auto-released            |
-| `RELEASED` | Checkout abandoned, inventory restored        |
+| Status      | Meaning                                              |
+| ----------- | ---------------------------------------------------- |
+| `AVAILABLE` | Sellable stock at the facility                       |
+| `HARD`      | Reserved at checkout initiation                      |
+| `CONSUMED`  | Order delivered, stock permanently deducted          |
+
+Reserve uses a conditional `updateMany` (race-safe); cancel/failed-delivery release flips
+`HARD → AVAILABLE`. The originally designed `SOFT` (cart-add TTL hold), `EXPIRED`, and
+`RELEASED` states are **not implemented** — cart additions do not hold stock today. Do not
+use them in new work until the reservation path lands.
 
 _Deprecated aliases:_ `stock unit`, `inventory slot`
 
 ### SoftReservation
 
-A temporary, TTL-bound hold on a StockSlot created when a Buyer adds an item to cart. Promoted to HARD at checkout.
+**Designed, not implemented.** A temporary, TTL-bound hold on a StockSlot created when a Buyer
+adds an item to cart. Promotion to HARD at checkout exists; the cart-add SOFT hold does not.
 
 ### FEFO
 
@@ -371,14 +392,17 @@ _Deprecated aliases:_ none (previously conflated with Delivery Matching)
 
 ### DispatchOffer
 
-An offer of a delivery assignment sent to a specific Rider. Lifecycle:
+An offer of a delivery assignment sent to a specific Rider. Implemented lifecycle
+(offers are born `OFFERED` — there is no separate `CREATED` state):
 
 ```
-CREATED → OFFERED → ACCEPTED
-                  → DECLINED
-                  → EXPIRED  (rider did not respond in time)
-                  → WITHDRAWN (system retracted due to better match)
+OFFERED → ACCEPTED
+        → EXPIRED    (rider did not respond in time)
+        → WITHDRAWN  (system retracted due to better match)
 ```
+
+`DECLINED` (rider actively rejects) is **not implemented** — no decline path exists in code;
+riders ignore offers until EXPIRED. Do not document decline behaviour as live.
 
 _Deprecated aliases:_ `offer`
 

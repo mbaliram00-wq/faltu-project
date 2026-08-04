@@ -255,7 +255,7 @@ mismatch records | | status | ENUM | `matched`, `mismatch`, `investigating` | | 
 
 - **PaymentProvider trait extension:** new `CODProvider` implements `PaymentProvider` with `capture()` = rider collects cash at delivery
 - **Reconciliation:** Rider deposits cash at store → store confirms → amount credited to platform
-- **State machine:** `PENDING_PAYMENT → OUT_FOR_DELIVERY → PAYMENT_PENDING_COLLECTION → PAYMENT_CONFIRMED` (when rider confirms cash received) or `PAYMENT_FAILED` (rider reports non-payment → order marked RETURNED)
+- **State machine:** `PENDING_PAYMENT → PICKED_UP → PAYMENT_PENDING_COLLECTION → PAYMENT_CONFIRMED` (when rider confirms cash received) or `PAYMENT_FAILED` (rider reports non-payment → order marked RETURNED)
 - **Risk:** COD has higher fraud rate — require pre-approval (buyer credit score, order value limit)
 - ponytail: full COD design needs ADR — add when COD becomes a priority feature
 

@@ -78,8 +78,8 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Item | Notes |
 | --- | --- |
 | Delivery matching (H3) | 🧪 Weighted RiderScore live on offer path (Haversine ETA proxy; surge/rating/buyer-ETA as injected seams); H3 res-9 hex index + kRing nearest-rider query live on `GET /dispatch/nearest` (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget). Hungarian batch solver live (`solveBatchAssignment`, O(n³) Kuhn–Munkres, greedy fallback >100 riders, brute-force-verified); 500ms peak-window collector ❌ |
-| Location ingestion pipeline | 🧪 Validated ingest: bounds/freshness + speed & teleport anomaly guards (422 SPEED/HEX_JUMP), telemetry fields (speed/heading/accuracy/battery), geohash index + H3 res-9 membership, per-rider 1 ping/5s throttle (429 RATE_LIMITED + Retry-After). Map-match/Redpanda/Scylla still ❌ |
-| Recommendations service | 🧪 Co-purchase + popularity on OrderItem history (`GET /stores/:id/recommendations`); :3020 ONNX re-ranker ❌ |
+| Location ingestion pipeline | 🧪 Validated ingest: bounds/freshness + speed & teleport anomaly guards (422 `SPEED_ANOMALY`/`HEX_JUMP_ANOMALY`; stale pings rejected 400), telemetry fields (speed/heading/accuracy/battery), geohash index + H3 res-9 membership, per-rider 1 ping/5s throttle (429 RATE_LIMITED + Retry-After). Map-match/Redpanda/Scylla still ❌ |
+| Recommendations service | 🧪 Co-purchase + popularity on OrderItem history (`GET /stores/:storeId/recommendations`); :3020 ONNX re-ranker ❌ |
 | Dynamic pricing | 🧪 Rule-based surge multiplier live (`GET /dispatch/surge`; demand/supply × peak × rain, cap 3.0) feeding Delivery Matching. ML/weather feed/fee itemization ❌ |
 | Fraud ML | 🧪 Tier-1 order fraud rules live (`FraudScore` audit per order): temporal-anomaly (new account + late night) + amount-spike (3σ / 7-day) + device/address velocity (Redis TTL windows: >2 accounts/address/1h, >5 accounts/device/24h; `deviceId`+`deliveryAddress` persisted on Order). Tier-3 LLM advisory live (rules score > 0.6 → Ollama/qwen via `@faltu/ai-gateway`, logged `llmScore`/`llmReasoning`/`llmSuggestion`, decision never changed; `LLM_ENABLED=1`). Card velocity (needs PSP card fingerprint) + Tier-2 ML ensemble × LSTM ❌ |
 | Separate API gateway process | Monolith is edge |
@@ -126,7 +126,7 @@ Anything not backed here is KV/prototype until a migration lands.
 
 **Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` (+ SCIM if mounted)
 
-Contract drift: `pnpm check:api-contract` — openapi lags prototype groups.
+Contract drift: `pnpm check:api-contract` — openapi covers all spine routes; prototype groups stay out of contract by policy.
 
 ---
 
