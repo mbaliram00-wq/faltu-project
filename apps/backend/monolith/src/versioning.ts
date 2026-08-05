@@ -1,12 +1,13 @@
 /**
- * Header API versioning (docs/API_VERSIONING.md) — single shared version for
- * the modular monolith (the doc's per-service registry has identical entries
- * for all 23 services; one entry is the same thing).
+ * Header API versioning (docs/API_VERSIONING.md) — multi-version registry.
+ * Version 2026-07-01 is deprecated (Deprecation/Sunset headers live);
+ * 2026-08-01 is current and adds the first handler fork (GET /orders meta
+ * shape, see versioned-handlers.ts).
  *
- * Accept-Version: YYYY-MM-DD (omitted → oldest active = the only one).
+ * Accept-Version: YYYY-MM-DD (omitted → oldest active version, per policy).
  * Responses carry WerOne-Version / WerOne-Latest-Version, plus RFC 9745
- * Deprecation + RFC 8594 Sunset once the version enters its deprecated phase.
- * Sunset (older) versions → 410 Gone; not-yet-released → 400 unknown.
+ * Deprecation + RFC 8594 Sunset for deprecated versions.
+ * Sunset (older than oldest) → 410 Gone; not-yet-released → 400 unknown.
  */
 import type { NextFunction, Request, Response } from 'express';
 
@@ -19,46 +20,63 @@ export interface ApiVersion {
   sunsetAt: string;
 }
 
-export const CURRENT_API_VERSION: ApiVersion = {
-  version: '2026-07-01',
-  releasedAt: '2026-07-01',
-  deprecatedAt: '2027-01-01',
-  sunsetAt: '2028-01-01',
-};
+export const API_VERSION_REGISTRY: ApiVersion[] = [
+  {
+    version: '2026-07-01',
+    releasedAt: '2026-07-01',
+    deprecatedAt: '2026-08-01',
+    sunsetAt: '2027-08-01',
+  },
+  {
+    version: '2026-08-01',
+    releasedAt: '2026-08-01',
+    deprecatedAt: '2027-02-01',
+    sunsetAt: '2028-08-01',
+  },
+];
+
+export const OLDEST_API_VERSION = API_VERSION_REGISTRY[0]!;
+export const CURRENT_API_VERSION = API_VERSION_REGISTRY[API_VERSION_REGISTRY.length - 1]!;
 
 const VERSION_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type VersionOutcome =
-  | { kind: 'ok'; headers: Record<string, string> }
+  | { kind: 'ok'; version: string; headers: Record<string, string> }
   | { kind: 'sunset'; latestVersion: string }
   | { kind: 'unknown'; requested: string };
+
+function deprecationHeaders(v: ApiVersion): Record<string, string> {
+  const headers: Record<string, string> = {
+    'WerOne-Version': v.version,
+    'WerOne-Latest-Version': CURRENT_API_VERSION.version,
+  };
+  if (new Date() >= new Date(v.deprecatedAt)) {
+    headers['Deprecation'] = new Date(v.sunsetAt).toUTCString();
+    headers['Sunset'] = new Date(v.sunsetAt).toUTCString();
+    headers['WerOne-Deprecation-At'] = v.deprecatedAt;
+  }
+  return headers;
+}
 
 /** Pure negotiation — ISO dates compare lexicographically. */
 export function negotiateApiVersion(
   acceptVersion: string | undefined,
-  registry: ApiVersion = CURRENT_API_VERSION,
+  registry: ApiVersion[] = API_VERSION_REGISTRY,
 ): VersionOutcome {
-  const requested = acceptVersion?.trim() || registry.version;
-  if (requested === registry.version) {
-    const headers: Record<string, string> = {
-      'WerOne-Version': registry.version,
-      'WerOne-Latest-Version': registry.version,
-    };
-    if (new Date() >= new Date(registry.deprecatedAt)) {
-      headers['Deprecation'] = new Date(registry.sunsetAt).toUTCString();
-      headers['Sunset'] = new Date(registry.sunsetAt).toUTCString();
-      headers['WerOne-Deprecation-At'] = registry.deprecatedAt;
-    }
-    return { kind: 'ok', headers };
+  const requested = acceptVersion?.trim() || OLDEST_API_VERSION.version;
+  const active = registry.filter((v) => v.version <= CURRENT_API_VERSION.version);
+  const match = active.find((v) => v.version === requested);
+  if (match) {
+    return { kind: 'ok', version: match.version, headers: deprecationHeaders(match) };
   }
-  if (!VERSION_RE.test(requested) || requested > registry.version) {
+  if (!VERSION_RE.test(requested) || requested > CURRENT_API_VERSION.version) {
     return { kind: 'unknown', requested };
   }
-  return { kind: 'sunset', latestVersion: registry.version };
+  return { kind: 'sunset', latestVersion: CURRENT_API_VERSION.version };
 }
 
 export function apiVersionMiddleware(
-  registry: ApiVersion = CURRENT_API_VERSION,
+  registry: ApiVersion[] = API_VERSION_REGISTRY,
 ): (req: Request, res: Response, next: NextFunction) => void {
   return (req, res, next) => {
     const outcome = negotiateApiVersion(
@@ -67,6 +85,7 @@ export function apiVersionMiddleware(
     );
     if (outcome.kind === 'ok') {
       for (const [name, value] of Object.entries(outcome.headers)) res.set(name, value);
+      (req as unknown as Record<string, unknown>)['apiVersion'] = outcome.version;
       next();
       return;
     }
@@ -87,7 +106,7 @@ export function apiVersionMiddleware(
       error: {
         code: 'unknown_version',
         message: `API version ${outcome.requested} is not a released version.`,
-        details: { latestVersion: registry.version },
+        details: { latestVersion: CURRENT_API_VERSION.version },
       },
     });
   };

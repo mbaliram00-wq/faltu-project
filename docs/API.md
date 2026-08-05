@@ -160,7 +160,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 
 ## 7. Versioning Strategy
 
-**Current:** Date-based `Accept-Version` header negotiation enforced on the monolith (see [API_VERSIONING.md](./API_VERSIONING.md)). Single shared version `2026-07-01`; responses carry `WerOne-Version` / `WerOne-Latest-Version`, RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers, `410 version_sunset` / `400 unknown_version`. Per-version handler forks are not built yet — new breaking changes bump the version date or are flagged on the changelog.
+**Current:** Date-based `Accept-Version` header negotiation enforced on the monolith (see [API_VERSIONING.md](./API_VERSIONING.md)). Two versions: `2026-07-01` (oldest active, deprecated — Deprecation/Sunset headers) and `2026-08-01` (current); omitted header → oldest active. Responses carry `WerOne-Version` / `WerOne-Latest-Version`, RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers, `410 version_sunset` / `400 unknown_version`. Per-version handler fork live on `GET /orders` — `Accept-Version: 2026-08-01` returns `{ orders, meta }` instead of the legacy bare array.
 
 ---
 

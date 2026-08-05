@@ -84,7 +84,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Dynamic pricing | 🧪 Rule-based surge multiplier live (`GET /dispatch/surge`; demand/supply × peak × rain, cap 3.0) feeding Delivery Matching. ML/weather feed/fee itemization ❌ |
 | Fraud ML | 🧪 Tier-1 order fraud rules live (`FraudScore` audit per order): temporal-anomaly (new account + late night) + amount-spike (3σ / 7-day) + device/address velocity (Redis TTL windows: >2 accounts/address/1h, >5 accounts/device/24h; `deviceId`+`deliveryAddress` persisted on Order). Tier-3 LLM advisory live (rules score > 0.6 → Ollama/qwen via `@faltu/ai-gateway`, logged `llmScore`/`llmReasoning`/`llmSuggestion`, decision never changed; `LLM_ENABLED=1`). Card velocity (needs PSP card fingerprint) + Tier-2 ML ensemble × LSTM ❌ |
 | Separate API gateway process | Monolith is edge |
-| Header API versioning product | 🧪 Live on monolith: `Accept-Version` negotiation (date format), `WerOne-Version`/`WerOne-Latest-Version`/RFC 9745 `Deprecation`/RFC 8594 `Sunset` headers, 410 `version_sunset` + 400 `unknown_version`. Single shared version (2026-07-01); per-version handler forks ❌ |
+| Header API versioning product | 🧪 Live on monolith: `Accept-Version` negotiation (date format), `WerOne-Version`/`WerOne-Latest-Version`/RFC 9745 `Deprecation`/RFC 8594 `Sunset` headers, 410 `version_sunset` + 400 `unknown_version`. Two versions served (2026-07-01 deprecated, 2026-08-01 current); per-version handler fork live on `GET /orders` (v2 `{ orders, meta }` shape) |
 | Redpanda / Temporal / Scylla | Not in compose |
 | HTTPS termination / alerting / paging | Local HTTP only |
 | Real PSP + FCM/APNs/SMS | — |

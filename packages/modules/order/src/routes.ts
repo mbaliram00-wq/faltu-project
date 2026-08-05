@@ -20,7 +20,8 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps;
 
-function listFilter(req: { query: Record<string, unknown> }): {
+/** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
+export function listFilter(req: { query: Record<string, unknown> }): {
   status?: string;
   limit?: number;
   offset?: number;

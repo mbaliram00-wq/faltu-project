@@ -640,6 +640,28 @@ async function main() {
     throw new Error(`orders buyerIdPrefix unexpected: ${JSON.stringify(ordBuyerPref)}`);
   }
   console.log('✓ orders buyerIdPrefix', ordBuyerPref.length);
+  // API versioning: v1 bare array vs v2 { orders, meta } fork (API_VERSIONING.md)
+  const v1Orders = await json('GET', `/orders?buyerIdPrefix=${SEED.buyerId.slice(0, 8)}&limit=5`, {
+    token: adminEarly,
+    headers: { 'Accept-Version': '2026-07-01' },
+  });
+  const v2Orders = await json('GET', `/orders?buyerIdPrefix=${SEED.buyerId.slice(0, 8)}&limit=5`, {
+    token: adminEarly,
+    headers: { 'Accept-Version': '2026-08-01' },
+  });
+  if (!Array.isArray(v1Orders) || !Array.isArray(v2Orders.orders) || v2Orders.meta?.version !== '2026-08-01') {
+    throw new Error(`version fork unexpected: v1=${JSON.stringify(v1Orders).slice(0, 120)} v2=${JSON.stringify(v2Orders).slice(0, 120)}`);
+  }
+  if (v1Orders.length !== v2Orders.orders.length || v2Orders.meta.count !== v2Orders.orders.length) {
+    throw new Error(`version fork count mismatch: v1=${v1Orders.length} v2=${v2Orders.meta.count}`);
+  }
+  const deprecated = await fetch(`${API}/orders?limit=1`, {
+    headers: { Authorization: `Bearer ${buyer}`, 'Accept-Version': '2026-07-01' },
+  });
+  if (!deprecated.headers.get('Deprecation') || deprecated.headers.get('WerOne-Version') !== '2026-07-01') {
+    throw new Error(`deprecation headers missing on 2026-07-01: ${deprecated.status}`);
+  }
+  console.log('✓ version fork GET /orders 2026-07-01 array vs 2026-08-01 {orders,meta} + Deprecation header');
   // Stage 221
   const ordSuf = await json('GET', '/orders?statusSuffix=ED&limit=5', {
     token: buyer,

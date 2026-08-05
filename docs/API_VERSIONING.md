@@ -1,14 +1,16 @@
 # API Versioning & Deprecation Policy
 
-**Last Updated:** 2026-08-03
-**Status: Partial**
+**Last Updated:** 2026-08-05
+**Status: Partial — multi-version live**
 
-> Multi-version policy. The modular monolith **enforces** header negotiation today
+> Multi-version policy. The modular monolith **enforces** header negotiation
 > (`Accept-Version`, `WerOne-Version`, `WerOne-Latest-Version`, RFC 9745 `Deprecation`, RFC 8594 `Sunset`;
-> 410 `version_sunset`, 400 `unknown_version`) via `apps/backend/monolith/src/versioning.ts` — one shared version
-> `2026-07-01` (the doc's per-service registry is identical across all 23 services). Per-version handler forks
-> (`orderHandlers['2026-04-01']` pattern) are not built; nothing serves two formats yet. Public paths remain
-> unversioned. Live contract: [API.md](./API.md).
+> 410 `version_sunset`, 400 `unknown_version`) via `apps/backend/monolith/src/versioning.ts`. Two versions
+> served: `2026-07-01` (oldest active, **deprecated** — Deprecation/Sunset headers live) and `2026-08-01`
+> (current). Omitted header → oldest active (2026-07-01). First per-version handler fork live:
+> `ordersListFork` in `apps/backend/monolith/src/versioned-handlers.ts` — `GET /orders` with
+> `Accept-Version: 2026-08-01` returns `{ orders, meta }` instead of the legacy bare array. Public paths
+> remain unversioned. Live contract: [API.md](./API.md).
 
 Defines how WerOne **will** version APIs once header negotiation ships: what constitutes a breaking change, how
 deprecation is communicated, and how clients coordinate upgrades.

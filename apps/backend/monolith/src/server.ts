@@ -13,6 +13,7 @@ import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 import { apiVersionMiddleware } from './versioning.js';
+import { ordersListFork } from './versioned-handlers.js';
 import { expressAuth, requireAuth, signToken } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler } from '@faltu/utils/error';
@@ -863,6 +864,10 @@ if (
     }),
   );
 }
+
+// Versioned handler fork for GET /orders (2026-08-01 meta shape); legacy
+// versions fall through to the module router below (API_VERSIONING.md).
+app.get('/orders', ordersListFork);
 
 app.use('/orders', createOrderRoutes(orderStock));
 app.use(
