@@ -104,6 +104,7 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
 | `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
+| `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
 
 ### Out of scope (not implemented on this surface)
 
@@ -220,7 +221,7 @@ token = jwt.encode(
 
 ### Protected endpoints
 
-All `/orders`, `/payments`, and `/inventory` routes require a valid authenticated user (`requireAuth`).
+All `/orders`, `/payments`, `/inventory`, and `/webhooks` routes require a valid authenticated user (`requireAuth`); `/webhooks` additionally requires the `admin` role.
 
 ### Auth error shape
 
@@ -500,6 +501,10 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
+| `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
+| `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once |
+| `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak |
+| `DELETE` | `/webhooks/:id` | admin | Delete webhook |
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |

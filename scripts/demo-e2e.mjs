@@ -17,6 +17,7 @@
  * 4) Reorder:    POST /cart/reorder from delivered order
  */
 import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
 import { signToken } from '../packages/utils/dist/auth.js';
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
@@ -5148,6 +5149,70 @@ async function main() {
   }
   console.log('✓ admin PATCH flag typesense_search off→on');
 
+  // ── Webhooks: admin CRUD + signed outbound delivery on order transition ──
+  let hookServer;
+  let hookUrl;
+  const hookHit = new Promise((resolve, reject) => {
+    hookServer = createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"ok":true}');
+        const body = Buffer.concat(chunks).toString('utf8');
+        try {
+          if (JSON.parse(body).to === 'PAYMENT_CONFIRMED') {
+            resolve({
+              event: req.headers['x-werone-event'],
+              signature: req.headers['x-werone-signature'],
+              body,
+            });
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    hookServer.on('error', reject);
+    hookServer.listen(0, '127.0.0.1', () => {
+      hookUrl = `http://127.0.0.1:${hookServer.address().port}/hook`;
+    });
+  });
+  await new Promise((res, rej) => {
+    hookServer.once('listening', res);
+    hookServer.once('error', rej);
+  });
+  const created = await json('POST', '/webhooks', {
+    token: admin,
+    body: { storeId: SEED.storeId, url: hookUrl },
+  });
+  if (!created.webhook?.secret || !/^[0-9a-f]{64}$/.test(created.webhook.secret)) {
+    throw new Error(`webhook create secret unexpected: ${JSON.stringify(created)}`);
+  }
+  try {
+    const wOrder = await json('POST', '/orders', {
+      token: buyer,
+      body: { storeId: SEED.storeId, items: [{ productId: SEED.productId, quantity: 1 }] },
+    });
+    await payViaWebhook(buyer, wOrder.id, 'webhook-smoke');
+    const msg = await Promise.race([
+      hookHit,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('webhook POST timeout')), 10_000)),
+    ]);
+    const parsed = JSON.parse(msg.body);
+    if (msg.event !== 'order.status.changed' || parsed.orderId !== wOrder.id || parsed.to !== 'PAYMENT_CONFIRMED') {
+      throw new Error(`webhook payload unexpected: ${JSON.stringify({ msg, parsed })}`);
+    }
+    const expected = createHmac('sha256', created.webhook.secret).update(msg.body).digest('hex');
+    if (msg.signature !== `sha256=${expected}`) {
+      throw new Error(`webhook signature mismatch: ${msg.signature}`);
+    }
+    console.log('✓ webhook admin CRUD + signed delivery', hookUrl, msg.event);
+  } finally {
+    await json('DELETE', `/webhooks/${created.webhook.id}`, { token: admin }).catch(() => {});
+    hookServer.close();
+  }
+
   console.log(
     '\nDemo e2e OK — delivered',
     order.id,
@@ -5158,6 +5223,7 @@ async function main() {
     '· reorder',
     '· cities',
     '· flags',
+    '· webhooks',
   );
 }
 

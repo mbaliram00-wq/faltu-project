@@ -33,6 +33,7 @@
     "@faltu/modules/shopping-assistant": "workspace:*",
     "@faltu/modules/subscriptions": "workspace:*",
     "@faltu/modules/supplier": "workspace:*",
+    "@faltu/modules/webhooks": "workspace:*",
     "@faltu/session-manager": "workspace:*",
     "@faltu/utils": "workspace:*",
     "compression": "^1.7.0",

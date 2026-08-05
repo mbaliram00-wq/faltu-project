@@ -88,6 +88,7 @@ import {
   checkServiceability,
   getPromo,
 } from '@faltu/modules/config';
+import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
 import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 
@@ -644,6 +645,26 @@ const orderStock: OrderServiceDeps = {
           logger.warn({ err, orderId: order.id }, 'Compliance accrual failed');
         }
       }
+      // Outbound partner webhooks: signed POST, exponential retry, auto-disable
+      // after 5 consecutive failures. Best-effort — never blocks the transition.
+      try {
+        const webhooks = await prisma.partnerWebhook.findMany({
+          where: { storeId: order.storeId, enabled: true },
+        });
+        const payload = {
+          event: 'order.status.changed',
+          orderId: order.id,
+          storeId: order.storeId,
+          from: fromStatus,
+          to: order.status,
+          timestamp: new Date().toISOString(),
+        };
+        for (const wh of webhooks) {
+          void deliverWebhook({ prisma }, wh, payload);
+        }
+      } catch (err) {
+        logger.warn({ err, orderId: order.id }, 'Partner webhook dispatch failed');
+      }
     } catch {
       // notification write must not roll back order transition
     }
@@ -1026,6 +1047,14 @@ app.use(
   '/config',
   createConfigRoutes({
     kv: configKv,
+    prisma,
+  }),
+);
+
+// Partner notification webhooks: admin CRUD; delivery fired from order transitions.
+app.use(
+  '/webhooks',
+  createWebhookRoutes({
     prisma,
   }),
 );

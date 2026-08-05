@@ -54,9 +54,25 @@ Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
 4. Return 2xx quickly; async heavy work.
 5. Retry-safe; DLQ for poison messages (Stage 2+ bus).
 
-## 4. Outbound webhooks (Planned)
+## 4. Outbound webhooks (implemented)
 
-Partner notification URLs — not implemented. When added: signing secret per partner, exponential retry, disable after N failures.
+Partner notification URLs — one webhook endpoint per store (`PartnerWebhook`), admin CRUD at `/webhooks`. Fired on every successful order status transition (`order.status.changed`).
+
+Delivery contract:
+
+1. `POST` to configured URL, `Content-Type: application/json`.
+2. Signed with the per-webhook secret: `X-WerOne-Signature: sha256=<hmac-sha256-hex of raw body>` (same format the inbound verifier accepts — see `verifyPartnerWebhook` in `packages/modules/partners`).
+3. `X-WerOne-Event: order.status.changed`.
+4. Payload: `{ "event": "order.status.changed", "orderId", "storeId", "from", "to", "timestamp" }`.
+
+Retry & disable policy:
+
+1. Exponential backoff on failure: 2s → 4s → 8s → 16s (cap 60s).
+2. After 5 consecutive failures the webhook is auto-disabled (`enabled=false`, `disabledAt` set) and no longer dispatched.
+3. Success resets the failure streak; re-enabling via admin PATCH also resets it.
+4. Delivery is best-effort and never blocks the order transition; pending retries are in-process (`ponytail:` note — retries lost on restart; outbox table + worker is the upgrade path).
+
+Secret handling: the secret is auto-generated (or caller-supplied, min 16 chars) and returned exactly once at creation — it is never readable again from the API.
 
 ## 5. Local simulation
 

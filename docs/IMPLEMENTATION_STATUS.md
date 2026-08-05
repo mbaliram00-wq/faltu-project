@@ -61,7 +61,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | BFF / DPoP utils | `packages/utils` | Code present; not production cookie domain story |
 | Supplier / kitchen / pharmacy | `packages/modules/{supplier,kitchen,pharmacy}` | `mem*Kv` domain toys |
 | Subscriptions / BNPL / ads / gourmet / private-label | same pattern | KV + math, no finance/PSP/ledger depth |
-| Partners webhooks | `packages/modules/partners` | Thin primitives |
+| Partners webhooks | `packages/modules/partners` + `packages/modules/webhooks` | Inbound HMAC primitives; outbound delivery (signed, retry, auto-disable) live |
 | Images | `packages/modules/images` | URL/meta helpers; no sharp/CDN pipeline live |
 | Pick path | `packages/modules/pickpath` | Algorithms; ops product thin |
 | Shopping assistant | `packages/modules/shopping-assistant` | 7-stage graph defaults to heuristics |
@@ -92,7 +92,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 
 ## Prisma models (durable OLTP)
 
-`Store` `Product` `User` `Order` `OrderEvent` `OrderItem` `Payment` `ProcessedWebhook` `DispatchAssignment` `DispatchOffer` `StockSlot` `Picklist` `PicklistItem` `Notification` `WelfareAccrual` `WelfareFiling` `ReturnRequest` `FraudScore`
+`Store` `Product` `User` `Order` `OrderEvent` `OrderItem` `Payment` `ProcessedWebhook` `DispatchAssignment` `DispatchOffer` `StockSlot` `Picklist` `PicklistItem` `Notification` `WelfareAccrual` `WelfareFiling` `ReturnRequest` `FraudScore` `FeatureFlag` `PartnerWebhook`
 
 Anything not backed here is KV/prototype until a migration lands.
 

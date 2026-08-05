@@ -18,6 +18,7 @@ model Store {
   orders    Order[]
   slots     StockSlot[]
   picklists Picklist[]
+  webhooks  PartnerWebhook[]
 }
 
 model Product {
@@ -306,4 +307,21 @@ model FeatureFlag {
   afterDate         DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+}
+
+model PartnerWebhook {
+  id            String    @id @default(uuid())
+  storeId       String
+  url           String
+  secret        String
+  enabled       Boolean   @default(true)
+  failureCount  Int       @default(0)
+  lastFailureAt DateTime?
+  lastSuccessAt DateTime?
+  disabledAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
 }
