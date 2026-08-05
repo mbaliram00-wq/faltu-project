@@ -425,6 +425,24 @@ const configKv = {
   },
 };
 
+/** Store coverage GeoHash index KV (SERVICEABILITY.md) — Redis HASH buckets. */
+const storeGeoKv = {
+  hgetall: (k: string) => redis.hgetall(k),
+  hset: async (k: string, f: string, v: string) => {
+    await redis.hset(k, f, v);
+  },
+  hdel: async (k: string, f: string) => {
+    await redis.hdel(k, f);
+  },
+  get: (k: string) => redis.get(k),
+  set: async (k: string, v: string, ttl: number) => {
+    await redis.set(k, v, 'EX', ttl);
+  },
+  expire: async (k: string, ttl: number) => {
+    await redis.expire(k, ttl);
+  },
+};
+
 /** Stage 17 lite: order ratings (`werone:order:rating:{orderId}`). Stage 37: del. */
 const ratingKv = {
   get: (k: string) => redis.get(k),
@@ -1048,6 +1066,7 @@ app.use(
   createConfigRoutes({
     kv: configKv,
     prisma,
+    geoKv: storeGeoKv,
   }),
 );
 

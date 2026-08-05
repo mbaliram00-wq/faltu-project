@@ -1,5 +1,7 @@
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
+import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
+import type { StoreGeoKv } from './store-geo.js';
 import type {
   CityConfig,
   CityConfigKv,
@@ -33,6 +35,12 @@ export interface ConfigServiceDeps {
       upsert: unknown;
     };
   };
+  /**
+   * Optional GeoHash coverage index (SERVICEABILITY.md target). When present,
+   * checkServiceability resolves candidate stores via tile lookup instead of
+   * scanning every city. Index miss → full scan (fail-open).
+   */
+  geoKv?: StoreGeoKv;
 }
 
 function cloneCityDefaults(): CityConfig[] {
@@ -1445,8 +1453,9 @@ export interface CheckServiceabilityOpts {
 }
 
 /**
- * Stage 7 lite: which cities can deliver to lat/lng (haversine ≤ radiusKm).
- * No GeoHash / Redis geo index — pure distance against city anchors.
+ * Stage 7 lite + GeoHash index (SERVICEABILITY.md): which cities can deliver
+ * to lat/lng. With `geoKv` injected, candidates resolve via the tile index
+ * (res 7, fallback 6); index miss or no geoKv → full haversine scan.
  */
 export async function checkServiceability(
   opts: CheckServiceabilityOpts,
@@ -1469,6 +1478,14 @@ export async function checkServiceability(
   if (opts.storeId?.trim()) {
     const sid = opts.storeId.trim();
     cities = cities.filter((c) => c.defaultStoreId === sid);
+  }
+  if (deps.geoKv) {
+    const covered = await findCoveredStoreIds(deps.geoKv, { lat, lng });
+    if (covered.length > 0) {
+      // Exact distance is still verified per hit — index over-inclusion is fine.
+      cities = cities.filter((c) => c.defaultStoreId != null && covered.includes(c.defaultStoreId));
+    }
+    // Empty index → fail open to full scan (Redis down / not yet rebuilt).
   }
 
   const point = { lat, lng };
@@ -1501,6 +1518,36 @@ export async function checkServiceability(
     best,
     hits,
   };
+}
+
+export interface RebuildIndexResult {
+  cities: number;
+  tiles: number;
+  at: string;
+}
+
+/**
+ * Rebuild the store coverage index from city config (city anchor + radius).
+ * Per-store coordinates/radius are not modeled yet — coverage is city-scoped
+ * (SERVICEABILITY.md target notes this gap). No geoKv → empty result.
+ */
+export async function rebuildServiceabilityIndex(
+  deps: ConfigServiceDeps,
+): Promise<RebuildIndexResult> {
+  if (!deps.geoKv) {
+    return { cities: 0, tiles: 0, at: new Date().toISOString() };
+  }
+  const cities = await listCities(deps);
+  const coverages = cities
+    .filter((c) => c.defaultStoreId != null)
+    .map((c) => ({
+      storeId: c.defaultStoreId as string,
+      lat: c.lat,
+      lng: c.lng,
+      radiusKm: c.radiusKm,
+    }));
+  const tiles = await geoIndexStoreCoverages(coverages, deps.geoKv);
+  return { cities: coverages.length, tiles, at: new Date().toISOString() };
 }
 
 /** Test helper */

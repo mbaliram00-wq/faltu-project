@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { geohashEncode, geohashDecode, geohashCells } from './geohash.js';
+import { geohashEncode, geohashDecode, geohashCells } from '@faltu/utils/geo';
 import { geoIndexUpsert, findNearbyRiders, memGeoBucketKv, GEO_CELL_PRECISION } from './geo-index.js';
 import { haversineKm } from './location.js';
 

@@ -163,7 +163,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | --- | --- | --- | --- | --- | --- | --- |
 | `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
 | `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
-| `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | Haversine + hours |
+| `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | Haversine + hours; geoKv tile path |
+| `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Rebuild GeoHash coverage index |
 | `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `werone:flags` |
 | `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |

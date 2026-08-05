@@ -5,7 +5,7 @@
  */
 
 import { haversineKm, type RiderLocation } from './location.js';
-import { geohashCells, geohashEncode } from './geohash.js';
+import { geohashCells, geohashEncode } from '@faltu/utils/geo';
 
 export const GEO_CELL_PRECISION = 4; // ~19km × 39km cells — 25km query → ≤9 buckets
 // ponytail: read-time freshness filter — TTL alone can't drop stale riders from a

@@ -15,11 +15,13 @@ import {
   resolvePromo,
   updatePromo,
   checkServiceability,
+  rebuildServiceabilityIndex,
   haversineKm,
   isOpenAt,
   defaultFlagKeys,
   REDIS_FLAGS_KEY,
 } from './service.js';
+import { geoIndexStoreCoverages, findCoveredStoreIds, memStoreGeoKv } from './store-geo.js';
 import type { CityConfigKv } from './types.js';
 import type { ConfigServiceDeps } from './service.js';
 
@@ -488,5 +490,53 @@ describe('serviceability', () => {
     await expect(checkServiceability({ lat: 999, lng: 0 })).rejects.toMatchObject({
       statusCode: 400,
     });
+  });
+
+  it('geoKv index path resolves the same Gurgaon hit', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const kv = memStoreGeoKv();
+    await geoIndexStoreCoverages(
+      [{ storeId: '22222222-2222-4222-8222-222222222222', lat: 28.4595, lng: 77.0266, radiusKm: 3 }],
+      kv,
+    );
+    const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: kv });
+    expect(r.serviceable).toBe(true);
+    expect(r.best?.citySlug).toBe('gurgaon');
+    expect(r.best?.distanceKm).toBeLessThan(1);
+  });
+
+  it('geoKv empty index fails open to full scan', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: memStoreGeoKv() });
+    expect(r.serviceable).toBe(true);
+    expect(r.best?.citySlug).toBe('gurgaon');
+  });
+
+  it('geoKv index with unknown storeId filters out cities (no fail-open)', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const kv = memStoreGeoKv();
+    await geoIndexStoreCoverages(
+      [{ storeId: '00000000-0000-4000-8000-0000000000aa', lat: 28.4595, lng: 77.0266, radiusKm: 3 }],
+      kv,
+    );
+    const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: kv });
+    expect(r.serviceable).toBe(false);
+    expect(r.hits).toHaveLength(0);
+  });
+
+  it('rebuildServiceabilityIndex builds coverage for all seeded cities', async () => {
+    const kv = memStoreGeoKv();
+    const res = await rebuildServiceabilityIndex({ geoKv: kv });
+    expect(res.cities).toBeGreaterThan(0);
+    expect(res.tiles).toBeGreaterThan(0);
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const r = await checkServiceability({ lat: 28.46, lng: 77.03, now: noonUtc }, { geoKv: kv });
+    expect(r.serviceable).toBe(true);
+  });
+
+  it('rebuildServiceabilityIndex without geoKv returns empty', async () => {
+    const res = await rebuildServiceabilityIndex({});
+    expect(res.cities).toBe(0);
+    expect(res.tiles).toBe(0);
   });
 });

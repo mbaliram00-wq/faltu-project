@@ -43,7 +43,7 @@ export {
   RIDER_SCORE_WEIGHTS,
 } from './matching.js';
 export type { RiderFactorInput, RiderScore, RiderScoreFactors } from './matching.js';
-export { geohashEncode, geohashDecode, geohashCells } from './geohash.js';
+export { geohashEncode, geohashDecode, geohashCells } from '@faltu/utils/geo';
 export {
   geoIndexUpsert,
   findNearbyRiders,

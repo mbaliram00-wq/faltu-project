@@ -108,3 +108,36 @@ export function geohashCells(
   }
   return [...cells];
 }
+
+/** Adjacent cells (8 neighbors) of a geohash — for point lookups at cell edges. */
+export function geohashNeighbors(cell: string): string[] {
+  const { lat, lng } = geohashDecode(cell);
+  const precision = cell.length;
+  const dLat = cellLatSpan(precision);
+  const dLng = cellLngSpan(precision);
+  const out: string[] = [];
+  for (const dLa of [-1, 0, 1]) {
+    for (const dLn of [-1, 0, 1]) {
+      if (dLa === 0 && dLn === 0) continue;
+      out.push(geohashEncode(lat + dLa * dLat, lng + dLn * dLng, precision));
+    }
+  }
+  return out;
+}
+
+/** Great-circle distance km (WGS84 sphere). */
+export function haversineKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}

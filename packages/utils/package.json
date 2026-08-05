@@ -27,6 +27,11 @@
       "import": "./dist/env.js",
       "default": "./dist/env.js"
     },
+    "./geo": {
+      "types": "./dist/geo.d.ts",
+      "import": "./dist/geo.js",
+      "default": "./dist/geo.js"
+    },
     "./error": {
       "types": "./dist/error.d.ts",
       "import": "./dist/error.js",

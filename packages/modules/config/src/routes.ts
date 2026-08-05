@@ -642,6 +642,16 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     }),
   );
 
+  /** SERVICEABILITY.md: rebuild the GeoHash coverage index from city config (admin). */
+  configRoutes.post(
+    '/serviceability/reload',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      res.json(await service.rebuildServiceabilityIndex(deps));
+    }),
+  );
+
   /** Stage 15 lite: list enabled promo codes. Stage 66: ?includeDisabled=true. Stage 73: ?q=. */
   configRoutes.get(
     '/promos',

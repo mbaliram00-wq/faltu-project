@@ -6847,7 +6847,7 @@
           "Config"
         ],
         "summary": "Check serviceability for lat/lng",
-        "description": "Stage 7 lite \u2014 haversine distance to city anchors vs `radiusKm`, plus open-hours\ncheck in city timezone. No GeoHash/Redis geo index yet.\n",
+        "description": "City anchors + hours. With the GeoHash coverage index built (see\nPOST /config/serviceability/reload), candidates resolve via tile lookup\n(res 7, fallback 6); index miss fails open to full haversine scan.\n",
         "operationId": "checkServiceability",
         "security": [
           {
@@ -6908,6 +6908,61 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/config/serviceability/reload": {
+      "post": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Rebuild GeoHash coverage index (admin)",
+        "description": "SERVICEABILITY.md: rebuilds the Redis tile index from city config\n(city anchor + radius; per-store coords not modeled yet). No geoKv wired\n(Redis down) \u2192 returns zero counts, lookups fail open to scan.\n",
+        "operationId": "rebuildServiceabilityIndex",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rebuild result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cities",
+                    "tiles",
+                    "at"
+                  ],
+                  "properties": {
+                    "cities": {
+                      "type": "integer",
+                      "description": "Coverages indexed"
+                    },
+                    "tiles": {
+                      "type": "integer",
+                      "description": "GeoHash tiles written"
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"

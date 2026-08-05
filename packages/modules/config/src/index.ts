@@ -13,6 +13,7 @@ export {
   resolvePromo,
   updatePromo,
   checkServiceability,
+  rebuildServiceabilityIndex,
   haversineKm,
   isOpenAt,
   localTimeHm,
@@ -36,3 +37,13 @@ export type {
   ServiceabilityResult,
 } from './types.js';
 export { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
+export {
+  STORE_GEO_PRECISION,
+  STORE_GEO_FALLBACK_PRECISION,
+  geoIndexStoreCoverage,
+  geoIndexStoreCoverages,
+  geoRemoveStoreCoverage,
+  findCoveredStoreIds,
+  memStoreGeoKv,
+} from './store-geo.js';
+export type { StoreGeoKv, StoreCoverage } from './store-geo.js';

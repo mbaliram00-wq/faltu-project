@@ -4439,6 +4439,27 @@ async function main() {
     svcNear.serviceable,
   );
 
+  const rebuilt = await json('POST', '/config/serviceability/reload', { token: admin });
+  if (rebuilt.cities < 1 || rebuilt.tiles < 1) {
+    throw new Error(`serviceability reload unexpected: ${JSON.stringify(rebuilt)}`);
+  }
+  const svcAfterReload = await json(
+    'GET',
+    '/config/serviceability?lat=28.46&lng=77.03',
+    { token: buyer },
+  );
+  if (!svcAfterReload.serviceable) {
+    throw new Error(`post-reload gurgaon should stay serviceable: ${JSON.stringify(svcAfterReload)}`);
+  }
+  console.log(
+    '✓ serviceability reload cities=',
+    rebuilt.cities,
+    'tiles=',
+    rebuilt.tiles,
+    'svc after=',
+    svcAfterReload.serviceable,
+  );
+
   const flags = await json('GET', '/config/flags', { token: buyer });
   const flagsOn = await json('GET', '/config/flags?enabled=true', { token: buyer });
   if (!Array.isArray(flagsOn) || flagsOn.some((f) => !f.enabled)) {
