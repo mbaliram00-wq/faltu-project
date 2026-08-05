@@ -543,7 +543,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm? }` — effective immediately |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |
-| `PATCH` | `/config/flags/:key` | admin | Body `{ enabled?, killSwitch? }` → Redis overlay |
+| `PATCH` | `/config/flags/:key` | admin | Body subset of `{ enabled?, killSwitch?, rolloutPercentage?, userIds?, cohorts?, afterDate? }` → Postgres SoT + Redis hot path |
 | `GET` | `/notifications` | Yes | Inbox; filters · Stage 138 sort · Stage 148 q |
 | `DELETE` | `/notifications` | Yes | Stage 65: clear entire inbox → `{ deleted }` |
 | `GET` | `/notifications/unread-count` | Yes | Stage 21/128/158/179 type/since/until |

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   listCities,
   getCity,
@@ -7,6 +7,8 @@ import {
   getFlag,
   isFlagEnabled,
   updateFlag,
+  evaluateFlag,
+  resetFlagCache,
   updateCity,
   listPromos,
   getPromo,
@@ -19,6 +21,7 @@ import {
   REDIS_FLAGS_KEY,
 } from './service.js';
 import type { CityConfigKv } from './types.js';
+import type { ConfigServiceDeps } from './service.js';
 
 describe('city config', () => {
   it('Stage 70: listFlags enabled filter', async () => {
@@ -217,6 +220,130 @@ describe('feature flags', () => {
       statusCode: 409,
       details: { code: 'FLAGS_NOT_WRITABLE' },
     });
+  });
+});
+
+describe('flag rollout & targeting (evaluateFlag)', () => {
+  const base = {
+    key: 'reorder',
+    description: 'x',
+    enabled: true,
+    killSwitch: false,
+  };
+
+  it('killSwitch wins over everything', () => {
+    expect(evaluateFlag({ ...base, killSwitch: true, afterDate: '2000-01-01' }, { userId: 'u' })).toBe(false);
+  });
+
+  it('afterDate auto-enables', () => {
+    expect(evaluateFlag({ ...base, enabled: false, afterDate: '2000-01-01' })).toBe(true);
+    expect(evaluateFlag({ ...base, enabled: false, afterDate: '2999-01-01' })).toBe(false);
+  });
+
+  it('allowlists bypass rollout', () => {
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, userIds: ['u1'] }, { userId: 'u1' })).toBe(true);
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, userIds: ['u1'] }, { userId: 'u2' })).toBe(false);
+  });
+
+  it('cohort match bypasses rollout', () => {
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, cohorts: ['beta'] }, { cohorts: ['beta'] })).toBe(true);
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, cohorts: ['beta'] }, { cohorts: ['gamma'] })).toBe(false);
+  });
+
+  it('percentage rollout buckets deterministically per user', () => {
+    const flag = { ...base, rolloutPercentage: 50 };
+    const first = evaluateFlag(flag, { userId: 'u-1' });
+    expect(evaluateFlag(flag, { userId: 'u-1' })).toBe(first); // stable
+    const seen = new Set<boolean>();
+    for (let i = 0; i < 40; i++) seen.add(evaluateFlag(flag, { userId: `u-${i}` }));
+    expect(seen.has(true) && seen.has(false)).toBe(true); // both buckets populated
+  });
+
+  it('no userId with partial rollout → false', () => {
+    expect(evaluateFlag({ ...base, rolloutPercentage: 50 })).toBe(false);
+    expect(evaluateFlag({ ...base, rolloutPercentage: 100 })).toBe(true);
+  });
+});
+
+describe('flag Postgres source-of-truth', () => {
+  let kv: CityConfigKv;
+  let findMany: ReturnType<typeof vi.fn>;
+  let upsert: ReturnType<typeof vi.fn>;
+
+  function dbRow(over: Record<string, unknown> = {}) {
+    return {
+      key: 'reorder',
+      enabled: true,
+      killSwitch: false,
+      rolloutPercentage: 100,
+      userIds: [] as string[],
+      cohorts: [] as string[],
+      afterDate: null,
+      ...over,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetFlagCache();
+    const store = new Map<string, string>();
+    kv = {
+      async get(key) {
+        return store.get(key) ?? null;
+      },
+      async set(key, value) {
+        store.set(key, value);
+      },
+    };
+    findMany = vi.fn();
+    upsert = vi.fn().mockResolvedValue({});
+  });
+
+  it('merges DB rows under defaults; Redis overlay still wins', async () => {
+    findMany.mockResolvedValue([dbRow({ enabled: false })]);
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    expect((await getFlag('reorder', deps)).enabled).toBe(false);
+
+    const depsRedis = {
+      kv: {
+        async get(key: string) {
+          if (key === REDIS_FLAGS_KEY) return JSON.stringify({ reorder: true });
+          return null;
+        },
+      } as CityConfigKv,
+      prisma: { featureFlag: { findMany, upsert } },
+    } as unknown as ConfigServiceDeps;
+    expect((await getFlag('reorder', depsRedis)).enabled).toBe(true);
+  });
+
+  it('rolloutPercentage from DB evaluated per-user', async () => {
+    findMany.mockResolvedValue([dbRow({ rolloutPercentage: 0 })]);
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    expect(await isFlagEnabled('reorder', deps, { userId: 'u-1' })).toBe(false);
+    expect(await isFlagEnabled('reorder', deps, { userId: 'u-1' })).toBe(false);
+  });
+
+  it('DB rows cached for 60s — single findMany across calls', async () => {
+    findMany.mockResolvedValue([dbRow()]);
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    await getFlag('reorder', deps);
+    await getFlag('reorder', deps);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateFlag upserts Postgres row + writes Redis + invalidates cache', async () => {
+    findMany.mockResolvedValue([]);
+    const deps = { kv, prisma: { featureFlag: { findMany, upsert } } } as unknown as ConfigServiceDeps;
+    await updateFlag('reorder', { enabled: false, rolloutPercentage: 25, userIds: ['a'] }, deps);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const [args] = upsert.mock.calls[0]!;
+    expect(args.where).toEqual({ key: 'reorder' });
+    expect(args.create).toMatchObject({ enabled: false, rolloutPercentage: 25, userIds: ['a'] });
+    // cache invalidated → next read re-fetches with the new row
+    findMany.mockResolvedValue([dbRow({ enabled: false, rolloutPercentage: 25, userIds: ['a'] })]);
+    const f = await getFlag('reorder', deps);
+    expect(f.enabled).toBe(false);
+    expect(f.rolloutPercentage).toBe(25);
   });
 });
 

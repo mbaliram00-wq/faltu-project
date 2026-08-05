@@ -56,8 +56,37 @@ function parseFlagPatch(body: unknown): UpdateFlagInput {
     if (typeof o['killSwitch'] !== 'boolean') throw badRequest('killSwitch must be boolean');
     patch.killSwitch = o['killSwitch'];
   }
-  if (patch.enabled === undefined && patch.killSwitch === undefined) {
-    throw badRequest('enabled or killSwitch required');
+  if ('rolloutPercentage' in o) {
+    const n = Math.floor(Number(o['rolloutPercentage']));
+    if (!Number.isInteger(n) || n < 0 || n > 100) {
+      throw badRequest('rolloutPercentage must be an integer 0–100');
+    }
+    patch.rolloutPercentage = n;
+  }
+  for (const field of ['userIds', 'cohorts'] as const) {
+    if (field in o) {
+      if (!Array.isArray(o[field]) || !o[field].every((s) => typeof s === 'string')) {
+        throw badRequest(`${field} must be an array of strings`);
+      }
+      patch[field] = o[field] as string[];
+    }
+  }
+  if ('afterDate' in o) {
+    const raw = o['afterDate'];
+    if (typeof raw !== 'string' || Number.isNaN(Date.parse(raw))) {
+      throw badRequest('afterDate must be an ISO date string');
+    }
+    patch.afterDate = raw;
+  }
+  const hasPatch =
+    patch.enabled !== undefined ||
+    patch.killSwitch !== undefined ||
+    patch.rolloutPercentage !== undefined ||
+    patch.userIds !== undefined ||
+    patch.cohorts !== undefined ||
+    patch.afterDate !== undefined;
+  if (!hasPatch) {
+    throw badRequest('at least one of enabled, killSwitch, rolloutPercentage, userIds, cohorts, afterDate required');
   }
   return patch;
 }

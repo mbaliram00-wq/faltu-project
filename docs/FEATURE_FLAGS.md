@@ -1,7 +1,7 @@
 # Feature Flags & Experimentation System
 
-**Last Updated:** 2026-07-25  
-**Status: Partial** — Stage 5 **lite** runtime: `GET /config/flags` (see [modules/config.md](./modules/config.md)). Full design below remains target.
+**Last Updated:** 2026-08-05  
+**Status: Partial** — Stage 5 **lite** runtime: `GET /config/flags` + Postgres source-of-truth, % rollout, user/cohort targeting, 60s local cache (see [modules/config.md](./modules/config.md)). Full design below remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md) · [STAGE5_CHECKLIST.md](./STAGE5_CHECKLIST.md)
 
@@ -15,14 +15,18 @@
 | --- | --- |
 | HTTP | `GET /config/flags`, `GET /config/flags/:key` (JWT); `PATCH /config/flags/:key` (admin) |
 | Defaults | Code defaults in `@faltu/modules/config` (`reorder`, `add_items_after_checkout`, …) |
-| Overlay | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` |
+| Source of truth | `FeatureFlag` table (Postgres): `enabled`, `killSwitch`, `rolloutPercentage`, `userIds`, `cohorts`, `afterDate` |
+| Hot path | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` (legacy emergency layer — still wins) |
+| Local cache | In-process 60s TTL on DB rows; invalidated on admin write |
 | Kill switch | `killSwitch: true` forces `enabled: false` |
-| Fail-open | Missing/bad Redis → defaults |
+| Rollout | `rolloutPercentage` 0–100, bucketed by consistent hash (`key:userId` FNV-1a); no userId + partial rollout → off |
+| Targeting | `userIds` allowlist, `cohorts` allowlist, `afterDate` auto-enable — all bypass rollout |
+| Fail-open | Missing/bad Redis or DB → defaults |
 | Client | `listFlags` / `getFlag` / `updateFlag` on `@faltu/api-client` |
 | Admin UI | admin-web flags panel |
 | Enforcement | Monolith injects `isFeatureEnabled` into cart / order / dispatch / catalog (see [modules/config.md](./modules/config.md)) |
 
-**Not yet:** Postgres SoT, % rollout, targeting, local cache, client SDK.
+**Not yet:** pub/sub invalidation, geo/device targeting, client SDK (`@faltu/feature-flags`).
 
 ---
 

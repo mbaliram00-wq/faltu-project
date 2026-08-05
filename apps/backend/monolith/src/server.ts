@@ -1021,11 +1021,12 @@ configureFavoritesKv(cartRedisKv);
 configurePinKv(cartRedisKv);
 configurePinBookKv(cartRedisKv);
 
-// City config + flags: built-in defaults + optional Redis overlay
+// City config + flags: built-in defaults + optional Redis overlay + Postgres SoT
 app.use(
   '/config',
   createConfigRoutes({
     kv: configKv,
+    prisma,
   }),
 );
 

@@ -5438,8 +5438,9 @@ paths:
     patch:
       tags:
       - Config
-      summary: Update feature flag overlay (admin)
-      description: 'Admin-only write to Redis `werone:flags`. Body needs `enabled` and/or `killSwitch`.
+      summary: Update feature flag (admin)
+      description: 'Admin-only write to Postgres source-of-truth + Redis `werone:flags` hot path.
+        Any subset of the fields below may be patched.
 
         Returns effective flag after killSwitch merge. Unknown keys 404.
 
@@ -5465,6 +5466,26 @@ paths:
                   type: boolean
                 killSwitch:
                   type: boolean
+                  description: Force-disable regardless of other settings
+                rolloutPercentage:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                  description: Staged rollout — % of users (consistent hash on userId)
+                userIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Explicit user allowlist (bypasses rollout)
+                cohorts:
+                  type: array
+                  items:
+                    type: string
+                  description: Cohort allowlist (bypasses rollout)
+                afterDate:
+                  type: string
+                  format: date-time
+                  description: Auto-enable after this instant (ISO)
               minProperties: 1
       responses:
         '200':
@@ -8913,6 +8934,25 @@ components:
         killSwitch:
           type: boolean
           description: Force-disable regardless of enabled overlay
+        rolloutPercentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: 0–100 staged rollout (100 = everyone)
+        userIds:
+          type: array
+          items:
+            type: string
+          description: Explicit user allowlist
+        cohorts:
+          type: array
+          items:
+            type: string
+          description: Cohort allowlist
+        afterDate:
+          type: string
+          format: date-time
+          description: Auto-enable after this instant
     PromoCode:
       type: object
       required:

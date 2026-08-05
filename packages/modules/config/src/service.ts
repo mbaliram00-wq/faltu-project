@@ -4,6 +4,7 @@ import type {
   CityConfig,
   CityConfigKv,
   FeatureFlag,
+  FlagEvalContext,
   PromoCode,
   PromoKind,
   ServiceabilityHit,
@@ -22,6 +23,16 @@ export const REDIS_PROMOS_KEY = 'werone:promos';
 export interface ConfigServiceDeps {
   /** Optional Redis JSON overlay (city keys + werone:flags). */
   kv?: CityConfigKv;
+  /**
+   * Optional Postgres source-of-truth for flags (monolith passes @faltu/db prisma).
+   * Structural subset only — no @faltu/db import needed.
+   */
+  prisma?: {
+    featureFlag: {
+      findMany: unknown;
+      upsert: unknown;
+    };
+  };
 }
 
 function cloneCityDefaults(): CityConfig[] {
@@ -543,17 +554,106 @@ export async function updateCity(
 
 type FlagOverlayMap = Record<string, boolean | Partial<FeatureFlag>>;
 
-async function loadFlagOverlay(deps: ConfigServiceDeps): Promise<FlagOverlayMap> {
-  if (!deps.kv) return {};
+/** Local cache of the DB flag rows (FEATURE_FLAGS.md: local cache, 60s TTL). */
+const FLAG_CACHE_MS = 60_000;
+let flagCache: { at: number; rows: Map<string, Partial<FeatureFlag>> } | null = null;
+
+function rowToFlag(row: {
+  key: string;
+  enabled: boolean;
+  killSwitch: boolean;
+  rolloutPercentage: number;
+  userIds: string[];
+  cohorts: string[];
+  afterDate: Date | null;
+}): Partial<FeatureFlag> {
+  return {
+    enabled: row.enabled,
+    killSwitch: row.killSwitch,
+    rolloutPercentage: row.rolloutPercentage,
+    userIds: row.userIds,
+    cohorts: row.cohorts,
+    ...(row.afterDate ? { afterDate: row.afterDate.toISOString() } : {}),
+  };
+}
+
+/** Postgres source-of-truth rows, cached in-process for 60s. */
+async function loadDbFlagRows(deps: ConfigServiceDeps): Promise<Map<string, Partial<FeatureFlag>>> {
+  if (!deps.prisma) return new Map();
+  const now = Date.now();
+  if (flagCache && now - flagCache.at < FLAG_CACHE_MS) return flagCache.rows;
   try {
-    const raw = await deps.kv.get(REDIS_FLAGS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as FlagOverlayMap;
+    const findMany = deps.prisma.featureFlag.findMany as () => Promise<
+      {
+        key: string;
+        enabled: boolean;
+        killSwitch: boolean;
+        rolloutPercentage: number;
+        userIds: string[];
+        cohorts: string[];
+        afterDate: Date | null;
+      }[]
+    >;
+    const rows = await findMany();
+    flagCache = { at: now, rows: new Map(rows.map((r) => [r.key, rowToFlag(r)])) };
   } catch {
-    return {};
+    // DB down → degrade to defaults + Redis overlay
+    flagCache = { at: now, rows: new Map() };
   }
+  return flagCache.rows;
+}
+
+/** Test/hot-reload hook — drop the in-process flag cache. */
+export function resetFlagCache(): void {
+  flagCache = null;
+}
+
+async function loadFlagOverlay(deps: ConfigServiceDeps): Promise<FlagOverlayMap> {
+  const overlay: FlagOverlayMap = {};
+  for (const [key, row] of await loadDbFlagRows(deps)) overlay[key] = row;
+  if (deps.kv) {
+    try {
+      const raw = await deps.kv.get(REDIS_FLAGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          // Redis overlay is the legacy emergency layer — wins over DB rows.
+          for (const [k, v] of Object.entries(parsed as FlagOverlayMap)) overlay[k] = v;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return overlay;
+}
+
+/** Deterministic 32-bit hash (FNV-1a) — stable per (flag, userId) bucketing. */
+function fnv1a(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Rollout + targeting evaluation (FEATURE_FLAGS.md): killSwitch → afterDate →
+ * userIds allowlist → cohort match → rolloutPercentage bucket → enabled.
+ */
+export function evaluateFlag(
+  flag: FeatureFlag,
+  ctx: FlagEvalContext = {},
+): boolean {
+  if (flag.killSwitch) return false;
+  if (flag.afterDate && Date.now() >= Date.parse(flag.afterDate)) return true;
+  if (flag.userIds?.includes(ctx.userId ?? '')) return true;
+  if (ctx.cohorts?.some((c) => flag.cohorts?.includes(c))) return true;
+  const pct = flag.rolloutPercentage ?? 100;
+  if (pct >= 100) return flag.enabled;
+  if (pct <= 0 || !ctx.userId) return false; // cannot bucket without a user
+  return flag.enabled && fnv1a(`${flag.key}:${ctx.userId}`) % 100 < pct;
 }
 
 export interface ListFlagsOpts {
@@ -771,10 +871,11 @@ export async function getFlag(
 export async function isFlagEnabled(
   key: string,
   deps: ConfigServiceDeps = {},
+  ctx: FlagEvalContext = {},
 ): Promise<boolean> {
   try {
     const f = await getFlag(key, deps);
-    return f.enabled;
+    return evaluateFlag(f, ctx);
   } catch {
     return false;
   }
@@ -791,9 +892,14 @@ export async function updateFlag(
 ): Promise<FeatureFlag> {
   const k = key.trim();
   if (!DEFAULT_FLAGS.some((f) => f.key === k)) throw notFound('Feature flag');
-  if (patch.enabled === undefined && patch.killSwitch === undefined) {
-    throw badRequest('enabled or killSwitch required');
-  }
+  const hasPatch =
+    patch.enabled !== undefined ||
+    patch.killSwitch !== undefined ||
+    patch.rolloutPercentage !== undefined ||
+    patch.userIds !== undefined ||
+    patch.cohorts !== undefined ||
+    patch.afterDate !== undefined;
+  if (!hasPatch) throw badRequest('at least one field required');
   if (!deps.kv?.set) {
     throw conflict('Flag writes not configured', { code: 'FLAGS_NOT_WRITABLE' });
   }
@@ -806,6 +912,43 @@ export async function updateFlag(
   const next: Partial<FeatureFlag> = { ...prevObj };
   if (patch.enabled !== undefined) next.enabled = patch.enabled;
   if (patch.killSwitch !== undefined) next.killSwitch = patch.killSwitch;
+  if (patch.rolloutPercentage !== undefined) next.rolloutPercentage = patch.rolloutPercentage;
+  if (patch.userIds !== undefined) next.userIds = patch.userIds;
+  if (patch.cohorts !== undefined) next.cohorts = patch.cohorts;
+  if (patch.afterDate !== undefined) next.afterDate = patch.afterDate;
+
+  // Postgres is the durable source of truth; Redis overlay stays as the hot
+  // path + legacy emergency layer. Write both so they agree.
+  if (deps.prisma) {
+    const afterDate = next.afterDate ? new Date(next.afterDate) : null;
+    const upsert = deps.prisma.featureFlag.upsert as (args: {
+      where: { key: string };
+      create: object;
+      update: object;
+    }) => Promise<unknown>;
+    await upsert({
+      where: { key: k },
+      create: {
+        key: k,
+        description: DEFAULT_FLAGS.find((f) => f.key === k)?.description,
+        enabled: next.enabled ?? true,
+        killSwitch: next.killSwitch ?? false,
+        rolloutPercentage: next.rolloutPercentage ?? 100,
+        userIds: next.userIds ?? [],
+        cohorts: next.cohorts ?? [],
+        afterDate,
+      },
+      update: {
+        enabled: next.enabled,
+        killSwitch: next.killSwitch,
+        rolloutPercentage: next.rolloutPercentage,
+        userIds: next.userIds,
+        cohorts: next.cohorts,
+        afterDate,
+      },
+    });
+    flagCache = null; // invalidate local cache
+  }
 
   overlay[k] = next;
   await deps.kv.set(REDIS_FLAGS_KEY, JSON.stringify(overlay));

@@ -49,10 +49,24 @@ export interface ServiceabilityResult {
 export interface FeatureFlag {
   key: string;
   description: string;
-  /** Effective on/off after killSwitch. */
+  /** Effective on/off after killSwitch (and rollout/targeting at eval time). */
   enabled: boolean;
   /** True = force-disable regardless of enabled overlay. */
   killSwitch: boolean;
+  /** 0–100 staged rollout; 100 = everyone. Evaluated per-user via consistent hash. */
+  rolloutPercentage?: number;
+  /** Explicit user allowlist (bypasses rollout). */
+  userIds?: string[];
+  /** Cohort allowlist (bypasses rollout when any cohort matches). */
+  cohorts?: string[];
+  /** Auto-enable after this instant (ISO). */
+  afterDate?: string;
+}
+
+/** Per-user evaluation context for `isFlagEnabled` (rollout bucketing). */
+export interface FlagEvalContext {
+  userId?: string;
+  cohorts?: string[];
 }
 
 export interface CityConfigKv {
@@ -67,6 +81,10 @@ export type FeatureFlagKv = CityConfigKv;
 export interface UpdateFlagInput {
   enabled?: boolean;
   killSwitch?: boolean;
+  rolloutPercentage?: number;
+  userIds?: string[];
+  cohorts?: string[];
+  afterDate?: string;
 }
 
 /** Hot-updatable per-city parameters (whitelist; anchors/timezone stay code-bound). */

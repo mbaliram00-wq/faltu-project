@@ -294,3 +294,16 @@ model ReturnRequest {
   @@index([buyerId])
   @@index([status])
 }
+
+model FeatureFlag {
+  key               String    @id
+  description       String?
+  enabled           Boolean   @default(true)
+  killSwitch        Boolean   @default(false)
+  rolloutPercentage Int       @default(100)
+  userIds           String[]
+  cohorts           String[]
+  afterDate         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
