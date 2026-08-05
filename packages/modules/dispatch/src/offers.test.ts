@@ -14,7 +14,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
+import { createOffers, acceptOffer, declineOffer, expireStaleOffers, listMyOffers, batchCollectorStatus, flushBatchAssignments, OFFER_TTL_MS, DEFAULT_STORE_ANCHOR } from './service.js';
 import { saveRiderLocation, type LocationKv } from './location.js';
 
 function memLocationKv(): LocationKv {
@@ -143,6 +143,28 @@ describe('createOffers', () => {
       where: { orderId: ORDER_ID, status: 'OFFERED' },
       data: { status: 'WITHDRAWN' },
     });
+  });
+
+  it('peak: withholds offers and queues the job for batch flush', async () => {
+    const deps = { isPeakHour: async () => true };
+    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+      id: 'a1',
+      orderId: ORDER_ID,
+      riderId: RIDER_A,
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const offers = await createOffers(ORDER_ID, [RIDER_A, RIDER_B], deps);
+    expect(offers).toEqual([]);
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+    const status = await batchCollectorStatus(deps);
+    expect(status.peak).toBe(true);
+    expect(status.pending).toBe(1);
+    await flushBatchAssignments(deps);
+    const after = await batchCollectorStatus(deps);
+    expect(after.pending).toBe(0);
+    expect(after.lastFlushCount).toBe(1);
   });
 });
 

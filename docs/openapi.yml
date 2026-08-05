@@ -6999,6 +6999,129 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /dispatch/batch/status:
+    get:
+      tags:
+      - Dispatch
+      summary: Batch collector status (admin)
+      description: 'DELIVERY_MATCHING.md 500ms peak window: reports peak gate,
+        pending jobs, window and last flush.
+
+        '
+      operationId: batchCollectorStatus
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Collector status
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - peak
+                - pending
+                - windowMs
+                - lastFlushAt
+                - lastFlushCount
+                properties:
+                  peak:
+                    type: boolean
+                  pending:
+                    type: integer
+                  windowMs:
+                    type: integer
+                  lastFlushAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lastFlushCount:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/batch/flush:
+    post:
+      tags:
+      - Dispatch
+      summary: Force-flush pending batch (admin)
+      description: 'Assigns all buffered dispatch jobs via the Hungarian solver
+        immediately (no window wait).
+
+        '
+      operationId: flushBatchAssignments
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Flush result
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - assigned
+                - pending
+                properties:
+                  assigned:
+                    type: integer
+                  pending:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/batch/peak:
+    patch:
+      tags:
+      - Dispatch
+      summary: Peak override (admin)
+      description: 'Ops knob — force peak (batch) or immediate mode regardless
+        of the surge predicate.
+
+        '
+      operationId: setBatchPeakOverride
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - peak
+              properties:
+                peak:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated status
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - peak
+                - pending
+                properties:
+                  peak:
+                    type: boolean
+                  pending:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /dispatch/offers/{orderId}/accept:
     post:
       tags:

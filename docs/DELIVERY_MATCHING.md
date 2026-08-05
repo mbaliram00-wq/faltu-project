@@ -1,7 +1,7 @@
 # Delivery Matching Service
 
-**Last Updated:** 2026-08-03
-**Status: Partial** — multi-factor RiderScore + H3 nearest-rider live in `@faltu/modules/dispatch` (matching.ts, h3-index.ts); Hungarian batch solver live (`batch.ts`, brute-force-verified); 500ms peak-window collector, Valhalla ETA, Hungarian integration into the assignment flow ❌.
+**Last Updated:** 2026-08-05
+**Status: Partial** — multi-factor RiderScore + H3 nearest-rider live in `@faltu/modules/dispatch` (matching.ts, h3-index.ts); Hungarian batch solver live (`batch.ts`, brute-force-verified); 500ms peak-window collector live (`collector.ts` — peak-gated buffer, Hungarian flush, admin `POST /dispatch/batch/flush`, ops peak override `PATCH /dispatch/batch/peak`). Valhalla ETA ❌.
 
 > Target / design document. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
@@ -66,12 +66,13 @@ Output: { riderId, score, eta }
 
 ## Batch Optimization
 
-During peak hours (defined by Dynamic Pricing Service), the matcher switches to batch mode:
+During peak hours (defined by Dynamic Pricing Service — live predicate: surge multiplier ≥ 1.5, injectable `isPeakHour`), the matcher switches to batch mode:
 
-- Collect all unassigned orders in a 500ms window.
-- Solve assignment as a minimum-weight bipartite matching problem (riders ↔ orders).
-- Use Hungarian algorithm for optimal assignment.
-- Fall back to greedy (nearest-first) if candidate pool exceeds 100 riders.
+- Collect all unassigned orders in a 500ms window (live: `collector.ts` `createBatchCollector`).
+- Solve assignment as a minimum-weight bipartite matching problem (riders ↔ orders) — live: Hungarian (`batch.ts` `solveBatchAssignment`), greedy nearest-first fallback when the candidate pool exceeds 100 riders.
+- Offers are withheld during peak (`createOffers` returns `[]` and enqueues); flush assigns directly via `assignOrder`.
+- Ops surface (admin): `GET /dispatch/batch/status` · `POST /dispatch/batch/flush` · `PATCH /dispatch/batch/peak` (override knob).
+- `autoAssignPacked` (auto-dispatch flag path) remains greedy; peak batching applies on the offer path.
 
 ## Scoring Thresholds
 

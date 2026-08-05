@@ -3193,6 +3193,56 @@ async function main() {
     throw new Error(`queue storeIdContains unexpected: ${JSON.stringify(queueStoreCont)}`);
   }
   console.log('✓ dispatch queue storeIdContains', queueStoreCont.length);
+  // ── Dispatch batch collector (peak window, Hungarian flush) ──
+  const peakBefore = await json('GET', '/dispatch/batch/status', { token: admin });
+  const peakOn = await json('PATCH', '/dispatch/batch/peak', {
+    token: admin,
+    body: { peak: true },
+  });
+  if (!peakOn.peak) {
+    throw new Error(`batch peak override unexpected: ${JSON.stringify(peakOn)}`);
+  }
+  const batchOrder = await json('POST', '/orders', {
+    token: buyer,
+    body: {
+      storeId: SEED.storeId,
+      items: [{ productId: SEED.productId, quantity: 1 }],
+    },
+  });
+  await payViaWebhook(buyer, batchOrder.id, 'batch');
+  await walkTo(batchOrder.id, null, [
+    { token: kitchen, status: 'STORE_ACCEPTED' },
+    { token: picker, status: 'PICKING' },
+    { token: picker, status: 'PACKED' },
+  ]);
+  const withheld = await json('POST', '/dispatch/offers', {
+    token: admin,
+    body: { orderId: batchOrder.id },
+  });
+  if (!Array.isArray(withheld.offers) || withheld.count !== 0) {
+    throw new Error(`peak offers withheld unexpected: ${JSON.stringify(withheld)}`);
+  }
+  const queued = await json('GET', '/dispatch/batch/status', { token: admin });
+  if (!(queued.pending >= 1)) {
+    throw new Error(`batch pending unexpected: ${JSON.stringify(queued)}`);
+  }
+  const flushed = await json('POST', '/dispatch/batch/flush', { token: admin });
+  if (!(flushed.assigned >= 1) || flushed.pending !== 0) {
+    throw new Error(`batch flush unexpected: ${JSON.stringify(flushed)}`);
+  }
+  const afterFlush = await json('GET', '/dispatch/batch/status', { token: admin });
+  if (afterFlush.pending !== 0 || !afterFlush.peak) {
+    throw new Error(`batch post-flush unexpected: ${JSON.stringify(afterFlush)}`);
+  }
+  const peakOff = await json('PATCH', '/dispatch/batch/peak', {
+    token: admin,
+    body: { peak: false },
+  });
+  if (peakOff.peak || peakOff.pending !== 0) {
+    throw new Error(`batch peak reset unexpected: ${JSON.stringify(peakOff)}`);
+  }
+  console.log('✓ dispatch batch peak window + Hungarian flush (offers withheld, 1 assigned)');
+  console.log('✓ dispatch batch status had', queued.pending, 'queued; before:', peakBefore.pending);
   // Stage 79/85 inventory
   const invStock = await json('GET', `/inventory/${SEED.storeId}?inStock=true&limit=10`, {
     token: buyer,

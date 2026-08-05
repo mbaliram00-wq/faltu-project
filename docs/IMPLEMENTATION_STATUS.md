@@ -78,7 +78,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 
 | Item | Notes |
 | --- | --- |
-| Delivery matching (H3) | 🧪 Weighted RiderScore live on offer path (Haversine ETA proxy; surge/rating/buyer-ETA as injected seams); H3 res-9 hex index + kRing nearest-rider query live on `GET /dispatch/nearest` (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget). Hungarian batch solver live (`solveBatchAssignment`, O(n³) Kuhn–Munkres, greedy fallback >100 riders, brute-force-verified); 500ms peak-window collector ❌ |
+| Delivery matching (H3) | 🧪 Weighted RiderScore live on offer path (Haversine ETA proxy; surge/rating/buyer-ETA as injected seams); H3 res-9 hex index + kRing nearest-rider query live on `GET /dispatch/nearest` (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget). Hungarian batch solver live (`solveBatchAssignment`, O(n³) Kuhn–Munkres, greedy fallback >100 riders, brute-force-verified); 500ms peak-window collector live (`collector.ts`, peak-gated, Hungarian flush, admin status/flush/peak-override routes) |
 | Location ingestion pipeline | 🧪 Validated ingest: bounds/freshness + speed & teleport anomaly guards (422 `SPEED_ANOMALY`/`HEX_JUMP_ANOMALY`; stale pings rejected 400), telemetry fields (speed/heading/accuracy/battery), geohash index + H3 res-9 membership, per-rider 1 ping/5s throttle (429 RATE_LIMITED + Retry-After). Map-match/Redpanda/Scylla still ❌ |
 | Recommendations service | 🧪 Co-purchase + popularity on OrderItem history (`GET /stores/:storeId/recommendations`); :3020 ONNX re-ranker ❌ |
 | Dynamic pricing | 🧪 Rule-based surge multiplier live (`GET /dispatch/surge`; demand/supply × peak × rain, cap 3.0) feeding Delivery Matching. ML/weather feed/fee itemization ❌ |

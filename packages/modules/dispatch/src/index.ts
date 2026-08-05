@@ -16,6 +16,11 @@ export {
   listMyOffers,
   expireStaleOffers,
   currentSurgeStatus,
+  enqueueBatchAssignment,
+  flushBatchAssignments,
+  batchCollectorStatus,
+  setBatchPeakOverride,
+  PEAK_BATCH_SURGE,
   OFFER_TTL_MS,
   pickLeastLoaded,
   DEFAULT_STORE_ANCHOR,
@@ -58,6 +63,8 @@ export {
   H3_MAX_K_RING,
 } from './h3-index.js';
 export { hungarian, solveBatchAssignment, MAX_BATCH_RIDERS } from './batch.js';
+export { createBatchCollector } from './collector.js';
+export type { BatchCollector, BatchCollectorDeps, BatchJob, BatchStatus } from './collector.js';
 export type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 export {
   assignBodySchema,

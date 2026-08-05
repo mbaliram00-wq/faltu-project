@@ -580,6 +580,9 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
+| `GET` | `/dispatch/batch/status` | admin | Batch collector status: `{ peak, pending, windowMs, lastFlushAt, lastFlushCount }` |
+| `POST` | `/dispatch/batch/flush` | admin | Force-flush queued batch jobs via Hungarian solver (no 500ms wait) |
+| `PATCH` | `/dispatch/batch/peak` | admin | Body `{ peak: boolean }` — ops override of peak batching gate |
 | `GET` | `/compliance/welfare/:state/:quarter` | ops roles | Welfare fee summary (rides by class + fee + filing) |
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
 | `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |

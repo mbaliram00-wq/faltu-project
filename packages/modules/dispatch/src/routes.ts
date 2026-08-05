@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '@faltu/utils/auth';
+import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -1060,10 +1060,43 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Batch collector (DELIVERY_MATCHING.md 500ms peak window) — ops surface. */
+  dispatchRoutes.get(
+    '/batch/status',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req, res) => {
+      res.json(await service.batchCollectorStatus(deps));
+    }),
+  );
+
+  dispatchRoutes.post(
+    '/batch/flush',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req, res) => {
+      const out = await service.flushBatchAssignments(deps);
+      res.json({ ...out, pending: 0 });
+    }),
+  );
+
+  dispatchRoutes.patch(
+    '/batch/peak',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { peak?: unknown } | null;
+      if (!body || typeof body['peak'] !== 'boolean') {
+        throw badRequest('peak must be boolean');
+      }
+      service.setBatchPeakOverride(deps, body['peak']);
+      res.json(await service.batchCollectorStatus(deps));
+    }),
+  );
+
   /** Rider: list my open offers (poll-friendly; lazy expiry sweeps stale). */
   dispatchRoutes.get(
-    '/my-offers',
-    requireAuth,
+    '/my-offers',    requireAuth,
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       if (user.role !== 'rider') {

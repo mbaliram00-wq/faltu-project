@@ -27,6 +27,8 @@ import {
   type RiderFactorInput,
 } from './matching.js';
 import { computeSurgeMultiplier } from './surge.js';
+import { createBatchCollector, type BatchCollector } from './collector.js';
+import { solveBatchAssignment } from './batch.js';
 
 export type { LatLng, LocationKv, RiderLocation };
 
@@ -93,6 +95,11 @@ export interface DispatchServiceDeps {
   getRiderRating?: (riderId: string) => Promise<number | null>;
   /** Delivery Matching: buyer lat/lng for the ETA-to-buyer factor (missing → neutral). */
   buyerAnchor?: LatLng;
+  /**
+   * Peak-hour predicate for the batch collector (DELIVERY_MATCHING.md).
+   * Missing → surge multiplier ≥ PEAK_BATCH_SURGE.
+   */
+  isPeakHour?: () => Promise<boolean>;
 }
 
 /**
@@ -714,9 +721,74 @@ interface OfferRow {
   createdAt: Date;
 }
 
+/** Peak-mode batch: surge multiplier at/above this gates the collector. */
+export const PEAK_BATCH_SURGE = 1.5;
+
+let batchPeakOverride: boolean | null = null;
+
+function isPeakForBatch(deps: DispatchServiceDeps): Promise<boolean> {
+  if (batchPeakOverride !== null) return Promise.resolve(batchPeakOverride);
+  if (deps.isPeakHour) return deps.isPeakHour();
+  // Fail-open: surge unavailable → immediate offer path (peak is advisory).
+  return currentSurgeStatus(deps)
+    .then((s) => s.multiplier >= PEAK_BATCH_SURGE)
+    .catch(() => false);
+}
+
+const batchCollectors = new WeakMap<DispatchServiceDeps, BatchCollector>();
+
+/**
+ * Per-deps singleton collector: buffers dispatch jobs during peak, flushes
+ * through the Hungarian solver after the 500ms window.
+ */
+export function batchCollectorFor(deps: DispatchServiceDeps): BatchCollector {
+  let c = batchCollectors.get(deps);
+  if (!c) {
+    c = createBatchCollector({
+      isPeak: () => isPeakForBatch(deps),
+      solve: async (jobs) => {
+        const assignment = solveBatchAssignment(jobs.map((j) => j.candidates));
+        for (let i = 0; i < jobs.length; i++) {
+          const idx = assignment[i];
+          const rider = idx !== undefined && idx >= 0 ? jobs[i]!.candidates[idx] : undefined;
+          await assignOrder(jobs[i]!.orderId, rider?.riderId, 'system-batch', deps);
+        }
+      },
+    });
+    batchCollectors.set(deps, c);
+  }
+  return c;
+}
+
+/** Enqueue a dispatch job (peak → batch window; otherwise immediate solve). */
+export async function enqueueBatchAssignment(
+  orderId: string,
+  candidates: import('./matching.js').RiderScore[],
+  deps: DispatchServiceDeps = {},
+): Promise<void> {
+  await batchCollectorFor(deps).enqueue({ orderId, candidates });
+}
+
+/** Force-flush the pending window (ops / tests). */
+export async function flushBatchAssignments(
+  deps: DispatchServiceDeps = {},
+): Promise<{ assigned: number }> {
+  return batchCollectorFor(deps).flush();
+}
+
+export async function batchCollectorStatus(
+  deps: DispatchServiceDeps = {},
+): Promise<import('./collector.js').BatchStatus> {
+  return batchCollectorFor(deps).status();
+}
+
+export function setBatchPeakOverride(deps: DispatchServiceDeps, peak: boolean | null): void {
+  batchPeakOverride = peak;
+  batchCollectorFor(deps).setPeakOverride(peak);
+}
+
 /** Lazy expiry — ponytail: no timer job; any read sweeps stale OFFERED rows. */
-export async function expireStaleOffers(): Promise<number> {
-  const res = await prisma.dispatchOffer.updateMany({
+export async function expireStaleOffers(): Promise<number> {  const res = await prisma.dispatchOffer.updateMany({
     where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
     data: { status: 'EXPIRED' },
   });
@@ -836,6 +908,12 @@ export async function createOffers(
   // Riders under 0.2 are not dispatched unless no other option exists.
   const eligible = ranked.filter((r) => r.score >= MIN_DISPATCH_SCORE);
   const chosen = eligible.length > 0 ? eligible : ranked.slice(0, 1);
+  // Peak mode (DELIVERY_MATCHING.md): withhold offers, batch through the
+  // 500ms collector → Hungarian assignment on flush. Empty return = queued.
+  if (await isPeakForBatch(deps)) {
+    await batchCollectorFor(deps).enqueue({ orderId, candidates: chosen });
+    return [];
+  }
   const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
   await expireStaleOffers();
   await prisma.dispatchOffer.updateMany({
