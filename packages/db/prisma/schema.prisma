@@ -325,3 +325,49 @@ model PartnerWebhook {
 
   @@index([storeId])
 }
+
+model ModerationResult {
+  id          String   @id @default(uuid())
+  contentId   String   @unique
+  contentType String
+  decision    String
+  rule        String?
+  reasons     String[]
+  scores      Json?
+  reviewerId  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([contentType, decision])
+  @@index([createdAt])
+}
+
+model BlocklistEntry {
+  id        String   @id @default(uuid())
+  pattern   String
+  type      String
+  reason    String?
+  action    String   @default("BLOCK")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([enabled])
+}
+
+model ModerationReview {
+  id          String   @id @default(uuid())
+  contentId   String
+  contentType String
+  priority    String   @default("P2")
+  status      String   @default("PENDING")
+  rule        String?
+  reasons     String[]
+  assignedTo  String?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  escalatedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([status, priority])
+  @@index([contentId])
+}

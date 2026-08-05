@@ -11183,6 +11183,399 @@
         }
       }
     },
+    "/moderation/moderate": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Moderate content (admin)",
+        "description": "Stage 1 pre-filter (PII/injection blocklist) + Stage 3 policy engine (medical claims, alcohol). BLOCK \u2192 result + P0 review (appeal); FLAG \u2192 result + P2 review (24h SLA); ALLOW \u2192 result only. Deterministic zero-ML gate \u2014 ML classifiers are target design.\n",
+        "operationId": "moderateContent",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "contentId",
+                  "contentType",
+                  "text"
+                ],
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "description": "Stable content id (e.g. productId)",
+                    "maxLength": 200
+                  },
+                  "contentType": {
+                    "type": "string",
+                    "enum": [
+                      "product_description",
+                      "review",
+                      "menu_item",
+                      "support_ticket"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "category": {
+                    "type": "string",
+                    "description": "For policy rules (alcohol-in-category checks)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moderation decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "decision",
+                    "rule",
+                    "reasons",
+                    "reviewId"
+                  ],
+                  "properties": {
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "ALLOW",
+                        "FLAG",
+                        "BLOCK"
+                      ]
+                    },
+                    "rule": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "reviewId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/moderation/blocklist": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "List blocklist entries (admin)",
+        "description": "Enabled zero-ML blocklist rules (exact + regex). Seeded defaults: HTML/script injection, phone/email/UPI PII.\n",
+        "operationId": "listBlocklist",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blocklist entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BlocklistEntry"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Add a blocklist entry (admin)",
+        "operationId": "createBlocklistEntry",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pattern",
+                  "type"
+                ],
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "exact",
+                      "regex"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "BLOCK",
+                      "FLAG"
+                    ],
+                    "default": "BLOCK"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlocklistEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/moderation/blocklist/{id}": {
+      "delete": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Delete a blocklist entry (admin)",
+        "operationId": "deleteBlocklistEntry",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/moderation/queue": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "List review queue (admin)",
+        "description": "Human review queue \u2014 FLAG/BLOCK items pending resolution. `?status=` filter (PENDING/APPROVED/REJECTED/ESCALATED/ALL, default ALL).\n",
+        "operationId": "listModerationQueue",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "ESCALATED",
+                "ALL"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModerationReview"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/moderation/queue/{id}": {
+      "patch": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Review a queue item (admin)",
+        "description": "APPROVE overrules the moderation decision (result \u2192 ALLOW); REJECT keeps it; ESCALATE marks escalatedAt for ops.\n",
+        "operationId": "reviewModerationItem",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVE",
+                      "REJECT",
+                      "ESCALATE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/returns": {
       "post": {
         "tags": [
@@ -13082,6 +13475,117 @@
             }
           }
         ]
+      },
+      "BlocklistEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "pattern",
+          "type",
+          "action",
+          "enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "regex"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "BLOCK",
+              "FLAG"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ModerationReview": {
+        "type": "object",
+        "required": [
+          "id",
+          "contentId",
+          "contentType",
+          "priority",
+          "status",
+          "reasons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "product_description",
+              "review",
+              "menu_item",
+              "support_ticket"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P0",
+              "P2"
+            ],
+            "description": "P0 = hard BLOCK (appeal), P2 = FLAG (24h SLA)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "ESCALATED"
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "nullable": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "escalatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "PromoCode": {
         "type": "object",

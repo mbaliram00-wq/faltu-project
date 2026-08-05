@@ -5234,6 +5234,49 @@ async function main() {
     hookServer.close();
   }
 
+  // Content moderation: blocklist → BLOCK + P0 review → APPROVE overrules to ALLOW
+  {
+    const blocked = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-e2e-1', contentType: 'product_description', text: 'call +919876543210 for deals' },
+    });
+    if (blocked.decision !== 'BLOCK' || blocked.rule !== 'pii_phone') {
+      throw new Error(`moderation should BLOCK pii: ${JSON.stringify(blocked)}`);
+    }
+    const pending = await json('GET', '/moderation/queue?status=PENDING', { token: admin });
+    const mine = pending.find((r) => r.contentId === 'mod-e2e-1');
+    if (!mine || mine.priority !== 'P0') {
+      throw new Error(`P0 review missing: ${JSON.stringify(pending)}`);
+    }
+    const approved = await json('PATCH', `/moderation/queue/${mine.id}`, {
+      token: admin,
+      body: { action: 'APPROVE' },
+    });
+    if (approved.status !== 'APPROVED') {
+      throw new Error(`review approve failed: ${JSON.stringify(approved)}`);
+    }
+    const recheck = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-e2e-1', contentType: 'product_description', text: 'clean text now' },
+    });
+    if (recheck.decision !== 'ALLOW') {
+      throw new Error(`clean text should ALLOW: ${JSON.stringify(recheck)}`);
+    }
+    const created = await json('POST', '/moderation/blocklist', {
+      token: admin,
+      body: { pattern: 'deepfake pills', type: 'exact', reason: 'POLICY' },
+    });
+    const blockedByRule = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-e2e-2', contentType: 'menu_item', text: 'buy deepfake pills cheap' },
+    });
+    if (blockedByRule.decision !== 'BLOCK') {
+      throw new Error(`blocklist rule should BLOCK: ${JSON.stringify(blockedByRule)}`);
+    }
+    await json('DELETE', `/moderation/blocklist/${created.id}`, { token: admin });
+    console.log('✓ moderation blocklist → BLOCK → P0 review → APPROVE overrules → ALLOW');
+  }
+
   console.log(
     '\nDemo e2e OK — delivered',
     order.id,

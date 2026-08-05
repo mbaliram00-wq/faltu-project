@@ -1,10 +1,22 @@
 # Content Moderation Service (:3025)
 
-**Last Updated:** 2026-07-25
-**Status: Planned**
+**Last Updated:** 2026-08-05
+**Status: Partial** — Stage 1 pre-filter (zero-ML hard gate) + Stage 3 policy engine + human review queue live at `/moderation` (admin). ML classifiers, image hashing, gRPC, support-ticket PII remain target.
 
-> Automated moderation of product descriptions, images, reviews, and support tickets. Flag → human review → action.
-> **Not implemented in Stage 1.** Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+
+## Live lite surface (shipped)
+
+| Piece | Behavior |
+| --- | --- |
+| Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. DB blocklist (exact/regex, BLOCK or FLAG action) — seeded defaults + admin CRUD |
+| Policy engine (Stage 3) | Medical claims in product descriptions → **BLOCK** (legal flag); alcohol terms in non-alcohol category → **BLOCK** |
+| Decision | Any BLOCK wins, then FLAG, else ALLOW. BLOCK → `ModerationResult` + P0 review (appeal); FLAG → result + P2 review (24h SLA); ALLOW → result only |
+| Review queue | `GET /moderation/queue?status=` · `PATCH /moderation/queue/:id` — APPROVE overrules result to ALLOW, REJECT keeps decision, ESCALATE marks escalatedAt |
+| Endpoints | `POST /moderation/moderate`, `GET/POST /moderation/blocklist`, `DELETE /moderation/blocklist/:id` (admin) |
+| Integration seam | `moderateText` exported; catalog/ratings/support gRPC hooks are target (catalog is read-only today) |
+
+**Not yet:** ML classifiers (DistilBERT/CLIP/XGBoost — advisory only per invariant), NSFW + near-duplicate image hashing, OpenSearch review UI, support-ticket PII redaction/routing, 24h/48h SLA cron + ops escalation, policy rules configurable via PostgreSQL (rules are code-level).
 
 ## Scope
 

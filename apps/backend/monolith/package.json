@@ -34,6 +34,7 @@
     "@faltu/modules/subscriptions": "workspace:*",
     "@faltu/modules/supplier": "workspace:*",
     "@faltu/modules/webhooks": "workspace:*",
+    "@faltu/modules/moderation": "workspace:*",
     "@faltu/session-manager": "workspace:*",
     "@faltu/utils": "workspace:*",
     "compression": "^1.7.0",

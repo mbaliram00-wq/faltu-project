@@ -89,6 +89,7 @@ import {
   getPromo,
 } from '@faltu/modules/config';
 import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
+import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 
@@ -1074,6 +1075,14 @@ app.use(
 app.use(
   '/webhooks',
   createWebhookRoutes({
+    prisma,
+  }),
+);
+
+// Content moderation: Stage 1 pre-filter + policy engine + human review queue.
+app.use(
+  '/moderation',
+  createModerationRoutes({
     prisma,
   }),
 );

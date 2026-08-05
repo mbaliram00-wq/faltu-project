@@ -62,6 +62,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Supplier / kitchen / pharmacy | `packages/modules/{supplier,kitchen,pharmacy}` | `mem*Kv` domain toys |
 | Subscriptions / BNPL / ads / gourmet / private-label | same pattern | KV + math, no finance/PSP/ledger depth |
 | Partners webhooks | `packages/modules/partners` + `packages/modules/webhooks` | Inbound HMAC primitives; outbound delivery (signed, retry, auto-disable) live |
+| Content moderation | `packages/modules/moderation` | Stage 1 pre-filter + policy engine + review queue live (`/moderation` admin); ML classifiers/images/tickets ❌ |
 | Images | `packages/modules/images` | URL/meta helpers; no sharp/CDN pipeline live |
 | Pick path | `packages/modules/pickpath` | Algorithms; ops product thin |
 | Shopping assistant | `packages/modules/shopping-assistant` | 7-stage graph defaults to heuristics |

@@ -35,6 +35,7 @@ const ROUTE_SOURCES = [
   'packages/modules/compliance/src/routes.ts',
   'packages/modules/returns/src/routes.ts',
   'packages/modules/webhooks/src/routes.ts',
+  'packages/modules/moderation/src/routes.ts',
   // Prototype modules (supplier/AI/DR/passkey/…) mount only when ENABLE_PROTOTYPES=true.
   // Not part of Stage 1 OpenAPI contract — do not list here.
 ];
@@ -186,6 +187,7 @@ function collectRouteMarkers(sourcesText, serverText) {
       complianceRoutes: mounts.get('complianceRoutes') ?? '/compliance',
       returnsRoutes: mounts.get('returnsRoutes') ?? '/returns',
       webhooksRoutes: mounts.get('webhooksRoutes') ?? '/webhooks',
+      moderationRoutes: mounts.get('moderationRoutes') ?? '/moderation',
     };
     const base = prefixByExport[routerVar] ?? prefix ?? '';
     const path = (base + (sub === '/' ? '' : sub)).replace(/\/{2,}/g, '/') || '/';

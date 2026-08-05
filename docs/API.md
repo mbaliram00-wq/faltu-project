@@ -105,6 +105,7 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
 | `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
+| `/moderation` | `@faltu/modules/moderation` | Content moderation (admin) — moderate, blocklist CRUD, human review queue |
 
 ### Out of scope (not implemented on this surface)
 
@@ -221,7 +222,7 @@ token = jwt.encode(
 
 ### Protected endpoints
 
-All `/orders`, `/payments`, `/inventory`, and `/webhooks` routes require a valid authenticated user (`requireAuth`); `/webhooks` additionally requires the `admin` role.
+All `/orders`, `/payments`, `/inventory`, `/webhooks`, and `/moderation` routes require a valid authenticated user (`requireAuth`); `/webhooks` and `/moderation` additionally require the `admin` role.
 
 ### Auth error shape
 
@@ -505,6 +506,12 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
+| `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
+| `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
+| `POST` | `/moderation/blocklist` | admin | Add rule `{ pattern, type, reason?, action? }` |
+| `DELETE` | `/moderation/blocklist/:id` | admin | Delete rule |
+| `GET` | `/moderation/queue` | admin | Review queue; optional `?status=` filter |
+| `PATCH` | `/moderation/queue/:id` | admin | `{ action }`: APPROVE overrules, REJECT keeps, ESCALATE |
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |

@@ -167,6 +167,51 @@ async function main() {
     },
   });
 
+  const blocklistSeed: {
+    pattern: string;
+    type: 'exact' | 'regex';
+    reason: string;
+    action: string;
+  }[] = [
+    {
+      pattern: '<\\s*script',
+      type: 'regex',
+      reason: 'HTML_SCRIPT_INJECTION',
+      action: 'BLOCK',
+    },
+    {
+      pattern: '\\b\\+?[0-9]{10,15}\\b',
+      type: 'regex',
+      reason: 'PII_PHONE',
+      action: 'BLOCK',
+    },
+    {
+      pattern: '\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b',
+      type: 'regex',
+      reason: 'PII_EMAIL',
+      action: 'BLOCK',
+    },
+    {
+      pattern: '\\bUPI\\s+[0-9a-zA-Z._-]+@[a-zA-Z]{2,}\\b',
+      type: 'regex',
+      reason: 'PII_UPI',
+      action: 'BLOCK',
+    },
+    {
+      pattern: 'scam',
+      type: 'exact',
+      reason: 'PROFANITY_BLOCKLIST',
+      action: 'FLAG',
+    },
+  ];
+  for (const entry of blocklistSeed) {
+    await prisma.blocklistEntry.upsert({
+      where: { id: entry.pattern },
+      update: {},
+      create: { id: entry.pattern, ...entry },
+    });
+  }
+
   await prisma.user.upsert({
     where: { id: SEED.buyerId },
     update: { role: 'buyer', phone: '+919876543210', email: 'buyer@demo.werone.local' },
