@@ -3283,6 +3283,12 @@ async function main() {
   const reloaded = await json('POST', '/config/serviceability/reload', { token: admin });
   if (!(reloaded.tiles > 0)) throw new Error(`reload unexpected: ${JSON.stringify(reloaded)}`);
   console.log('✓ per-store serviceability coords (Mumbai serves, Gurgaon misses, reload)');
+  // Restore seed state — Gurgaon anchor coords (dev DB hygiene)
+  await json('PATCH', `/config/stores/${SEED.storeId}/geo`, {
+    token: admin,
+    body: { lat: 28.4595, lng: 77.0266, radiusKm: 3 },
+  });
+  await json('POST', '/config/serviceability/reload', { token: admin });
   // Stage 79/85 inventory
   const invStock = await json('GET', `/inventory/${SEED.storeId}?inStock=true&limit=10`, {
     token: buyer,
