@@ -1,6 +1,6 @@
 # Changelog
 
-**Last Updated:** 2026-08-03  
+**Last Updated:** 2026-08-05  
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.
@@ -10,6 +10,14 @@ Historical micro-stage spam (Stages 6–530 narrative):
 Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ## [Unreleased]
+
+### Added
+
+- **GeoHash store-serviceability index (config):** BFS tile covers (`coveringCells` — center within radius + half-diag), lookup = point cell + 8 neighbors, res 7 fallback 6; Redis `werone:geo:store:{cell}` TTL 24h; admin `POST /config/serviceability/reload` → `{cities, tiles, at}`; fail-open scan on miss. Helpers in `packages/utils/src/geo.ts`.
+- **Content moderation lite (moderation):** Stage 1 pre-filter (PII phone/email/UPI + HTML/script injection BLOCK; spam + >5 emoji FLAG), blocklist + policy rules, `moderateText` → `ModerationResult` + `ModerationReview` queue; admin `/moderation` CRUD + `PATCH /moderation/reviews/:id/decision` (APPROVE overrules → ALLOW; ESCALATE; REJECT).
+- **Header API versioning (spine):** multi-version registry — `2026-07-01` deprecated (sunset 2027-08-01), `2026-08-01` current; omitted `Accept-Version` → oldest active; `WerOne-Latest-Version` header; per-version handler fork live on `GET /orders` (v2 `{ orders, meta:{count,version} }` shape).
+- **Peak-window batch collector (dispatch):** 500ms buffer gated by surge ≥ 1.5 (injectable `isPeakHour`); peak = offers withheld (`POST /dispatch/offers` → `[]`, queued) and flush assigns via Hungarian `solveBatchAssignment`; admin `GET /dispatch/batch/status` · `POST /dispatch/batch/flush` · `PATCH /dispatch/batch/peak` (ops override).
+- **Delivery-fee itemization (pricing):** surge multiplier (rule engine, cap 3.0) applied to the city delivery fee at checkout; `deliveryFeePaisa` (charged, 0 = free), `surgeMultiplier`, `surgeFeePaisa` (uplift) persisted on `Order`; skipped when promo-free; returned on `/cart/checkout`.
 
 ### Changed
 
@@ -24,7 +32,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Truth freeze updates
 
-- Status rows above moved 🧪; remaining ❌ = external infra (Redpanda/Temporal/Scylla/HTTPS/PSP/push/ONNX/Valhalla, ML models) + deliberate deferrals (API GW per ADR-036, per-version handler forks, peak-window collector — repo has no background timers by design).
+- Status rows above moved 🧪; remaining ❌ = external infra (Redpanda/Temporal/Scylla/HTTPS/PSP/push/ONNX/Valhalla, ML models) + deliberate deferrals (API GW per ADR-036). Per-version handler forks and the peak-window collector are no longer deferred — live since 2026-08-05.
 
 ### Changed
 
