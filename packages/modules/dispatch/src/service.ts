@@ -19,6 +19,7 @@ import {
   type GeoBucketKv,
 } from './geo-index.js';
 import { h3IndexUpsert, findNearestRidersH3 as findNearestRidersH3Impl } from './h3-index.js';
+import { latLngToCell } from 'h3-js';
 import {
   GOOD_MATCH_SCORE,
   MIN_DISPATCH_SCORE,
@@ -91,6 +92,13 @@ export interface DispatchServiceDeps {
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /** Delivery Matching: zone surge multiplier (Dynamic Pricing seam). Default 1.0. */
   getSurgeMultiplier?: () => Promise<number>;
+  /**
+   * Delivery Matching: per-zone surge multiplier for the order's store cell
+   * (CONTEXT.md SurgeEvent). Missing → `getSurgeMultiplier` global value.
+   */
+  getZoneSurgeMultiplier?: (storeCell: string) => Promise<number>;
+  /** Resolve a store's coords for zone bucketing (missing → storeAnchor cell). */
+  getStoreLocation?: (storeId: string) => Promise<LatLng | null>;
   /** Delivery Matching: rider rating 0–5 (Ratings seam). Default null → neutral factor. */
   getRiderRating?: (riderId: string) => Promise<number | null>;
   /** Delivery Matching: buyer lat/lng for the ETA-to-buyer factor (missing → neutral). */
@@ -606,6 +614,17 @@ async function loadCounts(pool: string[]): Promise<Record<string, number>> {
   return loads;
 }
 
+/** H3 res-7 cell of a store's zone (per-store coords via seam, anchor fallback). */
+async function storeCellOf(
+  storeId: string,
+  anchor: LatLng,
+  deps: DispatchServiceDeps,
+): Promise<string> {
+  const loc = deps.getStoreLocation ? await deps.getStoreLocation(storeId) : null;
+  const point = loc ?? anchor;
+  return latLngToCell(point.lat, point.lng, SURGE_ZONE_RES);
+}
+
 function resolvePool(deps: DispatchServiceDeps, forcedRiderId?: string): string[] {
   if (forcedRiderId) return [forcedRiderId];
   if (deps.riderPool && deps.riderPool.length > 0) return [...deps.riderPool];
@@ -650,6 +669,74 @@ export async function currentSurgeStatus(
     poolSize: pool.length,
     computedAt: now.toISOString(),
   };
+}
+
+/** Zone aggregation resolution — ~1.2 km cells (CONTEXT.md SurgeEvent sector). */
+const SURGE_ZONE_RES = 7;
+
+export interface ZoneSurgeRow {
+  /** H3 cell id at SURGE_ZONE_RES. */
+  cell: string;
+  /** Active-fulfilment orders whose store falls in the cell. */
+  demand: number;
+  /** Idle riders with a fresh fix in the cell. */
+  supply: number;
+  /** Same rule as the city-wide multiplier, computed per cell. */
+  multiplier: number;
+}
+
+export interface ZoneSurgeStatus {
+  anchorCell: string;
+  zones: ZoneSurgeRow[];
+  computedAt: string;
+}
+
+/**
+ * Surge zone detection (CONTEXT.md: Dispatch owns surge zone detection;
+ * SurgeEvent = zone + intensity). Buckets active demand (per store coords via
+ * `getStoreLocation`, storeAnchor cell fallback) and idle rider supply (live
+ * fixes) into H3 res-7 cells, then runs the rule-based multiplier per cell.
+ */
+export async function zoneSurgeStatus(
+  deps: DispatchServiceDeps = {},
+  now: Date = new Date(),
+): Promise<ZoneSurgeStatus> {
+  const pool = resolvePool(deps);
+  const loads = await loadCounts(pool);
+  const idle = new Set(pool.filter((id) => (loads[id] ?? 0) === 0));
+  const supplyByCell = new Map<string, number>();
+  const locs = await readRiderLocations(pool, deps.locationKv);
+  for (const l of locs) {
+    if (!idle.has(l.riderId)) continue;
+    const cell = latLngToCell(l.lat, l.lng, SURGE_ZONE_RES);
+    supplyByCell.set(cell, (supplyByCell.get(cell) ?? 0) + 1);
+  }
+  const rows = await prisma.order.findMany({
+    where: { status: { in: [...SURGE_ACTIVE_STATUSES] } },
+    select: { storeId: true },
+  });
+  const demandByCell = new Map<string, number>();
+  for (const r of rows) {
+    const loc = deps.getStoreLocation ? await deps.getStoreLocation(r.storeId) : null;
+    const cell = loc ? latLngToCell(loc.lat, loc.lng, SURGE_ZONE_RES) : null;
+    if (!cell) continue;
+    demandByCell.set(cell, (demandByCell.get(cell) ?? 0) + 1);
+  }
+  const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
+  const anchorCell = latLngToCell(anchor.lat, anchor.lng, SURGE_ZONE_RES);
+  const zones = [...demandByCell.entries()]
+    .map(([cell, demand]) => ({
+      cell,
+      demand,
+      supply: supplyByCell.get(cell) ?? 0,
+      multiplier: computeSurgeMultiplier({
+        activeOrders: demand,
+        availableRiders: supplyByCell.get(cell) ?? 0,
+        hour: now.getHours(),
+      }),
+    }))
+    .sort((a, b) => b.multiplier - a.multiplier || b.demand - a.demand);
+  return { anchorCell, zones, computedAt: now.toISOString() };
 }
 
 /**
@@ -856,6 +943,10 @@ async function gatherFactorInputs(
   const knownIdle = idleMin.filter((v): v is number => v != null);
   const maxIdle = knownIdle.length > 0 ? Math.max(...knownIdle) : null;
   const surge = deps.getSurgeMultiplier ? await deps.getSurgeMultiplier() : 1.0;
+  const zoneSurge = deps.getZoneSurgeMultiplier
+    ? await deps.getZoneSurgeMultiplier(await storeCellOf(storeId, anchor, deps))
+    : null;
+  const surgeMultiplier = zoneSurge ?? surge;
   const etaMin = deps.etaProvider
     ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
     : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
@@ -867,7 +958,7 @@ async function gatherFactorInputs(
         riderId,
         etaToStoreMin: loc ? await etaMin(anchor, loc) : null,
         etaToBuyerMin,
-        surgeMultiplier: surge,
+        surgeMultiplier,
         rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,
         minsSinceLastAssignment: idleMin[i] ?? maxIdle,
         storeFamiliarity: familiarity.get(riderId) ?? 0,

@@ -55,7 +55,7 @@ import {
   recordNotification,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, currentSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
@@ -94,6 +94,7 @@ import {
   isFlagEnabled,
   checkServiceability,
   getPromo,
+  storeGeoOf,
 } from '@faltu/modules/config';
 import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
@@ -985,6 +986,36 @@ app.use(
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
     getSurgeMultiplier: async () =>
       (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL })).multiplier,
+    // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
+    // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
+    getStoreLocation: async (storeId: string) => {
+      try {
+        const g = await storeGeoOf(storeId, { prisma });
+        return g ? { lat: g.lat, lng: g.lng } : null;
+      } catch {
+        return null;
+      }
+    },
+    getZoneSurgeMultiplier: async (cell: string) => {
+      const s = await zoneSurgeStatus({
+        riderPool: DISPATCH_RIDER_POOL,
+        locationKv: {
+          get: (k) => redis.get(k),
+          set: async () => {
+            /* read-only usage in zone surge */
+          },
+        },
+        getStoreLocation: async (storeId: string) => {
+          try {
+            const g = await storeGeoOf(storeId, { prisma });
+            return g ? { lat: g.lat, lng: g.lng } : null;
+          } catch {
+            return null;
+          }
+        },
+      });
+      return s.zones.find((z) => z.cell === cell)?.multiplier ?? 1.0;
+    },
     // Demo store ~ Gurgaon Sector 29
     storeAnchor: { lat: 28.4595, lng: 77.0266 },
     // Valhalla ETA seam (DELIVERY_MATCHING.md): road ETA when VALHALLA_URL

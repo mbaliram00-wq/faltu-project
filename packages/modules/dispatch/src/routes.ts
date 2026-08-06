@@ -1152,6 +1152,19 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Ops: per-zone surge rows (SurgeEvent — CONTEXT.md: Dispatch owns zone detection). */
+  dispatchRoutes.get(
+    '/surge/zones',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may view surge');
+      }
+      res.json(await service.zoneSurgeStatus(deps));
+    }),
+  );
+
   dispatchRoutes.get(
     '/nearest',
     requireAuth,

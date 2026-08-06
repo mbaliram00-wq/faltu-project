@@ -16,6 +16,7 @@ export {
   listMyOffers,
   expireStaleOffers,
   currentSurgeStatus,
+  zoneSurgeStatus,
   enqueueBatchAssignment,
   flushBatchAssignments,
   batchCollectorStatus,

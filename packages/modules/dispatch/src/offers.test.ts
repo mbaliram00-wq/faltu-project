@@ -159,6 +159,32 @@ describe('createOffers', () => {
     expect((offers[0]!.factors as { etaToBuyerMin: number }).etaToBuyerMin).toBe(4.2);
   });
 
+  it('uses zone surge multiplier for the store cell when seam is injected', async () => {
+    const locationKv = memLocationKv();
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `o${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+    const getZoneSurgeMultiplier = vi.fn().mockResolvedValue(2.5);
+    const getStoreLocation = vi.fn().mockResolvedValue(DEFAULT_STORE_ANCHOR);
+    const offers = await createOffers(ORDER_ID, [RIDER_A], {
+      locationKv,
+      getStoreLocation,
+      getZoneSurgeMultiplier,
+      getSurgeMultiplier: vi.fn().mockResolvedValue(1.0),
+    });
+    expect(getZoneSurgeMultiplier).toHaveBeenCalledTimes(1);
+    expect(
+      (offers[0]!.factors as { surgeMultiplier: number }).surgeMultiplier,
+    ).toBe(2.5);
+  });
+
   it('withdraws prior open offers for the same order', async () => {
     vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockResolvedValue([] as never);
     await createOffers(ORDER_ID, [RIDER_A]);

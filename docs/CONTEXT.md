@@ -457,7 +457,9 @@ _Deprecated aliases:_ `ETA`
 
 A signal emitted when a geographic zone has supply/demand imbalance (too few riders or too many orders). Detected by
 **Dispatch** (identifies zone + intensity). Consumed by **Dynamic Pricing** (sets multiplier). The detection and pricing
-are separate concerns.
+are separate concerns. Live surface: `GET /dispatch/surge/zones` — H3 res-7 demand (active-fulfilment orders per store
+coords) × idle-supply cells, rule-based per-zone multiplier; offer-path `getZoneSurgeMultiplier` seam consumes the
+store's zone value. 5-min precompute cache is target design.
 
 _Deprecated aliases:_ `surge`
 

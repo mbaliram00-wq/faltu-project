@@ -1,0 +1,91 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+
+vi.mock('@faltu/db', () => {
+  const order = { findMany: vi.fn(), findUnique: vi.fn() };
+  const dispatchAssignment = { upsert: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() };
+  const dispatchOffer = { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
+  return { prisma: { order, dispatchAssignment, dispatchOffer } };
+});
+
+import { prisma } from '@faltu/db';
+import { zoneSurgeStatus, DEFAULT_STORE_ANCHOR } from './service.js';
+import { saveRiderLocation, type LocationKv } from './location.js';
+
+function memLocationKv(): LocationKv {
+  const m = new Map<string, string>();
+  return {
+    get: async (k) => m.get(k) ?? null,
+    set: async (k, v) => {
+      m.set(k, v);
+    },
+  };
+}
+
+const RIDER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const RIDER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const RIDER_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-08-03T15:30:00Z')); // 21:00 IST = dinner band
+});
+
+describe('zoneSurgeStatus', () => {
+  it('buckets idle supply and per-store demand into zones, sorted by intensity', async () => {
+    const locationKv = memLocationKv();
+    // A idle at store anchor, B idle far away (different res-7 cell)
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    await saveRiderLocation(RIDER_B, 19.076, 72.8777, locationKv); // Mumbai
+    await saveRiderLocation(RIDER_C, 19.076, 72.8777, locationKv); // Mumbai, idle
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { storeId: 's-gurgaon' },
+      { storeId: 's-gurgaon' },
+      { storeId: 's-gurgaon' },
+      { storeId: 's-mumbai' },
+    ] as never);
+    const out = await zoneSurgeStatus({
+      riderPool: [RIDER_A, RIDER_B, RIDER_C],
+      locationKv,
+      getStoreLocation: async (storeId) =>
+        storeId === 's-gurgaon'
+          ? DEFAULT_STORE_ANCHOR
+          : storeId === 's-mumbai'
+            ? { lat: 19.076, lng: 72.8777 }
+            : null,
+    });
+    expect(out.anchorCell).toBeTypeOf('string');
+    const gurgaon = out.zones.find((z) => z.demand === 3);
+    const mumbai = out.zones.find((z) => z.demand === 1);
+    expect(gurgaon?.supply).toBe(1);
+    expect(mumbai?.supply).toBe(2);
+    // dinner hour (20:00): 3/1 × 1.5 → 4.5 → capped 3.0; 1/2 × 1.5 → 0.75 → 1.0
+    expect(gurgaon?.multiplier).toBe(3.0);
+    expect(mumbai?.multiplier).toBe(1.0);
+    expect(out.zones[0]!.cell).toBe(gurgaon?.cell);
+  });
+
+  it('skips stores without coords; empty demand → no zones', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { storeId: 's-unknown' },
+    ] as never);
+    const out = await zoneSurgeStatus({
+      riderPool: [RIDER_A],
+      getStoreLocation: async () => null,
+    });
+    expect(out.zones).toEqual([]);
+  });
+
+  it('no locationKv → all supply zero, surge at cap when demand high', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { storeId: 's-gurgaon' },
+      { storeId: 's-gurgaon' },
+    ] as never);
+    const out = await zoneSurgeStatus({
+      riderPool: [RIDER_A],
+      getStoreLocation: async () => DEFAULT_STORE_ANCHOR,
+    });
+    expect(out.zones[0]?.supply).toBe(0);
+    expect(out.zones[0]?.multiplier).toBe(3.0);
+  });
+});
