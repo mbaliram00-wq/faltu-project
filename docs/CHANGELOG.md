@@ -18,6 +18,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 - **Header API versioning (spine):** multi-version registry — `2026-07-01` deprecated (sunset 2027-08-01), `2026-08-01` current; omitted `Accept-Version` → oldest active; `WerOne-Latest-Version` header; per-version handler fork live on `GET /orders` (v2 `{ orders, meta:{count,version} }` shape).
 - **Peak-window batch collector (dispatch):** 500ms buffer gated by surge ≥ 1.5 (injectable `isPeakHour`); peak = offers withheld (`POST /dispatch/offers` → `[]`, queued) and flush assigns via Hungarian `solveBatchAssignment`; admin `GET /dispatch/batch/status` · `POST /dispatch/batch/flush` · `PATCH /dispatch/batch/peak` (ops override).
 - **Delivery-fee itemization (pricing):** surge multiplier (rule engine, cap 3.0) applied to the city delivery fee at checkout; `deliveryFeePaisa` (charged, 0 = free), `surgeMultiplier`, `surgeFeePaisa` (uplift) persisted on `Order`; skipped when promo-free; returned on `/cart/checkout`.
+- **Per-store serviceability coords (config):** `PATCH /config/stores/:storeId/geo` (admin) sets per-store lat/lng/radius — overrides the city anchor for `GET /config/serviceability` distance checks and GeoHash index tiles (reload re-indexes); stores with coords but no city linkage still get covered.
 
 ### Changed
 

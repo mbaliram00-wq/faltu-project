@@ -515,7 +515,7 @@ The platform uses two complementary geospatial indexing systems. **Do not confla
 | System | Used For | Resolution | Owner | Status |
 |---|---|---|---|---|
 | **H3** (Uber hexagonal grid) | Rider location storage, nearest-rider kRing queries | 9 (~170m) live | Dispatch module (`h3-index.ts`, `GET /dispatch/nearest`) | Implemented |
-| **GeoHash** | Store serviceability coverage index | 7 (~0.3km) | Serviceability | Implemented lite — Redis `werone:geo:store:{cell}` + `POST /config/serviceability/reload` (city-anchor coverage; per-store coords target) |
+| **GeoHash** | Store serviceability coverage index | 7 (~0.3km) | Serviceability | Implemented — Redis `werone:geo:store:{cell}` + `POST /config/serviceability/reload` (city-anchor coverage, per-store coords/radius live via `PATCH /config/stores/:storeId/geo`) |
 
 H3's hexagon shape means all neighbors are equidistant — critical for nearest-rider queries. The res-12 (~9m)
 position index and per-store coverage (CDC → Redis O(1) store-serviceability lookup, ADR-039) are target design;
