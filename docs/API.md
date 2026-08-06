@@ -551,7 +551,8 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |
-| `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors) |
+| `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
+| `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm? }` — effective immediately |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |

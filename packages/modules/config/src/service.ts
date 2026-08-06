@@ -1,7 +1,7 @@
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
 import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
-import type { StoreGeoKv } from './store-geo.js';
+import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
 import type {
   CityConfig,
   CityConfigKv,
@@ -33,6 +33,12 @@ export interface ConfigServiceDeps {
     featureFlag: {
       findMany: unknown;
       upsert: unknown;
+    };
+    /** Per-store serviceability coords (SERVICEABILITY.md) — structural subset. */
+    store?: {
+      findUnique: unknown;
+      update: unknown;
+      findMany: unknown;
     };
   };
   /**
@@ -1452,6 +1458,70 @@ export interface CheckServiceabilityOpts {
   now?: Date;
 }
 
+export interface StoreGeo {
+  storeId: string;
+  lat: number;
+  lng: number;
+  radiusKm: number | null;
+}
+
+function storeApi(deps: ConfigServiceDeps): NonNullable<ConfigServiceDeps['prisma']>['store'] | undefined {
+  return deps.prisma?.store;
+}
+
+/**
+ * SERVICEABILITY.md — per-store coordinates/radius (admin). Overrides the
+ * city anchor for that store's coverage and distance checks when set.
+ */
+export async function setStoreGeo(
+  storeId: string,
+  geo: { lat: number; lng: number; radiusKm?: number },
+  deps: ConfigServiceDeps = {},
+): Promise<StoreGeo> {
+  const api = storeApi(deps);
+  if (!api) throw conflict('Store geo store not configured', { code: 'GEO_STORE_UNCONFIGURED' });
+  const { lat, lng } = geo;
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    throw badRequest('lat must be between -90 and 90');
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    throw badRequest('lng must be between -180 and 180');
+  }
+  const radiusKm = geo.radiusKm ?? null;
+  if (radiusKm !== null && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
+    throw badRequest('radiusKm must be > 0 and ≤ 100');
+  }
+  const data: Record<string, unknown> = { lat, lng };
+  if (radiusKm !== null) data['radiusKm'] = radiusKm;
+  const updated = await (api.update as (a: object) => Promise<{ id: string }>)({
+    where: { id: storeId },
+    data,
+  });
+  if (!updated) {
+    throw notFound(`Store not found: ${storeId}`);
+  }
+  return { storeId, lat, lng, radiusKm };
+}
+
+/**
+ * Per-store serviceability override for a store (null = none configured).
+ */
+export async function storeGeoOf(
+  storeId: string,
+  deps: ConfigServiceDeps = {},
+): Promise<StoreGeo | null> {
+  const api = storeApi(deps);
+  if (!api) return null;
+  const row = await (api.findUnique as (a: object) => Promise<{
+    id: string;
+    lat: number | null;
+    lng: number | null;
+    radiusKm: number | null;
+  } | null>)({ where: { id: storeId } });
+  if (!row || row.lat == null || row.lng == null) return null;
+  return { storeId: row.id, lat: row.lat, lng: row.lng, radiusKm: row.radiusKm };
+}
+
 /**
  * Stage 7 lite + GeoHash index (SERVICEABILITY.md): which cities can deliver
  * to lat/lng. With `geoKv` injected, candidates resolve via the tile index
@@ -1478,6 +1548,15 @@ export async function checkServiceability(
   if (opts.storeId?.trim()) {
     const sid = opts.storeId.trim();
     cities = cities.filter((c) => c.defaultStoreId === sid);
+    // Per-store coords override the city anchor when configured.
+    const storeGeo = await storeGeoOf(sid, deps);
+    if (storeGeo) {
+      cities = cities.map((c) =>
+        c.defaultStoreId === sid
+          ? { ...c, lat: storeGeo.lat, lng: storeGeo.lng, radiusKm: storeGeo.radiusKm ?? c.radiusKm }
+          : c,
+      );
+    }
   }
   if (deps.geoKv) {
     const covered = await findCoveredStoreIds(deps.geoKv, { lat, lng });
@@ -1538,16 +1617,48 @@ export async function rebuildServiceabilityIndex(
     return { cities: 0, tiles: 0, at: new Date().toISOString() };
   }
   const cities = await listCities(deps);
-  const coverages = cities
-    .filter((c) => c.defaultStoreId != null)
-    .map((c) => ({
-      storeId: c.defaultStoreId as string,
-      lat: c.lat,
-      lng: c.lng,
-      radiusKm: c.radiusKm,
-    }));
+  const anchors = new Map<string, { lat: number; lng: number; radiusKm: number }>();
+  for (const c of cities) {
+    if (c.defaultStoreId != null) {
+      anchors.set(c.defaultStoreId, { lat: c.lat, lng: c.lng, radiusKm: c.radiusKm });
+    }
+  }
+  // Per-store coords (SERVICEABILITY.md) override city anchors; stores with
+  // coords but no city linkage still get covered.
+  const storesWithGeo = await listStoresWithGeo(deps);
+  const coverages: StoreCoverage[] = [];
+  const seen = new Set<string>();
+  for (const s of storesWithGeo) {
+    const anchor = anchors.get(s.storeId);
+    coverages.push({
+      storeId: s.storeId,
+      lat: s.lat,
+      lng: s.lng,
+      radiusKm: s.radiusKm ?? anchor?.radiusKm ?? 5,
+    });
+    seen.add(s.storeId);
+  }
+  for (const [storeId, anchor] of anchors) {
+    if (seen.has(storeId)) continue;
+    coverages.push({ storeId, ...anchor });
+  }
   const tiles = await geoIndexStoreCoverages(coverages, deps.geoKv);
   return { cities: coverages.length, tiles, at: new Date().toISOString() };
+}
+
+/** Stores with per-store serviceability coords (structural prisma subset). */
+async function listStoresWithGeo(deps: ConfigServiceDeps): Promise<StoreGeo[]> {
+  const api = storeApi(deps);
+  if (!api?.findMany) return [];
+  const rows = await (api.findMany as (a: object) => Promise<{
+    id: string;
+    lat: number | null;
+    lng: number | null;
+    radiusKm: number | null;
+  }[]>)({ where: { lat: { not: null }, lng: { not: null } } });
+  return rows
+    .filter((r) => r.lat != null && r.lng != null)
+    .map((r) => ({ storeId: r.id, lat: r.lat as number, lng: r.lng as number, radiusKm: r.radiusKm }));
 }
 
 /** Test helper */

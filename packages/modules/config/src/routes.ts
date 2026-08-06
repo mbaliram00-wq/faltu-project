@@ -652,6 +652,23 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     }),
   );
 
+  /** SERVICEABILITY.md: per-store coordinates/radius override (admin). */
+  configRoutes.patch(
+    '/stores/:storeId/geo',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { lat?: unknown; lng?: unknown; radiusKm?: unknown } | null;
+      if (!body) throw badRequest('lat/lng required');
+      const lat = Number(body['lat']);
+      const lng = Number(body['lng']);
+      const radiusKm = body['radiusKm'] === undefined ? undefined : Number(body['radiusKm']);
+      res.json(
+        await service.setStoreGeo(String(req.params['storeId']), { lat, lng, radiusKm }, deps),
+      );
+    }),
+  );
+
   /** Stage 15 lite: list enabled promo codes. Stage 66: ?includeDisabled=true. Stage 73: ?q=. */
   configRoutes.get(
     '/promos',

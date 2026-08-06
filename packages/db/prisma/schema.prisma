@@ -12,6 +12,10 @@ model Store {
   name      String
   location  String?
   state     String    @default("KARNATAKA")
+  /** Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set. */
+  lat       Float?
+  lng       Float?
+  radiusKm  Float?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   products  Product[]

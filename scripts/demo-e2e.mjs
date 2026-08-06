@@ -3256,6 +3256,33 @@ async function main() {
   }
   console.log('✓ dispatch batch peak window + Hungarian flush (offers withheld, 1 assigned)');
   console.log('✓ dispatch batch status had', queued.pending, 'queued; before:', peakBefore.pending);
+  // SERVICEABILITY.md — per-store coords override (Mumbai store serves Mumbai point)
+  const storeGeo = await json('PATCH', `/config/stores/${SEED.storeId}/geo`, {
+    token: admin,
+    body: { lat: 19.076, lng: 72.8777, radiusKm: 10 },
+  });
+  if (storeGeo.storeId !== SEED.storeId || storeGeo.radiusKm !== 10) {
+    throw new Error(`store geo unexpected: ${JSON.stringify(storeGeo)}`);
+  }
+  const nearStore = await json(
+    'GET',
+    `/config/serviceability?lat=19.076&lng=72.8777&storeId=${SEED.storeId}`,
+    { token: buyer },
+  );
+  if (!nearStore.serviceable || nearStore.best?.distanceKm > 1) {
+    throw new Error(`per-store coverage miss: ${JSON.stringify(nearStore)}`);
+  }
+  const farStore = await json(
+    'GET',
+    `/config/serviceability?lat=28.46&lng=77.03&storeId=${SEED.storeId}`,
+    { token: buyer },
+  );
+  if (farStore.serviceable) {
+    throw new Error(`per-store coverage should miss at Gurgaon: ${JSON.stringify(farStore)}`);
+  }
+  const reloaded = await json('POST', '/config/serviceability/reload', { token: admin });
+  if (!(reloaded.tiles > 0)) throw new Error(`reload unexpected: ${JSON.stringify(reloaded)}`);
+  console.log('✓ per-store serviceability coords (Mumbai serves, Gurgaon misses, reload)');
   // Stage 79/85 inventory
   const invStock = await json('GET', `/inventory/${SEED.storeId}?inStock=true&limit=10`, {
     token: buyer,

@@ -1,7 +1,7 @@
 # Serviceability Service
 
 **Last Updated:** 2026-08-05  
-**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint). CDC/Redpanda pipeline and per-store coordinates remain target.
+**Status: Partial** — runtime: `GET /config/serviceability` (config module) + GeoHash coverage index (Redis, reload endpoint) + **per-store coordinates/radius live** (`PATCH /config/stores/:storeId/geo` — overrides the city anchor for distance checks and index tiles). CDC/Redpanda pipeline remains target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 
@@ -15,9 +15,9 @@
 | Response | `{ serviceable, best, hits[] }` with ETA = city `slaMinutes` when open+in range |
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/checkout` enforces hours; optional pin range (`serviceability_enforcement` flag) |
-| GeoHash index | Redis HASH buckets `werone:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
+| GeoHash index | Redis HASH buckets `werone:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
 
-**Not yet:** per-store coordinates/radius (coverage is city-scoped), CDC/Redpanda pipeline, require pin always.
+**Not yet:** CDC/Redpanda pipeline, require pin always.
 
 ---
 

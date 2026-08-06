@@ -14,6 +14,8 @@ export {
   updatePromo,
   checkServiceability,
   rebuildServiceabilityIndex,
+  setStoreGeo,
+  storeGeoOf,
   haversineKm,
   isOpenAt,
   localTimeHm,

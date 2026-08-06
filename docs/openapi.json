@@ -6921,7 +6921,7 @@
           "Config"
         ],
         "summary": "Rebuild GeoHash coverage index (admin)",
-        "description": "SERVICEABILITY.md: rebuilds the Redis tile index from city config\n(city anchor + radius; per-store coords not modeled yet). No geoKv wired\n(Redis down) \u2192 returns zero counts, lookups fail open to scan.\n",
+        "description": "SERVICEABILITY.md: rebuilds the Redis tile index from city config\n(city anchor + radius) plus per-store coords (`PATCH /config/stores/{storeId}/geo`\noverrides the anchor for that store). No geoKv wired (Redis down) \u2192 returns\nzero counts, lookups fail open to scan.\n",
         "operationId": "rebuildServiceabilityIndex",
         "security": [
           {
@@ -6957,6 +6957,106 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/config/stores/{storeId}/geo": {
+      "patch": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Per-store serviceability coords (admin)",
+        "description": "SERVICEABILITY.md: set per-store delivery coverage center/radius.\nOverrides the city anchor for distance checks and the GeoHash index\n(reload to re-index). radiusKm optional \u2014 falls back to city radius.\n",
+        "operationId": "setStoreGeo",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "properties": {
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "radiusKm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated store geo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "storeId",
+                    "lat",
+                    "lng"
+                  ],
+                  "properties": {
+                    "storeId": {
+                      "type": "string"
+                    },
+                    "lat": {
+                      "type": "number"
+                    },
+                    "lng": {
+                      "type": "number"
+                    },
+                    "radiusKm": {
+                      "type": "number",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -12955,6 +13055,20 @@
           "location": {
             "type": "string",
             "nullable": true
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "description": "Per-store serviceability center (SERVICEABILITY.md)"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true
+          },
+          "radiusKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "Per-store delivery radius override (km)"
           },
           "createdAt": {
             "type": "string",

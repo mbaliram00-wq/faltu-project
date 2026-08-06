@@ -16,6 +16,7 @@ import {
   updatePromo,
   checkServiceability,
   rebuildServiceabilityIndex,
+  setStoreGeo,
   haversineKm,
   isOpenAt,
   defaultFlagKeys,
@@ -538,5 +539,67 @@ describe('serviceability', () => {
     const res = await rebuildServiceabilityIndex({});
     expect(res.cities).toBe(0);
     expect(res.tiles).toBe(0);
+  });
+
+  it('setStoreGeo persists per-store coords (SERVICEABILITY.md)', async () => {
+    const update = vi.fn().mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222' });
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 28.6,
+      lng: 77.2,
+      radiusKm: 5,
+    });
+    const prisma = { store: { update, findUnique, findMany: vi.fn() } };
+    const g = await setStoreGeo(
+      '22222222-2222-4222-8222-222222222222',
+      { lat: 28.6, lng: 77.2, radiusKm: 5 },
+      { prisma: prisma as never },
+    );
+    expect(g.radiusKm).toBe(5);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: '22222222-2222-4222-8222-222222222222' } }),
+    );
+    await expect(
+      setStoreGeo('x', { lat: 200, lng: 0 }, { prisma: prisma as never }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('checkServiceability uses per-store coords override for storeId', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 19.076, // Mumbai — far from Gurgaon anchor
+      lng: 72.8777,
+      radiusKm: 10,
+    });
+    const prisma = { store: { findUnique, update: vi.fn(), findMany: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 19.076, lng: 72.8777, storeId: '22222222-2222-4222-8222-222222222222', now: noonUtc },
+      { prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(true);
+    expect(r.best?.distanceKm).toBeLessThan(1);
+    expect(r.best?.citySlug).toBe('gurgaon');
+  });
+
+  it('rebuildServiceabilityIndex covers stores with per-store coords', async () => {
+    const kv = memStoreGeoKv();
+    const findMany = vi.fn().mockResolvedValue([
+      { id: '22222222-2222-4222-8222-222222222222', lat: 19.076, lng: 72.8777, radiusKm: 10 },
+    ]);
+    const findUnique = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      lat: 19.076,
+      lng: 72.8777,
+      radiusKm: 10,
+    });
+    const prisma = { store: { findMany, findUnique, update: vi.fn() } };
+    const res = await rebuildServiceabilityIndex({ geoKv: kv, prisma: prisma as never });
+    expect(res.cities).toBeGreaterThan(0);
+    const r = await checkServiceability(
+      { lat: 19.076, lng: 72.8777, storeId: '22222222-2222-4222-8222-222222222222' },
+      { geoKv: kv, prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(true);
   });
 });
