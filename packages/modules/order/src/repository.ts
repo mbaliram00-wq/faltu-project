@@ -7,6 +7,9 @@ function toOrder(row: {
   storeId: string;
   status: string;
   totalPaisa: number;
+  deliveryFeePaisa?: number;
+  surgeMultiplier?: number;
+  surgeFeePaisa?: number;
   createdAt: Date;
   updatedAt: Date;
   items: {
@@ -22,6 +25,9 @@ function toOrder(row: {
     storeId: row.storeId,
     status: row.status as Order['status'],
     totalPaisa: row.totalPaisa,
+    deliveryFeePaisa: row.deliveryFeePaisa ?? 0,
+    surgeMultiplier: row.surgeMultiplier ?? 1,
+    surgeFeePaisa: row.surgeFeePaisa ?? 0,
     items: row.items.map((i) => ({
       productId: i.productId,
       quantity: i.quantity,
@@ -434,12 +440,17 @@ export async function createOrder(
   input: CreateOrderInput,
   items: { productId: string; quantity: number; unitPricePaisa: number }[],
   totalPaisa: number,
+  appliedDeliveryFeePaisa: number,
 ): Promise<Order> {
   const row = await prisma.order.create({
     data: {
       buyerId: input.buyerId,
       storeId: input.storeId,
       totalPaisa,
+      // Persist the fee actually charged (0 when free-delivery threshold hit).
+      deliveryFeePaisa: appliedDeliveryFeePaisa,
+      surgeMultiplier: input.surgeMultiplier ?? 1,
+      surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
       items: { create: items },

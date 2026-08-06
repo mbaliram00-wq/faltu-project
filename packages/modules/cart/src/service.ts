@@ -11,6 +11,8 @@ export type CreateOrderFromCart = (input: {
   items: { productId: string; quantity: number }[];
   deliveryFeePaisa?: number;
   freeDeliveryAbovePaisa?: number;
+  surgeMultiplier?: number;
+  surgeFeePaisa?: number;
   citySlug?: string;
   tipPaisa?: number;
   discountPaisa?: number;
@@ -25,6 +27,9 @@ export type CreateOrderFromCart = (input: {
   id: string;
   status: string;
   totalPaisa: number;
+  deliveryFeePaisa?: number;
+  surgeMultiplier?: number;
+  surgeFeePaisa?: number;
   subtotalPaisa?: number;
   appliedDeliveryFeePaisa?: number;
   tipPaisa?: number;
@@ -102,6 +107,8 @@ export interface CartServiceDeps {
   pickReorderCandidate?: PickReorderCandidate;
   /** Stage 3 lite — resolve city delivery fee for checkout. */
   getCityDeliveryFees?: GetCityDeliveryFees;
+  /** DYNAMIC_PRICING.md — surge multiplier (≥1, capped 3) applied to the delivery fee. */
+  getSurgeMultiplier?: () => Promise<number>;
   /** Default city when checkout omits citySlug. */
   defaultCitySlug?: string;
   /** Stage 5 lite — feature flag gate (missing = allow). */
@@ -549,6 +556,10 @@ export interface CheckoutResult {
     id: string;
     status: string;
     totalPaisa: number;
+    /** DYNAMIC_PRICING.md fee itemization — persisted at order creation. */
+    deliveryFeePaisa?: number;
+    surgeMultiplier?: number;
+    surgeFeePaisa?: number;
     /** Stage 20 */
     deliveryNote?: string | null;
     /** Stage 38 */
@@ -706,8 +717,7 @@ export async function checkout(
   const configDeliveryFeePaisa = deliveryFeePaisa;
 
   // Stage 14 lite — tip (flag tips_enabled; missing = allow)
-  let tipPaisa = 0;
-  const tipsOn =
+  let tipPaisa = 0;  const tipsOn =
     !deps.isFeatureEnabled || (await deps.isFeatureEnabled('tips_enabled'));
   if (tipsOn && opts.tipPaisa !== undefined) {
     if (
@@ -752,6 +762,15 @@ export async function checkout(
     throw conflict('Promo not configured', { code: 'PROMO_NOT_CONFIGURED' });
   }
 
+  // DYNAMIC_PRICING.md — surge multiplier applied to the charged fee (post-promo).
+  let surgeMultiplier = 1;
+  let surgeFeePaisa = 0;
+  if (deliveryFeePaisa > 0 && deps.getSurgeMultiplier) {
+    surgeMultiplier = Math.min(Math.max(await deps.getSurgeMultiplier(), 1), 3);
+    surgeFeePaisa = Math.round(deliveryFeePaisa * (surgeMultiplier - 1));
+    deliveryFeePaisa += surgeFeePaisa;
+  }
+
   // Stage 20 — optional delivery note (max 200; createOrder normalizes)
   let deliveryNote: string | undefined;
   if (opts.deliveryNote !== undefined && opts.deliveryNote !== null) {
@@ -774,6 +793,8 @@ export async function checkout(
     items: cart.items,
     deliveryFeePaisa,
     freeDeliveryAbovePaisa,
+    surgeMultiplier,
+    surgeFeePaisa,
     citySlug,
     tipPaisa,
     discountPaisa,
@@ -814,6 +835,10 @@ export async function checkout(
       id: order.id,
       status: order.status,
       totalPaisa: order.totalPaisa,
+      // DYNAMIC_PRICING.md fee itemization (persisted at order creation)
+      deliveryFeePaisa: order.deliveryFeePaisa ?? 0,
+      surgeMultiplier: order.surgeMultiplier ?? 1,
+      surgeFeePaisa: order.surgeFeePaisa ?? 0,
       deliveryNote: order.deliveryNote ?? deliveryNote ?? null,
       deliveryNoteCode: order.deliveryNoteCode ?? deliveryNoteCode ?? null,
     },

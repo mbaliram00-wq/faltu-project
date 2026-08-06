@@ -237,6 +237,77 @@ describe('cart store', () => {
     expect(result.pricing.freeDeliveryApplied).toBe(false);
   });
 
+  it('checkout applies surge multiplier to the delivery fee (fee itemization)', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o3',
+      status: 'CREATED',
+      totalPaisa: 7400,
+      subtotalPaisa: 4500,
+      appliedDeliveryFeePaisa: 5220,
+    });
+    const getCityDeliveryFees = vi.fn().mockResolvedValue({
+      deliveryFeePaisa: 2900,
+      freeDeliveryAbovePaisa: 19900,
+    });
+    const getSurgeMultiplier = vi.fn().mockResolvedValue(1.8);
+    const result = await checkout(
+      'u1',
+      { createOrder, getCityDeliveryFees, getSurgeMultiplier },
+      { citySlug: 'gurgaon' },
+    );
+    expect(getSurgeMultiplier).toHaveBeenCalled();
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryFeePaisa: 5220,
+        surgeMultiplier: 1.8,
+        surgeFeePaisa: 2320,
+      }),
+    );
+    expect(result.pricing.deliveryFeePaisa).toBe(2900);
+    expect(result.pricing.appliedDeliveryFeePaisa).toBe(5220);
+  });
+
+  it('checkout skips surge when fee is free (promo/free-delivery)', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o4',
+      status: 'CREATED',
+      totalPaisa: 4500,
+      subtotalPaisa: 4500,
+      appliedDeliveryFeePaisa: 0,
+    });
+    const getSurgeMultiplier = vi.fn().mockResolvedValue(1.8);
+    const resolvePromo = vi.fn().mockResolvedValue({
+      code: 'FREE',
+      freeDelivery: true,
+      discountPaisa: 0,
+      discountPercent: 0,
+      minSubtotalPaisa: 0,
+    });
+    await checkout(
+      'u1',
+      {
+        createOrder,
+        getSurgeMultiplier,
+        resolvePromo,
+        getCityDeliveryFees: undefined,
+      },
+      { citySlug: 'gurgaon', promoCode: 'FREE' },
+    );
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryFeePaisa: 0,
+        surgeMultiplier: 1,
+        surgeFeePaisa: 0,
+      }),
+    );
+  });
+
   it('checkout rejects empty cart', async () => {
     await expect(checkout('u1', { createOrder: vi.fn() })).rejects.toMatchObject({
       statusCode: 409,

@@ -1891,6 +1891,19 @@ async function main() {
     throw new Error(`Stage 28 pin fallback failed: ${JSON.stringify(checked.pricing)}`);
   }
   console.log('✓ checkout pinApplied from saved pin', checked.pricing.lat, checked.pricing.lng);
+  // DYNAMIC_PRICING.md — fee itemization persisted on the order row
+  if (typeof checked.order.deliveryFeePaisa !== 'number' ||
+      !(checked.order.surgeMultiplier >= 1) ||
+      typeof checked.order.surgeFeePaisa !== 'number') {
+    throw new Error(`fee itemization missing: ${JSON.stringify(checked.order)}`);
+  }
+  if (checked.order.deliveryFeePaisa > 0 &&
+      checked.order.surgeMultiplier === 1 &&
+      checked.order.surgeFeePaisa !== 0) {
+    throw new Error(`surge fee inconsistent: ${JSON.stringify(checked.order)}`);
+  }
+  console.log('✓ fee itemization', checked.order.deliveryFeePaisa, 'fee',
+    checked.order.surgeMultiplier, 'x surge', checked.order.surgeFeePaisa, 'surge fee');
   // Stage 20: delivery note on checkout response + timeline
   if (checked.order.deliveryNote !== 'Leave at door — demo-e2e') {
     throw new Error(`deliveryNote missing on checkout: ${JSON.stringify(checked.order)}`);

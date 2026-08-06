@@ -58,6 +58,10 @@ model Order {
   storeId    String
   status     String      @default("CREATED")
   totalPaisa Int         @default(0)
+  /** Fee itemization (DYNAMIC_PRICING.md) — base city fee × surge, persisted at checkout. */
+  deliveryFeePaisa Int   @default(0)
+  surgeMultiplier Float  @default(1)
+  surgeFeePaisa   Int    @default(0)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */

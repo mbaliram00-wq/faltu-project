@@ -12433,6 +12433,21 @@
             "minimum": 0,
             "description": "Total amount in paisa"
           },
+          "deliveryFeePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Delivery fee actually charged (0 = free). DYNAMIC_PRICING.md fee itemization \u2014 base city fee \u00d7 surge multiplier."
+          },
+          "surgeMultiplier": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Surge multiplier applied at checkout (1 = no surge)"
+          },
+          "surgeFeePaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Surge uplift on the delivery fee (0 = free or no surge)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"

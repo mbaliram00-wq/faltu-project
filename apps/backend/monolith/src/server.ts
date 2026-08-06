@@ -1120,6 +1120,8 @@ const cartDeps = {
       return null;
     }
   },
+  /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
+  getSurgeMultiplier: async () => (await currentSurgeStatus({})).multiplier,
   /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
   resolvePromo: async ({ code }: { code: string }) => {
     try {

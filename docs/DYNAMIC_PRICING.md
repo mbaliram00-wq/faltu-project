@@ -1,7 +1,7 @@
 # Dynamic Pricing Engine
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-05
+**Status: Partial** — rule-based surge multiplier live (`GET /dispatch/surge`; demand/supply × peak × rain, cap 3.0) feeding Delivery Matching + fee itemization live at checkout (surge applied to city delivery fee, components persisted on Order: `deliveryFeePaisa` charged, `surgeMultiplier`, `surgeFeePaisa` uplift; skipped when fee free). ML model / weather feed ❌.
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 

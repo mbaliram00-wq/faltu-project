@@ -9,6 +9,10 @@ export interface Order {
   items: OrderItem[];
   status: OrderStatus;
   totalPaisa: number;
+  /** Fee itemization (DYNAMIC_PRICING.md) — persisted at checkout. */
+  deliveryFeePaisa: number;
+  surgeMultiplier: number;
+  surgeFeePaisa: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -31,6 +35,10 @@ export interface CreateOrderInput {
    */
   deliveryFeePaisa?: number;
   freeDeliveryAbovePaisa?: number;
+  /** Surge multiplier applied to deliveryFeePaisa at checkout (1 = no surge). */
+  surgeMultiplier?: number;
+  /** Paid fee uplift vs base: round(base × (multiplier − 1)); 0 when free/surge 1. */
+  surgeFeePaisa?: number;
   citySlug?: string;
   /** Stage 14 lite — rider tip in paisa (0–50000). */
   tipPaisa?: number;

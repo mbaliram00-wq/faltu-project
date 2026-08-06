@@ -313,7 +313,12 @@ export async function createOrder(
       subtotalPaisa,
     );
     const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
-    const order = await repo.createOrder(input, items, totalPaisa);
+    const order = await repo.createOrder(
+      input,
+      items,
+      totalPaisa,
+      priced.appliedDeliveryFeePaisa,
+    );
     if (deps.recordFraudScore) {
       try {
         await deps.recordFraudScore({

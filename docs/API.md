@@ -543,7 +543,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock` |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md) |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -796,10 +796,15 @@ print(r.status_code, r.json())
   ],
   "status": "CREATED",
   "totalPaisa": 9000,
+  "deliveryFeePaisa": 5220,
+  "surgeMultiplier": 1.8,
+  "surgeFeePaisa": 2320,
   "createdAt": "2026-07-24T10:00:00.000Z",
   "updatedAt": "2026-07-24T10:00:00.000Z"
 }
 ```
+
+Fee itemization (`DYNAMIC_PRICING.md`): `deliveryFeePaisa` = fee actually charged (0 = free); `surgeMultiplier` applied at checkout; `surgeFeePaisa` = uplift vs base city fee.
 
 #### Related endpoints
 
