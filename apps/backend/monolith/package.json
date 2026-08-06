@@ -16,6 +16,7 @@
     "@faltu/modules/compliance": "workspace:*",
     "@faltu/modules/config": "workspace:*",
     "@faltu/modules/dispatch": "workspace:*",
+    "@faltu/modules/eta": "workspace:*",
     "@faltu/modules/dr": "workspace:*",
     "@faltu/modules/experiments": "workspace:*",
     "@faltu/modules/gourmet": "workspace:*",

@@ -100,6 +100,11 @@ export interface DispatchServiceDeps {
    * Missing → surge multiplier ≥ PEAK_BATCH_SURGE.
    */
   isPeakHour?: () => Promise<boolean>;
+  /**
+   * ETA provider seam (DELIVERY_MATCHING.md Valhalla): minutes between two
+   * points. Missing → haversine straight-line proxy (city speed).
+   */
+  etaProvider?: (from: LatLng, to: LatLng) => Promise<number>;
 }
 
 /**
@@ -851,15 +856,16 @@ async function gatherFactorInputs(
   const knownIdle = idleMin.filter((v): v is number => v != null);
   const maxIdle = knownIdle.length > 0 ? Math.max(...knownIdle) : null;
   const surge = deps.getSurgeMultiplier ? await deps.getSurgeMultiplier() : 1.0;
-  const etaToBuyerMin = deps.buyerAnchor
-    ? kmToEtaMin(haversineKm(anchor, deps.buyerAnchor))
-    : null;
+  const etaMin = deps.etaProvider
+    ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
+    : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
+  const etaToBuyerMin = deps.buyerAnchor ? await etaMin(anchor, deps.buyerAnchor) : null;
   return Promise.all(
     pool.map(async (riderId, i) => {
       const loc = locById.get(riderId);
       return {
         riderId,
-        etaToStoreMin: loc ? kmToEtaMin(haversineKm(anchor, loc)) : null,
+        etaToStoreMin: loc ? await etaMin(anchor, loc) : null,
         etaToBuyerMin,
         surgeMultiplier: surge,
         rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,

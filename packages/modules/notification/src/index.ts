@@ -1,5 +1,13 @@
 export { createNotificationRoutes, notificationRoutes } from './routes.js';
 export {
+  deliverChannels,
+  createChannelProviders,
+  fcmPushProvider,
+  webhookChannelProvider,
+  consoleChannelProvider,
+} from './providers.js';
+export type { ChannelProvider, ChannelSendResult, FcmServiceAccount } from './providers.js';
+export {
   recordNotification,
   listForUser,
   listAll,

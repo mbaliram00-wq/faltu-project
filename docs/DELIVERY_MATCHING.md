@@ -1,7 +1,7 @@
 # Delivery Matching Service
 
 **Last Updated:** 2026-08-05
-**Status: Partial** — multi-factor RiderScore + H3 nearest-rider live in `@faltu/modules/dispatch` (matching.ts, h3-index.ts); Hungarian batch solver live (`batch.ts`, brute-force-verified); 500ms peak-window collector live (`collector.ts` — peak-gated buffer, Hungarian flush, admin `POST /dispatch/batch/flush`, ops peak override `PATCH /dispatch/batch/peak`). Valhalla ETA ❌.
+**Status: Partial** — multi-factor RiderScore + H3 nearest-rider live in `@faltu/modules/dispatch` (matching.ts, h3-index.ts); Hungarian batch solver live (`batch.ts`, brute-force-verified); 500ms peak-window collector live (`collector.ts` — peak-gated buffer, Hungarian flush, admin `POST /dispatch/batch/flush`, ops peak override `PATCH /dispatch/batch/peak`). **Valhalla ETA seam live** (`@faltu/modules/eta` — road ETA via `VALHALLA_URL`, haversine fail-open; server itself external).
 
 > Target / design document. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 

@@ -136,6 +136,29 @@ describe('createOffers', () => {
     await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toThrow('Order must be PACKED to offer');
   });
 
+  it('uses injected etaProvider for ETA factors (Valhalla seam)', async () => {
+    const locationKv = memLocationKv();
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `o${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+    const etaProvider = vi.fn().mockResolvedValue(4.2);
+    const offers = await createOffers(ORDER_ID, [RIDER_A], {
+      locationKv,
+      etaProvider,
+      buyerAnchor: { lat: 28.5, lng: 77.1 },
+    });
+    expect(etaProvider).toHaveBeenCalled();
+    expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBe(4.2);
+    expect((offers[0]!.factors as { etaToBuyerMin: number }).etaToBuyerMin).toBe(4.2);
+  });
+
   it('withdraws prior open offers for the same order', async () => {
     vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockResolvedValue([] as never);
     await createOffers(ORDER_ID, [RIDER_A]);

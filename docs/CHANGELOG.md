@@ -1,6 +1,6 @@
 # Changelog
 
-**Last Updated:** 2026-08-05  
+**Last Updated:** 2026-08-06  
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.
@@ -19,6 +19,8 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 - **Peak-window batch collector (dispatch):** 500ms buffer gated by surge ≥ 1.5 (injectable `isPeakHour`); peak = offers withheld (`POST /dispatch/offers` → `[]`, queued) and flush assigns via Hungarian `solveBatchAssignment`; admin `GET /dispatch/batch/status` · `POST /dispatch/batch/flush` · `PATCH /dispatch/batch/peak` (ops override).
 - **Delivery-fee itemization (pricing):** surge multiplier (rule engine, cap 3.0) applied to the city delivery fee at checkout; `deliveryFeePaisa` (charged, 0 = free), `surgeMultiplier`, `surgeFeePaisa` (uplift) persisted on `Order`; skipped when promo-free; returned on `/cart/checkout`.
 - **Per-store serviceability coords (config):** `PATCH /config/stores/:storeId/geo` (admin) sets per-store lat/lng/radius — overrides the city anchor for `GET /config/serviceability` distance checks and GeoHash index tiles (reload re-indexes); stores with coords but no city linkage still get covered.
+- **Valhalla ETA module (new `@faltu/modules/eta`):** `createEtaProvider` — road-network ETA via Valhalla `sources_to_targets` when `VALHALLA_URL` set (1.5s timeout), haversine fail-open on engine error, straight-line fallback otherwise; feeds dispatch `etaToStoreMin`/`etaToBuyerMin` RiderScore factors through the injectable `etaProvider` seam (haversine proxy remains default).
+- **Outbound notification providers (notification):** `deliverChannels` best-effort fan-out from the monolith on order-status + substitution events — FCM HTTP v1 push (`FCM_SERVICE_ACCOUNT` JSON path/inline, JWT bearer from service-account key), SMS/email via generic webhooks (`SMS_WEBHOOK_URL`/`EMAIL_WEBHOOK_URL`, 3s timeout), console fallback; failure never breaks the flow (in-app inbox stays the source of truth).
 
 ### Changed
 
@@ -33,7 +35,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Truth freeze updates
 
-- Status rows above moved 🧪; remaining ❌ = external infra (Redpanda/Temporal/Scylla/HTTPS/PSP/push/ONNX/Valhalla, ML models) + deliberate deferrals (API GW per ADR-036). Per-version handler forks and the peak-window collector are no longer deferred — live since 2026-08-05.
+- Status rows above moved 🧪; remaining ❌ = external infra (Redpanda/Temporal/Scylla/HTTPS/PSP/ONNX/Valhalla server, ML models) + deliberate deferrals (API GW per ADR-036). Per-version handler forks, the peak-window collector, the Valhalla ETA client seam, and outbound notification providers are no longer deferred — live since 2026-08-05/06.
 
 ### Changed
 

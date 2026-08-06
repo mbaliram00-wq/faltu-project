@@ -1,7 +1,7 @@
 # Notifications Architecture
 
-**Last Updated:** 2026-07-25
-**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway`. No FCM/SMS/email providers.
+**Last Updated:** 2026-08-06
+**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway` + best-effort outbound channel providers (push/FCM, SMS/email webhooks, console fallback). No real provider credentials in dev; preference center + idempotency pending.
 
 > **Related:** [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) · [PRIVACY.md](./PRIVACY.md) · [apps/](./apps/) · [FEATURE_FLAGS.md](./FEATURE_FLAGS.md)
 
@@ -38,7 +38,26 @@ Define multi-channel notifications for order lifecycle, payments, and ops alerts
 - PII minimization in payloads
 - Provider failover (primary SMS/push vendor)
 
-## 5. Stage plan
+## 5. Implemented channel providers
+
+`packages/modules/notification/src/providers.ts` — best-effort outbound fan-out
+(`deliverChannels`) invoked from the monolith after every `recordNotification`
+(order status + substitution events). Delivery failure never breaks the order
+flow; the durable in-app inbox remains the source of truth. Wiring via env
+(`createChannelProviders`, console fallback when unset):
+
+| Channel | Env | Provider |
+| --- | --- | --- |
+| Push | `FCM_SERVICE_ACCOUNT` (JSON path or inline) | FCM HTTP v1 (`fcmPushProvider`) — JWT bearer from service-account key, message to `PUSH_DEVICE_TOKEN` (mock device; real token resolution pending) |
+| Push | unset | `consoleChannelProvider` |
+| SMS | `SMS_WEBHOOK_URL` | `webhookChannelProvider` — POST `{to, title, body, data}` JSON, 3s timeout |
+| Email | `EMAIL_WEBHOOK_URL` | `webhookChannelProvider` |
+| SMS/Email | unset | console |
+
+Pending (Stage 2+): real device-token registry, user preference center,
+per-event idempotency keys.
+
+## 6. Stage plan
 
 | Stage | Work |
 | --- | --- |
@@ -46,7 +65,7 @@ Define multi-channel notifications for order lifecycle, payments, and ops alerts
 | 2 | Worker + templates for order status |
 | 3 | Preference center + marketing compliance |
 
-## 6. References
+## 7. References
 
 - [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md)
 - [SUPPORT_PLAYBOOK.md](./SUPPORT_PLAYBOOK.md)

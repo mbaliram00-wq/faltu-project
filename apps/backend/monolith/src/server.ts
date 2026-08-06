@@ -48,9 +48,15 @@ import {
   restockLines,
   listStoreLevels,
 } from '@faltu/modules/inventory';
-import { createNotificationRoutes, recordNotification } from '@faltu/modules/notification';
+import {
+  createNotificationRoutes,
+  createChannelProviders,
+  deliverChannels,
+  recordNotification,
+} from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, currentSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
+import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
   accrueDelivery,
@@ -493,6 +499,8 @@ const pairStatsKv = {
   },
 };
 
+const channelProviders = createChannelProviders();
+
 const orderStock: OrderServiceDeps = {
   // SOFT hold at checkout: promote the cart's hold first; fall back to a
   // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
@@ -584,6 +592,15 @@ const orderStock: OrderServiceDeps = {
         body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
         data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
       });
+      await deliverChannels(
+        {
+          userId: order.buyerId,
+          title: 'Item substituted',
+          body: notif.body,
+          data: { orderId: order.id },
+        },
+        channelProviders,
+      );
       try {
         await redis.publish(
           'ws:broadcast',
@@ -617,6 +634,15 @@ const orderStock: OrderServiceDeps = {
         body: `Status ${fromStatus} → ${order.status}`,
         data: { orderId: order.id, from: fromStatus, to: order.status },
       });
+      await deliverChannels(
+        {
+          userId: order.buyerId,
+          title: `Order ${order.status}`,
+          body: notif.body,
+          data: { orderId: order.id },
+        },
+        channelProviders,
+      );
       try {
         await redis.publish(
           'ws:broadcast',
@@ -961,6 +987,11 @@ app.use(
       (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL })).multiplier,
     // Demo store ~ Gurgaon Sector 29
     storeAnchor: { lat: 28.4595, lng: 77.0266 },
+    // Valhalla ETA seam (DELIVERY_MATCHING.md): road ETA when VALHALLA_URL
+    // set; haversine straight-line proxy otherwise (fail-open).
+    etaProvider: createEtaProvider({
+      valhallaUrl: process.env['VALHALLA_URL'],
+    }),
     locationKv: {
       get: (k) => redis.get(k),
       set: async (k, v, ttl) => {

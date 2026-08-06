@@ -33,6 +33,7 @@ packages:
   - 'packages/modules/passkey'
   - 'packages/modules/policy'
   - 'packages/modules/search-rrf'
+  - 'packages/modules/eta'
   - 'packages/modules/bnpl'
   - 'packages/modules/private-label'
   - 'packages/modules/ads'

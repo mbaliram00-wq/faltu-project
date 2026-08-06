@@ -1,0 +1,228 @@
+/**
+ * Outbound channel providers (NOTIFICATIONS.md): push (FCM HTTP v1), SMS and
+ * email via generic webhook endpoints, plus console fallbacks. All providers
+ * are best-effort — delivery failure never breaks order flows.
+ */
+import { createPrivateKey, createSign, randomBytes, type KeyObject } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+export interface ChannelSendInput {
+  userId: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+}
+
+export interface ChannelSendResult {
+  channel: 'push' | 'sms' | 'email';
+  ok: boolean;
+  error?: string;
+}
+
+export interface ChannelProvider {
+  channel: 'push' | 'sms' | 'email';
+  send(input: ChannelSendInput): Promise<ChannelSendResult>;
+}
+
+export interface FcmServiceAccount {
+  project_id: string;
+  client_email: string;
+  /** PEM string, or a pre-parsed KeyObject (tests). */
+  private_key: string | KeyObject;
+}
+
+/** JWT bearer for FCM HTTP v1 (RS256 over the service-account private key). */
+function signJwt(sa: FcmServiceAccount, audience: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: audience,
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600,
+      jti: randomBytes(16).toString('hex'),
+    }),
+  ).toString('base64url');
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${header}.${payload}`);
+  const key =
+    typeof sa.private_key === 'string' ? createPrivateKey(sa.private_key) : sa.private_key;
+  const sig = signer.sign(key as Parameters<typeof signer.sign>[0], 'base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+export interface FcmPushOpts {
+  serviceAccount: FcmServiceAccount;
+  /** Injectable fetch (tests). */
+  fetchImpl?: typeof fetch;
+  /** Default registration token when a user mapping is absent (dev/mock). */
+  deviceToken?: string;
+  /** Resolve user → FCM device token (missing → deviceToken fallback). */
+  getDeviceToken?: (userId: string) => Promise<string | null>;
+}
+
+/**
+ * Real FCM HTTP v1 client. Bearer minted from the service-account JSON;
+ * message targeted at the user's device token (or the configured mock token).
+ */
+export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const getToken = opts.getDeviceToken ?? (async () => opts.deviceToken ?? null);
+  const oauthUrl = 'https://oauth2.googleapis.com/token';
+  const fcmUrl = `https://fcm.googleapis.com/v1/projects/${opts.serviceAccount.project_id}/messages:send`;
+  return {
+    channel: 'push',
+    async send({ title, body, data }) {
+      try {
+        const token = await getToken('user');
+        if (!token) {
+          return { channel: 'push', ok: false, error: 'no_device_token' };
+        }
+        const tokenRes = await fetchImpl(oauthUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            assertion: signJwt(opts.serviceAccount, fcmUrl),
+          }),
+        });
+        if (!tokenRes.ok) {
+          return { channel: 'push', ok: false, error: `token ${tokenRes.status}` };
+        }
+        const { access_token: accessToken } = (await tokenRes.json()) as {
+          access_token?: string;
+        };
+        if (!accessToken) return { channel: 'push', ok: false, error: 'no_access_token' };
+        const msgRes = await fetchImpl(fcmUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title, body },
+              data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+            },
+          }),
+        });
+        if (!msgRes.ok) {
+          return { channel: 'push', ok: false, error: `fcm ${msgRes.status}` };
+        }
+        return { channel: 'push', ok: true };
+      } catch (err) {
+        return { channel: 'push', ok: false, error: String(err) };
+      }
+    },
+  };
+}
+
+/**
+ * Generic channel via a webhook endpoint (SMS gateway / email provider of
+ * choice). POSTs `{ to, title, body, data }` JSON; ok on 2xx.
+ */
+export function webhookChannelProvider(
+  channel: 'sms' | 'email',
+  url: string,
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): ChannelProvider {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 3000;
+  return {
+    channel,
+    async send({ userId, title, body, data }) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const res = await fetchImpl(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: userId, title, body, data }),
+            signal: ctrl.signal,
+          });
+          if (!res.ok) return { channel, ok: false, error: `${channel} ${res.status}` };
+          return { channel, ok: true };
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (err) {
+        return { channel, ok: false, error: String(err) };
+      }
+    },
+  };
+}
+
+/** Console fallback — logs the payload (dev default when no provider wired). */
+export function consoleChannelProvider(channel: 'push' | 'sms' | 'email'): ChannelProvider {
+  return {
+    channel,
+    async send({ title, body }) {
+      console.log(`[${channel}] ${title}: ${body}`);
+      return { channel, ok: true };
+    },
+  };
+}
+
+/**
+ * Best-effort fan-out of a notification across all configured channels.
+ * Never throws — the durable in-app inbox is the source of truth.
+ */
+export async function deliverChannels(
+  input: { userId: string; title: string; body: string; data: Record<string, unknown> },
+  providers: ChannelProvider[] = [],
+): Promise<ChannelSendResult[]> {
+  const results: ChannelSendResult[] = [];
+  for (const p of providers) {
+    try {
+      results.push(await p.send(input));
+    } catch (err) {
+      results.push({ channel: p.channel, ok: false, error: String(err) });
+    }
+  }
+  return results;
+}
+
+/**
+ * Env-driven provider set for the monolith:
+ * - push: FCM_SERVICE_ACCOUNT (JSON path or inline) → real FCM client; else console.
+ * - sms: SMS_WEBHOOK_URL → webhook; else console.
+ * - email: EMAIL_WEBHOOK_URL → webhook; else console.
+ * PUSH_DEVICE_TOKEN (mock device) optional for push tests.
+ */
+export function createChannelProviders(
+  env: Record<string, string | undefined> = process.env,
+): ChannelProvider[] {
+  const providers: ChannelProvider[] = [];
+  const saRaw = env['FCM_SERVICE_ACCOUNT'];
+  if (saRaw) {
+    let sa: FcmServiceAccount;
+    try {
+      const content = saRaw.startsWith('{') ? saRaw : readFileSync(saRaw, 'utf8');
+      sa = JSON.parse(content) as FcmServiceAccount;
+      if (!sa.project_id || !sa.client_email || !sa.private_key) {
+        throw new Error('FCM_SERVICE_ACCOUNT missing project_id/client_email/private_key');
+      }
+      providers.push(fcmPushProvider({ serviceAccount: sa, deviceToken: env['PUSH_DEVICE_TOKEN'] }));
+    } catch (err) {
+      console.warn(`[notifications] FCM disabled: ${String(err)}`);
+      providers.push(consoleChannelProvider('push'));
+    }
+  } else {
+    providers.push(consoleChannelProvider('push'));
+  }
+  providers.push(
+    env['SMS_WEBHOOK_URL']
+      ? webhookChannelProvider('sms', env['SMS_WEBHOOK_URL'])
+      : consoleChannelProvider('sms'),
+  );
+  providers.push(
+    env['EMAIL_WEBHOOK_URL']
+      ? webhookChannelProvider('email', env['EMAIL_WEBHOOK_URL'])
+      : consoleChannelProvider('email'),
+  );
+  return providers;
+}
