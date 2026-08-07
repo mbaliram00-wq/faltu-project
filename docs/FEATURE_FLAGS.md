@@ -17,7 +17,7 @@
 | Defaults | Code defaults in `@faltu/modules/config` (`reorder`, `add_items_after_checkout`, …) |
 | Source of truth | `FeatureFlag` table (Postgres): `enabled`, `killSwitch`, `rolloutPercentage`, `userIds`, `cohorts`, `devices`, `geoAreas`, `afterDate` |
 | Hot path | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` (legacy emergency layer — still wins) |
-| Local cache | In-process 60s TTL on DB rows; invalidated on admin write |
+| Local cache | In-process 60s TTL on DB rows; invalidated on admin write **and via Redis pub/sub** (`werone:flags:invalidate`) — cross-process coherence |
 | Kill switch | `killSwitch: true` forces `enabled: false` |
 | Rollout | `rolloutPercentage` 0–100, bucketed by consistent hash (`key:userId` FNV-1a); no userId + partial rollout → off |
 | Targeting | `userIds` allowlist, `cohorts` allowlist, `devices` allowlist (`ctx.device`), `geoAreas` (haversine circles, `ctx.geo`), `afterDate` auto-enable — all bypass rollout |
@@ -25,8 +25,6 @@
 | Client | `listFlags` / `getFlag` / `updateFlag` on `@faltu/api-client` (admin); **`@faltu/feature-flags` SDK** for apps — `createFeatureFlagClient({ baseUrl, headers })` → `isEnabled(key, ctx)` with server-identical local evaluation (killSwitch → afterDate → userIds → cohorts → devices → geoAreas → rollout FNV-1a), 60s list cache, `refresh()`, admin `patch(key, body)`; reads need an auth token header |
 | Admin UI | admin-web flags panel |
 | Enforcement | Monolith injects `isFeatureEnabled` into cart / order / dispatch / catalog (see [modules/config.md](./modules/config.md)) |
-
-**Not yet:** pub/sub invalidation.
 
 Targeting eval order (FEATURE_FLAGS.md): killSwitch → afterDate → userIds → cohorts → devices → geoAreas → rolloutPercentage → enabled.
 Admin `PATCH /config/flags/:key` accepts `devices` (string[]) and `geoAreas` (`[{lat, lng, radiusKm}]`, radius 0–5000km); enforcement passes `FlagEvalContext` (`device`/`geo`) where request-scoped.

@@ -23,6 +23,8 @@ export {
   defaultFlagKeys,
   REDIS_FLAGS_KEY,
   REDIS_PROMOS_KEY,
+  FLAG_INVALIDATE_CHANNEL,
+  resetFlagCache,
 } from './service.js';
 export type { ConfigServiceDeps, CheckServiceabilityOpts, ResolvedPromo } from './service.js';
 export type {

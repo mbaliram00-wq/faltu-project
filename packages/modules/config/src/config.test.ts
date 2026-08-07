@@ -9,6 +9,7 @@ import {
   updateFlag,
   evaluateFlag,
   resetFlagCache,
+  FLAG_INVALIDATE_CHANNEL,
   updateCity,
   listPromos,
   getPromo,
@@ -194,6 +195,32 @@ describe('feature flags', () => {
     expect(store.get(REDIS_FLAGS_KEY)).toContain('reorder');
     const again = await getFlag('reorder', { kv });
     expect(again.enabled).toBe(false);
+  });
+
+  it('updateFlag publishes invalidation on the pub channel', async () => {
+    const store = new Map<string, string>();
+    const kv: CityConfigKv = {
+      async get(key) {
+        return store.get(key) ?? null;
+      },
+      async set(key, value) {
+        store.set(key, value);
+      },
+    };
+    const published: { channel: string; message: string }[] = [];
+    const pub = {
+      async publish(channel: string, message: string) {
+        published.push({ channel, message });
+      },
+    };
+    await updateFlag('reorder', { enabled: false }, { kv, pub });
+    expect(published).toHaveLength(1);
+    expect(published[0]?.channel).toBe(FLAG_INVALIDATE_CHANNEL);
+    expect(JSON.parse(published[0]?.message ?? '{}')).toEqual({ key: 'reorder' });
+    // no pub → write still succeeds
+    await expect(updateFlag('reorder', { enabled: true }, { kv })).resolves.toMatchObject({
+      enabled: true,
+    });
   });
 
   it('updateFlag killSwitch forces off', async () => {

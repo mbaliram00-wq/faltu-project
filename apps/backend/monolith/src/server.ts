@@ -98,6 +98,8 @@ import {
   checkServiceability,
   getPromo,
   storeGeoOf,
+  resetFlagCache,
+  FLAG_INVALIDATE_CHANNEL,
 } from '@faltu/modules/config';
 import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
@@ -111,6 +113,19 @@ const app = express();
 // ponytail: one-hop trust for real client IP behind Caddy; required for rate-limit fairness
 if (isProd) app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+// Cross-process flag invalidation (FEATURE_FLAGS.md): any process's admin write
+// drops the 60s DB-row flag cache here. Loopback in the current single-process
+// deployment; protects future replicas/consumers.
+{
+  const redisSub = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  redisSub.on('message', () => {
+    resetFlagCache();
+  });
+  redisSub.subscribe(FLAG_INVALIDATE_CHANNEL).catch((err: unknown) => {
+    console.error('flag invalidation subscribe failed', err);
+  });
+  // ponytail: subscriber connection only ever subscribes; never put commands on it
+}
 // ponytail: nothing experimental mounts in prod, even if the flag is set by accident
 const enablePrototypes = isProd ? false : env.ENABLE_PROTOTYPES;
 

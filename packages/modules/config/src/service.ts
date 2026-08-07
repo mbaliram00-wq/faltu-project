@@ -22,9 +22,16 @@ export const REDIS_FLAGS_KEY = 'werone:flags';
 /** Stage 15: map of promo code → partial PromoCode. */
 export const REDIS_PROMOS_KEY = 'werone:promos';
 
+/** Redis channel used to invalidate the in-process flag cache across processes. */
+export const FLAG_INVALIDATE_CHANNEL = 'werone:flags:invalidate';
+
 export interface ConfigServiceDeps {
   /** Optional Redis JSON overlay (city keys + werone:flags). */
   kv?: CityConfigKv;
+  /** Optional publish hook — updateFlag notifies other processes to drop their flag cache. */
+  pub?: {
+    publish(channel: string, message: string): Promise<void>;
+  };
   /**
    * Optional Postgres source-of-truth for flags (monolith passes @faltu/db prisma).
    * Structural subset only — no @faltu/db import needed.
@@ -990,6 +997,11 @@ export async function updateFlag(
 
   overlay[k] = next;
   await deps.kv.set(REDIS_FLAGS_KEY, JSON.stringify(overlay));
+  try {
+    await deps.pub?.publish(FLAG_INVALIDATE_CHANNEL, JSON.stringify({ key: k }));
+  } catch {
+    // pub failure never fails the admin write
+  }
   return getFlag(k, deps);
 }
 
