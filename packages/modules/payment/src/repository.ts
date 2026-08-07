@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { Prisma } from '@faltu/db';
 import { conflict } from '@faltu/utils/error';
 import type { CreateCheckoutInput, Payment } from './types.js';
 
@@ -272,7 +273,7 @@ export async function listPayments(
   else if (filter.gatewayTxIdContains) where.gatewayTxId = { contains: filter.gatewayTxIdContains };
 
   const rows = await prisma.payment.findMany({
-    where: where as any,
+    where: where as Prisma.PaymentWhereInput,
     orderBy,
     take,
     skip,

@@ -58,7 +58,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation } from '@faltu/modules/dispatch';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
@@ -1041,6 +1041,18 @@ app.use(
       }
     },
     getZoneSurgeMultiplier: async (cell: string) => {
+      // Check 5-min precomputed cache first (DYNAMIC_PRICING.md)
+      const cacheKey = `surge:zone:${cell}`;
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+          if (parsed.multiplier != null) return parsed.multiplier;
+        } catch {
+          /* fall through to on-demand */
+        }
+      }
+      // Fallback: compute on-demand
       const s = await zoneSurgeStatus({
         riderPool: DISPATCH_RIDER_POOL,
         locationKv: {
@@ -1103,6 +1115,12 @@ app.use(
       },
       expire: async (k, ttl) => {
         await redis.expire(k, ttl);
+      },
+    },
+    surgeCacheKv: {
+      get: (k) => redis.get(k),
+      set: async (k, v, ttl) => {
+        await redis.set(k, v, 'EX', ttl);
       },
     },
     isFeatureEnabled,
@@ -1382,6 +1400,58 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   }
   logger.error({ err }, 'Unhandled error');
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' } });
+});
+
+// 5-min zone surge precompute cache (DYNAMIC_PRICING.md)
+const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
+const surgePrecomputeTimer = setInterval(async () => {
+  try {
+    const cached = await precomputeZoneSurgeCache({
+      riderPool: DISPATCH_RIDER_POOL,
+      locationKv: {
+        get: (k: string) => redis.get(k),
+        set: async () => { /* read-only for zone surge */ },
+      },
+      getStoreLocation: async (storeId: string) => {
+        try {
+          const g = await storeGeoOf(storeId, { prisma });
+          return g ? { lat: g.lat, lng: g.lng } : null;
+        } catch {
+          return null;
+        }
+      },
+      surgeCacheKv: {
+        get: (k: string) => redis.get(k),
+        set: async (k: string, v: string, ttl: number) => {
+          await redis.set(k, v, 'EX', ttl);
+        },
+      },
+    });
+    if (cached > 0) {
+      logger.debug({ cached }, 'Zone surge cache updated');
+    }
+  } catch (err) {
+    logger.warn({ err }, 'Zone surge precompute failed');
+  }
+}, SURGE_PRECOMPUTE_INTERVAL_MS);
+
+// Run once on startup
+setImmediate(() => {
+  surgePrecomputeTimer.refresh?.();
+  // eslint-disable-next-line @typescript-eslint/no-floating-promises
+  (async () => {
+    try {
+      const cached = await precomputeZoneSurgeCache({
+        riderPool: DISPATCH_RIDER_POOL,
+        locationKv: { get: (k) => redis.get(k), set: async () => {} },
+        getStoreLocation: async (storeId: string) => {
+          try { const g = await storeGeoOf(storeId, { prisma }); return g ? { lat: g.lat, lng: g.lng } : null; } catch { return null; }
+        },
+        surgeCacheKv: { get: (k: string) => redis.get(k), set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); } },
+      });
+      if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
+    } catch { /* ignore startup failure */ }
+  })();
 });
 
 const server = app.listen(env.PORT, () => {

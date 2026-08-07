@@ -28,6 +28,12 @@ import {
   type RiderFactorInput,
 } from './matching.js';
 import { computeSurgeMultiplier } from './surge.js';
+
+/** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
+export interface SurgeCacheKv {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSec: number): Promise<void>;
+}
 import { createBatchCollector, type BatchCollector } from './collector.js';
 import { solveBatchAssignment } from './batch.js';
 
@@ -113,6 +119,8 @@ export interface DispatchServiceDeps {
    * points. Missing → haversine straight-line proxy (city speed).
    */
   etaProvider?: (from: LatLng, to: LatLng) => Promise<number>;
+  /** Redis KV for 5-min precomputed zone surge cache (DYNAMIC_PRICING.md). */
+  surgeCacheKv?: SurgeCacheKv;
 }
 
 /**
@@ -737,6 +745,28 @@ export async function zoneSurgeStatus(
     }))
     .sort((a, b) => b.multiplier - a.multiplier || b.demand - a.demand);
   return { anchorCell, zones, computedAt: now.toISOString() };
+}
+
+/** Precompute zone surge cache for all cells (DYNAMIC_PRICING.md 5-min cache). */
+export async function precomputeZoneSurgeCache(
+  deps: DispatchServiceDeps = {},
+  now: Date = new Date(),
+): Promise<number> {
+  if (!deps.surgeCacheKv) return 0;
+  const status = await zoneSurgeStatus(deps, now);
+  let cached = 0;
+  for (const zone of status.zones) {
+    const key = `surge:zone:${zone.cell}`;
+    const value = JSON.stringify({
+      multiplier: zone.multiplier,
+      demand: zone.demand,
+      supply: zone.supply,
+      validUntil: new Date(now.getTime() + 5 * 60 * 1000).toISOString(),
+    });
+    await deps.surgeCacheKv.set(key, value, 300);
+    cached++;
+  }
+  return cached;
 }
 
 /**
