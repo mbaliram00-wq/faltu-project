@@ -4,7 +4,7 @@ import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, forbidden, conflict, badRequest } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
-import { getLevelParamsSchema, storeIdParamsSchema, restockBodySchema } from './validators.js';
+import { getLevelParamsSchema, storeIdParamsSchema, restockBodySchema, linesBodySchema } from './validators.js';
 
 export const inventoryRoutes: ReturnType<typeof Router> = Router();
 
@@ -315,6 +315,102 @@ inventoryRoutes.get(
       maxConsumed,
     });
     res.json(levels);
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/reserve',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to reserve stock for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.reserveLines(storeId, lines);
+    if (!ok) throw conflict('Reserve failed', { code: 'RESERVE_FAILED', storeId });
+    res.json({ success: true });
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/release',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to release stock for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.releaseLines(storeId, lines);
+    if (!ok) throw conflict('Release failed', { code: 'RELEASE_FAILED', storeId });
+    res.json({ success: true });
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/consume',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to consume stock for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.consumeLines(storeId, lines);
+    if (!ok) throw conflict('Consume failed', { code: 'CONSUME_FAILED', storeId });
+    res.json({ success: true });
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/promote',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to promote stock for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.promoteLines(storeId, lines);
+    if (!ok) throw conflict('Promote failed', { code: 'PROMOTE_FAILED', storeId });
+    res.json({ success: true });
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/soft-reserve',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to soft-reserve stock for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.softReserveLines(storeId, lines);
+    if (!ok) throw conflict('Soft reserve failed', { code: 'SOFT_RESERVE_FAILED', storeId });
+    res.json({ success: true });
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/release-soft',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(linesBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to release soft hold for this store');
+    const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
+    const ok = await service.releaseSoftLines(storeId, lines);
+    if (!ok) throw conflict('Release soft failed', { code: 'RELEASE_SOFT_FAILED', storeId });
+    res.json({ success: true });
   }),
 );
 
