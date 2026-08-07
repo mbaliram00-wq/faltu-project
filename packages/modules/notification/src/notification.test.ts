@@ -11,7 +11,8 @@ vi.mock('@faltu/db', () => {
     count: vi.fn(),
     updateMany: vi.fn(),
   };
-  return { prisma: { notification } };
+  const deviceToken = { upsert: vi.fn(), findMany: vi.fn() };
+  return { prisma: { notification, deviceToken } };
 });
 
 import { prisma } from '@faltu/db';
@@ -26,6 +27,8 @@ import {
   deleteAllForUser,
   countUnread,
   markAllRead,
+  upsertDeviceToken,
+  deviceTokenOf,
 } from './store.js';
 
 describe('notification store (prisma)', () => {
@@ -211,5 +214,45 @@ describe('notification store (prisma)', () => {
     expect(await markUnread('n1', 'u2')).toBeNull();
     const u = await markUnread('n1', 'u1');
     expect(u?.read).toBe(false);
+  });
+});
+
+describe('device token registry (prisma)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('upserts per (userId, token)', async () => {
+    vi.mocked(prisma.deviceToken.upsert).mockResolvedValue({
+      id: 'dt1',
+      userId: 'u1',
+      token: 'tok',
+      platform: 'android',
+    } as never);
+    const row = await upsertDeviceToken('u1', 'tok', 'android');
+    expect(row.token).toBe('tok');
+    expect(prisma.deviceToken.upsert).toHaveBeenCalledWith({
+      where: { userId_token: { userId: 'u1', token: 'tok' } },
+      create: { userId: 'u1', token: 'tok', platform: 'android' },
+      update: { platform: 'android' },
+    });
+  });
+
+  it('resolves the latest-updated token per user', async () => {
+    vi.mocked(prisma.deviceToken.findMany).mockResolvedValue([
+      { id: 'dt2', userId: 'u1', token: 'newer', platform: null },
+    ] as never);
+    const row = await deviceTokenOf('u1');
+    expect(row?.token).toBe('newer');
+    expect(prisma.deviceToken.findMany).toHaveBeenCalledWith({
+      where: { userId: 'u1' },
+      orderBy: { updatedAt: 'desc' },
+      take: 1,
+    });
+  });
+
+  it('returns null when user has no tokens', async () => {
+    vi.mocked(prisma.deviceToken.findMany).mockResolvedValue([] as never);
+    expect(await deviceTokenOf('nobody')).toBeNull();
   });
 });

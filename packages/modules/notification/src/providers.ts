@@ -74,9 +74,9 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
   const fcmUrl = `https://fcm.googleapis.com/v1/projects/${opts.serviceAccount.project_id}/messages:send`;
   return {
     channel: 'push',
-    async send({ title, body, data }) {
+    async send({ userId, title, body, data }) {
       try {
-        const token = await getToken('user');
+        const token = await getToken(userId);
         if (!token) {
           return { channel: 'push', ok: false, error: 'no_device_token' };
         }
@@ -167,14 +167,31 @@ export function consoleChannelProvider(channel: 'push' | 'sms' | 'email'): Chann
   };
 }
 
+/** SETNX-backed dedupe store (Redis in prod; memory in tests). */
+export interface DedupeKv {
+  setNx(key: string, value: string, ttlSec: number): Promise<boolean>;
+}
+
 /**
  * Best-effort fan-out of a notification across all configured channels.
  * Never throws — the durable in-app inbox is the source of truth.
+ * Optional dedupe: `dedupe.key` marked delivered via SETNX before any send —
+ * a duplicate call for the same notification id is skipped entirely
+ * (duplicate ORDER_STATUS events cannot double-push).
  */
 export async function deliverChannels(
   input: { userId: string; title: string; body: string; data: Record<string, unknown> },
   providers: ChannelProvider[] = [],
+  dedupe?: { key: string; kv: DedupeKv },
 ): Promise<ChannelSendResult[]> {
+  if (dedupe) {
+    const claimed = await dedupe.kv.setNx(
+      `werone:notif:delivered:${dedupe.key}`,
+      '1',
+      24 * 3600,
+    );
+    if (!claimed) return [];
+  }
   const results: ChannelSendResult[] = [];
   for (const p of providers) {
     try {
@@ -195,6 +212,7 @@ export async function deliverChannels(
  */
 export function createChannelProviders(
   env: Record<string, string | undefined> = process.env,
+  opts: { getDeviceToken?: (userId: string) => Promise<string | null> } = {},
 ): ChannelProvider[] {
   const providers: ChannelProvider[] = [];
   const saRaw = env['FCM_SERVICE_ACCOUNT'];
@@ -206,7 +224,13 @@ export function createChannelProviders(
       if (!sa.project_id || !sa.client_email || !sa.private_key) {
         throw new Error('FCM_SERVICE_ACCOUNT missing project_id/client_email/private_key');
       }
-      providers.push(fcmPushProvider({ serviceAccount: sa, deviceToken: env['PUSH_DEVICE_TOKEN'] }));
+      providers.push(
+        fcmPushProvider({
+          serviceAccount: sa,
+          deviceToken: env['PUSH_DEVICE_TOKEN'],
+          getDeviceToken: opts.getDeviceToken,
+        }),
+      );
     } catch (err) {
       console.warn(`[notifications] FCM disabled: ${String(err)}`);
       providers.push(consoleChannelProvider('push'));

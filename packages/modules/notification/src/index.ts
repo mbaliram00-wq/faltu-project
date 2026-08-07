@@ -1,4 +1,5 @@
 export { createNotificationRoutes, notificationRoutes } from './routes.js';
+export { upsertDeviceToken, deviceTokenOf } from './store.js';
 export {
   deliverChannels,
   createChannelProviders,

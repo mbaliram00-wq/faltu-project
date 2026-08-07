@@ -684,3 +684,30 @@ export async function markUnread(
   });
   return toRecord(updated);
 }
+
+/**
+ * Device token registry (NOTIFICATIONS.md): latest token per user for FCM
+ * push. Upsert on app launch; per-user latest-updated wins on resolve.
+ */
+export async function upsertDeviceToken(
+  userId: string,
+  token: string,
+  platform?: string,
+): Promise<{ id: string; userId: string; token: string; platform: string | null }> {
+  return prisma.deviceToken.upsert({
+    where: { userId_token: { userId, token } },
+    create: { userId, token, platform },
+    update: { platform },
+  });
+}
+
+export async function deviceTokenOf(
+  userId: string,
+): Promise<{ id: string; userId: string; token: string; platform: string | null } | null> {
+  const rows = await prisma.deviceToken.findMany({
+    where: { userId },
+    orderBy: { updatedAt: 'desc' },
+    take: 1,
+  });
+  return rows[0] ?? null;
+}

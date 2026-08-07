@@ -53,6 +53,7 @@ import {
   createChannelProviders,
   deliverChannels,
   recordNotification,
+  deviceTokenOf,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
@@ -500,7 +501,12 @@ const pairStatsKv = {
   },
 };
 
-const channelProviders = createChannelProviders();
+const channelProviders = createChannelProviders(process.env, {
+  getDeviceToken: async (userId: string) => {
+    const row = await deviceTokenOf(userId);
+    return row?.token ?? process.env['PUSH_DEVICE_TOKEN'] ?? null;
+  },
+});
 
 const orderStock: OrderServiceDeps = {
   // SOFT hold at checkout: promote the cart's hold first; fall back to a
@@ -601,6 +607,13 @@ const orderStock: OrderServiceDeps = {
           data: { orderId: order.id },
         },
         channelProviders,
+        {
+          key: notif.id,
+          kv: {
+            setNx: async (k: string, v: string, ttl: number) =>
+              (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
+          },
+        },
       );
       try {
         await redis.publish(
@@ -643,6 +656,13 @@ const orderStock: OrderServiceDeps = {
           data: { orderId: order.id },
         },
         channelProviders,
+        {
+          key: notif.id,
+          kv: {
+            setNx: async (k: string, v: string, ttl: number) =>
+              (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
+          },
+        },
       );
       try {
         await redis.publish(

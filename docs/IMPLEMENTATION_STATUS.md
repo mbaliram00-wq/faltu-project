@@ -40,7 +40,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Catalog | `packages/modules/catalog` | Prisma | PG search default; Typesense optional client |
 | Cart | `packages/modules/cart` | Redis | `werone:cart:*` |
 | Dispatch | `packages/modules/dispatch` | Prisma + Redis geo | Manual/auto-assign + **DispatchOffer lifecycle** (offer/accept/expire); offers ranked by **weighted 6-factor RiderScore** (DELIVERY_MATCHING.md) with score+factors audit on the offer row; not H3 matching product |
-| Notification | `packages/modules/notification` | Prisma + WS | Inbox + broadcast + **best-effort outbound providers** (`deliverChannels`: FCM push via `FCM_SERVICE_ACCOUNT`, SMS/email webhooks via `SMS_WEBHOOK_URL`/`EMAIL_WEBHOOK_URL`, console fallback; wired to order-status + substitution events) |
+| Notification | `packages/modules/notification` | Prisma + WS | Inbox + broadcast + **best-effort outbound providers** (`deliverChannels`: FCM push via `FCM_SERVICE_ACCOUNT`, SMS/email webhooks via `SMS_WEBHOOK_URL`/`EMAIL_WEBHOOK_URL`, console fallback; wired to order-status + substitution events) + **device-token registry** (`PUT /notifications/devices`; per-user latest wins) + **SETNX idempotent fan-out** (24h key per notification id) |
 | Config / flags | `packages/modules/config` | Postgres `FeatureFlag` SoT + Redis overlay | Cities, flags (rollout/targeting), serviceability (**per-store coords/radius live** via `PATCH /config/stores/:storeId/geo`), promos |
 | Returns | `packages/modules/returns` | Prisma | Request/verify/reject |
 | Compliance (welfare) | `packages/modules/compliance` | Prisma | Accrual + filings records |

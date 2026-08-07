@@ -1,6 +1,6 @@
 # Changelog
 
-**Last Updated:** 2026-08-06  
+**Last Updated:** 2026-08-07  
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.
@@ -21,6 +21,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 - **Per-store serviceability coords (config):** `PATCH /config/stores/:storeId/geo` (admin) sets per-store lat/lng/radius — overrides the city anchor for `GET /config/serviceability` distance checks and GeoHash index tiles (reload re-indexes); stores with coords but no city linkage still get covered.
 - **Valhalla ETA module (new `@faltu/modules/eta`):** `createEtaProvider` — road-network ETA via Valhalla `sources_to_targets` when `VALHALLA_URL` set (1.5s timeout), haversine fail-open on engine error, straight-line fallback otherwise; feeds dispatch `etaToStoreMin`/`etaToBuyerMin` RiderScore factors through the injectable `etaProvider` seam (haversine proxy remains default).
 - **Surge zone detection (dispatch, CONTEXT.md SurgeEvent):** `GET /dispatch/surge/zones` — active demand (orders per store coords via `getStoreLocation` seam, anchor-cell fallback) × idle-rider supply (live fixes) bucketed into H3 res-7 cells, rule-based per-zone multiplier (same caps as city-wide), sorted by intensity; offer path consumes the store's zone via `getZoneSurgeMultiplier` seam (global multiplier remains fallback). 5-min precompute cache deferred.
+- **Device-token registry + idempotent fan-out (notification):** `PUT /notifications/devices` registers FCM push tokens (`DeviceToken` model, per-user latest-updated wins, `PUSH_DEVICE_TOKEN` mock fallback); every monolith delivery keys a Redis SETNX (`werone:notif:delivered:{id}`, 24h) before any send — duplicate ORDER_STATUS events cannot double-push. `fcmPushProvider` now resolves the token for the actual userId.
 - **Outbound notification providers (notification):** `deliverChannels` best-effort fan-out from the monolith on order-status + substitution events — FCM HTTP v1 push (`FCM_SERVICE_ACCOUNT` JSON path/inline, JWT bearer from service-account key), SMS/email via generic webhooks (`SMS_WEBHOOK_URL`/`EMAIL_WEBHOOK_URL`, 3s timeout), console fallback; failure never breaks the flow (in-app inbox stays the source of truth).
 
 ### Changed

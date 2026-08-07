@@ -1,7 +1,7 @@
 # Notifications Architecture
 
-**Last Updated:** 2026-08-06
-**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway` + best-effort outbound channel providers (push/FCM, SMS/email webhooks, console fallback). No real provider credentials in dev; preference center + idempotency pending.
+**Last Updated:** 2026-08-07
+**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway` + best-effort outbound channel providers (push/FCM, SMS/email webhooks, console fallback) + device-token registry (`PUT /notifications/devices`) + SETNX idempotent fan-out. No real provider credentials in dev; preference center pending.
 
 > **Related:** [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) · [PRIVACY.md](./PRIVACY.md) · [apps/](./apps/) · [FEATURE_FLAGS.md](./FEATURE_FLAGS.md)
 
@@ -48,14 +48,18 @@ flow; the durable in-app inbox remains the source of truth. Wiring via env
 
 | Channel | Env | Provider |
 | --- | --- | --- |
-| Push | `FCM_SERVICE_ACCOUNT` (JSON path or inline) | FCM HTTP v1 (`fcmPushProvider`) — JWT bearer from service-account key, message to `PUSH_DEVICE_TOKEN` (mock device; real token resolution pending) |
+| Push | `FCM_SERVICE_ACCOUNT` (JSON path or inline) | FCM HTTP v1 (`fcmPushProvider`) — JWT bearer from service-account key; device token resolved from the registry (`PUT /notifications/devices`, per-user latest-updated wins), `PUSH_DEVICE_TOKEN` fallback (mock) |
 | Push | unset | `consoleChannelProvider` |
 | SMS | `SMS_WEBHOOK_URL` | `webhookChannelProvider` — POST `{to, title, body, data}` JSON, 3s timeout |
 | Email | `EMAIL_WEBHOOK_URL` | `webhookChannelProvider` |
 | SMS/Email | unset | console |
 
-Pending (Stage 2+): real device-token registry, user preference center,
-per-event idempotency keys.
+**Idempotent fan-out:** every monolith delivery keys a Redis SETNX
+(`werone:notif:delivered:{notificationId}`, 24h TTL) before any send — a
+duplicate ORDER_STATUS event cannot double-push. Fan-out failure never breaks
+the order flow; the durable in-app inbox remains the source of truth.
+
+Pending (Stage 2+): user preference center + quiet hours.
 
 ## 6. Stage plan
 

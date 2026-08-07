@@ -597,7 +597,7 @@ describe('serviceability', () => {
     const res = await rebuildServiceabilityIndex({ geoKv: kv, prisma: prisma as never });
     expect(res.cities).toBeGreaterThan(0);
     const r = await checkServiceability(
-      { lat: 19.076, lng: 72.8777, storeId: '22222222-2222-4222-8222-222222222222' },
+      { lat: 19.076, lng: 72.8777, storeId: '22222222-2222-4222-8222-222222222222', now: new Date('2026-07-25T12:00:00.000Z') },
       { geoKv: kv, prisma: prisma as never },
     );
     expect(r.serviceable).toBe(true);

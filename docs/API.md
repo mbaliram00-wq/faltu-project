@@ -562,6 +562,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `DELETE` | `/notifications` | Yes | Stage 65: clear entire inbox → `{ deleted }` |
 | `GET` | `/notifications/unread-count` | Yes | Stage 21/128/158/179 type/since/until |
 | `POST` | `/notifications/read-all` | Yes | Stage 21: mark all caller notifications read → `{ updated }` |
+| `PUT` | `/notifications/devices` | Yes | Register FCM push token → `{ id, userId, token, platform }` (NOTIFICATIONS.md) |
 | `GET` | `/notifications/:id` | Yes | Get notification (owner or admin/support) |
 | `DELETE` | `/notifications/:id` | Yes | Stage 59: delete own notification |
 | `PATCH` | `/notifications/:id/read` | Yes | Mark read (owner) |

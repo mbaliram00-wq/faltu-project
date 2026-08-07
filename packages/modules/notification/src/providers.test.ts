@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { fcmPushProvider, webhookChannelProvider, createChannelProviders } from './providers.js';
+import { fcmPushProvider, webhookChannelProvider, createChannelProviders, deliverChannels } from './providers.js';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
@@ -45,6 +45,36 @@ describe('notification providers', () => {
     const res = await p.send({ userId: 'u1', title: 'T', body: 'B', data: {} });
     expect(res.ok).toBe(false);
     expect(res.error).toBe('no_device_token');
+  });
+
+  it('fcm push resolves the device token for the actual userId', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 't' }) })
+      .mockResolvedValueOnce({ ok: true });
+    const getDeviceToken = vi.fn().mockResolvedValue('tok-u7');
+    const p = fcmPushProvider({ serviceAccount: SA, fetchImpl, getDeviceToken });
+    await p.send({ userId: 'u7', title: 'T', body: 'B', data: {} });
+    expect(getDeviceToken).toHaveBeenCalledWith('u7');
+    expect(fetchImpl).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ body: expect.stringContaining('"token":"tok-u7"') }),
+    );
+  });
+
+  it('deliverChannels dedupes by key via SETNX (second call skipped)', async () => {
+    const seen = new Set<string>();
+    const kv = {
+      setNx: async (k: string, _v: string) => (seen.has(k) ? false : (seen.add(k), true)),
+    };
+    const provider = {
+      channel: 'push' as const,
+      send: vi.fn().mockResolvedValue({ channel: 'push' as const, ok: true }),
+    };
+    const input = { userId: 'u1', title: 'T', body: 'B', data: {} };
+    await deliverChannels(input, [provider], { key: 'n-1', kv });
+    await deliverChannels(input, [provider], { key: 'n-1', kv });
+    expect(provider.send).toHaveBeenCalledTimes(1);
   });
 
   it('fcm push fails soft on gateway error', async () => {

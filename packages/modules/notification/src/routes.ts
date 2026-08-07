@@ -371,6 +371,24 @@ export function createNotificationRoutes(): ReturnType<typeof Router> {
     }),
   );
 
+  /** Device token registry: app registers its FCM push token (NOTIFICATIONS.md). */
+  notificationRoutes.put(
+    '/devices',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+      if (!token || token.length > 512) {
+        throw badRequest('token must be a non-empty string (≤ 512 chars)');
+      }
+      const platform =
+        typeof req.body?.platform === 'string' && req.body.platform.trim() !== ''
+          ? req.body.platform.trim().slice(0, 32)
+          : undefined;
+      res.json(await store.upsertDeviceToken(user.sub, token, platform));
+    }),
+  );
+
   notificationRoutes.get(
     '/:id',
     requireAuth,

@@ -3269,7 +3269,9 @@ async function main() {
     `/config/serviceability?lat=19.076&lng=72.8777&storeId=${SEED.storeId}`,
     { token: buyer },
   );
-  if (!nearStore.serviceable || nearStore.best?.distanceKm > 1) {
+  // Coverage asserted via hits[0] (distance/radius) — serviceable also folds
+  // in open-hours, which is time-dependent (store closed before 07:00 IST).
+  if (!nearStore.hits?.length || nearStore.hits[0].distanceKm > 1 || nearStore.hits[0].radiusKm !== 10) {
     throw new Error(`per-store coverage miss: ${JSON.stringify(nearStore)}`);
   }
   const farStore = await json(
@@ -4566,7 +4568,8 @@ async function main() {
     '/config/serviceability?lat=28.46&lng=77.03',
     { token: buyer },
   );
-  if (!svcAfterReload.serviceable) {
+  // Coverage, not full serviceability (open-hours is time-dependent)
+  if (!svcAfterReload.hits?.length || svcAfterReload.hits[0].distanceKm > svcAfterReload.hits[0].radiusKm) {
     throw new Error(`post-reload gurgaon should stay serviceable: ${JSON.stringify(svcAfterReload)}`);
   }
   console.log(
