@@ -13,6 +13,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Added
 
+- **Feature-flag client SDK (`@faltu/feature-flags`):** `createFeatureFlagClient({ baseUrl, headers })` → `isEnabled(key, ctx)` with server-identical local evaluation (rollout FNV-1a bucketing, userIds/cohorts/devices/geoAreas targeting), 60s list cache with stale-cache fail-open, `refresh()`, admin `patch(key, body)` (invalidates cache). Auth via headers.
 - **Moderation SLA scan (moderation):** `POST /moderation/sla-scan` (admin) — PENDING reviews past priority SLA (P0 24h / P2 48h) escalate to `ESCALATED` + `escalatedAt` for ops; optional `olderThanMs` override; idempotent, only PENDING rows move.
 - **DB policy rules (moderation):** `ModerationRule` table — admin-managed regex rules (name, pattern, BLOCK/FLAG, reason, `excludeCategories`, enabled) merged with code rules in `moderateText`; `GET/POST /moderation/rules` + `PATCH/DELETE /moderation/rules/:id` (admin); invalid regexes rejected at write, skipped at eval.
 - **Geo/device flag targeting (config):** `FeatureFlag.devices` (string allowlist, `ctx.device`) and `geoAreas` (haversine circles, `ctx.geo`) — both bypass rollout; admin `PATCH /config/flags/:key` accepts/validates them; persisted in Postgres (`devices String[]`, `geoAreas Json`).
