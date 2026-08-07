@@ -13,6 +13,7 @@ function toOrder(row: {
   createdAt: Date;
   updatedAt: Date;
   items: {
+    id: string;
     productId: string;
     quantity: number;
     unitPricePaisa: number;
@@ -29,6 +30,7 @@ function toOrder(row: {
     surgeMultiplier: row.surgeMultiplier ?? 1,
     surgeFeePaisa: row.surgeFeePaisa ?? 0,
     items: row.items.map((i) => ({
+      id: i.id,
       productId: i.productId,
       quantity: i.quantity,
       unitPricePaisa: i.unitPricePaisa,

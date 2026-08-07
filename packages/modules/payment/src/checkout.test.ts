@@ -255,6 +255,59 @@ describe('markRefunded', () => {
     expect(onRefunded).toHaveBeenCalledWith('ord-1', 'support-1');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('records partial refund amount for line-level returns', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 1000,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    vi.mocked(prisma.payment.update).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 1000,
+      refundedAmountPaisa: 300,
+      status: 'REFUNDED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const onRefunded = vi.fn().mockResolvedValue(undefined);
+    const payment = await markRefunded('pay-1', 'support-1', { onRefunded }, 300);
+    expect(payment.status).toBe('REFUNDED');
+    expect(payment.refundedAmountPaisa).toBe(300);
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: { id: 'pay-1' },
+      data: { status: 'REFUNDED', refundedAmountPaisa: 300 },
+    });
+    expect(onRefunded).toHaveBeenCalledWith('ord-1', 'support-1');
+  });
+
+  it('rejects refund amount above charged amount', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 100,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    await expect(markRefunded('pay-1', 'support-1', {}, 500)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFLICT',
+    });
+  });
 });
 
 describe('adviseRefund', () => {
@@ -265,6 +318,7 @@ describe('adviseRefund', () => {
         orderId: 'o',
         userId: 'u',
         amountPaisa: 1000,
+        refundedAmountPaisa: null,
         status: 'CONFIRMED',
         provider: 'razorpay',
         createdAt: '',

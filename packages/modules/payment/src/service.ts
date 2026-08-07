@@ -278,9 +278,19 @@ export async function markRefunded(
   id: string,
   actorId: string,
   deps: PaymentServiceDeps = {},
+  refundAmountPaisa?: number,
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
+  if (refundAmountPaisa != null) {
+    if (!Number.isInteger(refundAmountPaisa) || refundAmountPaisa < 0 || refundAmountPaisa > payment.amountPaisa) {
+      throw conflict(`Invalid refund amount for payment`, {
+        code: 'INVALID_REFUND_AMOUNT',
+        amountPaisa: refundAmountPaisa,
+        chargedPaisa: payment.amountPaisa,
+      });
+    }
+  }
   if (payment.status === 'REFUNDED') {
     if (deps.onRefunded) await deps.onRefunded(payment.orderId, actorId);
     return payment;
@@ -291,7 +301,7 @@ export async function markRefunded(
       status: payment.status,
     });
   }
-  const updated = await repo.updateStatus(id, 'REFUNDED');
+  const updated = await repo.updateRefunded(id, refundAmountPaisa);
   if (!updated) throw notFound('Payment');
   if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
   return updated;

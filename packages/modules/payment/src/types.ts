@@ -6,6 +6,8 @@ export interface Payment {
   userId: string;
   status: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REFUNDED';
   amountPaisa: Paisa;
+  /** Amount actually refunded (partial-line returns); null = full refund. */
+  refundedAmountPaisa: Paisa | null;
   provider: string;
   gatewayTxId?: string;
   createdAt: string;

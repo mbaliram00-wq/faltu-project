@@ -5,6 +5,8 @@ export const createReturnSchema = z.object({
   orderId: z.string().uuid(),
   reasonCode: z.enum(RETURN_REASON_CODES),
   description: z.string().trim().max(1000).optional(),
+  /** Partial-line return: the OrderItem ids being returned (empty/absent = whole order). */
+  orderItemIds: z.array(z.string().uuid()).max(50).optional(),
   evidenceUrls: z
     .array(
       z

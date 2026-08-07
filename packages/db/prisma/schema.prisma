@@ -126,6 +126,7 @@ model Payment {
   userId      String
   amountPaisa Int
   status      String   @default("PENDING")
+  refundedAmountPaisa Int?
   provider    String   @default("razorpay")
   gatewayTxId String? @unique
   createdAt   DateTime @default(now())
@@ -314,6 +315,7 @@ model ReturnRequest {
   reasonCode             String
   description            String?
   evidenceUrls           Json?
+  orderItemIds           String[]  @default([])
   status                 String    @default("PENDING")
   verified               Boolean?
   inspectorNotes         String?

@@ -1,5 +1,5 @@
 import { prisma } from '@faltu/db';
-import { conflict, notFound } from '@faltu/utils/error';
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   ReturnReasonCode,
   ReturnRequest,
@@ -20,10 +20,14 @@ export interface ReturnsServiceDeps {
   /**
    * Existing order flow: RETURN_REQUESTED → RETURNED, restocks AVAILABLE,
    * auto-refunds CONFIRMED payment via onReturnCompleted.
+   * `refundAmountPaisa` = partial-line return amount; omitted = full refund.
+   * `restockItemIds` = OrderItem ids to restock; omitted = all lines.
    */
   completeReturn: (
     orderId: string,
     actorId: string,
+    refundAmountPaisa?: number,
+    restockItemIds?: string[],
   ) => Promise<{ id: string; status: string } | null>;
 }
 
@@ -33,6 +37,43 @@ export interface CreateReturnInput {
   reasonCode: ReturnReasonCode;
   description?: string;
   evidenceUrls?: string[];
+  orderItemIds?: string[];
+}
+
+/** Sum of the returned lines at purchase price (unit × quantity). */
+export async function refundAmountForLines(
+  orderId: string,
+  orderItemIds: string[],
+): Promise<number> {
+  const validIds = await assertLinesBelongToOrder(orderId, orderItemIds);
+  const items = await prisma.orderItem.findMany({
+    where: { orderId, id: { in: validIds } },
+    select: { id: true, quantity: true, unitPricePaisa: true },
+  });
+  return items.reduce((sum, i) => sum + i.unitPricePaisa * i.quantity, 0);
+}
+
+/** Validate orderItemIds belong to the order; returns deduped valid IDs. */
+async function assertLinesBelongToOrder(
+  orderId: string,
+  orderItemIds: string[],
+): Promise<string[]> {
+  const validIds = [...new Set(orderItemIds)];
+  if (validIds.length === 0) return [];
+  const itemIds = new Set(
+    (
+      await prisma.orderItem.findMany({
+        where: { orderId, id: { in: validIds } },
+        select: { id: true },
+      })
+    ).map((i) => i.id),
+  );
+  if (validIds.some((id) => !itemIds.has(id))) {
+    throw badRequest('Some order items do not belong to this order', {
+      code: 'INVALID_RETURN_ITEMS',
+    });
+  }
+  return validIds;
 }
 
 export async function createReturnRequest(
@@ -56,6 +97,7 @@ export async function createReturnRequest(
     input.reasonCode,
   );
   if (!order) throw notFound('Order');
+  const orderItemIds = input.orderItemIds?.length ? await assertLinesBelongToOrder(input.orderId, input.orderItemIds) : [];
   const row = await prisma.returnRequest.create({
     data: {
       orderId: input.orderId,
@@ -63,6 +105,7 @@ export async function createReturnRequest(
       reasonCode: input.reasonCode,
       description: input.description,
       evidenceUrls: input.evidenceUrls?.length ? input.evidenceUrls : undefined,
+      orderItemIds,
     },
   });
   return mapReturn(row);
@@ -123,9 +166,21 @@ export async function inspectReturn(
     throw conflict(`Can only inspect a PENDING return (got ${row.status})`);
   }
   const resolutionType: ReturnResolutionType = body.verified ? 'REFUND' : 'REJECTED';
+  let resolutionAmountPaisa: number | null = null;
   if (body.verified) {
+    // Partial-line return: refund only the returned lines' purchase value;
+    // otherwise the ledger refunds the full payment.
+    const orderItemIds: string[] = Array.isArray(row.orderItemIds) ? row.orderItemIds : [];
+    if (orderItemIds.length > 0) {
+      resolutionAmountPaisa = await refundAmountForLines(row.orderId, orderItemIds);
+    }
     // Restock + auto-refund; payment ledger is the amount source of truth.
-    const order = await deps.completeReturn(row.orderId, actorId);
+    const order = await deps.completeReturn(
+      row.orderId,
+      actorId,
+      resolutionAmountPaisa ?? undefined,
+      orderItemIds.length > 0 ? orderItemIds : undefined,
+    );
     if (!order) throw notFound('Order');
   }
   const updated = await prisma.returnRequest.update({
@@ -136,6 +191,7 @@ export async function inspectReturn(
       inspectorNotes: body.notes,
       fssaiFlag: body.fssaiFlag ?? false,
       resolutionType,
+      resolutionAmountPaisa,
       resolutionNotes: body.notes,
       resolvedAt: new Date(),
     },
@@ -179,6 +235,7 @@ function mapReturn(row: {
   reasonCode: string;
   description: string | null;
   evidenceUrls: unknown;
+  orderItemIds: string[];
   status: string;
   verified: boolean | null;
   inspectorNotes: string | null;
@@ -197,6 +254,7 @@ function mapReturn(row: {
     reasonCode: row.reasonCode as ReturnReasonCode,
     description: row.description,
     evidenceUrls: Array.isArray(row.evidenceUrls) ? (row.evidenceUrls as string[]) : [],
+    orderItemIds: Array.isArray(row.orderItemIds) ? row.orderItemIds : [],
     status: row.status as ReturnRequest['status'],
     verified: row.verified,
     inspectorNotes: row.inspectorNotes,

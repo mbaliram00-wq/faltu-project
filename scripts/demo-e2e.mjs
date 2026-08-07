@@ -70,6 +70,7 @@ const SEED = {
   /** Within the 1.3× substitute cap (butter 4500 → ≤5850); seed must match */
   product3PricePaisa: 5000,
   productPricePaisa: 4500,
+  product2PricePaisa: 12_500,
 };
 
 if (!process.env.JWT_SECRET) {
@@ -495,6 +496,61 @@ async function main() {
     '· order',
     retFinal.status,
   );
+
+  // ── Partial-line returns: return only one line → line-level refund ──
+  const partialOrder = await json('POST', '/orders', {
+    token: buyer,
+    body: {
+      storeId: SEED.storeId,
+      items: [
+        { productId: SEED.productId, quantity: 1 },
+        { productId: SEED.product2Id, quantity: 1 },
+      ],
+    },
+  });
+  await payViaWebhook(buyer, partialOrder.id, 'partial');
+  await walkTo(partialOrder.id, null, [
+    { token: kitchen, status: 'STORE_ACCEPTED' },
+    { token: picker, status: 'PICKING' },
+    { token: picker, status: 'PACKED' },
+  ]);
+  await json('POST', '/dispatch/assign', {
+    token: partner,
+    body: { orderId: partialOrder.id, riderId: SEED.riderId },
+  });
+  await walkTo(partialOrder.id, null, [
+    { token: rider, status: 'PICKED_UP' },
+    { token: rider, status: 'IN_TRANSIT' },
+    { token: rider, status: 'DELIVERED' },
+  ]);
+  const partialDetail = await json('GET', `/orders/${partialOrder.id}`, { token: buyer });
+  const milkLine = partialDetail.items?.find((i) => i.productId === SEED.product2Id);
+  if (!milkLine?.id) throw new Error(`milk line item missing: ${JSON.stringify(partialDetail.items)}`);
+  const partialReq = await json('POST', '/returns', {
+    token: buyer,
+    body: {
+      orderId: partialOrder.id,
+      reasonCode: 'MISSING',
+      orderItemIds: [milkLine.id],
+    },
+  });
+  if (partialReq.status !== 'PENDING' || partialReq.orderItemIds[0] !== milkLine.id) {
+    throw new Error(`partial return request unexpected: ${JSON.stringify(partialReq)}`);
+  }
+  await json('POST', `/returns/${partialReq.id}/inspect`, {
+    token: admin,
+    body: { verified: true, notes: 'milk line confirmed missing' },
+  });
+  const partialPay = await json('GET', `/payments/by-order/${partialOrder.id}`, { token: buyer });
+  const partialRev = Array.isArray(partialPay) ? partialPay[0] : partialPay;
+  if (partialRev.status !== 'REFUNDED' || partialRev.refundedAmountPaisa !== SEED.product2PricePaisa) {
+    throw new Error(`partial refund should equal milk line: ${JSON.stringify(partialRev)}`);
+  }
+  const partialFinal = await json('GET', `/returns/${partialReq.id}`, { token: buyer });
+  if (partialFinal.resolutionAmountPaisa !== SEED.product2PricePaisa) {
+    throw new Error(`partial resolutionAmountPaisa wrong: ${JSON.stringify(partialFinal)}`);
+  }
+  console.log('✓ partial-line return refunds line amount', partialRev.refundedAmountPaisa);
 
   // Stage 10 lite: cancel paid pre-delivery order → auto-refund
   const cancelOrder = await json('POST', '/orders', {

@@ -877,7 +877,7 @@ describe('requestReturn / completeReturn', () => {
       paymentStatus: 'REFUNDED',
       amountPaisa: 4500,
     });
-    expect(onReturnCompleted).toHaveBeenCalledWith(orderId, 'ops');
+    expect(onReturnCompleted).toHaveBeenCalledWith(orderId, 'ops', undefined);
   });
 
   it('completeReturn skips refund when auto_refund_on_return off', async () => {

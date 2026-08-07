@@ -7,6 +7,7 @@ function toPayment(row: {
   orderId: string;
   userId: string;
   amountPaisa: number;
+  refundedAmountPaisa: number | null;
   status: string;
   provider: string;
   gatewayTxId: string | null;
@@ -18,6 +19,7 @@ function toPayment(row: {
     orderId: row.orderId,
     userId: row.userId,
     amountPaisa: row.amountPaisa,
+    refundedAmountPaisa: row.refundedAmountPaisa,
     status: row.status as Payment['status'],
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
@@ -320,6 +322,18 @@ export async function updateStatus(id: string, status: string, gatewayTxId?: str
     return [updated];
   });
   return toPayment(row);
+}
+
+/** Mark refunded; `refundAmountPaisa` records a partial (line-level) refund. */
+export async function updateRefunded(
+  id: string,
+  refundAmountPaisa?: number,
+): Promise<Payment | null> {
+  const updated = await prisma.payment.update({
+    where: { id },
+    data: { status: 'REFUNDED', refundedAmountPaisa: refundAmountPaisa ?? null },
+  });
+  return toPayment(updated);
 }
 
 /**

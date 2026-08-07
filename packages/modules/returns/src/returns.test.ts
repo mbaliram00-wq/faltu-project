@@ -17,6 +17,9 @@ vi.mock('@faltu/db', () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
+    orderItem: {
+      findMany: vi.fn(),
+    },
   },
 }));
 
@@ -32,6 +35,7 @@ const row = {
   reasonCode: 'EXPIRED',
   description: 'milk expired',
   evidenceUrls: ['https://img.example/ev1.jpg'],
+  orderItemIds: [],
   status: 'PENDING',
   verified: null,
   inspectorNotes: null,
@@ -89,6 +93,38 @@ describe('createReturnRequest', () => {
     ).rejects.toThrow(/not found/i);
     expect(prisma.returnRequest.create).not.toHaveBeenCalled();
   });
+
+  it('persists orderItemIds for partial-line returns', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.orderItem.findMany).mockResolvedValue([
+      { id: 'item-1' },
+      { id: 'item-2' },
+    ] as never);
+    vi.mocked(prisma.returnRequest.create).mockResolvedValue({
+      ...row,
+      orderItemIds: ['item-1', 'item-2'],
+    } as never);
+    const out = await createReturnRequest(
+      { orderId: 'o1', buyerId: 'b1', reasonCode: 'MISSING', orderItemIds: ['item-1', 'item-2'] },
+      deps,
+    );
+    expect(out.orderItemIds).toEqual(['item-1', 'item-2']);
+    expect(prisma.returnRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderItemIds: ['item-1', 'item-2'] }) }),
+    );
+  });
+
+  it('rejects orderItemIds not belonging to the order', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.orderItem.findMany).mockResolvedValue([{ id: 'item-1' }] as never);
+    await expect(
+      createReturnRequest(
+        { orderId: 'o1', buyerId: 'b1', reasonCode: 'MISSING', orderItemIds: ['item-1', 'item-9'] },
+        deps,
+      ),
+    ).rejects.toThrow(/do not belong/i);
+    expect(prisma.returnRequest.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('cancelReturnRequest', () => {
@@ -132,9 +168,31 @@ describe('inspectReturn', () => {
       resolvedAt: new Date(),
     } as never);
     const out = await inspectReturn('r1', 'support1', { verified: true }, deps);
-    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'support1');
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'support1', undefined, undefined);
     expect(out.resolutionType).toBe('REFUND');
     expect(out.verified).toBe(true);
+  });
+
+  it('partial-line return refunds only the returned lines', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({
+      ...row,
+      orderItemIds: ['item-1'],
+    } as never);
+    vi.mocked(prisma.orderItem.findMany).mockResolvedValue([
+      { id: 'item-1', quantity: 2, unitPricePaisa: 500 },
+    ] as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      orderItemIds: ['item-1'],
+      status: 'RESOLVED',
+      verified: true,
+      resolutionType: 'REFUND',
+      resolutionAmountPaisa: 1000,
+      resolvedAt: new Date(),
+    } as never);
+    const out = await inspectReturn('r1', 'support1', { verified: true }, deps);
+    expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'support1', 1000, ['item-1']);
+    expect(out.resolutionAmountPaisa).toBe(1000);
   });
 
   it('rejected inspection skips order flow', async () => {

@@ -13,6 +13,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Added
 
+- **Partial-line returns (returns, REVERSE_LOGISTICS.md):** `POST /returns` accepts `orderItemIds` (validated ⊆ order, 400 `INVALID_RETURN_ITEMS` otherwise); verified inspection refunds only the returned lines' purchase value — `Payment.refundedAmountPaisa` records the partial amount on the ledger (null = full refund), `resolutionAmountPaisa` persisted on the return; `POST /orders/:id/return` reason codes widened to the full 7 (`UNDERWEIGHT`/`MISSING`).
 - **Flag invalidation pub/sub (config):** `updateFlag` publishes to `werone:flags:invalidate` (injectable `deps.pub`); monolith subscribes on a dedicated connection and drops its 60s DB-row flag cache — cross-process coherence for future replicas/consumers.
 - **Feature-flag client SDK (`@faltu/feature-flags`):** `createFeatureFlagClient({ baseUrl, headers })` → `isEnabled(key, ctx)` with server-identical local evaluation (rollout FNV-1a bucketing, userIds/cohorts/devices/geoAreas targeting), 60s list cache with stale-cache fail-open, `refresh()`, admin `patch(key, body)` (invalidates cache). Auth via headers.
 - **Moderation SLA scan (moderation):** `POST /moderation/sla-scan` (admin) — PENDING reviews past priority SLA (P0 24h / P2 48h) escalate to `ESCALATED` + `escalatedAt` for ops; optional `olderThanMs` override; idempotent, only PENDING rows move.

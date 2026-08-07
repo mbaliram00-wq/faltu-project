@@ -8735,10 +8735,15 @@ components:
     OrderItem:
       type: object
       required:
+      - id
       - productId
       - quantity
       - unitPricePaisa
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Line id — reference for partial-line returns (ReturnRequest.orderItemIds)
         productId:
           type: string
           format: uuid
@@ -8887,6 +8892,11 @@ components:
         amountPaisa:
           type: integer
           exclusiveMinimum: 0
+        refundedAmountPaisa:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Amount actually refunded (partial-line returns); null = full refund
         provider:
           type: string
         gatewayTxId:
@@ -10005,6 +10015,13 @@ components:
         description:
           type: string
           maxLength: 1000
+        orderItemIds:
+          description: Partial-line return — OrderItem ids being returned (empty/absent = whole order)
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
         evidenceUrls:
           type: array
           maxItems: 6
@@ -10072,6 +10089,11 @@ components:
           items:
             type: string
             format: uri
+        orderItemIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         status:
           type: string
           enum: [PENDING, CANCELLED, RESOLVED]

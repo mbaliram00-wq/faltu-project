@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidStatus } from './state-machine.js';
+import { RETURN_REASON_CODES } from './note.js';
 
 export const createOrderSchema = z.object({
   storeId: z.string().uuid(),
@@ -48,8 +49,8 @@ export const substituteSchema = z.object({
 /** Stage 6 + 32 lite — buyer return request (optional free-text + code). */
 export const requestReturnSchema = z.object({
   reason: z.string().trim().max(500).optional(),
-  /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER */
-  code: z.enum(['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER']).optional(),
+  /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER | UNDERWEIGHT | MISSING */
+  code: z.enum(RETURN_REASON_CODES).optional(),
 });
 
 /** Stage 17 lite — buyer order rating. */

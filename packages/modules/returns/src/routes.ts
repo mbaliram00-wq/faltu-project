@@ -40,6 +40,7 @@ export function createReturnRoutes(deps: ReturnsServiceDeps): ReturnType<typeof 
         reasonCode: string;
         description?: string;
         evidenceUrls?: string[];
+        orderItemIds?: string[];
       };
       const ret = await service.createReturnRequest(
         {
@@ -48,6 +49,7 @@ export function createReturnRoutes(deps: ReturnsServiceDeps): ReturnType<typeof 
           reasonCode: body.reasonCode as never,
           description: body.description,
           evidenceUrls: body.evidenceUrls,
+          orderItemIds: body.orderItemIds,
         },
         deps,
       );

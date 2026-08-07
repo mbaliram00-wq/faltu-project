@@ -1,6 +1,6 @@
 # WerOne API Reference
 
-**Last Updated:** 2026-07-24
+**Last Updated:** 2026-08-07
 **Status: Implemented (Stage 1)**
 **API surface:** Stage 1 modular monolith
 **OpenAPI:** [openapi.yml](./openapi.yml) · served at `/openapi.json` and `/openapi.yaml`
@@ -413,6 +413,8 @@ All application errors use:
 | `FORBIDDEN` | 403 | Role not permitted | Use a principal with the required role | No |
 | `NOT_FOUND` | 404 | Resource missing, wrong owner, or failed status transition (see notes) | Verify id, ownership, and allowed transitions | No for bad id; yes after fixing transition |
 | `BAD_REQUEST` | 400 | Generic client error via `badRequest()` | Follow message/details | Depends |
+| `INVALID_RETURN_ITEMS` | 400 | `POST /returns` `orderItemIds` references lines not on the order | Ensure each `orderItemIds[i]` is a valid line of the given `orderId` | No — fix the request |
+| `INVALID_REFUND_AMOUNT` | 409 | Partial refund exceeds original charge (`refundedAmountPaisa > amountPaisa`) | Verify `refundAmountPaisa` ≤ `amountPaisa` on the payment | No |
 | `INTERNAL_ERROR` | 500 | Unhandled exception | Retry with backoff; contact support with `X-Request-Id` from logs if available | Yes, with backoff |
 
 ### Validation error details
@@ -591,7 +593,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/compliance/welfare/:state/:quarter/filing` | admin/support | Mark quarterly filing deposited `{ depositDate?, receiptUrl? }` |
 | `GET` | `/compliance/welfare/me` | any JWT | Rider transparency: own welfare accruals, totals, per-quarter breakdown |
 | `GET` | `/compliance/accruals` | ops roles | Per-ride welfare accruals; filters `riderId`/`state`/`quarter`/`limit` |
-| `POST` | `/returns` | buyer | Body `{ orderId, reasonCode, description?, evidenceUrls? }` → PENDING return |
+| `POST` | `/returns` | buyer | Body `{ orderId, reasonCode, description?, evidenceUrls?, orderItemIds? }` → PENDING return; `orderItemIds` = partial-line return (validated ⊆ order, line-level refund at inspect) |
 | `GET` | `/returns` | buyer (own) / admin/support | Returns; filter `status`/`limit` |
 | `GET` | `/returns/:id` | owner buyer / admin/support | One return request |
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
@@ -1295,6 +1297,112 @@ print(r.json())
   "reserved": 3
 }
 ```
+
+---
+
+### 17.10 Create return request
+
+| Field | Value |
+| --- | --- |
+| **Name** | Create return request |
+| **Purpose** | Buyer requests a return for a DELIVERED order within the return window |
+| **Method / URL** | `POST /returns` |
+| **Auth** | Bearer JWT required (buyer role) |
+
+#### Request body
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `orderId` | string (UUID) | Yes | Order to return |
+| `reasonCode` | string | Yes | One of `DAMAGED`, `EXPIRED`, `WRONG_ITEM`, `UNDERWEIGHT`, `MISSING`, `QUALITY`, `OTHER` |
+| `description` | string | No | Free-text reason (max 1000 chars) |
+| `evidenceUrls` | string[] | No | Photo/video URLs (max 6, https only) |
+| `orderItemIds` | string[] | No | Partial-line return: OrderItem ids to return (max 50, must belong to the order) |
+
+#### Success response `201` — `ReturnRequest`
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (UUID) | Return request id |
+| `orderId` | string (UUID) | Order id |
+| `buyerId` | string (UUID) | Buyer id |
+| `reasonCode` | string | One of 7 codes |
+| `description` | string \| null | Free-text reason |
+| `evidenceUrls` | string[] | Evidence URLs |
+| `orderItemIds` | string[] | Partial-line return OrderItem ids (empty = whole order) |
+| `status` | string | `PENDING`, `CANCELLED`, `RESOLVED` |
+| `verified` | boolean \| null | Inspection result |
+| `inspectorNotes` | string \| null | Ops notes |
+| `fssaiFlag` | boolean | FSSAI compliance flag |
+| `resolutionType` | string \| null | `REFUND`, `REPLACEMENT`, `COUPON`, `REJECTED` |
+| `resolutionAmountPaisa` | integer \| null | Partial refund amount (paisa); null = full refund |
+| `resolutionNotes` | string \| null | Resolution notes |
+| `createdAt` | string (ISO8601) | Creation timestamp |
+| `updatedAt` | string (ISO8601) | Last update |
+| `resolvedAt` | string (ISO8601) \| null | Resolution timestamp |
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 400 | `INVALID_RETURN_ITEMS` | `orderItemIds` references lines not on the order | Fix `orderItemIds` to valid lines |
+| 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
+| 403 | `FORBIDDEN` | Not the order's buyer | Use buyer's JWT |
+| 409 | `CONFLICT` | Return already requested for this order | Cannot create duplicate |
+| 429 | `RATE_LIMITED` | Global rate limit exceeded | Retry after `Retry-After` seconds |
+
+#### Examples
+
+```bash
+curl -sS -X POST "http://localhost:3000/returns" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orderId": "ORDER_UUID",
+    "reasonCode": "MISSING",
+    "orderItemIds": ["ITEM_UUID"]
+  }'
+```
+
+```typescript
+const res = await fetch('http://localhost:3000/returns', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ orderId, reasonCode: 'MISSING', orderItemIds: [itemId] }),
+});
+const ret = await res.json();
+```
+
+---
+
+### 17.11 Inspect return request
+
+| Field | Value |
+| --- | --- |
+| **Name** | Inspect return request |
+| **Purpose** | Ops verifies or rejects a return; verified triggers refund+restock |
+| **Method / URL** | `POST /returns/:id/inspect` |
+| **Auth** | Bearer JWT required (admin/support role) |
+
+#### Request body
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `verified` | boolean | Yes | `true` = approved (refund+restock), `false` = rejected |
+| `notes` | string | No | Inspector notes (max 1000 chars) |
+| `fssaiFlag` | boolean | No | Set if FSSAI compliance issue |
+
+#### Success response `200` — `ReturnRequest` (resolved)
+
+Same fields as `POST /returns` with `status: RESOLVED`, `verified`, `resolutionType`, `resolutionAmountPaisa`, `resolvedAt` populated.
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
+| 403 | `FORBIDDEN` | Role not admin/support | Use ops JWT |
+| 409 | `CONFLICT` | Return not in PENDING state | Inspect only PENDING returns |
 
 ---
 

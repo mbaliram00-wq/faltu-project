@@ -18,6 +18,8 @@ export interface Order {
 }
 
 export interface OrderItem {
+  /** Line id — referenced by partial-line returns (`ReturnRequest.orderItemIds`). */
+  id: string;
   productId: string;
   quantity: number;
   unitPricePaisa: number;

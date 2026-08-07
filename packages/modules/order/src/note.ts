@@ -41,6 +41,8 @@ export const RETURN_REASON_CODES = [
   'EXPIRED',
   'QUALITY',
   'OTHER',
+  'UNDERWEIGHT',
+  'MISSING',
 ] as const;
 
 export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
@@ -388,6 +390,10 @@ export function returnReasonLabel(code: ReturnReasonCode | null): string | null 
       return 'Expired / spoilt';
     case 'QUALITY':
       return 'Quality issue';
+    case 'UNDERWEIGHT':
+      return 'Underweight';
+    case 'MISSING':
+      return 'Missing item';
     case 'OTHER':
       return 'Other';
     default:

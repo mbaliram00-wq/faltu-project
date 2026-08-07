@@ -566,7 +566,7 @@ const orderStock: OrderServiceDeps = {
     return p ? { amountPaisa: p.amountPaisa } : null;
   },
   /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */
-  onReturnCompleted: async (orderId: string, actorId: string) => {
+  onReturnCompleted: async (orderId: string, actorId: string, refundAmountPaisa?: number) => {
     const pay = await getPaymentByOrderId(orderId);
     if (!pay) return null;
     if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED') return null;
@@ -575,7 +575,7 @@ const orderStock: OrderServiceDeps = {
       onRefunded: async (oid, aid) => {
         await advanceToRefunded(oid, aid, orderStock);
       },
-    });
+    }, refundAmountPaisa);
     if (await isFeatureEnabled('auto_settle_on_refund')) {
       try {
         await advanceToSettled(orderId, actorId, orderStock);
@@ -586,7 +586,7 @@ const orderStock: OrderServiceDeps = {
     return {
       paymentId: updated.id,
       paymentStatus: updated.status,
-      amountPaisa: updated.amountPaisa,
+      amountPaisa: updated.refundedAmountPaisa ?? updated.amountPaisa,
     };
   },
   /** Stage 10–11: cancel refund → REFUNDED order, then optionally SETTLED. */
@@ -1013,7 +1013,8 @@ app.use(
       incCounter('returns_created_total', {});
       return requestReturn(orderId, buyerId, reason, orderStock, undefined, { code });
     },
-    completeReturn: (orderId, actorId) => completeReturn(orderId, actorId, orderStock),
+    completeReturn: (orderId, actorId, refundAmountPaisa, restockItemIds) =>
+      completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign

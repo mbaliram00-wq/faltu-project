@@ -12469,11 +12469,17 @@
       "OrderItem": {
         "type": "object",
         "required": [
+          "id",
           "productId",
           "quantity",
           "unitPricePaisa"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Line id \u2014 reference for partial-line returns (ReturnRequest.orderItemIds)"
+          },
           "productId": {
             "type": "string",
             "format": "uuid"
@@ -12667,6 +12673,12 @@
           "amountPaisa": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "refundedAmountPaisa": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Amount actually refunded (partial-line returns); null = full refund"
           },
           "provider": {
             "type": "string"
@@ -14192,6 +14204,15 @@
             "type": "string",
             "maxLength": 1000
           },
+          "orderItemIds": {
+            "description": "Partial-line return \u2014 OrderItem ids being returned (empty/absent = whole order)",
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "evidenceUrls": {
             "type": "array",
             "maxItems": 6,
@@ -14294,6 +14315,13 @@
             "items": {
               "type": "string",
               "format": "uri"
+            }
+          },
+          "orderItemIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           "status": {

@@ -32,6 +32,8 @@ export interface ReturnRequest {
   reasonCode: ReturnReasonCode;
   description: string | null;
   evidenceUrls: string[];
+  /** Partial-line return: OrderItem ids being returned (empty = whole order). */
+  orderItemIds: string[];
   status: ReturnStatus;
   verified: boolean | null;
   inspectorNotes: string | null;

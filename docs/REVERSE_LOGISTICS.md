@@ -1,7 +1,7 @@
 # Reverse Logistics & Returns Architecture
 
-**Last Updated:** 2026-08-04  
-**Status: Partial** — Stage 6 lite runtime + `/returns` lifecycle (2026-07-31): buyer request with reason/evidence → ops inspect (verified → refund+restock / rejected) → admin resolve override. Pickup scheduling, partial lines, AI classification remain target.
+**Last Updated:** 2026-08-07  
+**Status: Partial** — Stage 6 lite runtime + `/returns` lifecycle (2026-07-31): buyer request with reason/evidence → ops inspect (verified → refund+restock / rejected) → admin resolve override. **Partial-line returns live (2026-08-07):** `orderItemIds` on the request (validated against the order), `UNDERWEIGHT`/`MISSING` accepted on both the module and the order route, verified partial returns refund only the returned lines' purchase value (ledger `Payment.refundedAmountPaisa`). Pickup scheduling, AI classification remain target.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md)
 
@@ -16,8 +16,9 @@
 | RTO path | Existing `FAILED_DELIVERY → RETURNED` still releases HARD |
 | Flag | `buyer_returns` |
 | Auto-refund (Stage 9) | Complete return → payment ledger `REFUNDED` (`auto_refund_on_return`) |
+| Partial-line returns | `POST /returns` accepts `orderItemIds` (OrderItem uuids, max 50, validated ⊆ order); verified inspection refunds only the returned lines' purchase value (`refundAmountForLines` → `Payment.refundedAmountPaisa`, full refund when absent). `POST /orders/:id/return` accepts `UNDERWEIGHT`/`MISSING` codes. Underweight "difference × 2" math still target (needs pack-station weight capture) |
 
-**Not yet:** pickup scheduling, partial lines, PSP refund, FSSAI pipeline.
+**Not yet:** pickup scheduling, PSP refund, FSSAI pipeline.
 
 
 > Returns management, FSSAI claims processing, RTO handling, and quality assurance for WerOne's q-commerce platform.
@@ -114,9 +115,10 @@ A lightweight service (or module within Order Service) managing the return lifec
 ### Data Model
 
 > **Stage 6 lite reality:** the live `ReturnRequest` (`packages/modules/returns/src/types.ts`)
-> has `orderId`, `reason`, `description`, `evidenceUrls` — **no `orderItemIds`** (partial-line
-> returns are still target). Reason enum on the `/returns` module is 7 codes; the order route
-> `POST /orders/:id/return` accepts a 5-code subset (no `UNDERWEIGHT`/`MISSING`).
+> has `orderId`, `reason`, `description`, `evidenceUrls`, **and `orderItemIds`** (partial-line
+> returns live since 2026-08-07). Reason enum on the `/returns` module is 7 codes; the order
+> route `POST /orders/:id/return` accepts the full 7-code set (`UNDERWEIGHT`/`MISSING` added
+> 2026-08-07).
 
 ```typescript
 interface ReturnRequest {

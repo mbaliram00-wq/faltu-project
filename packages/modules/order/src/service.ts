@@ -149,6 +149,8 @@ export interface OrderServiceDeps {
   onReturnCompleted?: (
     orderId: string,
     actorId: string,
+    /** Partial-line return: refund only this amount; omitted = full refund. */
+    refundAmountPaisa?: number,
   ) => Promise<{
     paymentId: string;
     paymentStatus: string;
@@ -758,6 +760,10 @@ export async function completeReturn(
   orderId: string,
   actorId: string,
   deps: OrderServiceDeps = {},
+  /** Partial-line return: refund only this amount; omitted = full refund. */
+  refundAmountPaisa?: number,
+  /** Partial-line return: restock only these OrderItem ids; omitted = all lines. */
+  restockItemIds?: string[],
 ): Promise<CompleteReturnResult> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
@@ -773,13 +779,15 @@ export async function completeReturn(
     ...deps,
     onReturnCompleted: deps.onReturnCompleted
       ? async (oid, aid) => {
-          const r = await deps.onReturnCompleted!(oid, aid);
+          const r = await deps.onReturnCompleted!(oid, aid, refundAmountPaisa);
           refund = r;
           return r;
         }
       : undefined,
   };
-  const updated = await transitionOrder(orderId, 'RETURNED', actorId, depsWithCapture);
+  const updated = await transitionOrder(orderId, 'RETURNED', actorId, depsWithCapture, {
+    restockItemIds,
+  });
   if (!updated) throw notFound('Order');
   // Stage 11: composition root may have advanced to SETTLED after refund — re-fetch
   const final = (await repo.findOrderById(orderId)) ?? updated;
@@ -1428,7 +1436,7 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { note?: string } = {},
+  opts: { note?: string; restockItemIds?: string[] } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
@@ -1453,7 +1461,11 @@ export async function transitionOrder(
   if (status === 'RETURNED' && current.items.length > 0) {
     if (current.status === 'RETURN_REQUESTED') {
       if (deps.restockLines) {
-        const ok = await deps.restockLines(current.storeId, lineItems(current));
+        const restockItemIds = opts.restockItemIds ?? [];
+        const lines = restockItemIds.length > 0
+          ? current.items.filter((i) => restockItemIds.includes(i.id)).map((i) => ({ productId: i.productId, quantity: i.quantity }))
+          : lineItems(current);
+        const ok = await deps.restockLines(current.storeId, lines);
         if (!ok) {
           throw conflict('Order returned but stock restock failed', {
             code: 'STOCK_RESTOCK_FAILED',
