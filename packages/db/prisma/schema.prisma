@@ -337,6 +337,8 @@ model FeatureFlag {
   rolloutPercentage Int       @default(100)
   userIds           String[]
   cohorts           String[]
+  devices           String[]        @default([])
+  geoAreas          Json?
   afterDate         DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

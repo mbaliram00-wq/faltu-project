@@ -253,6 +253,23 @@ describe('flag rollout & targeting (evaluateFlag)', () => {
     expect(evaluateFlag({ ...base, rolloutPercentage: 0, cohorts: ['beta'] }, { cohorts: ['gamma'] })).toBe(false);
   });
 
+  it('device match bypasses rollout', () => {
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, devices: ['ios'] }, { device: 'ios' })).toBe(true);
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, devices: ['ios'] }, { device: 'android' })).toBe(false);
+    expect(evaluateFlag({ ...base, rolloutPercentage: 0, devices: ['ios'] })).toBe(false);
+  });
+
+  it('geo area match bypasses rollout', () => {
+    const flag = {
+      ...base,
+      rolloutPercentage: 0,
+      geoAreas: [{ lat: 28.4595, lng: 77.0266, radiusKm: 3 }],
+    };
+    expect(evaluateFlag(flag, { geo: { lat: 28.47, lng: 77.04 } })).toBe(true);
+    expect(evaluateFlag(flag, { geo: { lat: 19.076, lng: 72.8777 } })).toBe(false);
+    expect(evaluateFlag(flag)).toBe(false);
+  });
+
   it('percentage rollout buckets deterministically per user', () => {
     const flag = { ...base, rolloutPercentage: 50 };
     const first = evaluateFlag(flag, { userId: 'u-1' });

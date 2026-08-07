@@ -15,18 +15,21 @@
 | --- | --- |
 | HTTP | `GET /config/flags`, `GET /config/flags/:key` (JWT); `PATCH /config/flags/:key` (admin) |
 | Defaults | Code defaults in `@faltu/modules/config` (`reorder`, `add_items_after_checkout`, …) |
-| Source of truth | `FeatureFlag` table (Postgres): `enabled`, `killSwitch`, `rolloutPercentage`, `userIds`, `cohorts`, `afterDate` |
+| Source of truth | `FeatureFlag` table (Postgres): `enabled`, `killSwitch`, `rolloutPercentage`, `userIds`, `cohorts`, `devices`, `geoAreas`, `afterDate` |
 | Hot path | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` (legacy emergency layer — still wins) |
 | Local cache | In-process 60s TTL on DB rows; invalidated on admin write |
 | Kill switch | `killSwitch: true` forces `enabled: false` |
 | Rollout | `rolloutPercentage` 0–100, bucketed by consistent hash (`key:userId` FNV-1a); no userId + partial rollout → off |
-| Targeting | `userIds` allowlist, `cohorts` allowlist, `afterDate` auto-enable — all bypass rollout |
+| Targeting | `userIds` allowlist, `cohorts` allowlist, `devices` allowlist (`ctx.device`), `geoAreas` (haversine circles, `ctx.geo`), `afterDate` auto-enable — all bypass rollout |
 | Fail-open | Missing/bad Redis or DB → defaults |
 | Client | `listFlags` / `getFlag` / `updateFlag` on `@faltu/api-client` |
 | Admin UI | admin-web flags panel |
 | Enforcement | Monolith injects `isFeatureEnabled` into cart / order / dispatch / catalog (see [modules/config.md](./modules/config.md)) |
 
-**Not yet:** pub/sub invalidation, geo/device targeting, client SDK (`@faltu/feature-flags`).
+**Not yet:** pub/sub invalidation, client SDK (`@faltu/feature-flags`).
+
+Targeting eval order (FEATURE_FLAGS.md): killSwitch → afterDate → userIds → cohorts → devices → geoAreas → rolloutPercentage → enabled.
+Admin `PATCH /config/flags/:key` accepts `devices` (string[]) and `geoAreas` (`[{lat, lng, radiusKm}]`, radius 0–5000km); enforcement passes `FlagEvalContext` (`device`/`geo`) where request-scoped.
 
 ---
 

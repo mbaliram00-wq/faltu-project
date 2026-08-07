@@ -579,6 +579,8 @@ function rowToFlag(row: {
   rolloutPercentage: number;
   userIds: string[];
   cohorts: string[];
+  devices: string[];
+  geoAreas: { lat: number; lng: number; radiusKm: number }[] | null;
   afterDate: Date | null;
 }): Partial<FeatureFlag> {
   return {
@@ -587,6 +589,8 @@ function rowToFlag(row: {
     rolloutPercentage: row.rolloutPercentage,
     userIds: row.userIds,
     cohorts: row.cohorts,
+    ...(row.devices?.length ? { devices: row.devices } : {}),
+    ...(row.geoAreas?.length ? { geoAreas: row.geoAreas } : {}),
     ...(row.afterDate ? { afterDate: row.afterDate.toISOString() } : {}),
   };
 }
@@ -605,6 +609,8 @@ async function loadDbFlagRows(deps: ConfigServiceDeps): Promise<Map<string, Part
         rolloutPercentage: number;
         userIds: string[];
         cohorts: string[];
+        devices: string[];
+        geoAreas: { lat: number; lng: number; radiusKm: number }[] | null;
         afterDate: Date | null;
       }[]
     >;
@@ -664,6 +670,16 @@ export function evaluateFlag(
   if (flag.afterDate && Date.now() >= Date.parse(flag.afterDate)) return true;
   if (flag.userIds?.includes(ctx.userId ?? '')) return true;
   if (ctx.cohorts?.some((c) => flag.cohorts?.includes(c))) return true;
+  if (flag.devices?.includes(ctx.device ?? '')) return true;
+  const geo = ctx.geo;
+  if (
+    geo &&
+    flag.geoAreas?.some(
+      (a) => haversineKm(geo, { lat: a.lat, lng: a.lng }) <= a.radiusKm,
+    )
+  ) {
+    return true;
+  }
   const pct = flag.rolloutPercentage ?? 100;
   if (pct >= 100) return flag.enabled;
   if (pct <= 0 || !ctx.userId) return false; // cannot bucket without a user
@@ -912,6 +928,8 @@ export async function updateFlag(
     patch.rolloutPercentage !== undefined ||
     patch.userIds !== undefined ||
     patch.cohorts !== undefined ||
+    patch.devices !== undefined ||
+    patch.geoAreas !== undefined ||
     patch.afterDate !== undefined;
   if (!hasPatch) throw badRequest('at least one field required');
   if (!deps.kv?.set) {
@@ -929,6 +947,8 @@ export async function updateFlag(
   if (patch.rolloutPercentage !== undefined) next.rolloutPercentage = patch.rolloutPercentage;
   if (patch.userIds !== undefined) next.userIds = patch.userIds;
   if (patch.cohorts !== undefined) next.cohorts = patch.cohorts;
+  if (patch.devices !== undefined) next.devices = patch.devices;
+  if (patch.geoAreas !== undefined) next.geoAreas = patch.geoAreas;
   if (patch.afterDate !== undefined) next.afterDate = patch.afterDate;
 
   // Postgres is the durable source of truth; Redis overlay stays as the hot
@@ -950,6 +970,8 @@ export async function updateFlag(
         rolloutPercentage: next.rolloutPercentage ?? 100,
         userIds: next.userIds ?? [],
         cohorts: next.cohorts ?? [],
+        devices: next.devices ?? [],
+        geoAreas: next.geoAreas ?? [],
         afterDate,
       },
       update: {
@@ -958,6 +980,8 @@ export async function updateFlag(
         rolloutPercentage: next.rolloutPercentage,
         userIds: next.userIds,
         cohorts: next.cohorts,
+        devices: next.devices,
+        geoAreas: next.geoAreas,
         afterDate,
       },
     });

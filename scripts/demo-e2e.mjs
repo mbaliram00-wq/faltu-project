@@ -5330,6 +5330,36 @@ async function main() {
     console.log('✓ require_pin flag: no-pin checkout → 400 PIN_REQUIRED, restored');
   }
 
+  // ── FEATURE_FLAGS.md: geo/device targeting — admin PATCH round-trip ──
+  {
+    const target = {
+      devices: ['ios'],
+      geoAreas: [{ lat: 28.4595, lng: 77.0266, radiusKm: 3 }],
+    };
+    const tOn = await json('PATCH', '/config/flags/require_pin', {
+      token: admin,
+      body: target,
+    });
+    if (JSON.stringify(tOn.devices) !== JSON.stringify(['ios'])) {
+      throw new Error(`devices round-trip failed: ${JSON.stringify(tOn)}`);
+    }
+    if (
+      !Array.isArray(tOn.geoAreas) ||
+      tOn.geoAreas.length !== 1 ||
+      Math.abs(tOn.geoAreas[0].lat - 28.4595) > 1e-6
+    ) {
+      throw new Error(`geoAreas round-trip failed: ${JSON.stringify(tOn)}`);
+    }
+    const tClear = await json('PATCH', '/config/flags/require_pin', {
+      token: admin,
+      body: { devices: [], geoAreas: [], enabled: false },
+    });
+    if (tClear.devices?.length || tClear.geoAreas?.length) {
+      throw new Error(`targeting clear failed: ${JSON.stringify(tClear)}`);
+    }
+    console.log('✓ flag geo/device targeting: admin PATCH round-trip');
+  }
+
   // ── Webhooks: admin CRUD + signed outbound delivery on order transition ──
   let hookServer;
   let hookUrl;

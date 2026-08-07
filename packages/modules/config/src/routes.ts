@@ -71,6 +71,32 @@ function parseFlagPatch(body: unknown): UpdateFlagInput {
       patch[field] = o[field] as string[];
     }
   }
+  if ('devices' in o) {
+    if (!Array.isArray(o['devices']) || !o['devices'].every((s) => typeof s === 'string')) {
+      throw badRequest('devices must be an array of strings');
+    }
+    patch.devices = o['devices'] as string[];
+  }
+  if ('geoAreas' in o) {
+    const areas = o['geoAreas'];
+    if (!Array.isArray(areas)) throw badRequest('geoAreas must be an array');
+    patch.geoAreas = areas.map((a) => {
+      if (!a || typeof a !== 'object' || Array.isArray(a)) {
+        throw badRequest('geoAreas entries must be objects');
+      }
+      const { lat, lng, radiusKm } = a as Record<string, unknown>;
+      const la = Number(lat);
+      const ln = Number(lng);
+      const r = Number(radiusKm);
+      if (!Number.isFinite(la) || !Number.isFinite(ln) || la < -90 || la > 90 || ln < -180 || ln > 180) {
+        throw badRequest('geoAreas lat/lng out of range');
+      }
+      if (!Number.isFinite(r) || r <= 0 || r > 5000) {
+        throw badRequest('geoAreas radiusKm must be > 0 and ≤ 5000');
+      }
+      return { lat: la, lng: ln, radiusKm: r };
+    });
+  }
   if ('afterDate' in o) {
     const raw = o['afterDate'];
     if (typeof raw !== 'string' || Number.isNaN(Date.parse(raw))) {
@@ -84,9 +110,11 @@ function parseFlagPatch(body: unknown): UpdateFlagInput {
     patch.rolloutPercentage !== undefined ||
     patch.userIds !== undefined ||
     patch.cohorts !== undefined ||
+    patch.devices !== undefined ||
+    patch.geoAreas !== undefined ||
     patch.afterDate !== undefined;
   if (!hasPatch) {
-    throw badRequest('at least one of enabled, killSwitch, rolloutPercentage, userIds, cohorts, afterDate required');
+    throw badRequest('at least one of enabled, killSwitch, rolloutPercentage, userIds, cohorts, devices, geoAreas, afterDate required');
   }
   return patch;
 }

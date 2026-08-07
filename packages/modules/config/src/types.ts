@@ -59,14 +59,29 @@ export interface FeatureFlag {
   userIds?: string[];
   /** Cohort allowlist (bypasses rollout when any cohort matches). */
   cohorts?: string[];
+  /** Device-type allowlist (bypasses rollout when ctx.device matches). */
+  devices?: string[];
+  /** Geo-area allowlist (bypasses rollout when ctx.geo is inside any area). */
+  geoAreas?: GeoArea[];
   /** Auto-enable after this instant (ISO). */
   afterDate?: string;
+}
+
+/** Circular area for geo-targeted flags: haversine radius in km. */
+export interface GeoArea {
+  lat: number;
+  lng: number;
+  radiusKm: number;
 }
 
 /** Per-user evaluation context for `isFlagEnabled` (rollout bucketing). */
 export interface FlagEvalContext {
   userId?: string;
   cohorts?: string[];
+  /** Device type (e.g. 'ios', 'android', 'web'). */
+  device?: string;
+  /** Buyer location for geo-targeted flags. */
+  geo?: { lat: number; lng: number };
 }
 
 export interface CityConfigKv {
@@ -84,6 +99,8 @@ export interface UpdateFlagInput {
   rolloutPercentage?: number;
   userIds?: string[];
   cohorts?: string[];
+  devices?: string[];
+  geoAreas?: GeoArea[];
   afterDate?: string;
 }
 
