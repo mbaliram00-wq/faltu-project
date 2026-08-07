@@ -5494,6 +5494,26 @@ async function main() {
     }
     await json('DELETE', `/moderation/rules/${rule.id}`, { token: admin });
     console.log('✓ moderation db rules: CRUD → BLOCK → disable → ALLOW');
+
+    const slaHit = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-sla-1', contentType: 'product_description', text: 'call +919877777777 now' },
+    });
+    if (slaHit.decision !== 'BLOCK') {
+      throw new Error(`sla seed should BLOCK: ${JSON.stringify(slaHit)}`);
+    }
+    const slaScan = await json('POST', '/moderation/sla-scan', {
+      token: admin,
+      body: { olderThanMs: 1 },
+    });
+    if (!Array.isArray(slaScan.escalated) || !slaScan.escalated.some((r) => r.contentId === 'mod-sla-1')) {
+      throw new Error(`sla-scan should escalate mod-sla-1: ${JSON.stringify(slaScan)}`);
+    }
+    const slaQueue = await json('GET', '/moderation/queue?status=ESCALATED', { token: admin });
+    if (!slaQueue.some((r) => r.contentId === 'mod-sla-1')) {
+      throw new Error(`queue should show mod-sla-1 ESCALATED: ${JSON.stringify(slaQueue)}`);
+    }
+    console.log('✓ moderation SLA scan: overdue PENDING → ESCALATED + ops queue');
   }
 
   console.log(

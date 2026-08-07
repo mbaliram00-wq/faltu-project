@@ -12,11 +12,11 @@
 | Pre-filter (Stage 1) | Built-in always-on rules: PII phone/email/UPI + HTML/script injection → **BLOCK**; spam (repeated chars/words, >5 emoji) → **FLAG**. DB blocklist (exact/regex, BLOCK or FLAG action) — seeded defaults + admin CRUD |
 | Policy engine (Stage 3) | Medical claims in product descriptions → **BLOCK** (legal flag); alcohol terms in non-alcohol category → **BLOCK**; **DB policy rules** (admin-managed regexes: pattern, BLOCK/FLAG action, optional `excludeCategories`) merge with code rules in `moderateText` |
 | Decision | Any BLOCK wins, then FLAG, else ALLOW. BLOCK → `ModerationResult` + P0 review (appeal); FLAG → result + P2 review (24h SLA); ALLOW → result only |
-| Review queue | `GET /moderation/queue?status=` · `PATCH /moderation/queue/:id` — APPROVE overrules result to ALLOW, REJECT keeps decision, ESCALATE marks escalatedAt |
+| Review queue | `GET /moderation/queue?status=` · `PATCH /moderation/queue/:id` — APPROVE overrules result to ALLOW, REJECT keeps decision, ESCALATE marks escalatedAt. **SLA cron hook** `POST /moderation/sla-scan` (admin): PENDING reviews past priority SLA (P0 = 24h, P2 = 48h) → status ESCALATED + `escalatedAt`; optional `olderThanMs` override; idempotent |
 | Endpoints | `POST /moderation/moderate`, `GET/POST /moderation/blocklist`, `DELETE /moderation/blocklist/:id`, `GET/POST /moderation/rules`, `PATCH/DELETE /moderation/rules/:id` (admin) |
 | Integration seam | `moderateText` exported; catalog/ratings/support gRPC hooks are target (catalog is read-only today) |
 
-**Not yet:** ML classifiers (DistilBERT/CLIP/XGBoost — advisory only per invariant), NSFW + near-duplicate image hashing, OpenSearch review UI, support-ticket PII redaction/routing, 24h/48h SLA cron + ops escalation.
+**Not yet:** ML classifiers (DistilBERT/CLIP/XGBoost — advisory only per invariant), NSFW + near-duplicate image hashing, OpenSearch review UI, support-ticket PII redaction/routing. (SLA cron + escalation now live via `POST /moderation/sla-scan`.)
 
 ## Scope
 

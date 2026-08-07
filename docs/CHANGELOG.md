@@ -13,6 +13,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Added
 
+- **Moderation SLA scan (moderation):** `POST /moderation/sla-scan` (admin) — PENDING reviews past priority SLA (P0 24h / P2 48h) escalate to `ESCALATED` + `escalatedAt` for ops; optional `olderThanMs` override; idempotent, only PENDING rows move.
 - **DB policy rules (moderation):** `ModerationRule` table — admin-managed regex rules (name, pattern, BLOCK/FLAG, reason, `excludeCategories`, enabled) merged with code rules in `moderateText`; `GET/POST /moderation/rules` + `PATCH/DELETE /moderation/rules/:id` (admin); invalid regexes rejected at write, skipped at eval.
 - **Geo/device flag targeting (config):** `FeatureFlag.devices` (string allowlist, `ctx.device`) and `geoAreas` (haversine circles, `ctx.geo`) — both bypass rollout; admin `PATCH /config/flags/:key` accepts/validates them; persisted in Postgres (`devices String[]`, `geoAreas Json`).
 - **require_pin checkout gate (serviceability):** when the `require_pin` feature flag is on, `/cart/checkout` without `lat`/`lng` (and no saved pin) → 400 `PIN_REQUIRED`; kills the city-anchor bypass of the range check. Saved delivery pin still honored. e2e: flag on → no-pin checkout rejected → flag restored.

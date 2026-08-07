@@ -434,6 +434,57 @@ export async function deleteRule(deps: ModerationServiceDeps, id: string): Promi
   }
 }
 
+export const SLA_MS: Record<string, number> = {
+  P0: 24 * 60 * 60 * 1000,
+  P2: 48 * 60 * 60 * 1000,
+};
+
+export interface SlaScanInput {
+  /** Override the per-priority SLA (ms). Ops knob; default = SLA table. */
+  olderThanMs?: number;
+}
+
+export function parseSlaScan(body: unknown): SlaScanInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('JSON body required');
+  }
+  const raw = (body as Record<string, unknown>)['olderThanMs'];
+  if (raw === undefined) return {};
+  const n = Math.floor(Number(raw));
+  if (!Number.isInteger(n) || n < 0) {
+    throw badRequest('olderThanMs must be a non-negative integer (ms)');
+  }
+  return { olderThanMs: n };
+}
+
+/**
+ * SLA cron hook: PENDING reviews past their priority SLA (P0 = 24h, P2 = 48h)
+ * get status → ESCALATED + escalatedAt. Idempotent — only PENDING rows move.
+ */
+export async function escalateOverdueReviews(
+  deps: ModerationServiceDeps,
+  input: SlaScanInput = {},
+): Promise<ReviewView[]> {
+  const s = store(deps);
+  const now = deps.now?.() ?? new Date();
+  const rows = await s.listReviews({ where: { status: 'PENDING' } });
+  const cutoffFor = (p: string) => {
+    const sla = SLA_MS[p];
+    return input.olderThanMs ?? (sla !== undefined ? sla : SLA_MS['P2'] as number);
+  };
+  const escalated: ReviewView[] = [];
+  for (const row of rows) {
+    const cutoff = now.getTime() - cutoffFor(row.priority);
+    if (row.createdAt.getTime() >= cutoff) continue;
+    const next = await s.updateReview({
+      where: { id: row.id },
+      data: { status: 'ESCALATED', escalatedAt: now },
+    });
+    escalated.push(toReviewView(next));
+  }
+  return escalated;
+}
+
 export async function listReviews(
   deps: ModerationServiceDeps,
   status?: string,

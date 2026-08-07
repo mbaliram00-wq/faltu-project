@@ -9,6 +9,7 @@ import {
   updateRule,
   deleteRule,
   listAllRules,
+  escalateOverdueReviews,
 } from './service.js';
 import type { ModerationServiceDeps } from './service.js';
 import {
@@ -17,6 +18,7 @@ import {
   policyPrefilter,
   decide,
   rulePrefilter,
+  type PolicyRuleView,
 } from './prefilter.js';
 
 interface ReviewRow {
@@ -48,7 +50,7 @@ type RuleRow = {
   id: string;
   name: string;
   pattern: string;
-  action: string;
+  action: 'BLOCK' | 'FLAG';
   reason: string | null;
   excludeCategories: string[];
   enabled: boolean;
@@ -132,7 +134,7 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
           const row = {
             id: `rule-${rules.size + 1}`,
             reason: null,
-            action: 'BLOCK',
+            action: 'BLOCK' as const,
             excludeCategories: [] as string[],
             enabled: true,
             ...args.data,
@@ -236,7 +238,7 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
   });
 
   it('db rules: BLOCK/FLAG on match, disabled skipped, bad regex safe', () => {
-    const rules = [
+    const rules: PolicyRuleView[] = [
       { id: '1', name: 'scam_words', pattern: 'lose weight fast', action: 'BLOCK', reason: 'CUSTOM_RULE', excludeCategories: [], enabled: true },
       { id: '2', name: 'vape_flag', pattern: 'vape', action: 'FLAG', reason: 'NICOTINE', excludeCategories: [], enabled: true },
       { id: '3', name: 'off', pattern: 'never', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: false },
@@ -253,7 +255,7 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
   });
 
   it('db rules: excludeCategories suppresses match', () => {
-    const rules = [
+    const rules: PolicyRuleView[] = [
       { id: '1', name: 'alcohol_words', pattern: 'vodka', action: 'BLOCK', reason: 'ALCOHOL', excludeCategories: ['alcohol', 'wine', 'beer', 'spirit'], enabled: true },
     ];
     expect(rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
@@ -280,6 +282,49 @@ describe('moderation service', () => {
     expect(out.decision).toBe('ALLOW');
     expect(out.reviewId).toBeNull();
     expect(deps.reviews.size).toBe(0);
+  });
+
+  it('SLA scan escalates only overdue PENDING reviews', async () => {
+    const now = new Date('2026-08-07T12:00:00Z');
+    const deps = makeDeps({ now: () => now });
+    const oldBlock = await moderateText(deps, {
+      contentId: 'sla-old',
+      contentType: 'product_description',
+      text: 'call +919876543210', // BLOCK → P0
+    });
+    const freshBlock = await moderateText(deps, {
+      contentId: 'sla-fresh',
+      contentType: 'product_description',
+      text: 'call +919876543211', // BLOCK → P0
+    });
+    // age the old review past P0 SLA (24h) by rewinding deps time for creation
+    const oldReview = deps.reviews.get(oldBlock.reviewId as string) as ReviewRow;
+    deps.reviews.set(oldReview.id, {
+      ...oldReview,
+      createdAt: new Date('2026-08-05T12:00:00Z'),
+    });
+    const freshReview = deps.reviews.get(freshBlock.reviewId as string) as ReviewRow;
+    deps.reviews.set(freshReview.id, {
+      ...freshReview,
+      createdAt: new Date('2026-08-07T11:00:00Z'),
+    });
+    const escalated = await escalateOverdueReviews(deps);
+    expect(escalated.map((r) => r.contentId)).toEqual(['sla-old']);
+    expect(deps.reviews.get(oldReview.id)?.status).toBe('ESCALATED');
+    expect(deps.reviews.get(freshReview.id)?.status).toBe('PENDING');
+  });
+
+  it('SLA scan honors olderThanMs override', async () => {
+    const now = new Date('2026-08-07T12:00:00Z');
+    const deps = makeDeps({ now: () => now });
+    const out = await moderateText(deps, {
+      contentId: 'sla-ov',
+      contentType: 'menu_item',
+      text: 'repeat repeat repeat spammy emoji \u{1F600}\u{1F600}\u{1F600}', // FLAG → P2
+    });
+    expect(out.decision).toBe('FLAG');
+    const escalated = await escalateOverdueReviews(deps, { olderThanMs: 1 });
+    expect(escalated.map((r) => r.contentId)).toEqual(['sla-ov']);
   });
 
   it('db rule BLOCKs via moderateText and service CRUD round-trip', async () => {

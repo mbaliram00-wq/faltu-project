@@ -101,6 +101,16 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     }),
   );
 
+  moderationRoutes.post(
+    '/sla-scan',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const escalated = await service.escalateOverdueReviews(deps, service.parseSlaScan(req.body));
+      res.json({ escalated, count: escalated.length });
+    }),
+  );
+
   moderationRoutes.patch(
     '/queue/:id',
     requireAuth,
