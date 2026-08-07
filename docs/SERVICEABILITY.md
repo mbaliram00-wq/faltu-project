@@ -17,7 +17,10 @@
 | Checkout gate (Stage 8) | `POST /cart/checkout` enforces hours; optional pin range (`serviceability_enforcement` flag) |
 | GeoHash index | Redis HASH buckets `werone:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
 
-**Not yet:** CDC/Redpanda pipeline, require pin always.
+**Not yet:** CDC/Redpanda pipeline.
+
+**Implemented:** `require_pin` flag — when on, checkout demands `lat`/`lng` (explicit or saved pin);
+no city-anchor fallback (else the range check would be bypassed). `GET/PUT/DELETE /cart/pin` saved pin is honored.
 
 ---
 

@@ -1244,7 +1244,15 @@ const cartDeps = {
     } catch {
       throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
     }
-    // No pin → use city anchor so only open-hours is enforced
+    // require_pin flag (SERVICEABILITY.md): pin is mandatory at checkout;
+    // without it the city anchor would bypass the range check entirely.
+    if (lat == null || lng == null) {
+      const rp = await isFeatureEnabled('require_pin');
+      if (rp) {
+        throw new AppError(400, 'PIN_REQUIRED', 'lat/lng required at checkout', { citySlug });
+      }
+      // No pin → use city anchor so only open-hours is enforced
+    }
     const pinLat = lat ?? city.lat;
     const pinLng = lng ?? city.lng;
     const result = await checkServiceability(

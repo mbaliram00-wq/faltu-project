@@ -5291,6 +5291,45 @@ async function main() {
   }
   console.log('✓ admin PATCH flag typesense_search off→on');
 
+  // ── SERVICEABILITY.md require_pin: checkout gate demands a pin when flag on ──
+  {
+    const pinOn = await json('PATCH', '/config/flags/require_pin', {
+      token: admin,
+      body: { enabled: true },
+    });
+    if (!pinOn.enabled) throw new Error(`require_pin enable failed: ${JSON.stringify(pinOn)}`);
+    await json('DELETE', '/cart/pin', { token: buyer });
+    await json('DELETE', '/cart', { token: buyer });
+    await json('POST', '/cart/items', {
+      token: buyer,
+      body: { storeId: SEED.storeId, productId: SEED.productId, quantity: 1 },
+    });
+    const pinRes = await fetch(`${API}/cart/checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${buyer}`,
+      },
+      body: JSON.stringify({ citySlug: 'gurgaon' }),
+    });
+    if (pinRes.status !== 400) {
+      throw new Error(`checkout without pin should 400, got ${pinRes.status} ${await pinRes.text()}`);
+    }
+    const pinBody = await pinRes.json();
+    const pinCode = pinBody?.error?.details?.code ?? pinBody?.error?.code;
+    if (pinCode !== 'PIN_REQUIRED') {
+      throw new Error(`checkout no-pin code unexpected: ${JSON.stringify(pinBody)}`);
+    }
+    const pinOff = await json('PATCH', '/config/flags/require_pin', {
+      token: admin,
+      body: { enabled: false },
+    });
+    if (pinOff.enabled !== false) {
+      throw new Error(`require_pin restore failed: ${JSON.stringify(pinOff)}`);
+    }
+    console.log('✓ require_pin flag: no-pin checkout → 400 PIN_REQUIRED, restored');
+  }
+
   // ── Webhooks: admin CRUD + signed outbound delivery on order transition ──
   let hookServer;
   let hookUrl;

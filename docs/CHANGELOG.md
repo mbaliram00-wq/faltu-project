@@ -13,6 +13,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 
 ### Added
 
+- **require_pin checkout gate (serviceability):** when the `require_pin` feature flag is on, `/cart/checkout` without `lat`/`lng` (and no saved pin) → 400 `PIN_REQUIRED`; kills the city-anchor bypass of the range check. Saved delivery pin still honored. e2e: flag on → no-pin checkout rejected → flag restored.
 - **GeoHash store-serviceability index (config):** BFS tile covers (`coveringCells` — center within radius + half-diag), lookup = point cell + 8 neighbors, res 7 fallback 6; Redis `werone:geo:store:{cell}` TTL 24h; admin `POST /config/serviceability/reload` → `{cities, tiles, at}`; fail-open scan on miss. Helpers in `packages/utils/src/geo.ts`.
 - **Content moderation lite (moderation):** Stage 1 pre-filter (PII phone/email/UPI + HTML/script injection BLOCK; spam + >5 emoji FLAG), blocklist + policy rules, `moderateText` → `ModerationResult` + `ModerationReview` queue; admin `/moderation` CRUD + `PATCH /moderation/reviews/:id/decision` (APPROVE overrules → ALLOW; ESCALATE; REJECT).
 - **Header API versioning (spine):** multi-version registry — `2026-07-01` deprecated (sunset 2027-08-01), `2026-08-01` current; omitted `Accept-Version` → oldest active; `WerOne-Latest-Version` header; per-version handler fork live on `GET /orders` (v2 `{ orders, meta:{count,version} }` shape).

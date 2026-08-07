@@ -86,6 +86,12 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
     killSwitch: false,
   },
   {
+    key: 'require_pin',
+    description: 'Require lat/lng at checkout (SERVICEABILITY.md) — no city-anchor fallback',
+    enabled: false,
+    killSwitch: false,
+  },
+  {
     key: 'auto_refund_on_return',
     description: 'Ledger-refund payment when post-delivery return is completed',
     enabled: true,
