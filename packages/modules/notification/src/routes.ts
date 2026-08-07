@@ -389,6 +389,51 @@ export function createNotificationRoutes(): ReturnType<typeof Router> {
     }),
   );
 
+  /** Preference center (NOTIFICATIONS.md §4): channel toggles + quiet hours. */
+  notificationRoutes.get(
+    '/preferences',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json(await store.getPreference(user.sub));
+    }),
+  );
+
+  notificationRoutes.put(
+    '/preferences',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const body = req.body ?? {};
+      const channels: Partial<{ push: boolean; sms: boolean; email: boolean }> = {};
+      for (const ch of ['push', 'sms', 'email'] as const) {
+        if (typeof body.channels?.[ch] === 'boolean') channels[ch] = body.channels[ch];
+      }
+      let quietStart: string | null | undefined;
+      let quietEnd: string | null | undefined;
+      if (body.quietStart !== undefined) {
+        if (body.quietStart === null) quietStart = null;
+        else if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.quietStart))) quietStart = String(body.quietStart);
+        else throw badRequest('quietStart must be "HH:MM" 24h or null');
+      }
+      if (body.quietEnd !== undefined) {
+        if (body.quietEnd === null) quietEnd = null;
+        else if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.quietEnd))) quietEnd = String(body.quietEnd);
+        else throw badRequest('quietEnd must be "HH:MM" 24h or null');
+      }
+      if (quietStart !== null && quietEnd !== null && quietStart === quietEnd) {
+        throw badRequest('quietStart and quietEnd must differ (equal = no window)');
+      }
+      const timezone =
+        typeof body.timezone === 'string' && body.timezone.trim() !== ''
+          ? body.timezone.trim().slice(0, 64)
+          : undefined;
+      res.json(
+        await store.setPreference(user.sub, { channels, quietStart, quietEnd, timezone }),
+      );
+    }),
+  );
+
   notificationRoutes.get(
     '/:id',
     requireAuth,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { fcmPushProvider, webhookChannelProvider, createChannelProviders, deliverChannels } from './providers.js';
+import { fcmPushProvider, webhookChannelProvider, createChannelProviders, deliverChannels, isQuietHour, filterChannelsFor } from './providers.js';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
@@ -114,5 +114,48 @@ describe('notification providers', () => {
     });
     expect(ps.find((p) => p.channel === 'sms')?.send).toBeDefined();
     expect(ps.find((p) => p.channel === 'email')?.send).toBeDefined();
+  });
+});
+
+describe('quiet hours & preference filter', () => {
+  const ist = 'Asia/Kolkata';
+  const istTime = (iso: string) => new Date(iso);
+
+  it('isQuietHour: within window (start < end)', () => {
+    expect(isQuietHour('22:00', '06:00', ist, istTime('2026-08-07T23:00:00Z'))).toBe(true); // 04:30 IST
+    expect(isQuietHour('16:00', '17:00', ist, istTime('2026-08-07T11:00:00Z'))).toBe(true); // 16:30 IST
+  });
+
+  it('isQuietHour: outside window', () => {
+    expect(isQuietHour('17:00', '18:00', ist, istTime('2026-08-07T11:00:00Z'))).toBe(false); // 16:30 IST
+    expect(isQuietHour('22:00', '06:00', ist, istTime('2026-08-07T11:00:00Z'))).toBe(false); // 16:30 IST
+    expect(isQuietHour('22:00', '06:00', ist, istTime('2026-08-07T23:00:00Z'))).toBe(true); // overnight wraps: 04:30 IST
+  });
+
+  it('isQuietHour: null/equal times = no window', () => {
+    expect(isQuietHour(null, null, ist, istTime('2026-08-07T23:00:00Z'))).toBe(false);
+    expect(isQuietHour('22:00', '22:00', ist, istTime('2026-08-07T23:00:00Z'))).toBe(false);
+    expect(isQuietHour('22:00', null, ist, istTime('2026-08-07T23:00:00Z'))).toBe(false);
+  });
+
+  it('filterChannelsFor drops disabled channels, all in quiet hours', () => {
+    const providers = ['push', 'sms', 'email'].map((channel) => ({
+      channel: channel as 'push' | 'sms' | 'email',
+      send: async () => ({ channel: channel as 'push' | 'sms' | 'email', ok: true }),
+    }));
+    const prefs = {
+      channels: { push: true, sms: false, email: true },
+      quietStart: null,
+      quietEnd: null,
+      timezone: ist,
+    };
+    const kept = filterChannelsFor(providers, prefs, istTime('2026-08-07T11:00:00Z'));
+    expect(kept.map((p) => p.channel)).toEqual(['push', 'email']);
+    const quiet = filterChannelsFor(
+      providers,
+      { ...prefs, quietStart: '22:00', quietEnd: '06:00' },
+      istTime('2026-08-07T23:00:00Z'),
+    );
+    expect(quiet).toEqual([]);
   });
 });

@@ -711,3 +711,65 @@ export async function deviceTokenOf(
   });
   return rows[0] ?? null;
 }
+
+export interface NotificationPreference {
+  userId: string;
+  channels: { push: boolean; sms: boolean; email: boolean };
+  quietStart: string | null;
+  quietEnd: string | null;
+  timezone: string;
+}
+
+const DEFAULT_PREFS: NotificationPreference['channels'] = {
+  push: true,
+  sms: true,
+  email: true,
+};
+
+/**
+ * Preference center (NOTIFICATIONS.md §4): per-user channel toggles + quiet
+ * hours ("HH:MM", local wall-clock in `timezone`). Defaults = all channels on.
+ */
+export async function getPreference(userId: string): Promise<NotificationPreference> {
+  const row = await prisma.notificationPreference.findUnique({ where: { userId } });
+  if (!row) {
+    return { userId, channels: { ...DEFAULT_PREFS }, quietStart: null, quietEnd: null, timezone: 'Asia/Kolkata' };
+  }
+  const raw = row.channels && typeof row.channels === 'object' ? (row.channels as Record<string, unknown>) : {};
+  return {
+    userId,
+    channels: {
+      push: raw['push'] !== false,
+      sms: raw['sms'] !== false,
+      email: raw['email'] !== false,
+    },
+    quietStart: row.quietStart,
+    quietEnd: row.quietEnd,
+    timezone: row.timezone,
+  };
+}
+
+export async function setPreference(
+  userId: string,
+  prefs: {
+    channels?: Partial<NotificationPreference['channels']>;
+    quietStart?: string | null;
+    quietEnd?: string | null;
+    timezone?: string;
+  },
+): Promise<NotificationPreference> {
+  const current = await getPreference(userId);
+  const channels = { ...current.channels, ...(prefs.channels ?? {}) };
+  const data = {
+    channels: channels as unknown as Prisma.InputJsonValue,
+    quietStart: prefs.quietStart !== undefined ? prefs.quietStart : current.quietStart,
+    quietEnd: prefs.quietEnd !== undefined ? prefs.quietEnd : current.quietEnd,
+    timezone: prefs.timezone ?? current.timezone,
+  };
+  await prisma.notificationPreference.upsert({
+    where: { userId },
+    create: { userId, ...data },
+    update: data,
+  });
+  return { userId, channels, quietStart: data.quietStart, quietEnd: data.quietEnd, timezone: data.timezone };
+}

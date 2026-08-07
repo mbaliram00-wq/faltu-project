@@ -52,8 +52,10 @@ import {
   createNotificationRoutes,
   createChannelProviders,
   deliverChannels,
+  filterChannelsFor,
   recordNotification,
   deviceTokenOf,
+  getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, getRiderLocation } from '@faltu/modules/dispatch';
@@ -508,6 +510,12 @@ const channelProviders = createChannelProviders(process.env, {
   },
 });
 
+/** NOTIFICATIONS.md §4: per-user channel toggles + quiet hours. */
+async function providersFor(userId: string) {
+  const prefs = await getPreference(userId);
+  return filterChannelsFor(channelProviders, prefs);
+}
+
 const orderStock: OrderServiceDeps = {
   // SOFT hold at checkout: promote the cart's hold first; fall back to a
   // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
@@ -599,14 +607,14 @@ const orderStock: OrderServiceDeps = {
         body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
         data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
       });
-      await deliverChannels(
+        await deliverChannels(
         {
           userId: order.buyerId,
           title: 'Item substituted',
           body: notif.body,
           data: { orderId: order.id },
         },
-        channelProviders,
+        await providersFor(order.buyerId),
         {
           key: notif.id,
           kv: {
@@ -655,7 +663,7 @@ const orderStock: OrderServiceDeps = {
           body: notif.body,
           data: { orderId: order.id },
         },
-        channelProviders,
+        await providersFor(order.buyerId),
         {
           key: notif.id,
           kv: {

@@ -173,6 +173,52 @@ export interface DedupeKv {
 }
 
 /**
+ * Quiet-hours check (NOTIFICATION preferences, NOTIFICATIONS.md §4).
+ * `start`/`end` are "HH:MM" wall-clock in the given IANA timezone.
+ * Rules: equal times = no quiet window; start < end = within [start, end);
+ * start > end = overnight window wrapping midnight.
+ */
+export function isQuietHour(
+  start: string | null,
+  end: string | null,
+  timezone: string,
+  now: Date = new Date(),
+): boolean {
+  if (!start || !end) return false;
+  const [sh = NaN, sm = NaN] = start.split(':').map((s) => Number(s));
+  const [eh = NaN, em = NaN] = end.split(':').map((s) => Number(s));
+  if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
+    return false;
+  }
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const [h = NaN, m = NaN] = fmt.format(now).split(':').map((s) => Number(s));
+  const t = h * 60 + m;
+  const s = sh * 60 + sm;
+  const e = eh * 60 + em;
+  if (s === e) return false;
+  if (s < e) return t >= s && t < e;
+  return t >= s || t < e; // overnight
+}
+
+/**
+ * Preference filter: drop channels the user disabled + all when in quiet
+ * hours (NOTIFICATIONS.md §4). Pure — prefs resolved by the caller.
+ */
+export function filterChannelsFor(
+  providers: ChannelProvider[],
+  prefs: { channels: Record<string, boolean>; quietStart: string | null; quietEnd: string | null; timezone: string },
+  now: Date = new Date(),
+): ChannelProvider[] {
+  if (isQuietHour(prefs.quietStart, prefs.quietEnd, prefs.timezone, now)) return [];
+  return providers.filter((p) => prefs.channels[p.channel] !== false);
+}
+
+/**
  * Best-effort fan-out of a notification across all configured channels.
  * Never throws — the durable in-app inbox is the source of truth.
  * Optional dedupe: `dedupe.key` marked delivered via SETNX before any send —

@@ -12,7 +12,8 @@ vi.mock('@faltu/db', () => {
     updateMany: vi.fn(),
   };
   const deviceToken = { upsert: vi.fn(), findMany: vi.fn() };
-  return { prisma: { notification, deviceToken } };
+  const notificationPreference = { findUnique: vi.fn(), upsert: vi.fn() };
+  return { prisma: { notification, deviceToken, notificationPreference } };
 });
 
 import { prisma } from '@faltu/db';
@@ -29,6 +30,8 @@ import {
   markAllRead,
   upsertDeviceToken,
   deviceTokenOf,
+  getPreference,
+  setPreference,
 } from './store.js';
 
 describe('notification store (prisma)', () => {
@@ -254,5 +257,41 @@ describe('device token registry (prisma)', () => {
   it('returns null when user has no tokens', async () => {
     vi.mocked(prisma.deviceToken.findMany).mockResolvedValue([] as never);
     expect(await deviceTokenOf('nobody')).toBeNull();
+  });
+});
+
+describe('notification preference (prisma)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns defaults when no row exists', async () => {
+    vi.mocked(prisma.notificationPreference.findUnique).mockResolvedValue(null);
+    const p = await getPreference('u1');
+    expect(p.channels).toEqual({ push: true, sms: true, email: true });
+    expect(p.quietStart).toBeNull();
+  });
+
+  it('setPreference upserts and merges partial channel toggles', async () => {
+    vi.mocked(prisma.notificationPreference.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.notificationPreference.upsert).mockResolvedValue({} as never);
+    const p = await setPreference('u1', { channels: { sms: false }, quietStart: '22:00', quietEnd: '06:00' });
+    expect(p.channels).toEqual({ push: true, sms: false, email: true });
+    expect(p.quietStart).toBe('22:00');
+    expect(prisma.notificationPreference.upsert).toHaveBeenCalled();
+  });
+
+  it('setPreference keeps previous values when not provided', async () => {
+    vi.mocked(prisma.notificationPreference.findUnique).mockResolvedValue({
+      userId: 'u1',
+      channels: { push: false, sms: true, email: true },
+      quietStart: '22:00',
+      quietEnd: '06:00',
+      timezone: 'Asia/Kolkata',
+    } as never);
+    vi.mocked(prisma.notificationPreference.upsert).mockResolvedValue({} as never);
+    const p = await setPreference('u1', { channels: { email: false } });
+    expect(p.channels).toEqual({ push: false, sms: true, email: false });
+    expect(p.quietStart).toBe('22:00');
   });
 });

@@ -1,7 +1,7 @@
 # Notifications Architecture
 
 **Last Updated:** 2026-08-07
-**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway` + best-effort outbound channel providers (push/FCM, SMS/email webhooks, console fallback) + device-token registry (`PUT /notifications/devices`) + SETNX idempotent fan-out. No real provider credentials in dev; preference center pending.
+**Status: Partial** — Stage 1 durable in-app inbox (`Notification` table) at `/notifications` + Redis fanout to `ws-gateway` + best-effort outbound channel providers (push/FCM, SMS/email webhooks, console fallback) + device-token registry (`PUT /notifications/devices`) + SETNX idempotent fan-out + **preference center** (`GET/PUT /notifications/preferences` — channel toggles + quiet hours). No real provider credentials in dev.
 
 > **Related:** [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) · [PRIVACY.md](./PRIVACY.md) · [apps/](./apps/) · [FEATURE_FLAGS.md](./FEATURE_FLAGS.md)
 
@@ -59,7 +59,13 @@ flow; the durable in-app inbox remains the source of truth. Wiring via env
 duplicate ORDER_STATUS event cannot double-push. Fan-out failure never breaks
 the order flow; the durable in-app inbox remains the source of truth.
 
-Pending (Stage 2+): user preference center + quiet hours.
+**Preference center (`GET/PUT /notifications/preferences`):** per-user channel
+toggles (`channels.push/sms/email`, default all on) + quiet hours
+(`quietStart`/`quietEnd` "HH:MM" wall-clock in `timezone`, default
+Asia/Kolkata; equal times or null = no window; overnight windows wrap
+midnight). Fan-out is filtered through `filterChannelsFor` — disabled
+channels dropped, all channels suppressed during quiet hours. Real provider
+credentials remain the only pending external dependency.
 
 ## 6. Stage plan
 
