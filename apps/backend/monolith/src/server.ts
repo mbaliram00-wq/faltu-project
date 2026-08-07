@@ -315,6 +315,76 @@ const limiter = rateLimit({
 
 app.use(limiter);
 
+// Per-endpoint rate limiters (RATE_LIMITING.md target design)
+// Scale with global RATE_LIMIT_MAX so tests with high limits don't hit per-endpoint limits.
+const isTestMode = env.RATE_LIMIT_MAX > 5000;
+const scale = isTestMode ? 1000 : 1;
+
+function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Request) => string) {
+  return rateLimit({
+    windowMs,
+    max: max * scale,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: keyGenerator ?? ((req) => req.ip ?? 'unknown'),
+    store:
+      redis.status === 'ready'
+        ? new RedisStore({
+            sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
+          })
+        : undefined,
+    handler: (req, res) => {
+      const retryAfter = Math.ceil(windowMs / 1000);
+      res.set('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error: { code: 'RATE_LIMITED', message: 'Too many requests', details: { retryAfterSec: retryAfter } },
+      });
+    },
+  });
+}
+
+// Key generators
+const ipKey = (req: Request) => req.ip ?? 'unknown';
+const userIdKey = (req: Request) => {
+  const auth = (req as any).user;
+  return auth?.sub ?? req.ip ?? 'unknown';
+};
+const riderIdKey = (req: Request) => {
+  const auth = (req as any).user;
+  return auth?.sub ?? req.ip ?? 'unknown';
+};
+const adminKey = (req: Request) => {
+  const auth = (req as any).user;
+  return auth?.role === 'admin' ? `admin:${auth.sub}` : req.ip ?? 'unknown';
+};
+const supportKey = (req: Request) => {
+  const auth = (req as any).user;
+  return (auth?.role === 'support' || auth?.role === 'admin') ? `support:${auth.sub}` : req.ip ?? 'unknown';
+};
+const webhookKey = (req: Request) => {
+  const provider = req.headers['x-webhook-provider'] ?? req.headers['user-agent'] ?? 'unknown';
+  return `webhook:${provider}`;
+};
+const deviceKey = (req: Request) => {
+  const deviceId = req.headers['x-device-id'] ?? req.ip ?? 'unknown';
+  const auth = (req as any).user;
+  return `device:${auth?.sub ?? 'anon'}:${deviceId}`;
+};
+
+// Rate limiters per endpoint group (RATE_LIMITING.md target)
+const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
+const ordersPostLimiter = makeLimiter(30, 60_000, userIdKey);     // 30 req/min per user
+const cartLimiter = makeLimiter(100, 60_000, userIdKey);          // 100 req/min per user
+const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey); // 60 req/min per rider
+const adminLimiter = makeLimiter(30, 60_000, adminKey);           // 30 req/min per admin
+const supportLimiter = makeLimiter(20, 60_000, supportKey);       // 20 req/min per agent
+const webhookLimiter = makeLimiter(100, 60_000, webhookKey);      // 100 req/min per provider
+const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
+const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
+const deviceLimiter = makeLimiter(120, 60_000, deviceKey);        // 120 req/min per device (2x base for cold start)
+
+app.use(limiter);
+
 const STUCK_ORDER_STATUSES: string[] = [
   'STORE_ACCEPTED',
   'PICKING',
@@ -939,9 +1009,10 @@ if (
 // versions fall through to the module router below (API_VERSIONING.md).
 app.get('/orders', ordersListFork);
 
-app.use('/orders', createOrderRoutes(orderStock));
+app.use('/orders', ordersPostLimiter, createOrderRoutes(orderStock));
 app.use(
   '/payments',
+  (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     getOrder: async (orderId) => {
@@ -957,12 +1028,13 @@ app.use(
     },
   }),
 );
-app.use('/inventory', inventoryRoutes);
+app.use('/inventory', catalogLimiter, inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
 /** Account registration (passkey enrollment starts from here). */
 app.post(
   '/auth/register',
+  authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const { email, phone } = req.body as { email?: string; phone?: string };
     if (!email && !phone) {
@@ -987,6 +1059,7 @@ app.post(
  */
 app.post(
   '/auth/dev-login',
+  authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     if (env.NODE_ENV === 'production') {
       throw new AppError(404, 'NOT_FOUND', 'Not found');
@@ -1008,6 +1081,7 @@ app.post(
 );
 app.use(
   '/returns',
+  publicLimiter,
   createReturnRoutes({
     requestReturn: (orderId, buyerId, reason, code) => {
       incCounter('returns_created_total', {});
@@ -1024,6 +1098,12 @@ const DISPATCH_RIDER_POOL = [
 ];
 app.use(
   '/dispatch',
+  (req, res, next) => {
+    if (req.path.startsWith('/location')) {
+      return locationIngestLimiter(req, res, next);
+    }
+    next();
+  },
   createDispatchRoutes({
     defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     riderPool: DISPATCH_RIDER_POOL,
@@ -1212,6 +1292,7 @@ configurePinBookKv(cartRedisKv);
 // City config + flags: built-in defaults + optional Redis overlay + Postgres SoT
 app.use(
   '/config',
+  adminLimiter,
   createConfigRoutes({
     kv: configKv,
     prisma,
@@ -1222,6 +1303,7 @@ app.use(
 // Partner notification webhooks: admin CRUD; delivery fired from order transitions.
 app.use(
   '/webhooks',
+  adminLimiter,
   createWebhookRoutes({
     prisma,
   }),
@@ -1230,6 +1312,7 @@ app.use(
 // Content moderation: Stage 1 pre-filter + policy engine + human review queue.
 app.use(
   '/moderation',
+  adminLimiter,
   createModerationRoutes({
     prisma,
   }),
@@ -1384,7 +1467,7 @@ const cartDeps = {
   },
 };
 
-app.use('/cart', createCartRoutes(cartDeps));
+app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
 
 // Stage 19: buyer favorites (Redis `werone:favorites:{userId}`)
 // Stage 36: attach product names from catalog on list
