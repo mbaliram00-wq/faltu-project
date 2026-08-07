@@ -14,6 +14,7 @@ const NEUTRAL: Omit<RiderFactorInput, 'riderId'> = {
   rating: null,
   minsSinceLastAssignment: null,
   storeFamiliarity: null,
+  surgeAcceptanceRate: null,
 };
 
 describe('RIDER_SCORE_WEIGHTS', () => {
@@ -45,9 +46,9 @@ describe('scoreCandidates', () => {
       { riderId: 'near', ...NEUTRAL, etaToStoreMin: 2 },
       { riderId: 'far', ...NEUTRAL, etaToStoreMin: 20 },
     ]);
-    // near: 0.35*1 + 0.65*0.5 = 0.675 ; far: 0.35*0 + 0.65*0.5 = 0.325
-    expect(near!.score).toBeCloseTo(0.675, 10);
-    expect(far!.score).toBeCloseTo(0.325, 10);
+    // near: 0.33*1 + 0.67*0.5 = 0.665 ; far: 0.33*0 + 0.67*0.5 = 0.335
+    expect(near!.score).toBeCloseTo(0.665, 10);
+    expect(far!.score).toBeCloseTo(0.335, 10);
   });
 
   it('higher rating beats lower rating (higher-is-better)', () => {

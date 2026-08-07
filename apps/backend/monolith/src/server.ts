@@ -1123,6 +1123,12 @@ app.use(
         await redis.set(k, v, 'EX', ttl);
       },
     },
+    surgeAcceptanceKv: {
+      get: (k: string) => redis.get(k),
+      set: async (k: string, v: string, ttl: number) => {
+        await redis.set(k, v, 'EX', ttl);
+      },
+    },
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
       if (status === 'ASSIGNED') {
@@ -1404,40 +1410,44 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 
 // 5-min zone surge precompute cache (DYNAMIC_PRICING.md)
 const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
-const surgePrecomputeTimer = setInterval(async () => {
-  try {
-    const cached = await precomputeZoneSurgeCache({
-      riderPool: DISPATCH_RIDER_POOL,
-      locationKv: {
-        get: (k: string) => redis.get(k),
-        set: async () => { /* read-only for zone surge */ },
-      },
-      getStoreLocation: async (storeId: string) => {
-        try {
-          const g = await storeGeoOf(storeId, { prisma });
-          return g ? { lat: g.lat, lng: g.lng } : null;
-        } catch {
-          return null;
-        }
-      },
-      surgeCacheKv: {
-        get: (k: string) => redis.get(k),
-        set: async (k: string, v: string, ttl: number) => {
-          await redis.set(k, v, 'EX', ttl);
+let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
+
+function startSurgePrecompute() {
+  if (surgePrecomputeTimer) return;
+  surgePrecomputeTimer = setInterval(async () => {
+    try {
+      const cached = await precomputeZoneSurgeCache({
+        riderPool: DISPATCH_RIDER_POOL,
+        locationKv: {
+          get: (k: string) => redis.get(k),
+          set: async () => { /* read-only for zone surge */ },
         },
-      },
-    });
-    if (cached > 0) {
-      logger.debug({ cached }, 'Zone surge cache updated');
+        getStoreLocation: async (storeId: string) => {
+          try {
+            const g = await storeGeoOf(storeId, { prisma });
+            return g ? { lat: g.lat, lng: g.lng } : null;
+          } catch {
+            return null;
+          }
+        },
+        surgeCacheKv: {
+          get: (k: string) => redis.get(k),
+          set: async (k: string, v: string, ttl: number) => {
+            await redis.set(k, v, 'EX', ttl);
+          },
+        },
+      });
+      if (cached > 0) {
+        logger.debug({ cached }, 'Zone surge cache updated');
+      }
+    } catch (err) {
+      logger.warn({ err }, 'Zone surge precompute failed');
     }
-  } catch (err) {
-    logger.warn({ err }, 'Zone surge precompute failed');
-  }
-}, SURGE_PRECOMPUTE_INTERVAL_MS);
+  }, SURGE_PRECOMPUTE_INTERVAL_MS);
+}
 
 // Run once on startup
 setImmediate(() => {
-  surgePrecomputeTimer.refresh?.();
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
   (async () => {
     try {
@@ -1456,6 +1466,7 @@ setImmediate(() => {
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'werone monolith started');
+  startSurgePrecompute();
 });
 
 function shutdown(signal: string) {

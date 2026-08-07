@@ -13,6 +13,7 @@ function r(riderId: string, score: number): RiderScore {
       rating: 4,
       minsSinceLastAssignment: 10,
       storeFamiliarity: 0.5,
+      surgeAcceptanceRate: 0.5,
     },
   };
 }

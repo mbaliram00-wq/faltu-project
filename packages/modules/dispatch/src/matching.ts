@@ -14,12 +14,14 @@ export const MIN_DISPATCH_SCORE = 0.2;
 export const GOOD_MATCH_SCORE = 0.5;
 
 export const RIDER_SCORE_WEIGHTS = {
-  etaToStoreMin: 0.35,
-  etaToBuyerMin: 0.25,
-  surgeMultiplier: 0.15,
-  rating: 0.1,
-  minsSinceLastAssignment: 0.1,
+  etaToStoreMin: 0.33,
+  etaToBuyerMin: 0.23,
+  surgeMultiplier: 0.14,
+  rating: 0.09,
+  minsSinceLastAssignment: 0.09,
   storeFamiliarity: 0.05,
+  /** Higher = more likely to accept (lower decline rate). */
+  surgeAcceptanceRate: 0.07,
 } as const;
 
 /** Lower value = better match. */
@@ -43,6 +45,8 @@ export interface RiderFactorInput {
   minsSinceLastAssignment: number | null;
   /** Count of prior deliveries from this store. */
   storeFamiliarity: number | null;
+  /** Rolling acceptance rate for surge offers (0–1, higher = more likely to accept). */
+  surgeAcceptanceRate: number | null;
 }
 
 export type RiderScoreFactors = Omit<RiderFactorInput, 'riderId'>;
@@ -102,6 +106,7 @@ export function scoreCandidates(inputs: RiderFactorInput[]): RiderScore[] {
       rating: input.rating,
       minsSinceLastAssignment: input.minsSinceLastAssignment,
       storeFamiliarity: input.storeFamiliarity,
+      surgeAcceptanceRate: input.surgeAcceptanceRate,
     };
     return { riderId: input.riderId, score, factors };
   });

@@ -34,6 +34,12 @@ export interface SurgeCacheKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
 }
+
+/** KV for rider surge acceptance history (rolling window of recent offers). */
+export interface SurgeAcceptanceKv {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSec: number): Promise<void>;
+}
 import { createBatchCollector, type BatchCollector } from './collector.js';
 import { solveBatchAssignment } from './batch.js';
 
@@ -121,6 +127,8 @@ export interface DispatchServiceDeps {
   etaProvider?: (from: LatLng, to: LatLng) => Promise<number>;
   /** Redis KV for 5-min precomputed zone surge cache (DYNAMIC_PRICING.md). */
   surgeCacheKv?: SurgeCacheKv;
+  /** KV for rider surge acceptance history (rolling window). */
+  surgeAcceptanceKv?: SurgeAcceptanceKv;
 }
 
 /**
@@ -977,6 +985,23 @@ async function gatherFactorInputs(
     ? await deps.getZoneSurgeMultiplier(await storeCellOf(storeId, anchor, deps))
     : null;
   const surgeMultiplier = zoneSurge ?? surge;
+  // Fetch surge acceptance rates for all riders in pool.
+  const acceptanceRate = new Map<string, number>();
+  if (deps.surgeAcceptanceKv) {
+    for (const riderId of pool) {
+      const key = `surge:acceptance:${riderId}`;
+      try {
+        const raw = await deps.surgeAcceptanceKv.get(key);
+        if (raw) {
+          const history: boolean[] = JSON.parse(raw);
+          const accepted = history.filter((v) => v).length;
+          acceptanceRate.set(riderId, history.length > 0 ? accepted / history.length : 0.5);
+        }
+      } catch {
+        /* ignore parse errors */
+      }
+    }
+  }
   const etaMin = deps.etaProvider
     ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
     : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
@@ -992,6 +1017,7 @@ async function gatherFactorInputs(
         rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,
         minsSinceLastAssignment: idleMin[i] ?? maxIdle,
         storeFamiliarity: familiarity.get(riderId) ?? 0,
+        surgeAcceptanceRate: acceptanceRate.get(riderId) ?? null,
       };
     }),
   );
@@ -1094,6 +1120,19 @@ export async function acceptOffer(
     create: { orderId, riderId, status: 'ASSIGNED' },
     update: { riderId, status: 'ASSIGNED' },
   });
+  // Record acceptance for surge acceptance rate (rolling window of last 20 offers).
+  if (deps.surgeAcceptanceKv) {
+    const key = `surge:acceptance:${riderId}`;
+    try {
+      const raw = await deps.surgeAcceptanceKv.get(key);
+      const history: boolean[] = raw ? JSON.parse(raw) : [];
+      history.push(true); // true = accepted
+      if (history.length > 20) history.shift();
+      await deps.surgeAcceptanceKv.set(key, JSON.stringify(history), 86400); // 24h TTL
+    } catch {
+      /* best effort */
+    }
+  }
   if (deps.transitionOrder) {
     const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
     if (!updated) {
@@ -1144,6 +1183,19 @@ export async function declineOffer(
     where: { id: offer.id },
     data: { status: 'DECLINED' },
   });
+  // Record decline for surge acceptance rate (rolling window of last 20 offers).
+  if (deps.surgeAcceptanceKv) {
+    const key = `surge:acceptance:${riderId}`;
+    try {
+      const raw = await deps.surgeAcceptanceKv.get(key);
+      const history: boolean[] = raw ? JSON.parse(raw) : [];
+      history.push(false); // false = declined
+      if (history.length > 20) history.shift();
+      await deps.surgeAcceptanceKv.set(key, JSON.stringify(history), 86400); // 24h TTL
+    } catch {
+      /* best effort */
+    }
+  }
   return {
     id: offer.id,
     orderId,

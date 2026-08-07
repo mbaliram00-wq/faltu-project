@@ -88,6 +88,7 @@ describe('createOffers', () => {
       rating: null,
       minsSinceLastAssignment: null,
       storeFamiliarity: 0,
+      surgeAcceptanceRate: null,
     };
     expect(prisma.dispatchOffer.createManyAndReturn).toHaveBeenCalledWith({
       data: [
@@ -125,9 +126,9 @@ describe('createOffers', () => {
     );
     const offers = await createOffers(ORDER_ID, [RIDER_A, RIDER_B], { locationKv });
     expect(offers.map((o) => o.riderId)).toEqual([RIDER_B, RIDER_A]);
-    // near: 0.35*1 + 0.65*0.5 = 0.675 ; far: 0.35*0 + 0.65*0.5 = 0.325
-    expect(offers[0]!.score).toBeCloseTo(0.675, 3);
-    expect(offers[1]!.score).toBeCloseTo(0.325, 3);
+    // near: 0.33*1 + 0.67*0.5 = 0.665 ; far: 0.33*0 + 0.67*0.5 = 0.335
+    expect(offers[0]!.score).toBeCloseTo(0.665, 3);
+    expect(offers[1]!.score).toBeCloseTo(0.335, 3);
     expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBeCloseTo(0, 1);
   });
 
