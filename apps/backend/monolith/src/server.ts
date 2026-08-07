@@ -1129,6 +1129,19 @@ app.use(
         await redis.set(k, v, 'EX', ttl);
       },
     },
+    escalateToOps: async (orderId: string, reason: string, bestScore: number) => {
+      incCounter('dispatch_escalations_total', { reason });
+      logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
+      // In production: page on-call, create PagerDuty incident, etc.
+    },
+    penalizeOnTimeout: async (riderId: string, orderId: string) => {
+      incCounter('dispatch_penalties_total', {});
+      // Store penalty in Redis for score adjustment in future matches
+      const key = `dispatch:penalty:${riderId}`;
+      const current = parseInt((await redis.get(key)) ?? '0', 10);
+      await redis.set(key, String(current + 1), 'EX', 86400); // 24h TTL
+      logger.info({ riderId, orderId, penaltyCount: current + 1 }, 'Dispatch penalty applied for timeout');
+    },
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
       if (status === 'ASSIGNED') {

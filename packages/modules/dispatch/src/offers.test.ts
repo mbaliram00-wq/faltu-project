@@ -63,6 +63,11 @@ function openOffer(status = 'OFFERED', expiresInMs = 10_000): Record<string, unk
 
 describe('expireStaleOffers', () => {
   it('sweeps OFFERED rows past their deadline', async () => {
+    vi.mocked(prisma.dispatchOffer.findMany).mockResolvedValue([
+      { riderId: 'r1', orderId: 'o1' },
+      { riderId: 'r2', orderId: 'o2' },
+      { riderId: 'r3', orderId: 'o3' },
+    ] as never);
     vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 3 } as never);
     const n = await expireStaleOffers();
     expect(n).toBe(3);

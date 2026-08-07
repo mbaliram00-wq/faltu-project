@@ -129,6 +129,10 @@ export interface DispatchServiceDeps {
   surgeCacheKv?: SurgeCacheKv;
   /** KV for rider surge acceptance history (rolling window). */
   surgeAcceptanceKv?: SurgeAcceptanceKv;
+  /** Called when no rider reaches GOOD_MATCH_SCORE after radius expansion. */
+  escalateToOps?: (orderId: string, reason: string, bestScore: number) => Promise<void>;
+  /** Called when an offer expires (timeout) to penalize the rider's score. */
+  penalizeOnTimeout?: (riderId: string, orderId: string) => Promise<void>;
 }
 
 /**
@@ -918,10 +922,27 @@ export function setBatchPeakOverride(deps: DispatchServiceDeps, peak: boolean | 
 }
 
 /** Lazy expiry — ponytail: no timer job; any read sweeps stale OFFERED rows. */
-export async function expireStaleOffers(): Promise<number> {  const res = await prisma.dispatchOffer.updateMany({
+export async function expireStaleOffers(
+  deps: DispatchServiceDeps = {},
+): Promise<number> {
+  const expired = await prisma.dispatchOffer.findMany({
+    where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
+    select: { riderId: true, orderId: true },
+  });
+  if (expired.length === 0) return 0;
+  const res = await prisma.dispatchOffer.updateMany({
     where: { status: 'OFFERED', expiresAt: { lt: new Date() } },
     data: { status: 'EXPIRED' },
   });
+  if (deps.penalizeOnTimeout) {
+    for (const e of expired) {
+      try {
+        await deps.penalizeOnTimeout(e.riderId, e.orderId);
+      } catch {
+        /* best effort */
+      }
+    }
+  }
   return res.count;
 }
 
@@ -1058,6 +1079,10 @@ export async function createOffers(
     );
     if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
   }
+  // Escalate to Ops if still no good match after expansion (DELIVERY_MATCHING.md).
+  if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.escalateToOps) {
+    await deps.escalateToOps(orderId, 'NO_GOOD_MATCH', ranked[0]!.score);
+  }
   // Riders under 0.2 are not dispatched unless no other option exists.
   const eligible = ranked.filter((r) => r.score >= MIN_DISPATCH_SCORE);
   const chosen = eligible.length > 0 ? eligible : ranked.slice(0, 1);
@@ -1068,7 +1093,7 @@ export async function createOffers(
     return [];
   }
   const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
-  await expireStaleOffers();
+  await expireStaleOffers(deps);
   await prisma.dispatchOffer.updateMany({
     where: { orderId, status: 'OFFERED' },
     data: { status: 'WITHDRAWN' },
@@ -1093,7 +1118,7 @@ export async function acceptOffer(
   actorId: string,
   deps: DispatchServiceDeps = {},
 ): Promise<DispatchOffer> {
-  await expireStaleOffers();
+  await expireStaleOffers(deps);
   const offer = await prisma.dispatchOffer.findUnique({
     where: { orderId_riderId: { orderId, riderId } },
   });
@@ -1165,7 +1190,7 @@ export async function declineOffer(
   actorId: string,
   deps: DispatchServiceDeps = {},
 ): Promise<DispatchOffer> {
-  await expireStaleOffers();
+  await expireStaleOffers(deps);
   const offer = await prisma.dispatchOffer.findUnique({
     where: { orderId_riderId: { orderId, riderId } },
   });
@@ -1208,8 +1233,11 @@ export async function declineOffer(
   };
 }
 
-export async function listMyOffers(riderId: string): Promise<DispatchOffer[]> {
-  await expireStaleOffers();
+export async function listMyOffers(
+  riderId: string,
+  deps: DispatchServiceDeps = {},
+): Promise<DispatchOffer[]> {
+  await expireStaleOffers(deps);
   const rows = await prisma.dispatchOffer.findMany({
     where: { riderId, status: 'OFFERED' },
     orderBy: { createdAt: 'desc' },
