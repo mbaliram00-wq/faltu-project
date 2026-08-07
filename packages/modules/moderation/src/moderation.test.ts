@@ -5,6 +5,10 @@ import {
   deleteBlocklistEntry,
   listReviews,
   reviewQueueItem,
+  createRule,
+  updateRule,
+  deleteRule,
+  listAllRules,
 } from './service.js';
 import type { ModerationServiceDeps } from './service.js';
 import {
@@ -12,6 +16,7 @@ import {
   blocklistPrefilter,
   policyPrefilter,
   decide,
+  rulePrefilter,
 } from './prefilter.js';
 
 interface ReviewRow {
@@ -39,10 +44,21 @@ interface ResultRow {
   createdAt: Date;
 }
 
+type RuleRow = {
+  id: string;
+  name: string;
+  pattern: string;
+  action: string;
+  reason: string | null;
+  excludeCategories: string[];
+  enabled: boolean;
+};
+
 function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationServiceDeps & {
   blocklist: Map<string, { id: string; pattern: string; type: string; reason: string | null; action: string; enabled: boolean }>;
   reviews: Map<string, ReviewRow>;
   results: Map<string, ResultRow>;
+  rules: Map<string, RuleRow>;
 } {
   const blocklist = new Map<
     string,
@@ -50,14 +66,17 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
   >();
   const reviews = new Map<string, ReviewRow>();
   const results = new Map<string, ResultRow>();
+  const rules = new Map<string, RuleRow>();
   const deps: ModerationServiceDeps & {
     blocklist: typeof blocklist;
     reviews: typeof reviews;
     results: typeof results;
+    rules: typeof rules;
   } = {
     blocklist,
     reviews,
     results,
+    rules,
     prisma: {
       moderationResult: {
         upsert: async (args: {
@@ -100,6 +119,38 @@ function makeDeps(overrides: Partial<ModerationServiceDeps> = {}): ModerationSer
           const row = blocklist.get(args.where.id);
           if (!row) throw new Error('not found');
           blocklist.delete(args.where.id);
+          return row;
+        },
+      },
+      moderationRule: {
+        findMany: async (args: { where?: { enabled?: boolean } } = {}) => {
+          return [...rules.values()].filter((r) =>
+            args.where?.enabled === undefined || args.where.enabled === r.enabled
+          );
+        },
+        create: async (args: { data: Record<string, unknown> }) => {
+          const row = {
+            id: `rule-${rules.size + 1}`,
+            reason: null,
+            action: 'BLOCK',
+            excludeCategories: [] as string[],
+            enabled: true,
+            ...args.data,
+          } as RuleRow;
+          rules.set(row.id, row);
+          return row;
+        },
+        update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          const row = rules.get(args.where.id);
+          if (!row) throw new Error('not found');
+          const next = { ...row, ...args.data } as RuleRow;
+          rules.set(row.id, next);
+          return next;
+        },
+        delete: async (args: { where: { id: string } }) => {
+          const row = rules.get(args.where.id);
+          if (!row) throw new Error('not found');
+          rules.delete(args.where.id);
           return row;
         },
       },
@@ -184,6 +235,33 @@ describe('prefilter (Stage 1 deterministic rules)', () => {
     expect(policyPrefilter('smooth vodka taste', 'Alcohol')).toEqual([]);
   });
 
+  it('db rules: BLOCK/FLAG on match, disabled skipped, bad regex safe', () => {
+    const rules = [
+      { id: '1', name: 'scam_words', pattern: 'lose weight fast', action: 'BLOCK', reason: 'CUSTOM_RULE', excludeCategories: [], enabled: true },
+      { id: '2', name: 'vape_flag', pattern: 'vape', action: 'FLAG', reason: 'NICOTINE', excludeCategories: [], enabled: true },
+      { id: '3', name: 'off', pattern: 'never', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: false },
+      { id: '4', name: 'broken', pattern: '(', action: 'BLOCK', reason: 'X', excludeCategories: [], enabled: true },
+    ];
+    expect(rulePrefilter('LOSE WEIGHT FAST today', undefined, rules)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rule: 'scam_words', action: 'BLOCK', reason: 'CUSTOM_RULE' })]),
+    );
+    expect(rulePrefilter('try my vape', 'Tobacco', rules)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rule: 'vape_flag', action: 'FLAG' })]),
+    );
+    expect(rulePrefilter('never gonna happen', undefined, rules)).toEqual([]);
+    expect(rulePrefilter('weird ( text', undefined, rules)).toEqual([]);
+  });
+
+  it('db rules: excludeCategories suppresses match', () => {
+    const rules = [
+      { id: '1', name: 'alcohol_words', pattern: 'vodka', action: 'BLOCK', reason: 'ALCOHOL', excludeCategories: ['alcohol', 'wine', 'beer', 'spirit'], enabled: true },
+    ];
+    expect(rulePrefilter('smooth vodka taste', 'Alcohol', rules)).toEqual([]);
+    expect(rulePrefilter('smooth vodka taste', 'Beverages', rules)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rule: 'alcohol_words', action: 'BLOCK' })]),
+    );
+  });
+
   it('decide: BLOCK beats FLAG beats ALLOW', () => {
     expect(decide([{ rule: 'a', action: 'FLAG', reason: 'X' }, { rule: 'b', action: 'BLOCK', reason: 'Y' }]).decision).toBe('BLOCK');
     expect(decide([{ rule: 'a', action: 'FLAG', reason: 'X' }]).decision).toBe('FLAG');
@@ -202,6 +280,34 @@ describe('moderation service', () => {
     expect(out.decision).toBe('ALLOW');
     expect(out.reviewId).toBeNull();
     expect(deps.reviews.size).toBe(0);
+  });
+
+  it('db rule BLOCKs via moderateText and service CRUD round-trip', async () => {
+    const deps = makeDeps();
+    const created = await createRule(deps, {
+      name: 'scam_words',
+      pattern: 'lose weight fast',
+      action: 'BLOCK',
+      reason: 'CUSTOM_RULE',
+    });
+    const out = await moderateText(deps, {
+      contentId: 'prod-rule-1',
+      contentType: 'product_description',
+      text: 'Lose weight fast with our pill',
+    });
+    expect(out.decision).toBe('BLOCK');
+    expect(out.rule).toBe('scam_words');
+    expect(await listAllRules(deps)).toHaveLength(1);
+    const disabled = await updateRule(deps, created.id, { enabled: false });
+    expect(disabled.enabled).toBe(false);
+    const after = await moderateText(deps, {
+      contentId: 'prod-rule-2',
+      contentType: 'product_description',
+      text: 'Lose weight fast with our pill',
+    });
+    expect(after.decision).toBe('ALLOW');
+    await deleteRule(deps, created.id);
+    expect(await listAllRules(deps)).toHaveLength(0);
   });
 
   it('BLOCK on PII with P0 review for appeal', async () => {

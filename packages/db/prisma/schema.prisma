@@ -389,6 +389,20 @@ model BlocklistEntry {
   @@index([enabled])
 }
 
+model ModerationRule {
+  id                String   @id @default(uuid())
+  name              String   @unique
+  pattern           String
+  action            String   @default("BLOCK")
+  reason            String?
+  excludeCategories String[] @default([])
+  enabled           Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([enabled])
+}
+
 model ModerationReview {
   id          String   @id @default(uuid())
   contentId   String

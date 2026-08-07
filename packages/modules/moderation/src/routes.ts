@@ -50,6 +50,45 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
   );
 
   moderationRoutes.get(
+    '/rules',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req, res) => {
+      res.json(await service.listAllRules(deps));
+    }),
+  );
+
+  moderationRoutes.post(
+    '/rules',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const rule = await service.createRule(deps, service.parseRuleCreate(req.body));
+      res.status(201).json(rule);
+    }),
+  );
+
+  moderationRoutes.patch(
+    '/rules/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const rule = await service.updateRule(deps, String(req.params['id'] ?? ''), service.parseRulePatch(req.body));
+      res.json(rule);
+    }),
+  );
+
+  moderationRoutes.delete(
+    '/rules/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      await service.deleteRule(deps, String(req.params['id'] ?? ''));
+      res.status(204).end();
+    }),
+  );
+
+  moderationRoutes.get(
     '/queue',
     requireAuth,
     requireRole('admin'),

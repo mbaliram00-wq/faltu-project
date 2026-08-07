@@ -12,8 +12,10 @@ import {
   decide,
   policyPrefilter,
   priorityFor,
+  rulePrefilter,
   type ContentType,
   type Decision,
+  type PolicyRuleView,
 } from './prefilter.js';
 
 export const MODERATION_TEXT_LIMIT = 10_000;
@@ -32,6 +34,12 @@ export interface ModerationServiceDeps {
       create: unknown;
       findMany: unknown;
       update: unknown;
+    };
+    moderationRule: {
+      findMany: unknown;
+      create: unknown;
+      update: unknown;
+      delete: unknown;
     };
   };
   now?: () => Date;
@@ -116,6 +124,19 @@ function store(deps: ModerationServiceDeps) {
     deleteBlocklist: p.blocklistEntry.delete as (args: {
       where: { id: string };
     }) => Promise<BlocklistEntryView>,
+    listRules: p.moderationRule.findMany as (args?: {
+      where?: Record<string, unknown>;
+    }) => Promise<PolicyRuleView[]>,
+    createRule: p.moderationRule.create as (args: {
+      data: Record<string, unknown>;
+    }) => Promise<PolicyRuleView>,
+    updateRule: p.moderationRule.update as (args: {
+      where: { id: string };
+      data: Record<string, unknown>;
+    }) => Promise<PolicyRuleView>,
+    deleteRule: p.moderationRule.delete as (args: {
+      where: { id: string };
+    }) => Promise<PolicyRuleView>,
     createReview: p.moderationReview.create as (args: {
       data: Record<string, unknown>;
     }) => Promise<ModerationReviewRow>,
@@ -182,6 +203,7 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
     ...builtinPrefilter(input.text),
     ...blocklistPrefilter(input.text, await s.listBlocklist({ where: { enabled: true } })),
     ...policyPrefilter(input.text, input.category),
+    ...rulePrefilter(input.text, input.category, await s.listRules()),
   ];
   const { decision, rule, reasons } = decide(hits);
 
@@ -273,6 +295,142 @@ export async function deleteBlocklistEntry(deps: ModerationServiceDeps, id: stri
     await store(deps).deleteBlocklist({ where: { id } });
   } catch {
     throw notFound('blocklist entry not found');
+  }
+}
+
+export interface RuleCreateInput {
+  name: string;
+  pattern: string;
+  action: 'BLOCK' | 'FLAG';
+  reason?: string;
+  excludeCategories?: string[];
+}
+
+export interface RulePatchInput {
+  pattern?: string;
+  action?: 'BLOCK' | 'FLAG';
+  reason?: string | null;
+  excludeCategories?: string[];
+  enabled?: boolean;
+}
+
+const RULE_NAME_RE = /^[a-z0-9_]{1,64}$/;
+
+export function parseRuleCreate(body: unknown): RuleCreateInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('JSON body required');
+  }
+  const o = body as Record<string, unknown>;
+  if (typeof o['name'] !== 'string' || !RULE_NAME_RE.test(o['name'])) {
+    throw badRequest('name required (lowercase letters, digits, _; ≤ 64)');
+  }
+  if (typeof o['pattern'] !== 'string' || o['pattern'].length === 0 || o['pattern'].length > 256) {
+    throw badRequest('pattern required (string ≤ 256)');
+  }
+  try {
+    new RegExp(o['pattern']);
+  } catch {
+    throw badRequest('pattern must be a valid regex');
+  }
+  if (o['action'] !== undefined && o['action'] !== 'BLOCK' && o['action'] !== 'FLAG') {
+    throw badRequest('action must be BLOCK or FLAG');
+  }
+  if (o['reason'] !== undefined && typeof o['reason'] !== 'string') {
+    throw badRequest('reason must be a string');
+  }
+  if (o['excludeCategories'] !== undefined && !Array.isArray(o['excludeCategories'])) {
+    throw badRequest('excludeCategories must be an array of strings');
+  }
+  return {
+    name: o['name'],
+    pattern: o['pattern'],
+    action: o['action'] === 'FLAG' ? 'FLAG' : 'BLOCK',
+    reason: typeof o['reason'] === 'string' ? o['reason'] : undefined,
+    excludeCategories: Array.isArray(o['excludeCategories'])
+      ? o['excludeCategories'].filter((x): x is string => typeof x === 'string')
+      : undefined,
+  };
+}
+
+export function parseRulePatch(body: unknown): RulePatchInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('JSON body required');
+  }
+  const o = body as Record<string, unknown>;
+  const patch: RulePatchInput = {};
+  if ('pattern' in o) {
+    if (typeof o['pattern'] !== 'string' || o['pattern'].length === 0 || o['pattern'].length > 256) {
+      throw badRequest('pattern must be a string ≤ 256');
+    }
+    try {
+      new RegExp(o['pattern']);
+    } catch {
+      throw badRequest('pattern must be a valid regex');
+    }
+    patch.pattern = o['pattern'];
+  }
+  if ('action' in o) {
+    if (o['action'] !== 'BLOCK' && o['action'] !== 'FLAG') throw badRequest('action must be BLOCK or FLAG');
+    patch.action = o['action'];
+  }
+  if ('reason' in o) {
+    if (o['reason'] !== null && typeof o['reason'] !== 'string') throw badRequest('reason must be a string or null');
+    patch.reason = o['reason'] as string | null;
+  }
+  if ('excludeCategories' in o) {
+    if (!Array.isArray(o['excludeCategories'])) throw badRequest('excludeCategories must be an array of strings');
+    patch.excludeCategories = o['excludeCategories'].filter((x): x is string => typeof x === 'string');
+  }
+  if ('enabled' in o) {
+    if (typeof o['enabled'] !== 'boolean') throw badRequest('enabled must be boolean');
+    patch.enabled = o['enabled'];
+  }
+  if (Object.keys(patch).length === 0) {
+    throw badRequest('at least one of pattern, action, reason, excludeCategories, enabled required');
+  }
+  return patch;
+}
+
+export async function listRules(deps: ModerationServiceDeps): Promise<PolicyRuleView[]> {
+  return store(deps).listRules({ where: { enabled: true } });
+}
+
+export async function listAllRules(deps: ModerationServiceDeps): Promise<PolicyRuleView[]> {
+  return store(deps).listRules({});
+}
+
+export async function createRule(
+  deps: ModerationServiceDeps,
+  input: RuleCreateInput,
+): Promise<PolicyRuleView> {
+  return store(deps).createRule({
+    data: {
+      name: input.name,
+      pattern: input.pattern,
+      action: input.action,
+      reason: input.reason,
+      excludeCategories: input.excludeCategories ?? [],
+    },
+  });
+}
+
+export async function updateRule(
+  deps: ModerationServiceDeps,
+  id: string,
+  patch: RulePatchInput,
+): Promise<PolicyRuleView> {
+  try {
+    return await store(deps).updateRule({ where: { id }, data: { ...patch } });
+  } catch {
+    throw notFound('moderation rule not found');
+  }
+}
+
+export async function deleteRule(deps: ModerationServiceDeps, id: string): Promise<void> {
+  try {
+    await store(deps).deleteRule({ where: { id } });
+  } catch {
+    throw notFound('moderation rule not found');
   }
 }
 

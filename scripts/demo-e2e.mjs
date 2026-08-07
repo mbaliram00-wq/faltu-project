@@ -5465,6 +5465,35 @@ async function main() {
     }
     await json('DELETE', `/moderation/blocklist/${created.id}`, { token: admin });
     console.log('✓ moderation blocklist → BLOCK → P0 review → APPROVE overrules → ALLOW');
+
+    const rule = await json('POST', '/moderation/rules', {
+      token: admin,
+      body: { name: 'e2e_scam', pattern: 'lose weight fast', action: 'BLOCK', reason: 'E2E_RULE' },
+    });
+    const ruleHit = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-e2e-3', contentType: 'product_description', text: 'Lose weight fast guaranteed' },
+    });
+    if (ruleHit.decision !== 'BLOCK' || ruleHit.rule !== 'e2e_scam') {
+      throw new Error(`db rule should BLOCK e2e_scam: ${JSON.stringify(ruleHit)}`);
+    }
+    const rulesAll = await json('GET', '/moderation/rules', { token: admin });
+    if (!rulesAll.some((r) => r.name === 'e2e_scam')) {
+      throw new Error(`rules list missing e2e_scam: ${JSON.stringify(rulesAll)}`);
+    }
+    await json('PATCH', `/moderation/rules/${rule.id}`, {
+      token: admin,
+      body: { enabled: false },
+    });
+    const ruleOff = await json('POST', '/moderation/moderate', {
+      token: admin,
+      body: { contentId: 'mod-e2e-4', contentType: 'product_description', text: 'Lose weight fast guaranteed' },
+    });
+    if (ruleOff.decision !== 'ALLOW') {
+      throw new Error(`disabled rule should ALLOW: ${JSON.stringify(ruleOff)}`);
+    }
+    await json('DELETE', `/moderation/rules/${rule.id}`, { token: admin });
+    console.log('✓ moderation db rules: CRUD → BLOCK → disable → ALLOW');
   }
 
   console.log(

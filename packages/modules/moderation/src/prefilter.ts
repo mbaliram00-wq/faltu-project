@@ -107,3 +107,41 @@ export function decide(hits: RuleHit[]): { decision: Decision; rule: string | nu
 export function priorityFor(decision: Decision): string {
   return decision === 'BLOCK' ? 'P0' : 'P2';
 }
+
+/** DB-configured policy rule (ModerationRule table) — admin-managed regexes. */
+export interface PolicyRuleView {
+  id: string;
+  name: string;
+  pattern: string;
+  action: 'BLOCK' | 'FLAG';
+  reason: string | null;
+  excludeCategories: string[];
+  enabled: boolean;
+}
+
+/** Apply admin-configured rules: match regex; skip when category is excluded. */
+export function rulePrefilter(
+  text: string,
+  category: string | undefined,
+  rules: PolicyRuleView[],
+): RuleHit[] {
+  const hits: RuleHit[] = [];
+  for (const r of rules) {
+    if (!r.enabled) continue;
+    if (r.excludeCategories?.some((c) => c && category?.toLowerCase().includes(c.toLowerCase()))) {
+      continue;
+    }
+    try {
+      if (new RegExp(r.pattern, 'i').test(text)) {
+        hits.push({
+          rule: r.name,
+          action: r.action === 'FLAG' ? 'FLAG' : 'BLOCK',
+          reason: r.reason ?? 'CUSTOM_RULE',
+        });
+      }
+    } catch {
+      // bad regex rule — never crash the gate
+    }
+  }
+  return hits;
+}
