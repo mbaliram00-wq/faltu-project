@@ -22,6 +22,7 @@ import {
   pickLeastLoaded,
   updateRiderLocation,
   getRiderLocation,
+  precomputeZoneSurgeCache,
 } from './service.js';
 import {
   haversineKm,
@@ -455,5 +456,48 @@ describe('autoAssignPacked', () => {
     expect(out).toHaveLength(1);
     expect(out[0]?.riderId).toBe(r2);
     clearMemoryLocations();
+  });
+});
+
+describe('precomputeZoneSurgeCache', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('writes per-zone multiplier to KV with 5-min TTL', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { id: 'o1', storeId: 's1' },
+    ] as never);
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    const sets: Array<[string, string, number]> = [];
+    const cached = await precomputeZoneSurgeCache(
+      {
+        riderPool: ['r1'],
+        locationKv: { get: async () => null, set: async () => {} },
+        getStoreLocation: async (storeId: string) =>
+          storeId === 's1' ? { lat: 28.4595, lng: 77.0266 } : null,
+        surgeCacheKv: {
+          get: async () => null,
+          set: async (k: string, v: string, ttl: number) => {
+            sets.push([k, v, ttl]);
+          },
+        },
+      },
+      new Date('2026-08-08T10:00:00Z'),
+    );
+    expect(cached).toBe(1);
+    expect(sets).toHaveLength(1);
+    const [key, value, ttl] = sets[0]!;
+    expect(key).toMatch(/^surge:zone:/);
+    const parsed = JSON.parse(value!);
+    expect(parsed.multiplier).toBeGreaterThanOrEqual(1);
+    expect(parsed.demand).toBe(1);
+    expect(parsed.supply).toBe(0);
+    expect(parsed.validUntil).toBe('2026-08-08T10:05:00.000Z');
+    expect(ttl).toBe(300);
+  });
+
+  it('no-op when surgeCacheKv absent', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    await expect(precomputeZoneSurgeCache({}, new Date())).resolves.toBe(0);
   });
 });
