@@ -5,7 +5,7 @@
 
 > **TRUTH:** [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) is live vs prototype vs missing.  
 > Many boxes below were flipped `[x]` when only seams/KV demos landed. Treat every `[x]` as **suspect** until status says ✅.  
-> Stage 6–530 checklist farm archived under `docs/archive/stage-theater/`.  
+> Stage 6–530 checklist farm removed 2026-08-08 (was under `docs/archive/stage-theater/`; recoverable from git history).  
 > See [ECOSYSTEM_FUTURE_PROOF.md](ECOSYSTEM_FUTURE_PROOF.md) for build-order notes:
 >
 > **Key corrections:**

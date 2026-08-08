@@ -7,7 +7,7 @@ Keep a Changelog style. Only real releases / honesty fixes.
 
 Historical micro-stage spam (Stages 6–530 narrative):  
 [`archive/CHANGELOG-through-2026-08-02.md`](./archive/CHANGELOG-through-2026-08-02.md)  
-Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
+Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recoverable from git history).
 
 ## [Unreleased]
 
@@ -50,7 +50,7 @@ Archived checklists: [`archive/stage-theater/`](./archive/stage-theater/).
 ### Changed
 
 - **Truth freeze:** `IMPLEMENTATION_STATUS.md` rewritten — ✅ only for durable spine; prototypes marked 🧪.
-- **Stage theater archived:** `docs/STAGE{6..530}_CHECKLIST.md` → `docs/archive/stage-theater/` (525 files). Active checklists: Stage 1–5 only.
+- **Stage theater removed:** `docs/archive/stage-theater/` deleted 2026-08-08 (525 generated files; recoverable from git history). Active checklists: Stage 1–5 only.
 - **CHANGELOG slimmed:** prior mega-log moved to archive; stop claiming “39/39 roadmap shipped”.
 - **`ENABLE_PROTOTYPES`** (default off): monolith mounts spine only; B2B/AI/DR/passkey/security-center behind flag. Health `checks.prototypes` = `on`|`off`.
 - **`POST /auth/dev-login`**: local JWT for seeded users (404 in production).

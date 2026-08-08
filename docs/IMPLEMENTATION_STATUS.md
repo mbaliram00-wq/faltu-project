@@ -6,7 +6,7 @@
 > **Rule:** ✅ = durable store (Prisma/Redis product path) + mounted route + automated test/smoke.  
 > 🧪 = prototype (in-memory/`mem*Kv`, heuristic “AI”, shell UI).  
 > ❌ = not built.  
-> Stage theater (STAGE6–530 checklists) archived: [`archive/stage-theater/`](./archive/stage-theater/).
+> Stage theater (STAGE6–530 checklists) removed 2026-08-08 (recoverable from git history).
 
 ---
 
@@ -153,7 +153,7 @@ Contract drift: `pnpm check:api-contract` — openapi covers all spine routes; p
 | API.md / openapi | Partial (spine) |
 | ROADMAP.md | **Aspirational** — not ship log |
 | ARCHITECTURE.md | Mixed target design |
-| `archive/stage-theater/` + old CHANGELOG | Historical noise only |
+| old CHANGELOG | Historical noise only |
 | apps/* product specs | Often aspirational |
 
 ---
