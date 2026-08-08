@@ -13,7 +13,8 @@ export const CITY_SPEED_KMH = 25;
 export const MIN_DISPATCH_SCORE = 0.2;
 export const GOOD_MATCH_SCORE = 0.5;
 
-export const RIDER_SCORE_WEIGHTS = {
+/** Base weights for RiderScore (sum to 1.0). */
+export const BASE_RIDER_SCORE_WEIGHTS = {
   etaToStoreMin: 0.33,
   etaToBuyerMin: 0.23,
   surgeMultiplier: 0.14,
@@ -24,8 +25,37 @@ export const RIDER_SCORE_WEIGHTS = {
   surgeAcceptanceRate: 0.07,
 } as const;
 
+/** Dynamic weights adjusted by surge/fleet/time (DISPATCH_SCORING_V2). */
+export function computeDynamicWeights(
+  surgeFactor: number,
+  fleetUtilization: number,
+  hour: number,
+): typeof BASE_RIDER_SCORE_WEIGHTS {
+  const surgeWeight = surgeFactor > 0.7 ? 1.5 : 1.0;
+  const fleetWeight = fleetUtilization > 0.8 ? 2.0 : 1.0;
+  const hourWeight = (hour >= 23 || hour < 6) ? 1.5 : 1.0;
+
+  const adjusted = {
+    etaToStoreMin: BASE_RIDER_SCORE_WEIGHTS.etaToStoreMin * surgeWeight,
+    etaToBuyerMin: BASE_RIDER_SCORE_WEIGHTS.etaToBuyerMin * surgeWeight,
+    surgeMultiplier: BASE_RIDER_SCORE_WEIGHTS.surgeMultiplier / surgeWeight,
+    rating: BASE_RIDER_SCORE_WEIGHTS.rating / surgeWeight,
+    minsSinceLastAssignment: BASE_RIDER_SCORE_WEIGHTS.minsSinceLastAssignment * fleetWeight,
+    storeFamiliarity: BASE_RIDER_SCORE_WEIGHTS.storeFamiliarity * fleetWeight,
+    surgeAcceptanceRate: BASE_RIDER_SCORE_WEIGHTS.surgeAcceptanceRate * hourWeight,
+  };
+
+  // Normalize to sum to 1.0
+  const sum = Object.values(adjusted).reduce((a, b) => a + b, 0);
+  return Object.fromEntries(
+    Object.entries(adjusted).map(([k, v]) => [k, v / sum]),
+  ) as typeof BASE_RIDER_SCORE_WEIGHTS;
+}
+
+export const RIDER_SCORE_WEIGHTS = BASE_RIDER_SCORE_WEIGHTS;
+
 /** Lower value = better match. */
-const LOWER_IS_BETTER = new Set<keyof typeof RIDER_SCORE_WEIGHTS>([
+const LOWER_IS_BETTER = new Set<keyof typeof BASE_RIDER_SCORE_WEIGHTS>([
   'etaToStoreMin',
   'etaToBuyerMin',
   'surgeMultiplier',
@@ -81,9 +111,20 @@ function normalize(
 /**
  * Score every candidate. Pure — factor gathering lives in service.ts.
  * Output order matches input order (stable sort is the caller's job).
+ * Accepts optional dynamic weight parameters (DISPATCH_SCORING_V2).
  */
-export function scoreCandidates(inputs: RiderFactorInput[]): RiderScore[] {
-  const keys = Object.keys(RIDER_SCORE_WEIGHTS) as (keyof typeof RIDER_SCORE_WEIGHTS)[];
+export function scoreCandidates(
+  inputs: RiderFactorInput[],
+  options: {
+    surgeFactor?: number;
+    fleetUtilization?: number;
+    hour?: number;
+  } = {},
+): RiderScore[] {
+  const weights = (options.surgeFactor != null && options.fleetUtilization != null && options.hour != null)
+    ? computeDynamicWeights(options.surgeFactor, options.fleetUtilization, options.hour)
+    : BASE_RIDER_SCORE_WEIGHTS;
+  const keys = Object.keys(weights) as (keyof typeof weights)[];
   const normalizedByKey = new Map<string, number[]>();
   for (const key of keys) {
     normalizedByKey.set(
@@ -97,7 +138,7 @@ export function scoreCandidates(inputs: RiderFactorInput[]): RiderScore[] {
   return inputs.map((input, idx) => {
     let score = 0;
     for (const key of keys) {
-      score += RIDER_SCORE_WEIGHTS[key] * normalizedByKey.get(key)![idx]!;
+      score += weights[key] * normalizedByKey.get(key)![idx]!;
     }
     const factors: RiderScoreFactors = {
       etaToStoreMin: input.etaToStoreMin,
@@ -113,8 +154,15 @@ export function scoreCandidates(inputs: RiderFactorInput[]): RiderScore[] {
 }
 
 /** Ranked desc by score; ties keep earlier pool entry (stable). */
-export function rankCandidates(inputs: RiderFactorInput[]): RiderScore[] {
-  return scoreCandidates(inputs)
+export function rankCandidates(
+  inputs: RiderFactorInput[],
+  options: {
+    surgeFactor?: number;
+    fleetUtilization?: number;
+    hour?: number;
+  } = {},
+): RiderScore[] {
+  return scoreCandidates(inputs, options)
     .map((r, idx) => ({ r, idx }))
     .sort((a, b) => b.r.score - a.r.score || a.idx - b.idx)
     .map(({ r }) => r);

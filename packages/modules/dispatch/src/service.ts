@@ -1069,13 +1069,20 @@ export async function createOffers(
   }
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   const radiusKm = deps.geoNearRadiusKm ?? GEO_NEAR_RADIUS_KM;
+  const surgeFactor = deps.getSurgeMultiplier ? await deps.getSurgeMultiplier() : 1.0;
+  const loads = await loadCounts(pool);
+  const idleCount = pool.filter((id) => (loads[id] ?? 0) === 0).length;
+  const fleetUtilization = pool.length > 0 ? (pool.length - idleCount) / pool.length : 1.0;
+  const hour = new Date().getHours();
   let ranked = rankCandidates(
     await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm),
+    { surgeFactor, fleetUtilization, hour },
   );
   // Doc thresholds: no rider > 0.5 → expand radius by 1 step and retry once.
   if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.geoIndexKv) {
     const wider = rankCandidates(
       await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2),
+      { surgeFactor, fleetUtilization, hour },
     );
     if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
   }

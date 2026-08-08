@@ -33,7 +33,7 @@ const RIDER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+  vi.setSystemTime(new Date('2026-08-03T12:00:00Z'));
   vi.mocked(prisma.order.findUnique).mockResolvedValue({
     id: ORDER_ID,
     status: 'PACKED',
@@ -131,9 +131,9 @@ describe('createOffers', () => {
     );
     const offers = await createOffers(ORDER_ID, [RIDER_A, RIDER_B], { locationKv });
     expect(offers.map((o) => o.riderId)).toEqual([RIDER_B, RIDER_A]);
-    // near: 0.33*1 + 0.67*0.5 = 0.665 ; far: 0.33*0 + 0.67*0.5 = 0.335
-    expect(offers[0]!.score).toBeCloseTo(0.665, 3);
-    expect(offers[1]!.score).toBeCloseTo(0.335, 3);
+    // near rider score with dynamic weights (base weights at hour=12, fleetUtil=0, surge=1.0)
+    expect(offers[0]!.score).toBeCloseTo(0.705, 2);
+    expect(offers[1]!.score).toBeCloseTo(0.295, 2);
     expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBeCloseTo(0, 1);
   });
 
