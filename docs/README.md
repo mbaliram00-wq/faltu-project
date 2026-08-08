@@ -78,6 +78,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`modules/utils.md`](modules/utils.md) | `@faltu/utils` subpaths |
 | [`modules/db.md`](modules/db.md) | `@faltu/db` Prisma |
 | [`modules/types.md`](modules/types.md) | `@faltu/types` OrderStatus + paisa |
+| [`modules/config.md`](modules/config.md) | `@faltu/modules/config` → `/config` flags, cities, serviceability |
 
 ### Architecture & Design
 
@@ -116,6 +117,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`STAGE2_CHECKLIST.md`](STAGE2_CHECKLIST.md) | Stage 2 lite: Typesense + auto-dispatch + my-jobs/loads |
 | [`STAGE3_CHECKLIST.md`](STAGE3_CHECKLIST.md) | Stage 3 lite: cart reorder / Order again |
 | [`STAGE4_CHECKLIST.md`](STAGE4_CHECKLIST.md) | Stage 4 lite: add items after payment (5 min) |
+| [`STAGE5_CHECKLIST.md`](STAGE5_CHECKLIST.md) | Stage 5 lite: feature flags, Redis, domain kill switches, admin UI |
 | [`IMPLEMENTATION_STAGES.md`](IMPLEMENTATION_STAGES.md) | **Forward plan** — Stages A–E to production (HTTPS/PSP/push → H3 dispatch → settlement → AI → events) |
 | [`ONBOARDING.md`](ONBOARDING.md) | **Clone → first API call** with seed-aligned examples |
 | [`SETUP.md`](SETUP.md) | Local development environment details |
@@ -287,8 +289,6 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`audit/engineering-review-v2.md`](audit/engineering-review-v2.md) | Engineering review v2 — architecture and implementation |
 | [`audit/engineering-review-v2-implementation.md`](audit/engineering-review-v2-implementation.md) | Implementation report (Historical) |
 | [`audit/monorepo-audit.md`](audit/monorepo-audit.md) | Monorepo structure, tooling, and CI audit |
-
-Root paths `engineering-review-v2.md` / `engineering-review-v2-implementation.md` are **stubs** pointing here.
 
 ### Archive
 

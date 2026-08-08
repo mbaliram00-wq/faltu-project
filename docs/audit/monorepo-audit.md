@@ -233,7 +233,7 @@ This report contains **35 recommendations** across 10 evaluation areas, prioriti
 | **Migration** | Refactor one module (e.g., `@faltu/modules/order`) as a pilot. Extract controller pattern. Propagate to other 7 modules. |
 | **Priority** | Medium |
 | **Effort** | 2-3 days |
-| **Reference** | [ADR-034: Microservice Decomposition](docs/adr/034-microservice-decomposition.md), [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html) |
+| **Reference** | [ADR-034: Microservice Decomposition](../adr/034-microservice-decomposition.md), [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html) |
 
 ### 6.2 No Graceful Shutdown
 | Field | Detail |
@@ -279,7 +279,7 @@ This report contains **35 recommendations** across 10 evaluation areas, prioriti
 | **Migration** | 1. Add vitest config per-package. 2. Write unit tests for service.ts in order, payment, dispatch. 3. Add integration tests with Testcontainers when DB is real. 4. Add to `pnpm eco gate`. |
 | **Priority** | Critical |
 | **Effort** | Ongoing (3-5 days initial coverage) |
-| **Reference** | [Vitest](https://vitest.dev/), [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) |
+| **Reference** | [Vitest](https://vitest.dev/), [docs/TESTING_STRATEGY.md](../TESTING_STRATEGY.md) |
 
 ### 7.2 No Test Configuration for Packages
 | Field | Detail |
