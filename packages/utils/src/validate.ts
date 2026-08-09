@@ -14,7 +14,12 @@ export function validate(schema: ZodSchema, source: 'body' | 'query' | 'params' 
       });
       return;
     }
-    req[source] = result.data;
+    if (source === 'query') {
+      // ponytail: Node 24 IncomingMessage.query is a getter-only; assignment throws
+      Object.assign(req.query, result.data);
+    } else {
+      req[source] = result.data;
+    }
     next();
   };
 }
