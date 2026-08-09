@@ -40,23 +40,29 @@ const mem = new Map<string, RiderLocation>();
 
 /** LOCATION_INGESTION.md: 1 ping / 5s per rider, burst 1. */
 export const LOCATION_PING_MIN_INTERVAL_SEC = 5;
+/** LOCATION_INGESTION.md: batch ingest 1 / 10s per rider (analytics replay). */
+export const LOCATION_BATCH_MIN_INTERVAL_SEC = 10;
 const RATE_KEY = (riderId: string) => `werone:loc:rate:${riderId}`;
 
 /**
  * Throttle guard for GPS pings — 429 RATE_LIMITED + Retry-After when the last
- * ping is < 5s old. Key presence is the gate (TTL clears it in Redis).
+ * ping is < interval old. Key presence is the gate (TTL clears it in Redis).
  */
-export async function assertPingAllowed(kv: LocationKv, riderId: string): Promise<void> {
+export async function assertPingAllowed(
+  kv: LocationKv,
+  riderId: string,
+  intervalSec: number = LOCATION_PING_MIN_INTERVAL_SEC,
+): Promise<void> {
   if (await kv.get(RATE_KEY(riderId))) {
     throw new AppError(
       429,
       'RATE_LIMITED',
-      `Location pings limited to 1 per ${LOCATION_PING_MIN_INTERVAL_SEC} seconds`,
+      `Location pings limited to 1 per ${intervalSec} seconds`,
       undefined,
-      { 'Retry-After': String(LOCATION_PING_MIN_INTERVAL_SEC) },
+      { 'Retry-After': String(intervalSec) },
     );
   }
-  await kv.set(RATE_KEY(riderId), '1', LOCATION_PING_MIN_INTERVAL_SEC);
+  await kv.set(RATE_KEY(riderId), '1', intervalSec);
 }
 
 export interface LocationKv {

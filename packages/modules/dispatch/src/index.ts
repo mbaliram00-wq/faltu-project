@@ -38,7 +38,7 @@ export type {
   LocationKv,
   RiderLocation,
 } from './service.js';
-export { haversineKm, pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC } from './location.js';
+export { haversineKm, pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 export type { LocationExtra } from './location.js';
 export {
   scoreCandidates,
@@ -61,6 +61,7 @@ export type { GeoBucketKv } from './geo-index.js';
 export {
   h3IndexUpsert,
   findNearestRidersH3,
+  findNearestRidersH3WithFallback,
   H3_DISPATCH_RESOLUTION,
   H3_MAX_K_RING,
 } from './h3-index.js';

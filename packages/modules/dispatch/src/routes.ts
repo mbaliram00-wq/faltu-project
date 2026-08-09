@@ -8,13 +8,18 @@ import {
   assignBodySchema,
   autoAssignBodySchema,
   locationBodySchema,
+  locationBatchBodySchema,
   createOffersBodySchema,
   acceptOfferBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
-import { haversineKm, assertPingAllowed } from './location.js';
+import { haversineKm, assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 import { latLngToCell } from 'h3-js';
-import { H3_DISPATCH_RESOLUTION, H3_MAX_K_RING } from './h3-index.js';
+import {
+  findNearestRidersH3WithFallback,
+  H3_DISPATCH_RESOLUTION,
+  H3_MAX_K_RING,
+} from './h3-index.js';
 import { AppError } from '@faltu/utils/error';
 
 const DISPATCH_ROLES = new Set(['admin', 'partner', 'manager', 'support']);
@@ -811,6 +816,52 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Batch location ingest (LOCATION_INGESTION.md B1.1) — rider self only. */
+  dispatchRoutes.post(
+    '/location/batch',
+    requireAuth,
+    validate(locationBatchBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may update location');
+      }
+      const { locations } = req.body as { locations: {
+        lat: number;
+        lng: number;
+        at?: string;
+        vehicleType?: string;
+        speed?: number;
+        heading?: number;
+        accuracy?: number;
+        batteryLevel?: number;
+      }[] };
+      // Rate limit: LOCATION_INGESTION.md — 1 batch per 10s per rider
+      if (deps.locationKv) {
+        await assertPingAllowed(deps.locationKv, user.sub, LOCATION_BATCH_MIN_INTERVAL_SEC);
+      }
+      const results = [];
+      for (const p of locations) {
+        // Validate timestamp staleness/future per ping
+        if (p.at !== undefined) {
+          const ageMs = Date.now() - new Date(p.at).getTime();
+          if (ageMs > 30_000 || ageMs < -5_000) {
+            results.push({ lat: p.lat, lng: p.lng, error: 'stale_or_future_timestamp' });
+            continue;
+          }
+        }
+        const loc = await service.updateRiderLocation(user.sub, p.lat, p.lng, deps, p.vehicleType, {
+          speed: p.speed,
+          heading: p.heading,
+          accuracy: p.accuracy,
+          batteryLevel: p.batteryLevel,
+        });
+        results.push(loc);
+      }
+      res.status(200).json({ results });
+    }),
+  );
+
   /** Read one rider location (self, or ops). */
   dispatchRoutes.get(
     '/location/:riderId',
@@ -1169,7 +1220,7 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     '/nearest',
     requireAuth,
     asyncHandler(async (req, res) => {
-      // LOCATION_INGESTION.md: H3 kRing nearest-rider query (res 9).
+      // LOCATION_INGESTION.md: H3 kRing nearest-rider query (res 9) with widening + haversine fallback (B2.2).
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       if (user.role !== 'rider' && !DISPATCH_ROLES.has(user.role)) {
         throw forbidden('Not allowed');
@@ -1196,7 +1247,11 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         }
         limit = n;
       }
-      const riders = await service.findNearestRidersH3({ lat, lng }, kRing, deps, limit);
+      // B2.2: widening kRing + haversine fallback — never 500 on empty geo
+      const riders = await findNearestRidersH3WithFallback({ lat, lng }, deps.h3IndexKv, deps, {
+        initialKRing: kRing,
+        limit,
+      });
       res.json({
         riders: riders.map((r) => ({
           riderId: r.riderId,

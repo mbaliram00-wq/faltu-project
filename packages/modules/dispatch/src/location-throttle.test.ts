@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, type LocationKv } from './location.js';
+import { assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, LOCATION_BATCH_MIN_INTERVAL_SEC, type LocationKv } from './location.js';
 
 function memKv(): LocationKv & { store: Map<string, string> } {
   const store = new Map<string, string>();
@@ -35,5 +35,19 @@ describe('assertPingAllowed (LOCATION_INGESTION.md 1/5s throttle)', () => {
   it('throttle is per rider', async () => {
     await assertPingAllowed(kv, 'r1');
     await expect(assertPingAllowed(kv, 'r2')).resolves.toBeUndefined();
+  });
+
+  it('batch ingest uses 1/10s window (LOCATION_INGESTION.md rate table)', async () => {
+    await assertPingAllowed(kv, 'r1', LOCATION_BATCH_MIN_INTERVAL_SEC);
+    await expect(assertPingAllowed(kv, 'r1', LOCATION_BATCH_MIN_INTERVAL_SEC)).rejects.toMatchObject({
+      statusCode: 429,
+      headers: { 'Retry-After': String(LOCATION_BATCH_MIN_INTERVAL_SEC) },
+    });
+    // the 10s batch window also blocks a single ping for the same rider
+    // (Retry-After mirrors the interval requested by the blocked call)
+    await expect(assertPingAllowed(kv, 'r1', LOCATION_PING_MIN_INTERVAL_SEC)).rejects.toMatchObject({
+      statusCode: 429,
+      headers: { 'Retry-After': String(LOCATION_PING_MIN_INTERVAL_SEC) },
+    });
   });
 });

@@ -61,3 +61,78 @@ export async function findNearestRidersH3(
     (a, b) => haversineKm(anchor, a) - haversineKm(anchor, b),
   ).slice(0, limit);
 }
+
+/**
+ * Find nearest riders with automatic kRing widening + haversine fallback (B2.2).
+ * Strategy:
+ * 1. Try requested kRing (default 2)
+ * 2. If empty, widen to kRing=3, then kRing=4
+ * 3. If still empty, fall back to geo-index haversine scan (GEO_NEAR_RADIUS_KM)
+ * Never returns 500 on empty geo — always returns empty array or haversine results.
+ */
+export async function findNearestRidersH3WithFallback(
+  anchor: { lat: number; lng: number },
+  kv: GeoBucketKv,
+  deps: {
+    geoIndexKv?: GeoBucketKv;
+    locationKv?: import('./location.js').LocationKv;
+    geoNearRadiusKm?: number;
+    riderPool?: string[];
+  },
+  options: {
+    initialKRing?: number;
+    limit?: number;
+  } = {},
+): Promise<RiderLocation[]> {
+  const { initialKRing = 2, limit = 5 } = options;
+  const maxKRing = H3_MAX_K_RING;
+
+  // Try widening kRing
+  for (let k = initialKRing; k <= maxKRing; k++) {
+    const riders = await findNearestRidersH3(anchor, k, kv, limit);
+    if (riders.length > 0) {
+      return riders;
+    }
+  }
+
+  // Fallback to geo-index haversine scan (geo-index.ts)
+  if (deps.geoIndexKv) {
+    const { findNearbyRiders } = await import('./geo-index.js');
+    const pool = deps.riderPool ?? [];
+    if (pool.length > 0) {
+      const near = await findNearbyRiders(
+        anchor,
+        deps.geoNearRadiusKm ?? 25,
+        deps.geoIndexKv,
+        pool.length * 2,
+      );
+      // Ensure freshness filter
+      const now = Date.now();
+      const fresh = near.filter(
+        (r) => now - new Date(r.updatedAt).getTime() <= STALE_MS,
+      );
+      if (fresh.length > 0) {
+        return fresh
+          .sort((a, b) => haversineKm(anchor, a) - haversineKm(anchor, b))
+          .slice(0, limit);
+      }
+    }
+  }
+
+  // Last resort: read all rider locations directly and haversine sort
+  if (deps.locationKv && deps.riderPool) {
+    const { readRiderLocations } = await import('./location.js');
+    const locs = await readRiderLocations(deps.riderPool, deps.locationKv);
+    const now = Date.now();
+    const fresh = locs.filter(
+      (r) => now - new Date(r.updatedAt).getTime() <= STALE_MS,
+    );
+    if (fresh.length > 0) {
+      return fresh
+        .sort((a, b) => haversineKm(anchor, a) - haversineKm(anchor, b))
+        .slice(0, limit);
+    }
+  }
+
+  return [];
+}

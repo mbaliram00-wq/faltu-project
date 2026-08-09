@@ -3,9 +3,10 @@ import { latLngToCell } from 'h3-js';
 import {
   h3IndexUpsert,
   findNearestRidersH3,
+  findNearestRidersH3WithFallback,
   H3_DISPATCH_RESOLUTION,
 } from './h3-index.js';
-import { memGeoBucketKv } from './geo-index.js';
+import { memGeoBucketKv, geoIndexUpsert } from './geo-index.js';
 import type { RiderLocation } from './location.js';
 
 function loc(riderId: string, lat: number, lng: number, updatedAt = Date.now()): RiderLocation {
@@ -60,5 +61,57 @@ describe('h3-index', () => {
     await h3IndexUpsert(loc('r-drift', spot.lat, spot.lng), kv);
     expect(await kv.hgetall(`werone:h3:${cellA}`)).not.toHaveProperty('r-drift');
     expect(await kv.hgetall(`werone:h3:${cellB}`)).toHaveProperty('r-drift');
+  });
+
+  it('fallback widens kRing when the initial ring is empty', async () => {
+    // r-far sits in ring 3 — invisible to initialKRing 1, found after widening
+    await h3IndexUpsert(loc('r-far', 28.466, 77.035), kv);
+    const found = await findNearestRidersH3WithFallback(ANCHOR, kv, {}, {
+      initialKRing: 1,
+      limit: 5,
+    });
+    expect(found.map((r) => r.riderId)).toEqual(['r-far']);
+  });
+
+  it('fallback hits the geo index when H3 has no members', async () => {
+    const geoKv = memGeoBucketKv();
+    await geoIndexUpsert(loc('r-geo', 28.461, 77.0275), geoKv);
+    const found = await findNearestRidersH3WithFallback(ANCHOR, kv, {
+      geoIndexKv: geoKv,
+      riderPool: ['r-geo'],
+    }, { limit: 5 });
+    expect(found.map((r) => r.riderId)).toEqual(['r-geo']);
+  });
+
+  it('fallback reads locations directly when geo index is also empty', async () => {
+    const locationKv = {
+      get: async (key: string) =>
+        key === 'werone:rider:loc:r-last'
+          ? JSON.stringify(loc('r-last', 28.4615, 77.0278))
+          : null,
+      set: async () => {},
+    };
+    const found = await findNearestRidersH3WithFallback(ANCHOR, kv, {
+      locationKv,
+      riderPool: ['r-last', 'r-missing'],
+    }, { limit: 5 });
+    expect(found.map((r) => r.riderId)).toEqual(['r-last']);
+  });
+
+  it('fallback returns [] when every layer is empty', async () => {
+    const found = await findNearestRidersH3WithFallback(ANCHOR, kv, {
+      riderPool: ['r-none'],
+    }, { limit: 5 });
+    expect(found).toEqual([]);
+  });
+
+  it('fallback excludes stale riders at every layer', async () => {
+    const geoKv = memGeoBucketKv();
+    await geoIndexUpsert(loc('r-stale', 28.461, 77.0275, Date.now() - 120_000), geoKv);
+    const found = await findNearestRidersH3WithFallback(ANCHOR, kv, {
+      geoIndexKv: geoKv,
+      riderPool: ['r-stale'],
+    }, { limit: 5 });
+    expect(found).toEqual([]);
   });
 });

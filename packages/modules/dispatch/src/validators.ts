@@ -39,3 +39,11 @@ export const locationBodySchema = z.object({
   /** Device battery percent. */
   batteryLevel: z.number().int().min(0).max(100).optional(),
 });
+
+/** Batch location ingest (LOCATION_INGESTION.md B1.1) — up to 20 pings per call. */
+export const locationBatchBodySchema = z.object({
+  locations: z
+    .array(locationBodySchema)
+    .min(1)
+    .max(20),
+});
