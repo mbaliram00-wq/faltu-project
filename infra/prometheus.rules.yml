@@ -66,3 +66,18 @@ groups:
           severity: info
         annotations:
           summary: No welfare accruals in 2h (possible compliance pipeline stall)
+      # A2.2: SLO alert rules
+      - alert: AssignmentDelayHigh
+        expr: histogram_quantile(0.99, sum(rate(assignment_delay_seconds_bucket[5m])) by (le)) > 60
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Assignment delay p99 above 60s for 5 minutes (target: <60s)
+      - alert: WSBroadcastLag
+        expr: histogram_quantile(0.99, sum(rate(ws_broadcast_duration_seconds_bucket[5m])) by (le)) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: WS broadcast p99 latency above 5s for 5 minutes

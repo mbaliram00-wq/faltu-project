@@ -123,13 +123,18 @@ sequenceDiagram
 ## Known limitations
 
 - No order status coupling.
-- No PSP signature verification (no webhook route).
 - `Payment.gatewayTxId` is not unique in schema (dedupe via findFirst + ProcessedWebhook unique).
-- Refund engine unused by routes.
+- Refund engine (assessRefund) advisory only; `markRefunded` paths call it but the returned advice is not enforced as a gate.
+- Razorpay Payout API (fund accounts) not wired in monolith — `createPayout` accepts the injected provider, payout route runs ledger-only PENDING unless the provider is passed.
+
+## Live (2026-08-08)
+
+- **Real Razorpay refunds (A3.5):** `createRazorpayProvider` (orders/payments/refunds, webhook HMAC verify + parse). `markRefunded` calls `razorpay.createRefund` when the provider is configured and a `gatewayTxId` exists; refund failure → 409 `REFUND_FAILED` and the ledger row is untouched. Webhook route accepts `x-razorpay-signature` HMAC (falls back to `x-webhook-secret`).
+- **Payout settlement (C1/C2):** new `@faltu/modules/payout-settlement` — weekly settlement calc, idempotent payouts, clawbacks, PSP report reconciliation. See [API.md](../API.md#1712-payout-settlement-c1c2).
 
 ## Planned (not live)
 
-Razorpay webhooks, multi-PSP circuit breakers, settlement jobs — PAYMENT_ARCHITECTURE / ADR-006 / ADR-011. Treat as design until IMPLEMENTATION_STATUS says otherwise.
+Multi-PSP circuit breakers, settlement jobs schedule (cron), Razorpay payout fund-account registry — PAYMENT_ARCHITECTURE / ADR-006 / ADR-011. Treat as design until IMPLEMENTATION_STATUS says otherwise.
 
 ## References
 
@@ -141,3 +146,4 @@ Razorpay webhooks, multi-PSP circuit breakers, settlement jobs — PAYMENT_ARCHI
 | Date | Notes |
 | --- | --- |
 | 2026-07-25 | Module doc; refined for WerOne Stage 1 (no auto order update) |
+| 2026-08-08 | Razorpay provider + real refunds; settlement jobs live in `@faltu/modules/payout-settlement` |

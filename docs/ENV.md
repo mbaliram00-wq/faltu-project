@@ -92,9 +92,9 @@ Runtime / Security, Service Ports & URLs
 | `PORT` | No | apps/backend/payment/.env.example, apps/backend/payout/.env.example, apps/backend/dispatch/.env.example, apps/backend/logistics/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example, apps/backend/notification/.env.example, apps/backend/support/.env.example | `3004` |
 | `RATE_LIMIT_MAX` | No | .env.example | `"200"` (Max requests per rate-limit window) |
 | `RAZORPAY_API_BASE` | No | .env.example | `https://api.razorpay.com/v1` |
-| `RAZORPAY_KEY_ID` | Yes | .env.example | `...` |
-| `RAZORPAY_KEY_SECRET` | Yes | .env.example | `...` |
-| `RAZORPAY_WEBHOOK_SECRET` | Yes | .env.example, apps/backend/payment/.env.example | `<set in CI/CD>` |
+| `RAZORPAY_KEY_ID` | No* | .env.example | Razorpay key id — wires real refunds (A3.5) + payout PSP; absent = mock PSP (dev) |
+| `RAZORPAY_KEY_SECRET` | No* | .env.example | Razorpay key secret (**set in production**) |
+| `RAZORPAY_WEBHOOK_SECRET` | No* | .env.example | Razorpay webhook secret for `x-razorpay-signature`; falls back to `PAYMENT_WEBHOOK_SECRET` |
 | `REDIS_FALLBACK_URL` | No | .env.example, apps/backend/logistics/.env.example | `redis://localhost:6380` |
 | `REDIS_URL` | No | .env.example, apps/backend/logistics/.env.example, apps/backend/catalog/.env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |

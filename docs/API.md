@@ -599,6 +599,14 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
 | `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified) |
 | `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution |
+| `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
+| `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
+| `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
+| `POST` | `/payouts/payout` | admin/support | C1.6 create payout; idempotent on `idempotencyKey` |
+| `POST` | `/payouts/clawbacks` | admin | C1.5 record fraud clawback (PENDING) |
+| `POST` | `/payouts/clawbacks/:id/apply` | admin | C1.5 apply clawback to next payout |
+| `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
+| `GET` | `/payouts/mismatches` | admin/support | C2.2 reconciliation mismatches; `?limit=` |
 
 ---
 
@@ -1403,6 +1411,83 @@ Same fields as `POST /returns` with `status: RESOLVED`, `verified`, `resolutionT
 | 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
 | 403 | `FORBIDDEN` | Role not admin/support | Use ops JWT |
 | 409 | `CONFLICT` | Return not in PENDING state | Inspect only PENDING returns |
+
+---
+
+### 17.12 Payout settlement (C1/C2)
+
+Weekly rider payout settlement (CONTEXT.md: Payout Settlement / Payout / Payout Clawback / Financial Settlement; partner leg deferred — needs `Store.partnerId`). All endpoints under `/payouts`.
+
+#### `POST /payouts/weekly` (admin)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `week` | string | No | ISO week `YYYY-Www`; default = previous week |
+
+Aggregates DELIVERED orders per rider (15% platform fee) and partner (10%), upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten.
+
+Success `201`: `{ count, settlements }` with `settlements[]` = `{ id, payeeId, payeeType, week, grossPaisa, deductionsPaisa, netPaisa, status, orderIds }`.
+
+#### `GET /payouts/earnings/me` (rider/partner)
+
+Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSettledWeek: { week, netPaisa } | null, pendingPayouts }`.
+
+#### `GET /payouts/settlements` (self; admin/support with `payeeId` + `payeeType` query)
+
+Settlement history, newest week first. `?limit=` max 200.
+
+#### `POST /payouts/payout` (admin/support)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `settlementId` | uuid | No | Settlement this payout originates from |
+| `amountPaisa` | int | Yes | Payout amount |
+| `method` | bank/upi/wallet/cash | Yes | Disbursement method |
+| `accountSnapshot` | object | Yes | Account details at payout time; `razorpayFundAccountId` triggers the PSP payout call |
+| `idempotencyKey` | string | Yes | Retry-safe create (≤128 chars) |
+
+Idempotent: same `idempotencyKey` returns the existing payout. PSP call failure → payout `FAILED` with `failureReason` (never throws). Marks settlement `PAYOUT_CREATED`.
+
+#### `POST /payouts/clawbacks` (admin)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `payoutId` | uuid | Yes | Executed payout to claw back |
+| `amountPaisa` | int | Yes | Deduction for next payout |
+| `reason` | FRAUD_DELIVERY/COLLUSION/FAKE_ORDERS/OTHER | Yes | Fraud classification |
+
+Creates PENDING clawback; the original payout record is never modified (audit integrity). 404 if payout missing.
+
+#### `POST /payouts/clawbacks/:id/apply` (admin)
+
+Body `{ nextPayoutId }` — decrements the next payout amount, marks clawback APPLIED. 409 `CLAWBACK_NOT_PENDING` (already applied) or `CLAWBACK_EXCEEDS_PAYOUT` (next payout smaller than clawback).
+
+#### `POST /payouts/financial-settlement` (admin)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `reportDate` | string `YYYY-MM-DD` | Yes | PSP report date |
+| `provider` | string | Yes | PSP identifier (e.g. `razorpay`) |
+| `pspBatchId` | string | Yes | PSP batch reference (unique per provider) |
+| `pspGrossPaisa` | int | Yes | PSP-reported gross |
+| `pspFeesPaisa` | int | Yes | PSP-reported fees |
+| `pspNetPaisa` | int | Yes | PSP-reported net |
+| `rawReport` | object | Yes | Raw PSP row |
+
+Matches against CONFIRMED internal payments (provider + createdAt day). Result: `MATCHED` (zero variance), `PENDING_REVIEW` (nonzero ≤ ₹1 tolerance), `MISMATCH_OVER` / `MISMATCH_UNDER` (> ₹1). Upsert on `provider_pspBatchId`.
+
+#### `GET /payouts/mismatches` (admin/support)
+
+Rows with status `MISMATCH_OVER` / `MISMATCH_UNDER` / `PENDING_REVIEW`, newest first. `?limit=` max 200.
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 400 | `BAD_REQUEST` | Bad body / missing `payeeId`+`payeeType` for ops list | Fix the request |
+| 403 | `FORBIDDEN` | Role below admin/support (or buyer on earnings) | Use ops JWT |
+| 404 | `NOT_FOUND` | Payout/clawback missing | Check ids |
+| 409 | `CLAWBACK_NOT_PENDING` / `CLAWBACK_EXCEEDS_PAYOUT` | Clawback state/amount | Apply only PENDING clawbacks to a larger payout |
 
 ---
 

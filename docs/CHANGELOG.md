@@ -1,6 +1,6 @@
 # Changelog
 
-**Last Updated:** 2026-08-07  
+**Last Updated:** 2026-08-08  
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.
@@ -12,6 +12,15 @@ Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recovera
 ## [Unreleased]
 
 ### Added
+
+- **Payout settlement (`@faltu/modules/payout-settlement`, CONTEXT.md C1/C2):** weekly rider settlement calc (`POST /payouts/weekly` — DELIVERED orders per ISO week, 15% platform fee, READY upserts, READY/PAYOUT_CREATED never overwritten; partner leg deferred — needs `Store.partnerId` schema field); idempotent payouts (`POST /payouts/payout`, `idempotencyKey`, Razorpay payout call when `razorpayFundAccountId` snapshot, settlement → PAYOUT_CREATED; PSP failure keeps settlement READY so a retry can pick it up); fraud clawbacks (`POST /payouts/clawbacks` + `:id/apply` — atomic single-transaction apply, recipient must match the original payout, original payout immutable, 409 guards); earnings (`GET /payouts/earnings/me`); PSP report reconciliation (`POST /payouts/financial-settlement` — MATCHED ≤₹10 / MISMATCH_OVER/UNDER vs CONFIRMED internal by day+provider; `GET /payouts/mismatches`). Models `PayoutSettlement`/`Payout`/`PayoutClawback`/`FinancialSettlement` durable.
+- **Real Razorpay refunds (payment A3.5):** `createRazorpayProvider` (orders/payments/refunds/payouts + webhook HMAC verify/parse); `markRefunded` calls PSP refund when configured (`RAZORPAY_KEY_ID`/`KEY_SECRET`), deterministic idempotency key (`refund_<paymentId>`) so retries never double-refund, `pending` refund → retryable 409 `REFUND_PENDING` (ledger stays CONFIRMED until money is back), failure → 409 `REFUND_FAILED` with ledger untouched; webhook accepts `x-razorpay-signature` (verified against `RAZORPAY_WEBHOOK_SECRET`, falling back to `PAYMENT_WEBHOOK_SECRET`); `payment.failed` webhook now marks the payment FAILED and cancels the order instead of confirming it.
+- **Batch location ingest (dispatch, LOCATION_INGESTION.md B1.1):** `POST /dispatch/location/batch` — up to 20 pings/call, rider self only, per-ping staleness guard, 10s batch throttle (spec rate table).
+- **Nearest-rider kRing widening + fallback (dispatch B2.2):** `findNearestRidersH3WithFallback` — kRing 2→4 widening, geo-index haversine fallback, location-KV last resort, never 500 on empty geo; `GET /dispatch/nearest` consumes it.
+- **Stale-rider sweeper (monolith):** 60s interval scans `werone:rider:loc:*`; expired keys clean their geo-index + H3 membership entries.
+- **Razorpay env (env):** `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_API_BASE` / `RAZORPAY_WEBHOOK_SECRET` — optional; absent = mock PSP (dev).
+
+### Changed
 
 - **Partial-line returns (returns, REVERSE_LOGISTICS.md):** `POST /returns` accepts `orderItemIds` (validated ⊆ order, 400 `INVALID_RETURN_ITEMS` otherwise); verified inspection refunds only the returned lines' purchase value — `Payment.refundedAmountPaisa` records the partial amount on the ledger (null = full refund), `resolutionAmountPaisa` persisted on the return; `POST /orders/:id/return` reason codes widened to the full 7 (`UNDERWEIGHT`/`MISSING`).
 - **Flag invalidation pub/sub (config):** `updateFlag` publishes to `werone:flags:invalidate` (injectable `deps.pub`); monolith subscribes on a dedicated connection and drops its 60s DB-row flag cache — cross-process coherence for future replicas/consumers.

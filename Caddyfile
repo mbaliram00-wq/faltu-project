@@ -1,12 +1,78 @@
-# HTTPS termination proxy for development
-# Replace with real certificate handling in production
-
-localhost:3000
-
-reverse_proxy monolith:3000
-
-header {
-  Strict-Transport-Security "max-age=63072000"
-  X-Content-Type-Options "nosniff"
-  X-Frame-Options "DENY"
+{
+  # Global options
+  admin off
+  # Disable automatic HTTPS for local development
+  # In production, Caddy will automatically provision TLS via Let's Encrypt
+  local_certs
 }
+
+# Development (localhost) - HTTP only, no TLS
+localhost:3000 {
+  reverse_proxy monolith:3000 {
+    header_up X-Forwarded-Proto {scheme}
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Real-IP {remote_host}
+  }
+  reverse_proxy /ws/* ws-gateway:3001 {
+    header_up X-Forwarded-Proto {scheme}
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Real-IP {remote_host}
+  }
+  header {
+    Strict-Transport-Security "max-age=63072000"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  }
+  # Health check endpoint accessible without auth
+  @health path /health /metrics
+  respond @health 200
+}
+
+# Production - automatic HTTPS via Let's Encrypt
+# Replace with your actual domain(s)
+# werone.app, api.werone.app {
+#   reverse_proxy monolith:3000 {
+#     header_up X-Forwarded-Proto {scheme}
+#     header_up X-Forwarded-For {remote_host}
+#     header_up X-Real-IP {remote_host}
+#   }
+#   reverse_proxy /ws/* ws-gateway:3001 {
+#     header_up X-Forwarded-Proto {scheme}
+#     header_up X-Forwarded-For {remote_host}
+#     header_up X-Real-IP {remote_host}
+#   }
+#   header {
+#     Strict-Transport-Security "max-age=63072000"
+#     X-Content-Type-Options "nosniff"
+#     X-Frame-Options "DENY"
+#     Referrer-Policy "strict-origin-when-cross-origin"
+#     Permissions-Policy "geolocation=(), microphone=(), camera=()"
+#   }
+# }
+
+# Alternative: Single domain with path-based routing
+# werone.app {
+#   handle_path /ws/* {
+#     reverse_proxy ws-gateway:3001 {
+#       header_up X-Forwarded-Proto {scheme}
+#       header_up X-Forwarded-For {remote_host}
+#       header_up X-Real-IP {remote_host}
+#     }
+#   }
+#   handle {
+#     reverse_proxy monolith:3000 {
+#       header_up X-Forwarded-Proto {scheme}
+#       header_up X-Forwarded-For {remote_host}
+#       header_up X-Real-IP {remote_host}
+#     }
+#   }
+#   header {
+#     Strict-Transport-Security "max-age=63072000"
+#     X-Content-Type-Options "nosniff"
+#     X-Frame-Options "DENY"
+#     Referrer-Policy "strict-origin-when-cross-origin"
+#     Permissions-Policy "geolocation=(), microphone=(), camera=()"
+#   }
+# }

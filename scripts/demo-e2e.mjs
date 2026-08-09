@@ -5572,6 +5572,174 @@ async function main() {
     console.log('✓ moderation SLA scan: overdue PENDING → ESCALATED + ops queue');
   }
 
+  // ── Payout settlement: weekly calc → earnings → payout → clawback → reconciliation ──
+  {
+    function isoWeekStr(d = new Date()) {
+      const t = new Date(d);
+      t.setHours(0, 0, 0, 0);
+      t.setDate(t.getDate() + 4 - (t.getDay() || 7));
+      const y = t.getFullYear();
+      const jan1 = new Date(y, 0, 1);
+      const w = Math.ceil(((t.getTime() - jan1.getTime()) / 86400000 + 1) / 7);
+      return `${y}-W${String(w).padStart(2, '0')}`;
+    }
+    const week = isoWeekStr();
+
+    const weekly = await json('POST', '/payouts/weekly', {
+      token: admin,
+      body: { week },
+    });
+    if (weekly.count < 1) {
+      throw new Error(`weekly calc found no payees for ${week}: ${JSON.stringify(weekly)}`);
+    }
+    const riderSettlement = weekly.settlements.find(
+      (s) => s.payeeId === SEED.riderId && s.payeeType === 'rider',
+    );
+    if (!riderSettlement) {
+      throw new Error(`rider settlement missing for ${week}: ${JSON.stringify(weekly.settlements)}`);
+    }
+    if (riderSettlement.status !== 'READY' || riderSettlement.netPaisa <= 0) {
+      throw new Error(`rider settlement not READY: ${JSON.stringify(riderSettlement)}`);
+    }
+    console.log('✓ payout weekly calc: rider READY', riderSettlement.netPaisa);
+
+    const earnings = await json('GET', '/payouts/earnings/me', { token: rider });
+    if (
+      typeof earnings.pendingPayouts !== 'number' ||
+      typeof earnings.currentWeek?.grossPaisa !== 'number' ||
+      !(earnings.lastSettledWeek === null || typeof earnings.lastSettledWeek?.netPaisa === 'number')
+    ) {
+      throw new Error(`earnings shape unexpected: ${JSON.stringify(earnings)}`);
+    }
+    const mySettlements = await json('GET', '/payouts/settlements', { token: rider });
+    if (!mySettlements.some((s) => s.id === riderSettlement.id)) {
+      throw new Error(`rider settlements list missing ${riderSettlement.id}: ${JSON.stringify(mySettlements)}`);
+    }
+    console.log('✓ earnings/me + settlements list');
+
+    const payout = await json('POST', '/payouts/payout', {
+      token: admin,
+      body: {
+        settlementId: riderSettlement.id,
+        amountPaisa: riderSettlement.netPaisa,
+        method: 'bank',
+        accountSnapshot: { bankAccount: '****1234' },
+        idempotencyKey: `e2e_payout_${riderSettlement.id}`,
+      },
+    });
+    if (payout.status !== 'PENDING' || payout.settlementId !== riderSettlement.id) {
+      throw new Error(`payout unexpected: ${JSON.stringify(payout)}`);
+    }
+    const payoutDup = await json('POST', '/payouts/payout', {
+      token: admin,
+      body: {
+        settlementId: riderSettlement.id,
+        amountPaisa: riderSettlement.netPaisa,
+        method: 'bank',
+        accountSnapshot: {},
+        idempotencyKey: `e2e_payout_${riderSettlement.id}`,
+      },
+    });
+    if (payoutDup.id !== payout.id) {
+      throw new Error(`payout idempotency broken: ${payoutDup.id} vs ${payout.id}`);
+    }
+    console.log('✓ payout created (idempotent)');
+
+    const payout2 = await json('POST', '/payouts/payout', {
+      token: admin,
+      body: {
+        payeeId: SEED.riderId,
+        payeeType: 'rider',
+        amountPaisa: 5000,
+        method: 'cash',
+        accountSnapshot: {},
+        idempotencyKey: `e2e_payout_2_${riderSettlement.id}`,
+      },
+    });
+    const clawback = await json('POST', '/payouts/clawbacks', {
+      token: admin,
+      body: {
+        payoutId: payout.id,
+        amountPaisa: 100,
+        reason: 'FRAUD_DELIVERY',
+      },
+    });
+    if (clawback.status !== 'PENDING') {
+      throw new Error(`clawback not PENDING: ${JSON.stringify(clawback)}`);
+    }
+    const applied = await json('POST', `/payouts/clawbacks/${clawback.id}/apply`, {
+      token: admin,
+      body: { nextPayoutId: payout2.id },
+    });
+    if (applied.status !== 'APPLIED' || applied.appliedToPayoutId !== payout2.id) {
+      throw new Error(`clawback apply failed: ${JSON.stringify(applied)}`);
+    }
+    console.log('✓ clawback create → apply to next payout');
+
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const confirmedPayments = await json(
+      'GET',
+      `/payments?status=CONFIRMED&provider=razorpay&updatedSince=${todayISO}T00:00:00Z&updatedUntil=${new Date().toISOString()}&limit=200`,
+      { token: admin },
+    );
+    const pspGross = confirmedPayments.reduce((s, p) => s + p.amountPaisa, 0);
+    const matched = await json('POST', '/payouts/financial-settlement', {
+      token: admin,
+      body: {
+        reportDate: todayISO,
+        provider: 'razorpay',
+        pspBatchId: `e2e_batch_${Date.now()}`,
+        pspGrossPaisa: pspGross,
+        pspFeesPaisa: 0,
+        pspNetPaisa: pspGross,
+        rawReport: { source: 'e2e' },
+      },
+    });
+    if (matched.status !== 'MATCHED') {
+      throw new Error(`reconciliation should MATCH: ${JSON.stringify(matched)}`);
+    }
+    const over = await json('POST', '/payouts/financial-settlement', {
+      token: admin,
+      body: {
+        reportDate: todayISO,
+        provider: 'razorpay',
+        pspBatchId: `e2e_over_${Date.now()}`,
+        pspGrossPaisa: pspGross + 50_000,
+        pspFeesPaisa: 0,
+        pspNetPaisa: pspGross + 50_000,
+        rawReport: { source: 'e2e' },
+      },
+    });
+    if (over.status !== 'MISMATCH_OVER') {
+      throw new Error(`reconciliation should MISMATCH_OVER: ${JSON.stringify(over)}`);
+    }
+    const mismatches = await json('GET', '/payouts/mismatches', { token: admin });
+    if (!mismatches.some((m) => m.variancePaisa >= 50_000)) {
+      throw new Error(`mismatch list missing over-report: ${JSON.stringify(mismatches)}`);
+    }
+    console.log('✓ financial settlement: MATCHED + MISMATCH_OVER → ops list');
+  }
+
+  // ── Batch location ingest (LOCATION_INGESTION.md B1.1): rider self only ──
+  {
+    // Throttle (LOCATION_INGESTION.md: 1/10s per rider for batch): the
+    // dispatch ping above may have been <10s ago, so wait out the window.
+    await new Promise((r) => setTimeout(r, 10200));
+    const batch = await json('POST', '/dispatch/location/batch', {
+      token: rider,
+      body: {
+        locations: [
+          { lat: 28.4595, lng: 77.0266, speed: 12 },
+          { lat: 28.4601, lng: 77.0272, heading: 90 },
+        ],
+      },
+    });
+    if (!Array.isArray(batch.results) || batch.results.length !== 2) {
+      throw new Error(`batch ingest unexpected: ${JSON.stringify(batch)}`);
+    }
+    console.log('✓ batch location ingest: 2 pings in one call');
+  }
+
   console.log(
     '\nDemo e2e OK — delivered',
     order.id,
@@ -5583,6 +5751,7 @@ async function main() {
     '· cities',
     '· flags',
     '· webhooks',
+    '· payouts',
   );
 }
 

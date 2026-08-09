@@ -133,6 +133,8 @@ Every inventory mutation records a ledger entry. | | `ReplenishmentRequest` | `i
 
 ### Payout Service (:3008) — `@faltu/db/payout`
 
+> **Implemented (2026-08-08):** `PayoutSettlement`, `Payout`, `PayoutClawback`, `FinancialSettlement` in `packages/db/prisma/schema.prisma` (module `@faltu/modules/payout-settlement`). Table sketch below is the original target design — superseded by CONTEXT.md terminology (`Settlement` deprecated).
+
 | Entity | Key Fields | Notes | | `RiderEarning` | `id`, `orderId`, `riderId`, `amount` (paisa), `status` | Upsert on
 orderId — idempotent. | | `VendorEarning` | `id`, `orderId`, `vendorId`, `amount` (paisa), `status` | Upsert on orderId
 — idempotent. | | `Settlement` | `id`, `batchKey` (YYYY-WW), `entityId`, `amount`, `status` | Weekly batch aggregation.

@@ -35,7 +35,8 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Monolith HTTP | `apps/backend/monolith` | — | Express edge; mounts spine + prototypes |
 | WebSocket gateway | `apps/backend/ws-gateway` | Redis pub/sub | `pnpm ws:smoke` |
 | Order | `packages/modules/order` | Prisma | State machine + events |
-| Payment | `packages/modules/payment` | Prisma | Checkout/webhook idempotency (ledger; no real PSP) |
+| Payment | `packages/modules/payment` | Prisma | Checkout/webhook idempotency; **real Razorpay refunds (A3.5)** when `RAZORPAY_KEY_ID`/`KEY_SECRET` set (`createRefund` + webhook HMAC `x-razorpay-signature`; refund failure → 409 `REFUND_FAILED`, ledger untouched), ledger-only dev fallback |
+| Payout settlement | `packages/modules/payout-settlement` | Prisma | C1/C2 weekly rider settlement calc (15% fee), idempotent payouts, fraud clawbacks, PSP report reconciliation (MATCHED/PENDING_REVIEW/MISMATCH_*) — partner leg deferred (needs `Store.partnerId`) |
 | Inventory | `packages/modules/inventory` | Prisma StockSlot | reserve/release/consume |
 | Catalog | `packages/modules/catalog` | Prisma | PG search default; Typesense optional client |
 | Cart | `packages/modules/cart` | Redis | `werone:cart:*` |
@@ -93,7 +94,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 
 ## Prisma models (durable OLTP)
 
-`Store` `Product` `User` `Order` `OrderEvent` `OrderItem` `Payment` `ProcessedWebhook` `DispatchAssignment` `DispatchOffer` `StockSlot` `Picklist` `PicklistItem` `Notification` `WelfareAccrual` `WelfareFiling` `ReturnRequest` `FraudScore` `FeatureFlag` `PartnerWebhook`
+`Store` `Product` `User` `Order` `OrderEvent` `OrderItem` `Payment` `ProcessedWebhook` `DispatchAssignment` `DispatchOffer` `StockSlot` `Picklist` `PicklistItem` `Notification` `WelfareAccrual` `WelfareFiling` `ReturnRequest` `FraudScore` `FeatureFlag` `PartnerWebhook` `ModerationRule` `ModerationReview` `PayoutSettlement` `Payout` `PayoutClawback` `FinancialSettlement`
 
 Anything not backed here is KV/prototype until a migration lands.
 
