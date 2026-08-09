@@ -70,6 +70,8 @@ model Order {
   surgeFeePaisa   Int    @default(0)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
+  /** First time the order reached DELIVERED — weekly settlement keying (payouts). */
+  deliveredAt DateTime?
   /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */
   deviceId         String?
   deliveryAddress  String?
@@ -87,6 +89,7 @@ model Order {
   @@index([status])
   @@index([buyerId, status])
   @@index([createdAt])
+  @@index([deliveredAt])
 }
 
 model OrderEvent {
@@ -127,6 +130,8 @@ model Payment {
   amountPaisa Int
   status      String   @default("PENDING")
   refundedAmountPaisa Int?
+  /** Refund retries that hit REFUND_PENDING (PSP accepted, not processed yet). */
+  refundRetryCount Int  @default(0)
   provider    String   @default("razorpay")
   gatewayTxId String? @unique
   createdAt   DateTime @default(now())
@@ -491,6 +496,8 @@ model PayoutClawback {
   amountPaisa       Int
   /** Reason: FRAUD_DELIVERY | COLLUSION | FAKE_ORDERS | OTHER */
   reason            String
+  /** Reference for the demand/legal notice required for clawbacks > Rs 10,000. */
+  demandNoticeRef   String?
   /** Status: PENDING | APPLIED | WAIVED */
   status            String   @default("PENDING")
   /** The payout this was applied against (when APPLIED) */
@@ -525,6 +532,9 @@ model FinancialSettlement {
   status          String   @default("PENDING_REVIEW")
   /** Raw PSP report row (JSON) */
   rawReport       Json?
+  /** Per-transaction reconciliation detail when beyond tolerance:
+   *  { internalCount, pspCount, unmatchedInternal[], unmatchedPsp[] } */
+  discrepancies   Json?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

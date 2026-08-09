@@ -362,11 +362,22 @@ export async function markRefunded(
     if (razorpayRefund.status !== 'processed') {
       // pending/queued: money not back yet — keep the payment CONFIRMED so the
       // ledger never claims REFUNDED before funds return; retry (same key →
-      // same refund) until processed.
+      // same refund) until processed. After MAX_REFUND_RETRIES the same
+      // idempotent retries won't help — escalate to ops instead of looping.
+      const retryCount = await repo.bumpRefundRetry(id);
+      const MAX_REFUND_RETRIES = 3;
+      if (retryCount !== null && retryCount > MAX_REFUND_RETRIES) {
+        throw conflict('Razorpay refund stuck pending after 3 retries — manual ops required', {
+          code: 'REFUND_ESCALATED',
+          razorpayRefundId: razorpayRefund.id,
+          retryCount,
+        });
+      }
       throw conflict('Razorpay refund pending, retry shortly', {
         code: 'REFUND_PENDING',
         razorpayRefundId: razorpayRefund.id,
         status: razorpayRefund.status,
+        retryCount: retryCount ?? undefined,
       });
     }
   }

@@ -5585,6 +5585,32 @@ async function main() {
     }
     const week = isoWeekStr();
 
+    // Deliver a fresh order in the settlement week — weekly calc keys on
+    // deliveredAt, and earlier run orders have moved past DELIVERED via returns.
+    const payOrder = await json('POST', '/orders', {
+      token: buyer,
+      body: {
+        storeId: SEED.storeId,
+        items: [{ productId: SEED.productId, quantity: 1 }],
+      },
+    });
+    await payViaWebhook(buyer, payOrder.id, 'payout');
+    await walkTo(payOrder.id, null, [
+      { token: kitchen, status: 'STORE_ACCEPTED' },
+      { token: picker, status: 'PICKING' },
+      { token: picker, status: 'PACKED' },
+    ]);
+    await json('POST', '/dispatch/assign', {
+      token: partner,
+      body: { orderId: payOrder.id, riderId: SEED.riderId },
+    });
+    await walkTo(payOrder.id, null, [
+      { token: rider, status: 'PICKED_UP' },
+      { token: rider, status: 'IN_TRANSIT' },
+      { token: rider, status: 'DELIVERED' },
+    ]);
+    console.log('✓ payout-stage delivery for weekly calc');
+
     const weekly = await json('POST', '/payouts/weekly', {
       token: admin,
       body: { week },

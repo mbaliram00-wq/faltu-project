@@ -38,30 +38,6 @@ function weekToDateRange(week: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/** C1.2: Aggregate delivered orders for a payee in a given week. */
-async function aggregateWeeklyOrders(
-  payeeId: string,
-  week: string,
-): Promise<{ grossPaisa: number; orderIds: string[] }> {
-  const { start, end } = weekToDateRange(week);
-
-  // ponytail: partner attribution needs Store.partnerId (schema has no partner↔store
-  // linkage today) — rider-only until that field lands; partner leg is PAYMENT_ARCHITECTURE design.
-  const orders = await prisma.order.findMany({
-    where: {
-      status: 'DELIVERED',
-      updatedAt: { gte: start, lt: end },
-      dispatch: { riderId: payeeId },
-    },
-    select: { id: true, totalPaisa: true },
-  });
-
-  return {
-    grossPaisa: orders.reduce((sum: number, o: { totalPaisa: number }) => sum + o.totalPaisa, 0),
-    orderIds: orders.map((o: { id: string }) => o.id),
-  };
-}
-
 /** C1.2: Weekly batch - calculate settlements for all riders with deliveries. */
 export async function calculateWeeklySettlements(
   week?: string,
@@ -70,32 +46,44 @@ export async function calculateWeeklySettlements(
   const { start: weekStart, end: weekEnd } = weekToDateRange(targetWeek);
   const settlements: PayoutSettlement[] = [];
 
-  // Get all riders with deliveries in the week
+  // One query instead of one per rider (was 2N+1): rider → delivered orders with
+  // totals in the week, grouped in JS.
   const riderAssignments = await prisma.dispatchAssignment.findMany({
     where: {
       order: {
         status: 'DELIVERED',
-        updatedAt: { gte: weekStart, lt: weekEnd },
+        deliveredAt: { gte: weekStart, lt: weekEnd },
       },
       riderId: { not: null },
     },
-    select: { riderId: true },
-    distinct: ['riderId'],
+    select: { riderId: true, order: { select: { id: true, totalPaisa: true } } },
   });
 
-  const riderIds = [...new Set(riderAssignments.map((a) => a.riderId).filter(Boolean) as string[])];
+  const byRider = new Map<string, { grossPaisa: number; orderIds: string[] }>();
+  for (const a of riderAssignments) {
+    const riderId = a.riderId;
+    if (!riderId) continue;
+    const acc = byRider.get(riderId) ?? { grossPaisa: 0, orderIds: [] };
+    acc.grossPaisa += a.order.totalPaisa;
+    acc.orderIds.push(a.order.id);
+    byRider.set(riderId, acc);
+  }
+  if (byRider.size === 0) return settlements;
 
-  for (const payeeId of riderIds) {
-    const { grossPaisa, orderIds } = await aggregateWeeklyOrders(payeeId, targetWeek);
-    if (grossPaisa === 0 && orderIds.length === 0) continue;
+  // One bulk read of existing settlements for the week (was findUnique per rider).
+  const existingByPayee = new Map(
+    (
+      await prisma.payoutSettlement.findMany({
+        where: { payeeId: { in: [...byRider.keys()] }, payeeType: 'rider', week: targetWeek },
+      })
+    ).map((s) => [s.payeeId, s]),
+  );
 
+  for (const [payeeId, { grossPaisa, orderIds }] of byRider) {
     const deductionsPaisa = Math.floor((grossPaisa * 15) / 100); // 15% platform fee, integer paisa
     const netPaisa = grossPaisa - deductionsPaisa;
 
-    const existing = await prisma.payoutSettlement.findUnique({
-      where: { payeeId_payeeType_week: { payeeId, payeeType: 'rider', week: targetWeek } },
-    });
-
+    const existing = existingByPayee.get(payeeId);
     if (existing) {
       if (existing.status === 'READY' || existing.status === 'PAYOUT_CREATED') continue;
     }
@@ -147,6 +135,32 @@ export async function getSettlementsForPayee(
     take: limit,
   });
   return rows as PayoutSettlement[];
+}
+
+/**
+ * Settlements READY for more than `days` with no payout ever created —
+ * money owed but never disbursed. Ops attention list (derived, no runner).
+ */
+export async function getStaleSettlements(
+  days = 7,
+  limit = 50,
+): Promise<PayoutSettlement[]> {
+  const cut = new Date(Date.now() - days * 86400000);
+  const rows = await prisma.payoutSettlement.findMany({
+    where: { status: 'READY', createdAt: { lt: cut } },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  if (rows.length === 0) return [];
+
+  // PayoutSettlement has no relation to Payout in the schema — filter paid ones
+  // with a single follow-up query instead.
+  const paid = await prisma.payout.findMany({
+    where: { settlementId: { in: rows.map((r) => r.id) } },
+    select: { settlementId: true },
+  });
+  const paidIds = new Set(paid.map((p) => p.settlementId).filter(Boolean) as string[]);
+  return rows.filter((r) => !paidIds.has(r.id)) as PayoutSettlement[];
 }
 
 /** C1.6: Create payout via Razorpay (idempotent). */
@@ -280,12 +294,23 @@ export async function createClawback(
   const payout = await prisma.payout.findUnique({ where: { id: input.payoutId } });
   if (!payout) throw notFound('Payout');
 
+  // PAYMENT_ARCHITECTURE.md: clawbacks above Rs 10,000 need a legal demand
+  // notice before deduction — refuse to record one without the reference.
+  const DEMAND_NOTICE_THRESHOLD_PAISA = 1_000_000;
+  if (input.amountPaisa > DEMAND_NOTICE_THRESHOLD_PAISA && !input.demandNoticeRef) {
+    throw conflict('Clawback above Rs 10,000 requires a demand notice reference', {
+      code: 'CLAWBACK_DEMAND_REQUIRED',
+      thresholdPaisa: DEMAND_NOTICE_THRESHOLD_PAISA,
+    });
+  }
+
   const clawback = await prisma.payoutClawback.create({
     data: {
       payoutId: input.payoutId,
       amountPaisa: input.amountPaisa,
       reason: input.reason,
       status: 'PENDING',
+      ...(input.demandNoticeRef ? { demandNoticeRef: input.demandNoticeRef } : {}),
     },
   });
 
@@ -345,7 +370,11 @@ export async function ingestFinancialSettlement(
   pspFeesPaisa: number,
   pspNetPaisa: number,
   rawReport: Prisma.InputJsonValue,
-): Promise<{ status: string; variancePaisa: number }> {
+): Promise<{
+  status: string;
+  variancePaisa: number;
+  discrepancies?: { internalCount: number; pspCount: number; unmatchedInternal: string[]; unmatchedPsp: string[] };
+}> {
   const parts = reportDate.split('-');
   const year = Number(parts[0]);
   const month = Number(parts[1] ?? '1');
@@ -373,6 +402,49 @@ export async function ingestFinancialSettlement(
   if (variancePaisa > TOLERANCE_PAISA) status = 'MISMATCH_OVER';
   else if (variancePaisa < -TOLERANCE_PAISA) status = 'MISMATCH_UNDER';
 
+  // Per-transaction reconciliation: when beyond tolerance and the report carries
+  // line items, list which internal payments have no PSP match and vice versa.
+  // Tolerant to non-array rawReport (e2e/dev uses { source } markers) → skip.
+  let discrepancies: {
+    internalCount: number;
+    pspCount: number;
+    unmatchedInternal: string[];
+    unmatchedPsp: string[];
+  } | undefined;
+  if (status !== 'MATCHED' && Array.isArray(rawReport)) {
+    const pspLines = (rawReport as unknown[])
+      .map((line) => {
+        const l = line as { id?: string | null; paymentId?: string | null; amountPaisa?: number; amount?: number };
+        return {
+          id: String(l.paymentId ?? l.id ?? ''),
+          amount: l.amountPaisa ?? l.amount,
+        };
+      })
+      .filter((l) => l.id !== '');
+
+    const internal = await prisma.payment.findMany({
+      where: {
+        status: 'CONFIRMED',
+        provider,
+        createdAt: { gte: start, lt: end },
+      },
+      select: { gatewayTxId: true },
+    });
+    const internalIds = new Set(internal.map((p) => p.gatewayTxId).filter(Boolean) as string[]);
+    const pspIds = new Set(pspLines.map((l) => l.id));
+
+    discrepancies = {
+      internalCount: internal.length,
+      pspCount: pspLines.length,
+      unmatchedInternal: internal
+        .map((p) => p.gatewayTxId)
+        .filter((id): id is string => typeof id === 'string' && id !== '' && !pspIds.has(id)),
+      unmatchedPsp: pspLines
+        .map((l) => l.id)
+        .filter((id) => id !== '' && !internalIds.has(id)),
+    };
+  }
+
   await prisma.financialSettlement.upsert({
     where: { provider_pspBatchId: { provider, pspBatchId } },
     create: {
@@ -386,6 +458,7 @@ export async function ingestFinancialSettlement(
       variancePaisa,
       status,
       rawReport,
+      ...(discrepancies ? { discrepancies } : {}),
     },
     update: {
       pspGrossPaisa,
@@ -395,10 +468,11 @@ export async function ingestFinancialSettlement(
       variancePaisa,
       status,
       rawReport,
+      ...(discrepancies ? { discrepancies } : {}),
     },
   });
 
-  return { status, variancePaisa };
+  return { status, variancePaisa, discrepancies };
 }
 
 /** C2.2: Get reconciliation mismatches. */

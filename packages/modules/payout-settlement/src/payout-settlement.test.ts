@@ -8,7 +8,7 @@ vi.mock('@faltu/db', () => {
     payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     payout: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     payoutClawback: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
-    payment: { aggregate: vi.fn() },
+    payment: { aggregate: vi.fn(), findMany: vi.fn() },
     financialSettlement: { upsert: vi.fn(), findMany: vi.fn() },
     // $transaction replays the callback against the mocked models (tx === prisma)
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
@@ -20,6 +20,7 @@ import { prisma } from '@faltu/db';
 import {
   calculateWeeklySettlements,
   getSettlementsForPayee,
+  getStaleSettlements,
   createPayout,
   getEarnings,
   createClawback,
@@ -30,24 +31,18 @@ import {
 
 beforeEach(() => vi.clearAllMocks());
 
-const DELIVERED_ORDER = (id: string, storeId: string, totalPaisa: number) => ({
-  id,
-  storeId,
-  status: 'DELIVERED',
-  totalPaisa,
+const ASSIGNMENT = (riderId: string, orderId: string, totalPaisa: number) => ({
+  riderId,
+  order: { id: orderId, totalPaisa },
 });
 
 describe('calculateWeeklySettlements', () => {
   it('creates READY settlements for riders with 15% fee', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
-      { riderId: 'r1' },
-      { riderId: 'r1' },
+      ASSIGNMENT('r1', 'o1', 10_000),
+      ASSIGNMENT('r1', 'o2', 5_000),
     ] as never);
-    vi.mocked(prisma.order.findMany).mockImplementation((() => Promise.resolve([
-      DELIVERED_ORDER('o1', 's1', 10_000),
-      DELIVERED_ORDER('o2', 's1', 5_000),
-    ])) as never);
-    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 's1', ...args.data })) as never);
 
@@ -65,12 +60,21 @@ describe('calculateWeeklySettlements', () => {
     expect(out).toHaveLength(1);
   });
 
-  it('skips payees with no deliveries in the week', async () => {
+  it('aggregates in one query — no per-rider findMany fan-out', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
-      { riderId: 'r1' },
+      ASSIGNMENT('r1', 'o1', 10_000),
+      ASSIGNMENT('r2', 'o2', 20_000),
     ] as never);
-    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 's', ...args.data })) as never);
+    await calculateWeeklySettlements('2026-W31');
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips payees with no deliveries in the week', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.payoutSettlement.create).mockImplementation((() => Promise.resolve({})) as never);
     const out = await calculateWeeklySettlements('2026-W31');
     expect(out).toHaveLength(0);
@@ -79,20 +83,43 @@ describe('calculateWeeklySettlements', () => {
 
   it('does not overwrite READY or PAYOUT_CREATED settlements', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
-      { riderId: 'r1' },
+      ASSIGNMENT('r1', 'o1', 10_000),
     ] as never);
-    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never);
-    vi.mocked(prisma.order.findMany).mockImplementation((() => Promise.resolve([
-      DELIVERED_ORDER('o1', 's1', 10_000),
-    ])) as never);
-    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
-      id: 'existing',
-      status: 'PAYOUT_CREATED',
-    } as never);
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      { id: 'existing', payeeId: 'r1', status: 'PAYOUT_CREATED' },
+    ] as never);
     vi.mocked(prisma.payoutSettlement.update).mockImplementation((() => Promise.resolve({})) as never);
     const out = await calculateWeeklySettlements('2026-W31');
     expect(out).toHaveLength(0);
     expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+  });
+
+  it('re-opens FAILED/CALCULATING settlements to READY', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+      ASSIGNMENT('r1', 'o1', 10_000),
+    ] as never);
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      { id: 'existing', payeeId: 'r1', status: 'FAILED' },
+    ] as never);
+    vi.mocked(prisma.payoutSettlement.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'existing', ...args.data })) as never);
+    const out = await calculateWeeklySettlements('2026-W31');
+    expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
+      where: { id: 'existing' },
+      data: expect.objectContaining({ status: 'READY', grossPaisa: 10_000 }),
+    });
+    expect(out).toHaveLength(1);
+  });
+});
+
+describe('getStaleSettlements', () => {
+  it('returns READY settlements older than 7d with no payout', async () => {
+    const old = { id: 's1', status: 'READY', createdAt: new Date(Date.now() - 10 * 86400000) };
+    const fresh = { id: 's2', status: 'READY', createdAt: new Date() };
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([old, fresh] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([{ settlementId: 's1' }] as never);
+    const out = await getStaleSettlements(7);
+    expect(out).toEqual([fresh]);
   });
 });
 
@@ -212,6 +239,36 @@ describe('clawbacks', () => {
     expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 500 });
   });
 
+  it('rejects clawback above Rs 10,000 without a demand notice reference', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    await expect(createClawback({ payoutId: 'p1', amountPaisa: 1_000_001, reason: 'FRAUD_DELIVERY' }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'CLAWBACK_DEMAND_REQUIRED' },
+      });
+    expect(prisma.payoutClawback.create).not.toHaveBeenCalled();
+  });
+
+  it('accepts clawback at the Rs 10,000 boundary without notice', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    vi.mocked(prisma.payoutClawback.create).mockImplementation((() => Promise.resolve({ id: 'c1' })) as never);
+    await createClawback({ payoutId: 'p1', amountPaisa: 1_000_000, reason: 'FRAUD_DELIVERY' });
+    expect(prisma.payoutClawback.create).toHaveBeenCalled();
+  });
+
+  it('stores the demand notice reference when provided', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    vi.mocked(prisma.payoutClawback.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'c1', ...args.data })) as never);
+    const out = await createClawback({
+      payoutId: 'p1',
+      amountPaisa: 1_500_000,
+      reason: 'FAKE_ORDERS',
+      demandNoticeRef: 'DN-2026-081',
+    });
+    expect(out).toMatchObject({ demandNoticeRef: 'DN-2026-081' });
+  });
+
   it('applyClawback rejects already-applied clawbacks', async () => {
     vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({ id: 'c1', status: 'APPLIED' } as never);
     await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
@@ -314,6 +371,38 @@ describe('ingestFinancialSettlement', () => {
     vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
     const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 101_001, 0, 101_001, { rows: 1 });
     expect(out).toMatchObject({ status: 'MISMATCH_OVER', variancePaisa: 1001 });
+  });
+
+  it('per-txn: lists unmatched internal and PSP lines beyond tolerance', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.payment.findMany).mockResolvedValue([
+      { gatewayTxId: 'txn_1' },
+      { gatewayTxId: 'txn_2' },
+      { gatewayTxId: null },
+    ] as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement(
+      '2026-08-01', 'razorpay', 'batch-1', 120_000, 0, 120_000,
+      [{ paymentId: 'txn_1', amountPaisa: 100_000 }, { paymentId: 'txn_ghost', amountPaisa: 20_000 }],
+    );
+    expect(out.discrepancies).toEqual({
+      internalCount: 3,
+      pspCount: 2,
+      unmatchedInternal: ['txn_2'],
+      unmatchedPsp: ['txn_ghost'],
+    });
+    const upsertCall = vi.mocked(prisma.financialSettlement.upsert).mock.calls[0]?.[0] as unknown as {
+      create: { discrepancies: unknown };
+    };
+    expect(upsertCall.create.discrepancies).toEqual(out.discrepancies);
+  });
+
+  it('per-txn: skips discrepancies for non-array rawReport', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 120_000, 0, 120_000, { source: 'e2e' });
+    expect(out.discrepancies).toBeUndefined();
+    expect(prisma.payment.findMany).not.toHaveBeenCalled();
   });
 });
 

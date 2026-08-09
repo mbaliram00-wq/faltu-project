@@ -358,7 +358,7 @@ describe('markRefunded', () => {
     expect(payment.refundedAmountPaisa).toBe(300);
     expect(prisma.payment.update).toHaveBeenCalledWith({
       where: { id: 'pay-1' },
-      data: { status: 'REFUNDED', refundedAmountPaisa: 300 },
+      data: { status: 'REFUNDED', refundedAmountPaisa: 300, refundRetryCount: 0 },
     });
     expect(onRefunded).toHaveBeenCalledWith('ord-1', 'support-1');
   });
@@ -464,6 +464,7 @@ describe('markRefunded', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     } as never);
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
     const razorpay = {
       createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'pending' }),
       createOrder: vi.fn(),
@@ -476,6 +477,37 @@ describe('markRefunded', () => {
     await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'REFUND_PENDING' },
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('escalates to ops after 3 REFUND_PENDING retries (max attempts)', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValueOnce({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 1000,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'pay_rzp_1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never).mockResolvedValueOnce({
+      id: 'pay-1',
+      refundRetryCount: 4,
+    } as never);
+    const razorpay = {
+      createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_1', status: 'pending' }),
+      createOrder: vi.fn(),
+      createPayout: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+    };
+    await expect(markRefunded('pay-1', 'support-1', { razorpay })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_ESCALATED', retryCount: 4 },
     });
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });

@@ -332,9 +332,24 @@ export async function updateRefunded(
 ): Promise<Payment | null> {
   const updated = await prisma.payment.update({
     where: { id },
-    data: { status: 'REFUNDED', refundedAmountPaisa: refundAmountPaisa ?? null },
+    data: { status: 'REFUNDED', refundedAmountPaisa: refundAmountPaisa ?? null, refundRetryCount: 0 },
   });
   return toPayment(updated);
+}
+
+/**
+ * Atomic attempt counter for refunds stuck at REFUND_PENDING (PSP accepted the
+ * refund but hasn't processed it). Increments on CONFIRMED only; returns the
+ * new count, or null when the payment left CONFIRMED (race lost).
+ */
+export async function bumpRefundRetry(id: string): Promise<number | null> {
+  const res = await prisma.payment.updateMany({
+    where: { id, status: 'CONFIRMED' },
+    data: { refundRetryCount: { increment: 1 } },
+  });
+  if ((res?.count ?? 0) === 0) return null;
+  const row = await prisma.payment.findUnique({ where: { id }, select: { refundRetryCount: true } });
+  return row?.refundRetryCount ?? 1;
 }
 
 /**

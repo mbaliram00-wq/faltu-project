@@ -458,6 +458,19 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     expect(consumeLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
   });
 
+  it('records deliveredAt on the DELIVERED transition (weekly settlement keying)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('IN_TRANSIT') as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(orderRow('DELIVERED') as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+    await transitionOrder(orderId, 'DELIVERED', buyerId, {});
+    const updateCall = vi.mocked(prisma.order.update).mock.calls[0]?.[0] as {
+      data: { status: string; deliveredAt?: Date };
+    };
+    expect(updateCall.data.status).toBe('DELIVERED');
+    expect(updateCall.data.deliveredAt).toBeInstanceOf(Date);
+  });
+
   it('releases stock on RETURNED (failed-delivery reverse path)', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('FAILED_DELIVERY') as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('RETURNED') as never);

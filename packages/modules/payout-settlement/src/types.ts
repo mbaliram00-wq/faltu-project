@@ -61,6 +61,7 @@ export interface PayoutClawback {
   amountPaisa: number;
   reason: PayoutClawbackReason;
   status: PayoutClawbackStatus;
+  demandNoticeRef: string | null;
   appliedToPayoutId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -90,6 +91,8 @@ export interface PayoutClawbackCreateInput {
   payoutId: string;
   amountPaisa: number;
   reason: PayoutClawbackReason;
+  /** Required for clawbacks > Rs 10,000 (demand/legal notice). */
+  demandNoticeRef?: string;
 }
 
 export interface FinancialSettlementCreateInput {

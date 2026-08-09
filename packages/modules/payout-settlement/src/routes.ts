@@ -24,12 +24,16 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   payeeId: z.string().uuid().optional(),
   payeeType: z.enum(['rider', 'partner']).optional(),
+  /** ops: stale = READY settlements older than `staleDays` with no payout */
+  attention: z.enum(['stale']).optional(),
+  staleDays: z.coerce.number().int().min(1).max(365).optional(),
 });
 
 const clawbackCreateSchema = z.object({
   payoutId: z.string().uuid(),
   amountPaisa: z.number().int().positive(),
   reason: z.enum(['FRAUD_DELIVERY', 'COLLUSION', 'FAKE_ORDERS', 'OTHER']),
+  demandNoticeRef: z.string().min(1).max(200).optional(),
 });
 
 const clawbackApplySchema = z.object({
@@ -99,6 +103,12 @@ export function createPayoutSettlementRoutes(deps: {
       const payeeType = isOps ? (req.query['payeeType'] as 'rider' | 'partner' | undefined) : (user.role as 'rider' | 'partner');
       if (!payeeId || !payeeType) throw badRequest('payeeId and payeeType required');
       const limit = req.query['limit'] ? Number(req.query['limit']) : 50;
+      if (isOps && req.query['attention'] === 'stale') {
+        const staleDays = req.query['staleDays'] ? Number(req.query['staleDays']) : 7;
+        const stale = await service.getStaleSettlements(staleDays, limit);
+        res.json(stale);
+        return;
+      }
       const settlements = await service.getSettlementsForPayee(payeeId, payeeType, limit);
       res.json(settlements);
     }),

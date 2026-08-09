@@ -1424,7 +1424,7 @@ Weekly rider payout settlement (CONTEXT.md: Payout Settlement / Payout / Payout 
 | --- | --- | --- | --- |
 | `week` | string | No | ISO week `YYYY-Www`; default = previous week |
 
-Aggregates DELIVERED orders per rider (15% platform fee) and partner (10%), upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten.
+Aggregates DELIVERED orders per rider (15% platform fee) and partner (10%), upserts READY settlements. Idempotent — READY/PAYOUT_CREATED settlements never overwritten. Keyed on `Order.deliveredAt` (set at the DELIVERED transition — a later return doesn't shift the settlement week).
 
 Success `201`: `{ count, settlements }` with `settlements[]` = `{ id, payeeId, payeeType, week, grossPaisa, deductionsPaisa, netPaisa, status, orderIds }`.
 
@@ -1434,7 +1434,7 @@ Read-only accrual: `{ currentWeek: { grossPaisa, netPaisa, orderCount }, lastSet
 
 #### `GET /payouts/settlements` (self; admin/support with `payeeId` + `payeeType` query)
 
-Settlement history, newest week first. `?limit=` max 200.
+Settlement history, newest week first. `?limit=` max 200. Ops only: `?attention=stale&staleDays=7` returns READY settlements older than the cutoff with no payout ever created (money owed, never disbursed).
 
 #### `POST /payouts/payout` (admin/support)
 
@@ -1455,8 +1455,9 @@ Idempotent: same `idempotencyKey` returns the existing payout. PSP call failure 
 | `payoutId` | uuid | Yes | Executed payout to claw back |
 | `amountPaisa` | int | Yes | Deduction for next payout |
 | `reason` | FRAUD_DELIVERY/COLLUSION/FAKE_ORDERS/OTHER | Yes | Fraud classification |
+| `demandNoticeRef` | string | No (required > ₹10,000) | Legal demand-notice reference |
 
-Creates PENDING clawback; the original payout record is never modified (audit integrity). 404 if payout missing.
+Creates PENDING clawback; the original payout record is never modified (audit integrity). 404 if payout missing. 409 `CLAWBACK_DEMAND_REQUIRED` when the amount exceeds ₹10,000 without a `demandNoticeRef`.
 
 #### `POST /payouts/clawbacks/:id/apply` (admin)
 
@@ -1472,9 +1473,9 @@ Body `{ nextPayoutId }` — decrements the next payout amount, marks clawback AP
 | `pspGrossPaisa` | int | Yes | PSP-reported gross |
 | `pspFeesPaisa` | int | Yes | PSP-reported fees |
 | `pspNetPaisa` | int | Yes | PSP-reported net |
-| `rawReport` | object | Yes | Raw PSP row |
+| `rawReport` | object/array | Yes | Raw PSP row; array of `{ paymentId|id, amountPaisa|amount }` lines enables per-transaction matching |
 
-Matches against CONFIRMED internal payments (provider + createdAt day). Result: `MATCHED` (zero variance), `PENDING_REVIEW` (nonzero ≤ ₹1 tolerance), `MISMATCH_OVER` / `MISMATCH_UNDER` (> ₹1). Upsert on `provider_pspBatchId`.
+Matches against CONFIRMED internal payments (provider + createdAt day). Result: `MATCHED` (≤ ₹10 tolerance), `MISMATCH_OVER` / `MISMATCH_UNDER` (> ₹10). Beyond tolerance with an array `rawReport`, the response includes `discrepancies`: `{ internalCount, pspCount, unmatchedInternal[], unmatchedPsp[] }` (per-transaction reconciliation detail, also persisted). Upsert on `provider_pspBatchId`.
 
 #### `GET /payouts/mismatches` (admin/support)
 
@@ -1487,7 +1488,7 @@ Rows with status `MISMATCH_OVER` / `MISMATCH_UNDER` / `PENDING_REVIEW`, newest f
 | 400 | `BAD_REQUEST` | Bad body / missing `payeeId`+`payeeType` for ops list | Fix the request |
 | 403 | `FORBIDDEN` | Role below admin/support (or buyer on earnings) | Use ops JWT |
 | 404 | `NOT_FOUND` | Payout/clawback missing | Check ids |
-| 409 | `CLAWBACK_NOT_PENDING` / `CLAWBACK_EXCEEDS_PAYOUT` | Clawback state/amount | Apply only PENDING clawbacks to a larger payout |
+| 409 | `CLAWBACK_NOT_PENDING` / `CLAWBACK_EXCEEDS_PAYOUT` / `CLAWBACK_DEMAND_REQUIRED` | Clawback state/amount/notice | Apply only PENDING clawbacks to a larger payout; add `demandNoticeRef` above ₹10,000 |
 
 ---
 

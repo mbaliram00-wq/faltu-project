@@ -474,7 +474,11 @@ export async function updateOrderStatus(
     await tx.orderEvent.create({
       data: { orderId: id, fromStatus: current.status, toStatus: status, actorId, note: opts.note },
     });
-    const updated = await tx.order.update({ where: { id }, data: { status }, include: { items: true } });
+    const updated = await tx.order.update({
+      where: { id },
+      data: { status, ...(status === 'DELIVERED' && current.status !== 'DELIVERED' ? { deliveredAt: new Date() } : {}) },
+      include: { items: true },
+    });
     return [updated];
   });
   if (!row) return null;
