@@ -11,6 +11,8 @@ export interface ChannelSendInput {
   title: string;
   body: string;
   data: Record<string, unknown>;
+  /** FCM Android delivery priority ('high' = immediate, e.g. rider dispatch). */
+  priority?: 'high';
 }
 
 export interface ChannelSendResult {
@@ -74,7 +76,7 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
   const fcmUrl = `https://fcm.googleapis.com/v1/projects/${opts.serviceAccount.project_id}/messages:send`;
   return {
     channel: 'push',
-    async send({ userId, title, body, data }) {
+    async send({ userId, title, body, data, priority }) {
       try {
         const token = await getToken(userId);
         if (!token) {
@@ -106,6 +108,7 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
               token,
               notification: { title, body },
               data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+              ...(priority ? { android: { priority } } : {}),
             },
           }),
         });
@@ -226,7 +229,7 @@ export function filterChannelsFor(
  * (duplicate ORDER_STATUS events cannot double-push).
  */
 export async function deliverChannels(
-  input: { userId: string; title: string; body: string; data: Record<string, unknown> },
+  input: ChannelSendInput,
   providers: ChannelProvider[] = [],
   dedupe?: { key: string; kv: DedupeKv },
 ): Promise<ChannelSendResult[]> {

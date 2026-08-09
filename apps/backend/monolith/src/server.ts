@@ -1153,6 +1153,41 @@ app.use(
   createDispatchRoutes({
     defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     riderPool: DISPATCH_RIDER_POOL,
+    // Stage A4.4: high-priority push to the rider on a fresh assignment —
+    // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
+    notifyRiderOnAssign: async (riderId: string, orderId: string) => {
+      try {
+        const notif = await recordNotification({
+          userId: riderId,
+          type: 'DISPATCH',
+          title: 'New delivery assigned',
+          body: `Pick up order ${orderId.slice(0, 8)}`,
+          data: { orderId },
+        });
+        await deliverChannels(
+          { userId: riderId, title: notif.title, body: notif.body, data: { orderId }, priority: 'high' },
+          await providersFor(riderId),
+          {
+            key: notif.id,
+            kv: {
+              setNx: async (k: string, v: string, ttl: number) =>
+                (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
+            },
+          },
+        );
+        await redis.publish(
+          'ws:broadcast',
+          JSON.stringify({
+            channel: `user:${riderId}`,
+            event: 'dispatch.assigned',
+            data: { orderId, notificationId: notif.id },
+          }),
+        );
+      } catch (err) {
+        // Push must never fail the assignment (the ledger is already written).
+        logger.warn({ err, riderId, orderId }, 'Rider assign notification failed');
+      }
+    },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
     getSurgeMultiplier: async () =>
       (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL })).multiplier,

@@ -188,6 +188,61 @@ describe('assignOrder', () => {
     expect(transitionOrder).toHaveBeenCalledWith(orderId, 'ASSIGNED', actorId);
   });
 
+  it('notifies the rider on fresh PACKED → ASSIGNED (A4.4 push seam)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      status: 'PACKED',
+      storeId: 's1',
+      buyerId: 'b1',
+      totalPaisa: 100,
+      dispatch: null,
+    } as never);
+    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+      id: 'd1',
+      orderId,
+      riderId,
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+
+    await assignOrder(orderId, riderId, actorId, {
+      transitionOrder: vi.fn().mockResolvedValue({ id: orderId, status: 'ASSIGNED' }),
+      notifyRiderOnAssign,
+    });
+
+    expect(notifyRiderOnAssign).toHaveBeenCalledTimes(1);
+    expect(notifyRiderOnAssign).toHaveBeenCalledWith(riderId, orderId);
+  });
+
+  it('does not notify on re-assign of an already ASSIGNED order', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      status: 'ASSIGNED',
+      storeId: 's1',
+      buyerId: 'b1',
+      totalPaisa: 100,
+      dispatch: null,
+    } as never);
+    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+      id: 'd1',
+      orderId,
+      riderId,
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+
+    await assignOrder(orderId, riderId, actorId, {
+      transitionOrder: vi.fn().mockResolvedValue({ id: orderId, status: 'ASSIGNED' }),
+      notifyRiderOnAssign,
+    });
+
+    expect(notifyRiderOnAssign).not.toHaveBeenCalled();
+  });
+
   it('rejects wrong status', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
       id: orderId,

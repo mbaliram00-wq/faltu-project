@@ -133,6 +133,11 @@ export interface DispatchServiceDeps {
   escalateToOps?: (orderId: string, reason: string, bestScore: number) => Promise<void>;
   /** Called when an offer expires (timeout) to penalize the rider's score. */
   penalizeOnTimeout?: (riderId: string, orderId: string) => Promise<void>;
+  /**
+   * Stage A4.4 — high-priority push to the rider on a fresh PACKED → ASSIGNED
+   * (assign or offer-accept). Missing → no push (polling UIs still work).
+   */
+  notifyRiderOnAssign?: (riderId: string, orderId: string) => Promise<void>;
 }
 
 /**
@@ -609,6 +614,15 @@ export async function assignOrder(
         orderId,
       });
     }
+  }
+
+  // Fresh assignment only (PACKED → ASSIGNED): the rider needs the heads-up;
+  // re-assigning an already-ASSIGNED order would double-push. Fires for
+  // manual, offer-accept and batch/system assignments alike. A rejecting seam
+  // propagates — the assignment is already committed; callers (monolith) wrap
+  // this in best-effort handling.
+  if (order.status === 'PACKED' && deps.notifyRiderOnAssign) {
+    await deps.notifyRiderOnAssign(resolvedRider, orderId);
   }
 
   return mapAssignment(row);
@@ -1128,6 +1142,7 @@ export async function acceptOffer(
   await expireStaleOffers(deps);
   const offer = await prisma.dispatchOffer.findUnique({
     where: { orderId_riderId: { orderId, riderId } },
+    include: { order: true },
   });
   if (!offer || offer.status !== 'OFFERED') {
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
@@ -1173,6 +1188,11 @@ export async function acceptOffer(
         orderId,
       });
     }
+  }
+  // A4.4: fresh acceptance (order was PACKED, not already assigned) → push;
+  // mirrors the assignOrder guard so a stale-offer accept cannot double-push.
+  if (offer.order?.status === 'PACKED' && deps.notifyRiderOnAssign) {
+    await deps.notifyRiderOnAssign(riderId, orderId);
   }
   return {
     id: offer.id,

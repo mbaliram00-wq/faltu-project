@@ -50,7 +50,7 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 | A4.1 | Device tokens | `DeviceToken` Prisma model (userId, platform, token, lastSeenAt); `POST /notifications/devices` register/unregister |
 | A4.2 | FCM sender | `push.ts` in `packages/modules/notification` — FCM HTTP v1 API, service-account JSON from env. `[gap-fill: FCM first — Android-dominant market; APNs when iOS app ships, same sender interface]` |
 | A4.3 | Fan-out rule | Notification store write → WS push (online) + FCM (offline/background). One function, both paths |
-| A4.4 | Rider offer push | `POST /dispatch/assign` triggers high-priority FCM to rider (foundation for Stage B offers) |
+| A4.4 | Rider offer push | ✅ `POST /dispatch/assign` + offer-accept push to rider via `notifyRiderOnAssign` seam: inbox notification + `deliverChannels` (FCM with `android.priority: 'high'`, WS online) + WS `dispatch.assigned` event; fresh-assignment-only (no re-assign double-push); push failure never fails the assignment |
 | A4.5 | Smoke | `pnpm demo:e2e` extension: register device (FCM mock endpoint), assert push payload |
 
 ### A5. Stage A gate

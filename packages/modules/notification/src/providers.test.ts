@@ -36,6 +36,25 @@ describe('notification providers', () => {
     );
   });
 
+  it('fcm push carries android high priority when requested (A4.4)', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'tok123' }) })
+      .mockResolvedValueOnce({ ok: true });
+    const p = fcmPushProvider({
+      serviceAccount: SA,
+      fetchImpl,
+      deviceToken: 'devtok',
+    });
+    await p.send({ userId: 'u1', title: 'T', body: 'B', data: {}, priority: 'high' });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://fcm.googleapis.com/v1/projects/werone-dev/messages:send',
+      expect.objectContaining({
+        body: expect.stringContaining('"android":{"priority":"high"}'),
+      }),
+    );
+  });
+
   it('fcm push fails soft when no device token', async () => {
     const p = fcmPushProvider({
       serviceAccount: SA,

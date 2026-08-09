@@ -50,7 +50,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function openOffer(status = 'OFFERED', expiresInMs = 10_000): Record<string, unknown> {
+function openOffer(status = 'OFFERED', expiresInMs = 10_000, orderStatus = 'PACKED'): Record<string, unknown> {
   return {
     id: 'offer-1',
     orderId: ORDER_ID,
@@ -58,6 +58,7 @@ function openOffer(status = 'OFFERED', expiresInMs = 10_000): Record<string, unk
     status,
     expiresAt: new Date(Date.now() + expiresInMs),
     createdAt: new Date(Date.now()),
+    order: { id: ORDER_ID, status: orderStatus, dispatch: null },
   };
 }
 
@@ -234,6 +235,49 @@ describe('acceptOffer', () => {
       where: { orderId: ORDER_ID, status: 'OFFERED', riderId: { not: RIDER_A } },
       data: { status: 'WITHDRAWN' },
     });
+    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalled();
+  });
+
+  it('notifies the rider on accept (A4.4 push seam)', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+    await acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+      transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+      notifyRiderOnAssign,
+    });
+    expect(notifyRiderOnAssign).toHaveBeenCalledTimes(1);
+    expect(notifyRiderOnAssign).toHaveBeenCalledWith(RIDER_A, ORDER_ID);
+  });
+
+  it('accept without notify seam does not throw', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    await expect(
+      acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+        transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+      }),
+    ).resolves.toMatchObject({ status: 'ACCEPTED' });
+  });
+
+  it('does not re-notify when the order is already ASSIGNED (no double-push)', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(
+      openOffer('OFFERED', 10_000, 'ASSIGNED') as never,
+    );
+    const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+    await acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+      transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+      notifyRiderOnAssign,
+    });
+    expect(notifyRiderOnAssign).not.toHaveBeenCalled();
+  });
+
+  it('a rejecting notify seam propagates but the assignment is already written', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    await expect(
+      acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+        transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+        notifyRiderOnAssign: vi.fn().mockRejectedValue(new Error('push down')),
+      }),
+    ).rejects.toThrow('push down');
     expect(prisma.dispatchAssignment.upsert).toHaveBeenCalled();
   });
 
