@@ -23,7 +23,7 @@ describe('normalizeWebhookBody', () => {
           },
         },
       }),
-    ).toEqual({ paymentId, gatewayTxId: 'pay_Rzp123' });
+    ).toEqual({ paymentId, gatewayTxId: 'pay_Rzp123', event: 'payment.captured' });
   });
 
   it('rejects garbage', () => {

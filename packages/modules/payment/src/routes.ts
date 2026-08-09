@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
+import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
 
@@ -42,12 +43,24 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
         'Webhook body must be { paymentId, gatewayTxId } or Razorpay-like payload with notes.paymentId',
       );
     }
-    const payment = await service.confirmFromWebhook(
-      normalized.paymentId,
-      normalized.gatewayTxId,
-      { sharedSecret, razorpaySignature, rawBody },
-      deps,
-    );
+    // ENV.md: x-razorpay-signature is verified with the dedicated Razorpay
+    // secret (falls back to PAYMENT_WEBHOOK_SECRET) via the provider's
+    // verifyWebhookSignature; x-webhook-secret uses authorizeWebhook.
+    const authInput: WebhookAuthInput = { sharedSecret, razorpaySignature, rawBody };
+    if (razorpaySignature && deps.razorpay) {
+      const ok = deps.razorpay.verifyWebhookSignature(rawBody ?? '', razorpaySignature);
+      if (!ok) throw unauthorized('Invalid webhook authentication');
+      authInput.preVerified = true;
+    } else if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+      throw unauthorized('Invalid webhook authentication');
+    }
+    // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → FAILED + cancel order;
+    // payment.captured (and Stage 1 flat bodies with no event) → confirm.
+    const event = normalized.event ?? '';
+    const isFailure = event.endsWith('.failed') || event === 'refund.failed';
+    const payment = isFailure
+      ? await service.markFailedFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps)
+      : await service.confirmFromWebhook(normalized.paymentId, normalized.gatewayTxId, authInput, deps);
     res.json(payment);
   }));
 

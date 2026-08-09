@@ -364,6 +364,21 @@ export async function confirmById(id: string, gatewayTxId: string): Promise<Paym
   }
 }
 
+/**
+ * Race-safe fail: atomically flips PENDING → FAILED only if not already
+ * confirmed/failed, then returns the row. Returns null when the payment was
+ * already past PENDING (duplicate/late `payment.failed` webhook) — callers
+ * treat null as idempotent no-op.
+ */
+export async function failById(id: string, gatewayTxId?: string): Promise<Payment | null> {
+  const res = await prisma.payment.updateMany({
+    where: { id, status: 'PENDING' },
+    data: { status: 'FAILED', ...(gatewayTxId ? { gatewayTxId } : {}) },
+  });
+  if (res.count === 0) return null;
+  return findById(id);
+}
+
 /** Stage 4 lite: raise ledger amount when order total grows after add-items. */
 export async function updateAmount(id: string, amountPaisa: number): Promise<Payment | null> {
   const row = await prisma.payment.update({

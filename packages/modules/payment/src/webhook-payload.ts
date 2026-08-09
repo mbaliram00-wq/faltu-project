@@ -6,6 +6,8 @@
 export interface NormalizedWebhook {
   paymentId: string;
   gatewayTxId: string;
+  /** Razorpay-style event name (payment.captured / payment.failed / …). */
+  event?: string;
 }
 
 function isUuid(s: string): boolean {
@@ -24,7 +26,7 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
 
   if (typeof b['paymentId'] === 'string' && typeof b['gatewayTxId'] === 'string') {
     if (!isUuid(b['paymentId']) || !b['gatewayTxId']) return null;
-    return { paymentId: b['paymentId'], gatewayTxId: b['gatewayTxId'] };
+    return { paymentId: b['paymentId'], gatewayTxId: b['gatewayTxId'], event: b['event'] as string | undefined };
   }
 
   // Razorpay payment.captured-style (minimal)
@@ -39,7 +41,7 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
       (typeof notes?.['weronePaymentId'] === 'string' && notes['weronePaymentId']) ||
       (typeof entity['notes.paymentId'] === 'string' && entity['notes.paymentId']);
     if (typeof paymentId === 'string' && isUuid(paymentId) && gatewayTxId) {
-      return { paymentId, gatewayTxId };
+      return { paymentId, gatewayTxId, event: b['event'] as string | undefined };
     }
   }
 

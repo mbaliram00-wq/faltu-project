@@ -23,4 +23,9 @@ describe('webhook-auth', () => {
   it('rejects missing secret config', () => {
     expect(authorizeWebhook(undefined, { sharedSecret: 'x' })).toBe(false);
   });
+
+  it('skips re-verification when preVerified by the route (dedicated razorpay secret)', () => {
+    expect(authorizeWebhook(undefined, { preVerified: true })).toBe(true);
+    expect(authorizeWebhook(secret, { sharedSecret: 'nope', preVerified: true })).toBe(true);
+  });
 });

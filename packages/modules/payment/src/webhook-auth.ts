@@ -25,6 +25,10 @@ export interface WebhookAuthInput {
   razorpaySignature?: string;
   /** Unparsed JSON body bytes as utf8. */
   rawBody?: string;
+  /** True when the route already verified via the provider's dedicated secret
+   * (x-razorpay-signature vs RAZORPAY_WEBHOOK_SECRET) — skip re-verification
+   * against the shared secret. */
+  preVerified?: boolean;
 }
 
 /**
@@ -32,6 +36,7 @@ export interface WebhookAuthInput {
  * At least one valid method required.
  */
 export function authorizeWebhook(webhookSecret: string | undefined, auth: WebhookAuthInput): boolean {
+  if (auth.preVerified) return true;
   if (!webhookSecret) return false;
   if (auth.sharedSecret && auth.sharedSecret === webhookSecret) return true;
   if (auth.razorpaySignature && auth.rawBody) {

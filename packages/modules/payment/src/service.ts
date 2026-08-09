@@ -2,6 +2,7 @@ import * as repo from './repository.js';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
+import { type RazorpayProvider } from './razorpay.js';
 import type { Payment, CreateCheckoutInput } from './types.js';
 
 export interface OrderCheckoutView {
@@ -18,8 +19,12 @@ export interface PaymentServiceDeps {
   onConfirmed?: (orderId: string, actorId: string) => Promise<void>;
   /** After payment REFUNDED (injected — e.g. advance order to REFUNDED). */
   onRefunded?: (orderId: string, actorId: string) => Promise<void>;
+  /** After payment FAILED via webhook (injected — cancel order, release inventory). */
+  onFailed?: (orderId: string, actorId: string) => Promise<void>;
   /** Shared secret for POST /payments/webhook (Stage 1 sim / future PSP). */
   webhookSecret?: string;
+  /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
+  razorpay?: RazorpayProvider;
 }
 
 const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
@@ -150,6 +155,40 @@ export async function confirmFromWebhook(
   return confirmed;
 }
 
+/**
+ * Webhook path for failure events (Razorpay `payment.failed`): PENDING →
+ * FAILED atomically; fires onFailed once so the order is cancelled and
+ * inventory released (PAYMENT_ARCHITECTURE.md 3DS / SCA table). Late/duplicate
+ * failure webhooks on CONFIRMED payments are rejected (never cancel a paid
+ * order from a stale event).
+ */
+export async function markFailedFromWebhook(
+  paymentId: string,
+  gatewayTxId: string,
+  auth: WebhookAuthInput | string | undefined,
+  deps: PaymentServiceDeps = {},
+): Promise<Payment> {
+  const authInput: WebhookAuthInput =
+    typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
+
+  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+    throw unauthorized('Invalid webhook authentication');
+  }
+  const payment = await repo.findById(paymentId);
+  if (!payment) throw notFound('Payment');
+  if (payment.status === 'FAILED') return payment; // idempotent
+  if (payment.status !== 'PENDING') {
+    throw conflict(`Cannot fail payment in status ${payment.status}`, {
+      code: 'PAYMENT_NOT_FAILABLE',
+      status: payment.status,
+    });
+  }
+  const failed = await repo.failById(paymentId, gatewayTxId);
+  if (!failed) throw notFound('Payment');
+  if (deps.onFailed) await deps.onFailed(failed.orderId, 'webhook');
+  return failed;
+}
+
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
   return repo.findByGatewayTxId(gatewayTxId);
 }
@@ -273,7 +312,7 @@ export function canListPayments(user: { role: string }): boolean {
   return user.role === 'admin' || user.role === 'support';
 }
 
-/** Stage 1 ledger refund — no PSP call. Only CONFIRMED → REFUNDED (idempotent). */
+/** Refund via Razorpay (A3.5) or ledger-only (dev). */
 export async function markRefunded(
   id: string,
   actorId: string,
@@ -301,6 +340,37 @@ export async function markRefunded(
       status: payment.status,
     });
   }
+
+  // Call Razorpay refund API if provider is configured (production).
+  // PAYMENT_ARCHITECTURE.md idempotency table: key = `transactionId:attempt`.
+  // Deterministic per payment → a retry (after crash between PSP success and
+  // ledger write) replays the SAME refund, never a second money-out.
+  if (deps.razorpay && payment.gatewayTxId) {
+    const idempotencyKey = `refund_${payment.id}`;
+    const razorpayRefund = await deps.razorpay.createRefund(
+      payment.gatewayTxId,
+      refundAmountPaisa ?? payment.amountPaisa,
+      { reason: 'Customer request', orderId: payment.orderId },
+      idempotencyKey,
+    );
+    if (razorpayRefund.status === 'failed') {
+      throw conflict('Razorpay refund failed', {
+        code: 'REFUND_FAILED',
+        razorpayRefundId: razorpayRefund.id,
+      });
+    }
+    if (razorpayRefund.status !== 'processed') {
+      // pending/queued: money not back yet — keep the payment CONFIRMED so the
+      // ledger never claims REFUNDED before funds return; retry (same key →
+      // same refund) until processed.
+      throw conflict('Razorpay refund pending, retry shortly', {
+        code: 'REFUND_PENDING',
+        razorpayRefundId: razorpayRefund.id,
+        status: razorpayRefund.status,
+      });
+    }
+  }
+
   const updated = await repo.updateRefunded(id, refundAmountPaisa);
   if (!updated) throw notFound('Payment');
   if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
