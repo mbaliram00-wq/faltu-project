@@ -1034,6 +1034,21 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
 app.use(
   '/payments',
   (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
+  // Refund-advice verdict distribution — the manual-review queue trigger
+  // (refund-engine.ts: ML layer swap when MANUAL_REVIEW > 100/day, alert
+  // HighManualReviewQueue). Count on the way out so the verdict body is ready.
+  (req, res, next) => {
+    if (req.method === 'GET' && req.path.endsWith('/refund-advice')) {
+      const orig = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        if (body && typeof body === 'object' && 'verdict' in (body as Record<string, unknown>)) {
+          incCounter('refund_verdicts_total', { verdict: String((body as { verdict: unknown }).verdict) });
+        }
+        return orig(body);
+      }) as typeof res.json;
+    }
+    next();
+  },
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     razorpay: razorpayProvider,

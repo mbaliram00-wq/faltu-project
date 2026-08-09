@@ -25,7 +25,9 @@ interface Rule {
 }
 
 const rules: Rule[] = [
-  // ponytail: static rules only — ML model layer when manual-review queue > 100/day
+  // ponytail: static rules only — ML model layer when manual-review queue
+  // > 100/day (monolith refund_verdicts_total counter, alert
+  // HighManualReviewQueue in infra/prometheus.rules.yml).
   { name: 'first_order_refund', weight: 25, apply: (ctx) => ctx.isFirstOrder && ctx.amountPaisa > 20000 },
   { name: 'high_refund_rate', weight: 30, apply: (ctx) => ctx.refundCount90d > ctx.orderCount90d * 0.3 },
   { name: 'frequent_refunds', weight: 20, apply: (ctx) => ctx.refundCount90d >= 3 },

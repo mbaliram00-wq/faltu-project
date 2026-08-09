@@ -21,6 +21,7 @@ Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recovera
 - **Nearest-rider kRing widening + fallback (dispatch B2.2):** `findNearestRidersH3WithFallback` — kRing 2→4 widening, geo-index haversine fallback, location-KV last resort, never 500 on empty geo; `GET /dispatch/nearest` consumes it.
 - **Stale-rider sweeper (monolith):** 60s interval scans `werone:rider:loc:*`; expired keys clean their geo-index + H3 membership entries.
 - **Razorpay env (env):** `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_API_BASE` / `RAZORPAY_WEBHOOK_SECRET` — optional; absent = mock PSP (dev).
+- **Refund-advice verdict counter (monolith):** `refund_verdicts_total{verdict}` counted on `GET /payments/:id/refund-advice`; `HighManualReviewQueue` alert fires past 100 MANUAL_REVIEW/day — the measurable trigger for the refund-engine ML model layer (static rules remain the fallback).
 
 ### Changed
 

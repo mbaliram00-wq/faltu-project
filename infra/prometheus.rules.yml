@@ -42,6 +42,13 @@ groups:
           severity: warning
         annotations:
           summary: Return request rate above 20% of delivered orders over the last hour
+      - alert: HighManualReviewQueue
+        expr: sum(increase(refund_verdicts_total{verdict="MANUAL_REVIEW"}[1d])) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 100 refunds landed in manual review in the last day — refund-engine ML model layer is the upgrade path (static rules are the fallback)
       - alert: ReturnsBacklog
         expr: returns_stuck_total > 0
         for: 15m
