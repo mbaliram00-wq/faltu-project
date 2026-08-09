@@ -1,0 +1,103 @@
+import type { Prisma } from '@faltu/db';
+
+export type PayoutSettlementStatus =
+  | 'CALCULATING'
+  | 'READY'
+  | 'PAYOUT_CREATED'
+  | 'FAILED';
+
+export type PayoutStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'REVERSED';
+
+export type PayoutClawbackStatus =
+  | 'PENDING'
+  | 'APPLIED'
+  | 'WAIVED';
+
+export type PayoutClawbackReason =
+  | 'FRAUD_DELIVERY'
+  | 'COLLUSION'
+  | 'FAKE_ORDERS'
+  | 'OTHER';
+
+export interface PayoutSettlement {
+  id: string;
+  payeeId: string;
+  payeeType: 'rider' | 'partner';
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  status: PayoutSettlementStatus;
+  orderIds: string[] | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Payout {
+  id: string;
+  payeeId: string;
+  payeeType: 'rider' | 'partner';
+  settlementId: string | null;
+  gatewayPayoutId: string | null;
+  amountPaisa: number;
+  method: string;
+  accountSnapshot: Prisma.InputJsonValue | null;
+  status: PayoutStatus;
+  idempotencyKey: string;
+  failureReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  processedAt: Date | null;
+}
+
+export interface PayoutClawback {
+  id: string;
+  payoutId: string;
+  amountPaisa: number;
+  reason: PayoutClawbackReason;
+  status: PayoutClawbackStatus;
+  appliedToPayoutId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PayoutSettlementCreateInput {
+  payeeId: string;
+  payeeType: 'rider' | 'partner';
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  orderIds: string[];
+}
+
+export interface PayoutCreateInput {
+  payeeId?: string;
+  payeeType?: 'rider' | 'partner';
+  settlementId?: string;
+  amountPaisa: number;
+  method: string;
+  accountSnapshot: Prisma.InputJsonValue;
+  idempotencyKey: string;
+}
+
+export interface PayoutClawbackCreateInput {
+  payoutId: string;
+  amountPaisa: number;
+  reason: PayoutClawbackReason;
+}
+
+export interface FinancialSettlementCreateInput {
+  reportDate: string;
+  provider: string;
+  pspBatchId: string;
+  pspGrossPaisa: number;
+  pspFeesPaisa: number;
+  pspNetPaisa: number;
+  rawReport: Prisma.InputJsonValue;
+}

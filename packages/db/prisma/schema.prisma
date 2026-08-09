@@ -422,3 +422,113 @@ model ModerationReview {
   @@index([status, priority])
   @@index([contentId])
 }
+
+/** C1.1: Payout Settlement — calculation phase per rider/partner per week. */
+model PayoutSettlement {
+  id            String   @id @default(uuid())
+  /** rider or partner UUID */
+  payeeId       String
+  /** rider or partner */
+  payeeType     String
+  /** ISO week: YYYY-Www (e.g. 2026-W31) */
+  week          String
+  /** Total gross amount owed (sum of delivered orders in week) */
+  grossPaisa    Int      @default(0)
+  /** Platform fee / welfare deductions */
+  deductionsPaisa Int   @default(0)
+  /** Net payable (gross - deductions) */
+  netPaisa      Int      @default(0)
+  /** Status: CALCULATING | READY | PAYOUT_CREATED | FAILED */
+  status        String   @default("CALCULATING")
+  /** Orders included in this settlement (JSON array of orderIds) */
+  orderIds      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([payeeId, payeeType, week])
+  @@index([payeeId, payeeType])
+  @@index([week])
+  @@index([status])
+}
+
+/** C1.1: Payout — actual money transfer to payee account. */
+model Payout {
+  id                String   @id @default(uuid())
+  /** rider or partner UUID */
+  payeeId           String
+  /** rider or partner */
+  payeeType         String
+  /** Settlement this payout originated from (1:1 or 1:many) */
+  settlementId      String?  @unique
+  /** Razorpay payout ID (when using PSP payout role) */
+  gatewayPayoutId   String?  @unique
+  amountPaisa       Int
+  /** bank, upi, wallet, cash */
+  method            String
+  /** Account details snapshot at payout time */
+  accountSnapshot   Json?
+  /** Status: PENDING | PROCESSING | SUCCESS | FAILED | REVERSED */
+  status            String   @default("PENDING")
+  /** Idempotency key for create (userId:week:attempt) */
+  idempotencyKey    String   @unique
+  /** Failure reason if FAILED */
+  failureReason     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  processedAt       DateTime?
+
+  @@index([payeeId, payeeType])
+  @@index([status])
+  @@index([createdAt])
+}
+
+/** C1.5: Clawback — fraud deduction from next payout (original payout immutable). */
+model PayoutClawback {
+  id                String   @id @default(uuid())
+  /** The original payout being clawed back (immutable audit) */
+  payoutId          String   @unique
+  /** Amount deducted from next payout */
+  amountPaisa       Int
+  /** Reason: FRAUD_DELIVERY | COLLUSION | FAKE_ORDERS | OTHER */
+  reason            String
+  /** Status: PENDING | APPLIED | WAIVED */
+  status            String   @default("PENDING")
+  /** The payout this was applied against (when APPLIED) */
+  appliedToPayoutId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([payoutId])
+  @@index([status])
+}
+
+/** C2.1: Financial Settlement — PSP report reconciliation row. */
+model FinancialSettlement {
+  id              String   @id @default(uuid())
+  /** Date of PSP settlement report (YYYY-MM-DD) */
+  reportDate      String
+  /** PSP identifier (razorpay) */
+  provider        String
+  /** PSP settlement batch/reference ID */
+  pspBatchId      String
+  /** Total amount per PSP report */
+  pspGrossPaisa   Int
+  /** Total fees per PSP report */
+  pspFeesPaisa    Int
+  /** Net amount per PSP report */
+  pspNetPaisa     Int
+  /** Matched internal transaction total */
+  internalGrossPaisa Int @default(0)
+  /** Difference (PSP - internal) */
+  variancePaisa   Int      @default(0)
+  /** Status: MATCHED | MISMATCH_OVER | MISMATCH_UNDER | PENDING_REVIEW */
+  status          String   @default("PENDING_REVIEW")
+  /** Raw PSP report row (JSON) */
+  rawReport       Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([provider, pspBatchId])
+  @@index([reportDate])
+  @@index([status])
+}

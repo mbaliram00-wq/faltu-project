@@ -29,6 +29,7 @@ import {
   advanceToPaymentConfirmed,
   advanceToRefunded,
   advanceToSettled,
+  cancelOrder,
   readStoreRating,
 } from '@faltu/modules/order';
 import {
@@ -36,6 +37,8 @@ import {
   syncAmountToOrderTotal,
   getPaymentByOrderId,
   markRefunded,
+  createRazorpayProvider,
+  type RazorpayProvider,
 } from '@faltu/modules/payment';
 import {
   inventoryRoutes,
@@ -66,6 +69,7 @@ import {
   getStoreState,
 } from '@faltu/modules/compliance';
 import { createReturnRoutes } from '@faltu/modules/returns';
+import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
 import { PasskeyService, passkeyRoutes } from '@faltu/modules/passkey';
 import { SupplierService, supplierRoutes } from '@faltu/modules/supplier';
@@ -709,6 +713,7 @@ const orderStock: OrderServiceDeps = {
         },
       );
       try {
+        const wsStart = Date.now();
         await redis.publish(
           'ws:broadcast',
           JSON.stringify({
@@ -723,6 +728,7 @@ const orderStock: OrderServiceDeps = {
             },
           }),
         );
+        observeDuration('ws_broadcast_duration_seconds', { event: 'order.substituted' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
       }
@@ -758,6 +764,7 @@ const orderStock: OrderServiceDeps = {
         },
       );
       try {
+        const wsStart = Date.now();
         await redis.publish(
           'ws:broadcast',
           JSON.stringify({
@@ -771,6 +778,7 @@ const orderStock: OrderServiceDeps = {
             },
           }),
         );
+        observeDuration('ws_broadcast_duration_seconds', { event: 'order.status' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
       }
@@ -1010,11 +1018,25 @@ if (
 app.get('/orders', ordersListFork);
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes(orderStock));
+let razorpayProvider: RazorpayProvider | undefined;
+if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
+  razorpayProvider = createRazorpayProvider({
+    keyId: env.RAZORPAY_KEY_ID,
+    keySecret: env.RAZORPAY_KEY_SECRET,
+    apiBase: env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com/v1',
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? env.PAYMENT_WEBHOOK_SECRET,
+  });
+  logger.info('Razorpay provider initialized');
+} else {
+  logger.info('Razorpay not configured — using mock PSP (dev only)');
+}
+
 app.use(
   '/payments',
   (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    razorpay: razorpayProvider,
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
@@ -1026,11 +1048,20 @@ app.use(
     onRefunded: async (orderId, actorId) => {
       await advanceToRefunded(orderId, actorId, orderStock);
     },
+    onFailed: async (orderId, actorId) => {
+      // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → cancel order,
+      // release inventory. Payment already FAILED — orderStock.onOrderCancelled
+      // skips the refund (payment not CONFIRMED).
+      await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+    },
   }),
 );
 app.use('/inventory', catalogLimiter, inventoryRoutes);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
+app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
+  razorpayProvider,
+}));
 /** Account registration (passkey enrollment starts from here). */
 app.post(
   '/auth/register',
@@ -1508,6 +1539,11 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
 let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 
+// 60s stale-rider sweeper (LOCATION_INGESTION.md B1.2) — cleans geo-index/H3 entries
+// for riders whose location KV TTL has expired (60s no-ping = offline).
+const STALE_RIDER_SWEEP_INTERVAL_MS = 60 * 1000;
+let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
+
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
   surgePrecomputeTimer = setInterval(async () => {
@@ -1542,6 +1578,43 @@ function startSurgePrecompute() {
   }, SURGE_PRECOMPUTE_INTERVAL_MS);
 }
 
+function startStaleRiderSweep() {
+  if (staleRiderSweepTimer) return;
+  staleRiderSweepTimer = setInterval(async () => {
+    try {
+      const pattern = 'werone:rider:loc:*';
+      let cursor = '0';
+      let swept = 0;
+      do {
+        const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+        cursor = nextCursor;
+        for (const key of keys) {
+          const ttl = await redis.ttl(key);
+          if (ttl === -2) { // key doesn't exist (expired)
+            const riderId = key.replace('werone:rider:loc:', '');
+            // Clean geo-index (geohash) - best effort
+            try {
+              const gKey = `werone:geo:rider:${riderId}`;
+              const cell = await redis.get(gKey);
+              if (cell) await redis.del(gKey);
+            } catch { /* ignore */ }
+            // Clean H3 index - best effort
+            try {
+              const h3Key = `werone:h3:rider:${riderId}`;
+              const cell = await redis.get(h3Key);
+              if (cell) await redis.del(h3Key);
+            } catch { /* ignore */ }
+            swept++;
+          }
+        }
+      } while (cursor !== '0');
+      if (swept > 0) logger.debug({ swept }, 'Stale rider sweep completed');
+    } catch (err) {
+      logger.warn({ err }, 'Stale rider sweep failed');
+    }
+  }, STALE_RIDER_SWEEP_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -1563,10 +1636,13 @@ setImmediate(() => {
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'werone monolith started');
   startSurgePrecompute();
+  startStaleRiderSweep();
 });
 
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
+  if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
+  if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');

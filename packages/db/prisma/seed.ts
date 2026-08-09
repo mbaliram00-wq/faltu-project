@@ -157,6 +157,12 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
 }
 
 async function main() {
+  // Payout tables are job/aggregate state, not seed data — wipe so weekly calc e2e stays deterministic.
+  await prisma.payoutClawback.deleteMany();
+  await prisma.payout.deleteMany();
+  await prisma.payoutSettlement.deleteMany();
+  await prisma.financialSettlement.deleteMany();
+
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
     update: { name: 'WerOne Demo Store', location: 'Gurgaon Sector 29' },

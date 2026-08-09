@@ -29,4 +29,6 @@ export { normalizeWebhookBody } from './webhook-payload.js';
 export type { NormalizedWebhook } from './webhook-payload.js';
 export { mockPspWebhook, mockGatewayTxId } from './mock-psp.js';
 export type { MockPspCheckout } from './mock-psp.js';
+export { createRazorpayProvider } from './razorpay.js';
+export type { RazorpayConfig, RazorpayOrder, RazorpayPayment, RazorpayRefund, RazorpayProvider } from './razorpay.js';
 

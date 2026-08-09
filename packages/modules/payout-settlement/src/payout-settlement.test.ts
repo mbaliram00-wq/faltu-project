@@ -1,0 +1,345 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('@faltu/db', () => {
+  const prisma = {
+    order: { findMany: vi.fn() },
+    user: { findMany: vi.fn() },
+    dispatchAssignment: { findMany: vi.fn() },
+    payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    payout: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    payoutClawback: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+    payment: { aggregate: vi.fn() },
+    financialSettlement: { upsert: vi.fn(), findMany: vi.fn() },
+    // $transaction replays the callback against the mocked models (tx === prisma)
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+  };
+  return { prisma };
+});
+
+import { prisma } from '@faltu/db';
+import {
+  calculateWeeklySettlements,
+  getSettlementsForPayee,
+  createPayout,
+  getEarnings,
+  createClawback,
+  applyClawback,
+  ingestFinancialSettlement,
+  getMismatches,
+} from './service.js';
+
+beforeEach(() => vi.clearAllMocks());
+
+const DELIVERED_ORDER = (id: string, storeId: string, totalPaisa: number) => ({
+  id,
+  storeId,
+  status: 'DELIVERED',
+  totalPaisa,
+});
+
+describe('calculateWeeklySettlements', () => {
+  it('creates READY settlements for riders with 15% fee', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+      { riderId: 'r1' },
+      { riderId: 'r1' },
+    ] as never);
+    vi.mocked(prisma.order.findMany).mockImplementation((() => Promise.resolve([
+      DELIVERED_ORDER('o1', 's1', 10_000),
+      DELIVERED_ORDER('o2', 's1', 5_000),
+    ])) as never);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 's1', ...args.data })) as never);
+
+    const out = await calculateWeeklySettlements('2026-W31');
+
+    expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(1);
+    const rider = vi.mocked(prisma.payoutSettlement.create).mock.calls[0]?.[0] as {
+      data: { payeeId: string; grossPaisa: number; deductionsPaisa: number; netPaisa: number; status: string };
+    };
+    expect(rider.data.payeeId).toBe('r1');
+    expect(rider.data.grossPaisa).toBe(15_000);
+    expect(rider.data.deductionsPaisa).toBe(2250);
+    expect(rider.data.netPaisa).toBe(12_750);
+    expect(rider.data.status).toBe('READY');
+    expect(out).toHaveLength(1);
+  });
+
+  it('skips payees with no deliveries in the week', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+      { riderId: 'r1' },
+    ] as never);
+    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.payoutSettlement.create).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await calculateWeeklySettlements('2026-W31');
+    expect(out).toHaveLength(0);
+    expect(prisma.payoutSettlement.create).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite READY or PAYOUT_CREATED settlements', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+      { riderId: 'r1' },
+    ] as never);
+    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockImplementation((() => Promise.resolve([
+      DELIVERED_ORDER('o1', 's1', 10_000),
+    ])) as never);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 'existing',
+      status: 'PAYOUT_CREATED',
+    } as never);
+    vi.mocked(prisma.payoutSettlement.update).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await calculateWeeklySettlements('2026-W31');
+    expect(out).toHaveLength(0);
+    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('createPayout', () => {
+  it('is idempotent on idempotencyKey', async () => {
+    const existing = { id: 'p1', status: 'PENDING' };
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(existing as never);
+    const out = await createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      amountPaisa: 1000,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'k1',
+    });
+    expect(out).toBe(existing);
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+  });
+
+  it('creates PENDING payout and marks settlement PAYOUT_CREATED', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'p1', ...args.data })) as never);
+    vi.mocked(prisma.payoutSettlement.update).mockResolvedValue({} as never);
+    const out = await createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'k1',
+    });
+    expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 12_750 });
+    expect(prisma.payoutSettlement.update).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      data: { status: 'PAYOUT_CREATED' },
+    });
+  });
+
+  it('calls razorpay provider when fund account configured', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    const razorpayProvider = {
+      createPayout: vi.fn().mockResolvedValue({ id: 'rp_1', status: 'processed' }),
+    };
+    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'p1', ...args.data })) as never);
+    const out = await createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
+      idempotencyKey: 'k2',
+    }, razorpayProvider);
+    expect(razorpayProvider.createPayout).toHaveBeenCalledWith(expect.objectContaining({
+      amount: 12_750,
+      currency: 'INR',
+      fundAccountId: 'fa_1',
+      idempotencyKey: 'k2',
+    }));
+    expect(out).toMatchObject({ status: 'SUCCESS', gatewayPayoutId: 'rp_1' });
+  });
+
+  it('marks FAILED with reason when PSP call throws', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    const razorpayProvider = {
+      createPayout: vi.fn().mockRejectedValue(new Error('down')),
+    };
+    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'p1', ...args.data })) as never);
+    const out = await createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
+      idempotencyKey: 'k3',
+    }, razorpayProvider);
+    expect(out).toMatchObject({ status: 'FAILED', failureReason: 'PSP call failed' });
+  });
+
+  it('keeps settlement READY (retryable) when PSP payout fails', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    const razorpayProvider = {
+      createPayout: vi.fn().mockRejectedValue(new Error('down')),
+    };
+    vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'p1', ...args.data })) as never);
+    await createPayout({
+      payeeId: 'r1',
+      payeeType: 'rider',
+      settlementId: 's1',
+      amountPaisa: 12_750,
+      method: 'upi',
+      accountSnapshot: { razorpayFundAccountId: 'fa_1' },
+      idempotencyKey: 'k4',
+    }, razorpayProvider);
+    // PAYOUT_CREATED on failure would permanently hide the money from the
+    // weekly calc — settlement must stay READY so a retry can pick it up.
+    expect(prisma.payoutSettlement.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('clawbacks', () => {
+  it('createClawback requires an existing payout', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    await expect(createClawback({ payoutId: 'p1', amountPaisa: 500, reason: 'FRAUD_DELIVERY' }))
+      .rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('createClawback records PENDING entry', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p1' } as never);
+    vi.mocked(prisma.payoutClawback.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'c1', ...args.data })) as never);
+    const out = await createClawback({ payoutId: 'p1', amountPaisa: 500, reason: 'COLLUSION' });
+    expect(out).toMatchObject({ status: 'PENDING', amountPaisa: 500 });
+  });
+
+  it('applyClawback rejects already-applied clawbacks', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({ id: 'c1', status: 'APPLIED' } as never);
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_NOT_PENDING' },
+    });
+  });
+
+  it('applyClawback decrements the next payout and marks APPLIED', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1',
+      status: 'PENDING',
+      amountPaisa: 500,
+    } as never);
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p2', payeeId: 'r1', amountPaisa: 10_000 } as never);
+    vi.mocked(prisma.payout.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.payoutClawback.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'c1', ...args.data })) as never);
+    const out = await applyClawback('c1', 'p2');
+    expect(prisma.payout.update).toHaveBeenCalledWith({
+      where: { id: 'p2' },
+      data: { amountPaisa: { decrement: 500 } },
+    });
+    expect(out).toMatchObject({ status: 'APPLIED', appliedToPayoutId: 'p2' });
+  });
+
+  it('rejects clawback exceeding next payout amount', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1',
+      status: 'PENDING',
+      amountPaisa: 20_000,
+      payoutId: 'p1',
+    } as never);
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue({ id: 'p2', payeeId: 'r1', amountPaisa: 10_000 } as never);
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_EXCEEDS_PAYOUT' },
+    });
+  });
+
+  it('rejects clawback when next payout goes to a different recipient', async () => {
+    vi.mocked(prisma.payoutClawback.findUnique).mockResolvedValue({
+      id: 'c1',
+      status: 'PENDING',
+      amountPaisa: 500,
+      payoutId: 'p1',
+    } as never);
+    vi.mocked(prisma.payout.findUnique)
+      .mockResolvedValueOnce({ id: 'p2', payeeId: 'r2', amountPaisa: 10_000 } as never) // next payout
+      .mockResolvedValueOnce({ id: 'p1', payeeId: 'r1', amountPaisa: 10_000 } as never); // origin payout
+    await expect(applyClawback('c1', 'p2')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CLAWBACK_RECIPIENT_MISMATCH' },
+    });
+  });
+});
+
+describe('ingestFinancialSettlement', () => {
+  const base = {
+    reportDate: '2026-08-01',
+    provider: 'razorpay',
+    pspBatchId: 'batch-1',
+    pspFeesPaisa: 0,
+    pspNetPaisa: 0,
+    rawReport: { rows: 1 },
+  };
+
+  it('MATCHED on exact zero variance', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 100_000, 0, 100_000, { rows: 1 });
+    expect(out).toMatchObject({ status: 'MATCHED', variancePaisa: 0 });
+  });
+
+  it('MISMATCH_OVER when PSP reports more than internal ledger', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 120_000, 0, 120_000, { rows: 1 });
+    expect(out).toMatchObject({ status: 'MISMATCH_OVER', variancePaisa: 20_000 });
+  });
+
+  it('MISMATCH_UNDER when internal ledger exceeds PSP report', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 50_000, 0, 50_000, { rows: 1 });
+    expect(out).toMatchObject({ status: 'MISMATCH_UNDER', variancePaisa: -50_000 });
+  });
+
+  it('MATCHED for nonzero variance within ₹10 tolerance (PAYMENT_ARCHITECTURE auto-adjust)', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const small = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 100_050, 0, 100_050, { rows: 1 });
+    expect(small).toMatchObject({ status: 'MATCHED', variancePaisa: 50 });
+    const boundary = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 101_000, 0, 101_000, { rows: 1 });
+    expect(boundary).toMatchObject({ status: 'MATCHED', variancePaisa: 1000 });
+  });
+
+  it('MISMATCH_OVER just beyond ₹10 tolerance', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    const out = await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 101_001, 0, 101_001, { rows: 1 });
+    expect(out).toMatchObject({ status: 'MISMATCH_OVER', variancePaisa: 1001 });
+  });
+});
+
+describe('earnings', () => {
+  it('returns current-week accrual and pending payout total', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      { id: 's1', week: '2026-W31', grossPaisa: 15_000, netPaisa: 12_750, status: 'PAYOUT_CREATED', orderIds: ['o1', 'o2'] },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([
+      { amountPaisa: 10_000 },
+      { amountPaisa: 2_750 },
+    ] as never);
+    const out = await getEarnings('r1', 'rider');
+    expect(out.lastSettledWeek).toEqual({ week: '2026-W31', netPaisa: 12_750 });
+    expect(out.pendingPayouts).toBe(12_750);
+    expect(out.currentWeek.orderCount).toBe(0); // current week not yet settled
+  });
+});
+
+describe('getMismatches', () => {
+  it('lists only mismatch/review rows', async () => {
+    vi.mocked(prisma.financialSettlement.findMany).mockResolvedValue([
+      { id: 'f1', reportDate: '2026-08-01', provider: 'razorpay', pspBatchId: 'b1', variancePaisa: 20_000, status: 'MISMATCH_OVER' },
+    ] as never);
+    const out = await getMismatches(10);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ status: 'MISMATCH_OVER', variancePaisa: 20_000 });
+  });
+});

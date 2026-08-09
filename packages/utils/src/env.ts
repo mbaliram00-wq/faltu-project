@@ -34,6 +34,11 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v === '1' || v?.toLowerCase() === 'true')
     .pipe(z.boolean()),
+  /** Razorpay (A3 — real PSP). Optional for dev; required for production. */
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
 });
 
 
