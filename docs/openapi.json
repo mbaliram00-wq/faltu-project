@@ -2944,7 +2944,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Payment not refundable",
+            "description": "Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries \u2014 manual ops required (REFUND_ESCALATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12362,6 +12362,28 @@
               "type": "integer",
               "maximum": 200
             }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "description": "Ops: stale = READY settlements left without a live payout for staleDays (keyed on readiedAt, createdAt fallback).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stale"
+              ]
+            }
+          },
+          {
+            "name": "staleDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            }
           }
         ],
         "responses": {
@@ -12470,7 +12492,7 @@
           "Payouts"
         ],
         "summary": "Record a fraud clawback (admin)",
-        "description": "C1.5 \u2014 PENDING clawback against an executed payout. The original payout is never modified (audit integrity).",
+        "description": "C1.5 \u2014 PENDING clawback against an executed payout. The original payout is never modified (audit integrity). Amounts above \u20b910,000 require demandNoticeRef (CONTEXT.md \u00a7Payout exception).",
         "operationId": "createClawback",
         "security": [
           {
@@ -12505,6 +12527,11 @@
                       "FAKE_ORDERS",
                       "OTHER"
                     ]
+                  },
+                  "demandNoticeRef": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Legal demand-notice reference, mandatory above \u20b910,000"
                   }
                 }
               }
@@ -12680,6 +12707,31 @@
                     },
                     "variancePaisa": {
                       "type": "integer"
+                    },
+                    "discrepancies": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "Per-transaction reconciliation detail when not MATCHED and rawReport carried line items; null otherwise.",
+                      "properties": {
+                        "internalCount": {
+                          "type": "integer"
+                        },
+                        "pspCount": {
+                          "type": "integer"
+                        },
+                        "unmatchedInternal": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unmatchedPsp": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }

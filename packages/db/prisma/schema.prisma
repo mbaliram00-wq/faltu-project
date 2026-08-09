@@ -445,6 +445,8 @@ model PayoutSettlement {
   netPaisa      Int      @default(0)
   /** Status: CALCULATING | READY | PAYOUT_CREATED | FAILED */
   status        String   @default("CALCULATING")
+  /** Last time the settlement entered READY (stale-attention keying; null = never). */
+  readiedAt     DateTime?
   /** Orders included in this settlement (JSON array of orderIds) */
   orderIds      Json?
   createdAt     DateTime @default(now())

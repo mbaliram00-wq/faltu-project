@@ -1,10 +1,11 @@
-import type { Prisma } from '@faltu/db';
+import { Prisma } from '@faltu/db';
 import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   PayoutSettlement,
   Payout,
   PayoutClawback,
+  FinancialDiscrepancies,
 
   PayoutStatus,
 
@@ -106,6 +107,7 @@ export async function calculateWeeklySettlements(
             deductionsPaisa,
             netPaisa,
             status: 'READY',
+            readiedAt: new Date(),
             orderIds,
           },
         })
@@ -113,6 +115,7 @@ export async function calculateWeeklySettlements(
           data: {
             ...input,
             status: 'READY',
+            readiedAt: new Date(),
           },
         });
 
@@ -138,8 +141,10 @@ export async function getSettlementsForPayee(
 }
 
 /**
- * Settlements READY for more than `days` with no payout ever created —
- * money owed but never disbursed. Ops attention list (derived, no runner).
+ * Settlements left READY for more than `days` with no live payout — money
+ * owed but never disbursed. Ops attention list (derived, no runner).
+ * Keyed on `readiedAt` (time spent in READY — a FAILED→READY re-open restarts
+ * the clock), falling back to `createdAt` for pre-readiedAt rows.
  */
 export async function getStaleSettlements(
   days = 7,
@@ -147,16 +152,23 @@ export async function getStaleSettlements(
 ): Promise<PayoutSettlement[]> {
   const cut = new Date(Date.now() - days * 86400000);
   const rows = await prisma.payoutSettlement.findMany({
-    where: { status: 'READY', createdAt: { lt: cut } },
+    where: {
+      status: 'READY',
+      OR: [
+        { readiedAt: { lt: cut } },
+        { readiedAt: null, createdAt: { lt: cut } },
+      ],
+    },
     orderBy: { createdAt: 'asc' },
     take: limit,
   });
   if (rows.length === 0) return [];
 
-  // PayoutSettlement has no relation to Payout in the schema — filter paid ones
-  // with a single follow-up query instead.
+  // PayoutSettlement has no relation to Payout in the schema — exclude
+  // settlements with a live payout (PENDING/PROCESSING/SUCCESS/REVERSED) in
+  // one follow-up query. A FAILED payout is still money owed → stays stale.
   const paid = await prisma.payout.findMany({
-    where: { settlementId: { in: rows.map((r) => r.id) } },
+    where: { settlementId: { in: rows.map((r) => r.id) }, status: { not: 'FAILED' } },
     select: { settlementId: true },
   });
   const paidIds = new Set(paid.map((p) => p.settlementId).filter(Boolean) as string[]);
@@ -294,8 +306,8 @@ export async function createClawback(
   const payout = await prisma.payout.findUnique({ where: { id: input.payoutId } });
   if (!payout) throw notFound('Payout');
 
-  // PAYMENT_ARCHITECTURE.md: clawbacks above Rs 10,000 need a legal demand
-  // notice before deduction — refuse to record one without the reference.
+  // CONTEXT.md §Payout (exception — Payout Reversal): legal escalation for
+  // amounts > ₹10,000 — clawback needs a demand-notice reference first.
   const DEMAND_NOTICE_THRESHOLD_PAISA = 1_000_000;
   if (input.amountPaisa > DEMAND_NOTICE_THRESHOLD_PAISA && !input.demandNoticeRef) {
     throw conflict('Clawback above Rs 10,000 requires a demand notice reference', {
@@ -373,7 +385,7 @@ export async function ingestFinancialSettlement(
 ): Promise<{
   status: string;
   variancePaisa: number;
-  discrepancies?: { internalCount: number; pspCount: number; unmatchedInternal: string[]; unmatchedPsp: string[] };
+  discrepancies?: FinancialDiscrepancies;
 }> {
   const parts = reportDate.split('-');
   const year = Number(parts[0]);
@@ -405,12 +417,9 @@ export async function ingestFinancialSettlement(
   // Per-transaction reconciliation: when beyond tolerance and the report carries
   // line items, list which internal payments have no PSP match and vice versa.
   // Tolerant to non-array rawReport (e2e/dev uses { source } markers) → skip.
-  let discrepancies: {
-    internalCount: number;
-    pspCount: number;
-    unmatchedInternal: string[];
-    unmatchedPsp: string[];
-  } | undefined;
+  // Always written back (null when absent) so a re-ingest that now matches
+  // clears any stale detail from a previous mismatch.
+  let discrepancies: FinancialDiscrepancies | null = null;
   if (status !== 'MATCHED' && Array.isArray(rawReport)) {
     const pspLines = (rawReport as unknown[])
       .map((line) => {
@@ -458,7 +467,7 @@ export async function ingestFinancialSettlement(
       variancePaisa,
       status,
       rawReport,
-      ...(discrepancies ? { discrepancies } : {}),
+      discrepancies: discrepancies ?? Prisma.DbNull,
     },
     update: {
       pspGrossPaisa,
@@ -468,11 +477,11 @@ export async function ingestFinancialSettlement(
       variancePaisa,
       status,
       rawReport,
-      ...(discrepancies ? { discrepancies } : {}),
+      discrepancies: discrepancies ?? Prisma.DbNull,
     },
   });
 
-  return { status, variancePaisa, discrepancies };
+  return { status, variancePaisa, discrepancies: discrepancies ?? undefined };
 }
 
 /** C2.2: Get reconciliation mismatches. */

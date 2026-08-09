@@ -2047,7 +2047,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Payment not refundable
+          description: 'Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries — manual ops required (REFUND_ESCALATED)'
           content:
             application/json:
               schema:
@@ -8651,6 +8651,21 @@ paths:
         schema:
           type: integer
           maximum: 200
+      - name: attention
+        in: query
+        required: false
+        description: 'Ops: stale = READY settlements left without a live payout for staleDays (keyed on readiedAt, createdAt fallback).'
+        schema:
+          type: string
+          enum:
+          - stale
+      - name: staleDays
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 365
       responses:
         '200':
           description: Settlement list
@@ -8720,7 +8735,7 @@ paths:
       tags:
       - Payouts
       summary: Record a fraud clawback (admin)
-      description: 'C1.5 — PENDING clawback against an executed payout. The original payout is never modified (audit integrity).'
+      description: 'C1.5 — PENDING clawback against an executed payout. The original payout is never modified (audit integrity). Amounts above ₹10,000 require demandNoticeRef (CONTEXT.md §Payout exception).'
       operationId: createClawback
       security:
       - bearerAuth: []
@@ -8748,6 +8763,10 @@ paths:
                   - COLLUSION
                   - FAKE_ORDERS
                   - OTHER
+                demandNoticeRef:
+                  type: string
+                  maxLength: 200
+                  description: Legal demand-notice reference, mandatory above ₹10,000
       responses:
         '201':
           description: Created clawback
@@ -8862,6 +8881,23 @@ paths:
                     - PENDING_REVIEW
                   variancePaisa:
                     type: integer
+                  discrepancies:
+                    type: object
+                    nullable: true
+                    description: Per-transaction reconciliation detail when not MATCHED and rawReport carried line items; null otherwise.
+                    properties:
+                      internalCount:
+                        type: integer
+                      pspCount:
+                        type: integer
+                      unmatchedInternal:
+                        type: array
+                        items:
+                          type: string
+                      unmatchedPsp:
+                        type: array
+                        items:
+                          type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

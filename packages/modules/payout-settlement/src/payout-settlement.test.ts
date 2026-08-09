@@ -13,7 +13,7 @@ vi.mock('@faltu/db', () => {
     // $transaction replays the callback against the mocked models (tx === prisma)
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
   };
-  return { prisma };
+  return { prisma, Prisma: { DbNull: 'DB_NULL' } };
 });
 
 import { prisma } from '@faltu/db';
@@ -50,13 +50,14 @@ describe('calculateWeeklySettlements', () => {
 
     expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(1);
     const rider = vi.mocked(prisma.payoutSettlement.create).mock.calls[0]?.[0] as {
-      data: { payeeId: string; grossPaisa: number; deductionsPaisa: number; netPaisa: number; status: string };
+      data: { payeeId: string; grossPaisa: number; deductionsPaisa: number; netPaisa: number; status: string; readiedAt: Date };
     };
     expect(rider.data.payeeId).toBe('r1');
     expect(rider.data.grossPaisa).toBe(15_000);
     expect(rider.data.deductionsPaisa).toBe(2250);
     expect(rider.data.netPaisa).toBe(12_750);
     expect(rider.data.status).toBe('READY');
+    expect(rider.data.readiedAt).toBeInstanceOf(Date);
     expect(out).toHaveLength(1);
   });
 
@@ -113,13 +114,34 @@ describe('calculateWeeklySettlements', () => {
 });
 
 describe('getStaleSettlements', () => {
-  it('returns READY settlements older than 7d with no payout', async () => {
-    const old = { id: 's1', status: 'READY', createdAt: new Date(Date.now() - 10 * 86400000) };
-    const fresh = { id: 's2', status: 'READY', createdAt: new Date() };
-    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([old, fresh] as never);
+  it('keys the query on readiedAt (or createdAt fallback), not createdAt alone', async () => {
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
+      { id: 's1', status: 'READY', readiedAt: new Date(Date.now() - 10 * 86400000), createdAt: new Date(Date.now() - 30 * 86400000) },
+      { id: 's2', status: 'READY', readiedAt: null, createdAt: new Date(Date.now() - 20 * 86400000) },
+    ] as never);
+    vi.mocked(prisma.payout.findMany).mockResolvedValue([] as never);
+    const out = await getStaleSettlements(7);
+    expect(out).toHaveLength(2);
+    const where = vi.mocked(prisma.payoutSettlement.findMany).mock.calls[0]?.[0] as {
+      where: { status: string; OR: unknown[] };
+    };
+    expect(where.where.status).toBe('READY');
+    // readiedAt-based cutoff with createdAt fallback for pre-readiedAt rows
+    expect(where.where.OR).toHaveLength(2);
+  });
+
+  it('excludes settlements with a live payout but keeps ones whose payout FAILED', async () => {
+    const oldReady = { id: 's1', status: 'READY', readiedAt: new Date(Date.now() - 10 * 86400000), createdAt: new Date() };
+    const oldFailed = { id: 's2', status: 'READY', readiedAt: new Date(Date.now() - 10 * 86400000), createdAt: new Date() };
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([oldReady, oldFailed] as never);
+    // Only live (non-FAILED) payouts are fetched → s1 excluded, s2 (failed payout) stays stale
     vi.mocked(prisma.payout.findMany).mockResolvedValue([{ settlementId: 's1' }] as never);
     const out = await getStaleSettlements(7);
-    expect(out).toEqual([fresh]);
+    expect(out).toEqual([oldFailed]);
+    expect(prisma.payout.findMany).toHaveBeenCalledWith({
+      where: { settlementId: { in: ['s1', 's2'] }, status: { not: 'FAILED' } },
+      select: { settlementId: true },
+    });
   });
 });
 

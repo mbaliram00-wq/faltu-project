@@ -104,3 +104,13 @@ export interface FinancialSettlementCreateInput {
   pspNetPaisa: number;
   rawReport: Prisma.InputJsonValue;
 }
+
+/** Per-transaction reconciliation detail (PSP line items vs internal payments). */
+export interface FinancialDiscrepancies extends Prisma.InputJsonObject {
+  internalCount: number;
+  pspCount: number;
+  /** Internal CONFIRMED payments with no matching PSP line. */
+  unmatchedInternal: string[];
+  /** PSP lines with no matching internal payment. */
+  unmatchedPsp: string[];
+}
