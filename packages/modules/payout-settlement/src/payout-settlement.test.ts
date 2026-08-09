@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
   const prisma = {
-    order: { findMany: vi.fn() },
+    order: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findMany: vi.fn() },
     dispatchAssignment: { findMany: vi.fn() },
     payoutSettlement: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -29,7 +29,12 @@ import {
   getMismatches,
 } from './service.js';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  // clearAllMocks keeps implementations — reset the partner-leg default so
+  // tests not mocking order.findMany don't inherit the previous test's rows.
+  vi.mocked(prisma.order.findMany).mockResolvedValue([]);
+});
 
 const ASSIGNMENT = (riderId: string, orderId: string, totalPaisa: number) => ({
   riderId,
@@ -61,6 +66,32 @@ describe('calculateWeeklySettlements', () => {
     expect(out).toHaveLength(1);
   });
 
+  it('creates READY settlements per partner from orders at their stores', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { id: 'o1', totalPaisa: 10_000, store: { partnerId: 'p1' } },
+      { id: 'o2', totalPaisa: 5_000, store: { partnerId: 'p1' } },
+      { id: 'o3', totalPaisa: 8_000, store: { partnerId: 'p2' } },
+      { id: 'o4', totalPaisa: 9_000, store: { partnerId: null } },
+    ] as never);
+    vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 's', ...args.data })) as never);
+
+    const out = await calculateWeeklySettlements('2026-W31');
+
+    expect(prisma.order.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(2);
+    const calls = vi.mocked(prisma.payoutSettlement.create).mock.calls.map(
+      (c) => (c[0] as { data: Record<string, unknown> }).data,
+    );
+    expect(calls).toEqual([
+      expect.objectContaining({ payeeId: 'p1', payeeType: 'partner', grossPaisa: 15_000, deductionsPaisa: 2250, netPaisa: 12_750 }),
+      expect.objectContaining({ payeeId: 'p2', payeeType: 'partner', grossPaisa: 8_000, netPaisa: 6_800 }),
+    ]);
+    expect(out).toHaveLength(2);
+  });
+
   it('aggregates in one query — no per-rider findMany fan-out', async () => {
     vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
       ASSIGNMENT('r1', 'o1', 10_000),
@@ -70,7 +101,7 @@ describe('calculateWeeklySettlements', () => {
     vi.mocked(prisma.payoutSettlement.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 's', ...args.data })) as never);
     await calculateWeeklySettlements('2026-W31');
-    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.order.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.payoutSettlement.create).toHaveBeenCalledTimes(2);
   });
 
@@ -87,7 +118,7 @@ describe('calculateWeeklySettlements', () => {
       ASSIGNMENT('r1', 'o1', 10_000),
     ] as never);
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'r1', status: 'PAYOUT_CREATED' },
+      { id: 'existing', payeeId: 'r1', payeeType: 'rider', status: 'PAYOUT_CREATED' },
     ] as never);
     vi.mocked(prisma.payoutSettlement.update).mockImplementation((() => Promise.resolve({})) as never);
     const out = await calculateWeeklySettlements('2026-W31');
@@ -100,7 +131,7 @@ describe('calculateWeeklySettlements', () => {
       ASSIGNMENT('r1', 'o1', 10_000),
     ] as never);
     vi.mocked(prisma.payoutSettlement.findMany).mockResolvedValue([
-      { id: 'existing', payeeId: 'r1', status: 'FAILED' },
+      { id: 'existing', payeeId: 'r1', payeeType: 'rider', status: 'FAILED' },
     ] as never);
     vi.mocked(prisma.payoutSettlement.update).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'existing', ...args.data })) as never);

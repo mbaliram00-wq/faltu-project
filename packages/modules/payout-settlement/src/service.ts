@@ -39,7 +39,7 @@ function weekToDateRange(week: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/** C1.2: Weekly batch - calculate settlements for all riders with deliveries. */
+/** C1.2: Weekly batch - calculate settlements for all riders and partners with deliveries. */
 export async function calculateWeeklySettlements(
   week?: string,
 ): Promise<PayoutSettlement[]> {
@@ -47,8 +47,9 @@ export async function calculateWeeklySettlements(
   const { start: weekStart, end: weekEnd } = weekToDateRange(targetWeek);
   const settlements: PayoutSettlement[] = [];
 
-  // One query instead of one per rider (was 2N+1): rider → delivered orders with
-  // totals in the week, grouped in JS.
+  const byPayee = new Map<string, { payeeType: 'rider' | 'partner'; grossPaisa: number; orderIds: string[] }>();
+
+  // Rider leg: delivered orders with totals in the week, grouped in JS.
   const riderAssignments = await prisma.dispatchAssignment.findMany({
     where: {
       order: {
@@ -59,39 +60,60 @@ export async function calculateWeeklySettlements(
     },
     select: { riderId: true, order: { select: { id: true, totalPaisa: true } } },
   });
-
-  const byRider = new Map<string, { grossPaisa: number; orderIds: string[] }>();
   for (const a of riderAssignments) {
     const riderId = a.riderId;
     if (!riderId) continue;
-    const acc = byRider.get(riderId) ?? { grossPaisa: 0, orderIds: [] };
+    const acc = byPayee.get(riderId) ?? { payeeType: 'rider' as const, grossPaisa: 0, orderIds: [] };
     acc.grossPaisa += a.order.totalPaisa;
     acc.orderIds.push(a.order.id);
-    byRider.set(riderId, acc);
+    byPayee.set(riderId, acc);
   }
-  if (byRider.size === 0) return settlements;
 
-  // One bulk read of existing settlements for the week (was findUnique per rider).
+  // Partner leg: delivered orders at stores owned by a partner (Store.partnerId),
+  // grouped by partner. Same query shape as the rider leg, minus assignment hops.
+  const partnerOrders = await prisma.order.findMany({
+    where: {
+      status: 'DELIVERED',
+      deliveredAt: { gte: weekStart, lt: weekEnd },
+      store: { partnerId: { not: null } },
+    },
+    select: { id: true, totalPaisa: true, store: { select: { partnerId: true } } },
+  });
+  for (const o of partnerOrders) {
+    const partnerId = o.store.partnerId;
+    if (!partnerId) continue;
+    const acc = byPayee.get(partnerId) ?? { payeeType: 'partner' as const, grossPaisa: 0, orderIds: [] };
+    acc.grossPaisa += o.totalPaisa;
+    acc.orderIds.push(o.id);
+    byPayee.set(partnerId, acc);
+  }
+  if (byPayee.size === 0) return settlements;
+
+  // One bulk read of existing settlements for the week (was findUnique per payee).
+  const payees = [...byPayee.entries()];
   const existingByPayee = new Map(
     (
       await prisma.payoutSettlement.findMany({
-        where: { payeeId: { in: [...byRider.keys()] }, payeeType: 'rider', week: targetWeek },
+        where: {
+          week: targetWeek,
+          OR: payees.map(([payeeId, { payeeType }]) => ({ payeeId, payeeType })),
+        },
       })
-    ).map((s) => [s.payeeId, s]),
+    ).map((s) => [`${s.payeeId}:${s.payeeType}`, s]),
   );
 
-  for (const [payeeId, { grossPaisa, orderIds }] of byRider) {
+  for (const [payeeId, { payeeType, grossPaisa, orderIds }] of byPayee) {
     const deductionsPaisa = Math.floor((grossPaisa * 15) / 100); // 15% platform fee, integer paisa
     const netPaisa = grossPaisa - deductionsPaisa;
 
-    const existing = existingByPayee.get(payeeId);
+    const existing = existingByPayee.get(`${payeeId}:${payeeType}`);
     if (existing) {
       if (existing.status === 'READY' || existing.status === 'PAYOUT_CREATED') continue;
     }
 
     const input: PayoutSettlementCreateInput = {
       payeeId,
-      payeeType: 'rider',
+      payeeType,
       week: targetWeek,
       grossPaisa,
       deductionsPaisa,
@@ -122,7 +144,6 @@ export async function calculateWeeklySettlements(
     settlements.push(settlement as PayoutSettlement);
   }
 
-  // ponytail: partner leg removed — needs Store.partnerId schema field (PAYMENT_ARCHITECTURE.md design).
   return settlements;
 }
 

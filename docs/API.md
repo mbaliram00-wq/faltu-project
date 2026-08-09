@@ -1416,7 +1416,7 @@ Same fields as `POST /returns` with `status: RESOLVED`, `verified`, `resolutionT
 
 ### 17.12 Payout settlement (C1/C2)
 
-Weekly rider payout settlement (CONTEXT.md: Payout Settlement / Payout / Payout Clawback / Financial Settlement; partner leg deferred — needs `Store.partnerId`). All endpoints under `/payouts`.
+Weekly rider + partner payout settlement (CONTEXT.md: Payout Settlement / Payout / Payout Clawback / Financial Settlement; partner leg keyed on `Store.partnerId`). All endpoints under `/payouts`.
 
 #### `POST /payouts/weekly` (admin)
 

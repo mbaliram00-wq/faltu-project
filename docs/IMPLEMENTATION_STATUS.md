@@ -36,7 +36,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | WebSocket gateway | `apps/backend/ws-gateway` | Redis pub/sub | `pnpm ws:smoke` |
 | Order | `packages/modules/order` | Prisma | State machine + events |
 | Payment | `packages/modules/payment` | Prisma | Checkout/webhook idempotency; **real Razorpay refunds (A3.5)** when `RAZORPAY_KEY_ID`/`KEY_SECRET` set (`createRefund` + webhook HMAC `x-razorpay-signature`; refund failure → 409 `REFUND_FAILED`, ledger untouched), ledger-only dev fallback |
-| Payout settlement | `packages/modules/payout-settlement` | Prisma | C1/C2 weekly rider settlement calc (15% fee), idempotent payouts, fraud clawbacks, PSP report reconciliation (MATCHED/PENDING_REVIEW/MISMATCH_*) — partner leg deferred (needs `Store.partnerId`) |
+| Payout settlement | `packages/modules/payout-settlement` | Prisma | C1/C2 weekly rider + partner settlement calc (15% fee; partner leg keyed on `Store.partnerId`), idempotent payouts, fraud clawbacks, PSP report reconciliation (MATCHED/PENDING_REVIEW/MISMATCH_*) |
 | Inventory | `packages/modules/inventory` | Prisma StockSlot | reserve/release/consume |
 | Catalog | `packages/modules/catalog` | Prisma | PG search default; Typesense optional client |
 | Cart | `packages/modules/cart` | Redis | `werone:cart:*` |
