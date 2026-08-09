@@ -517,6 +517,12 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
+| `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
+| `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
+| `POST` | `/inventory/:storeId/consume` | Yes | Conditional HARD→CONSUMED `{ productId, quantity }` |
+| `POST` | `/inventory/:storeId/promote` | Yes | SOFT→HARD `{ productId, quantity }`; fresh AVAILABLE fallback |
+| `POST` | `/inventory/:storeId/soft-reserve` | Yes | AVAILABLE→SOFT TTL hold `{ productId, quantity }` (60s) |
+| `POST` | `/inventory/:storeId/release-soft` | Yes | Best-effort SOFT→AVAILABLE `{ productId, quantity }` |
 | `GET` | `/favorites` | Yes | Favorites; filters · Stage 151 productIdPrefix · Stage 174 storeIdPrefix |
 | `POST` | `/favorites` | Yes | Stage 19: save product `{ storeId, productId }` |
 | `DELETE` | `/favorites` | Yes | Stage 30: clear all favorites (`cleared` count) |
@@ -577,6 +583,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/location` | rider | Body `{ lat, lng, at? }` GPS ping (stale>30s/future rejected) |
 | `GET` | `/dispatch/location/:riderId` | rider (self) / ops | One rider location |
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
+| `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
 | `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
@@ -585,6 +592,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
+| `GET` | `/dispatch/surge/zones` | any JWT | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
 | `GET` | `/dispatch/batch/status` | admin | Batch collector status: `{ peak, pending, windowMs, lastFlushAt, lastFlushCount }` |
 | `POST` | `/dispatch/batch/flush` | admin | Force-flush queued batch jobs via Hungarian solver (no 500ms wait) |

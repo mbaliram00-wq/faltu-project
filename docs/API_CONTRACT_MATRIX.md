@@ -114,6 +114,12 @@ Mount prefix: `/inventory`
 | `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots |
 | `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
 | `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
+| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short |
+| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE |
+| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED |
+| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback |
+| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold |
+| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE |
 
 ### Inventory validators
 
@@ -220,6 +226,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED |
 | `dispatch-offer-decline` | POST | `/dispatch/offers/:orderId/decline` | `packages/modules/dispatch/src/routes.ts` | rider | `declineDispatchOffer` | own offer closes; rivals stay open; PACKED |
 | `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
+| `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any JWT | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
+| `dispatch-loc-batch` | POST | `/dispatch/location/batch` | `packages/modules/dispatch/src/routes.ts` | rider | `ingestLocationBatch` | up to 20 pings; staleness guards; 10s throttle |
 | `dispatch-nearest-h3` | GET | `/dispatch/nearest` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `findNearestRidersH3` | res-9 kRing ≤ 4; 422 OUT_OF_BOUNDS |
 | `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
@@ -247,6 +255,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `notification-read-all` | POST | `/notifications/read-all` | `packages/modules/notification/src/routes.ts` | JWT | `markAllNotificationsRead` | Stage 21 mark all read |
 | `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT | `getNotification` | Owner or admin/support |
 | `notification-read` | PATCH | `/notifications/:id/read` | `packages/modules/notification/src/routes.ts` | JWT owner | `markNotificationRead` | Mark read |
+| `notification-device` | PUT | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | JWT | `registerDeviceToken` | device-token registry; per-user latest wins |
+| `notification-prefs-get` | GET | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationPreferences` | channel toggles + quiet hours |
+| `notification-prefs-put` | PUT | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `updateNotificationPreferences` | update prefs; applied before fan-out |
 
 Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadcast` (`user:{buyerId}`).
 

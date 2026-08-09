@@ -42,8 +42,9 @@
 | `promos_enabled` | Checkout ignores promo | soft |
 | `cart_stock_check` | Cart ops skip stock checks/holds | soft |
 | `soft_stock_hold` | Cart add skips SOFT TTL hold | soft |
+| `require_pin` | Checkout skips pin gate | soft |
 
-All 14 defaults in `packages/modules/config/src/defaults.ts` have live read sites (none dead).
+All 15 defaults in `packages/modules/config/src/defaults.ts` have live read sites (none dead).
 
 Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
 
@@ -61,7 +62,7 @@ Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
 
 ## D. Deferred (full FEATURE_FLAGS.md)
 
-- PostgreSQL source of truth (Redis remains hot path)
-- Percentage / cohort / geo targeting
-- Local process cache + pub/sub invalidation
-- `@faltu/feature-flags` client SDK with analytics exposure
+- Percentage / cohort / geo targeting on **other** flag surfaces — rollout/cohorts/geoAreas targeting is live on `FeatureFlag` (config module)
+- Analytics exposure for the `@faltu/feature-flags` SDK
+
+Done since this checklist: PostgreSQL SoT (`FeatureFlag` model), Redis overlay pub/sub invalidation (`werone:flags:invalidate`), `@faltu/feature-flags` client SDK, targeting (rollout/cohorts/geoAreas).

@@ -2367,6 +2367,236 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /inventory/{storeId}/reserve:
+    post:
+      tags:
+      - Inventory
+      summary: Reserve stock (HARD)
+      description: 'Conditional updateMany AVAILABLE→HARD for store/product/quantity; 409 on insufficient stock. Stage 82.'
+      operationId: reserveStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Reserved
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /inventory/{storeId}/release:
+    post:
+      tags:
+      - Inventory
+      summary: Release reserved stock (HARD→AVAILABLE)
+      description: 'Conditional updateMany HARD→AVAILABLE for store/product/quantity. Stage 82.'
+      operationId: releaseStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/consume:
+    post:
+      tags:
+      - Inventory
+      summary: Consume stock (HARD→CONSUMED)
+      description: 'Conditional updateMany HARD→CONSUMED for store/product/quantity. Stage 82.'
+      operationId: consumeStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Consumed
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/promote:
+    post:
+      tags:
+      - Inventory
+      summary: Promote soft hold to HARD (SOFT→HARD)
+      description: 'Conditional updateMany SOFT→HARD for store/product/quantity; falls back to a fresh AVAILABLE reserve for never-held lines. Stage 82.'
+      operationId: promoteStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Promoted
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/soft-reserve:
+    post:
+      tags:
+      - Inventory
+      summary: Soft-reserve stock (AVAILABLE→SOFT)
+      description: 'TTL-bound hold (reservedUntil, 60s), swept lazily. Stage 82.'
+      operationId: softReserveStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Soft-reserved
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/release-soft:
+    post:
+      tags:
+      - Inventory
+      summary: Release soft hold (SOFT→AVAILABLE)
+      description: 'Best-effort SOFT→AVAILABLE for store/product/quantity; TTL sweep catches leaks. Stage 82.'
+      operationId: releaseSoftStock
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - quantity
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /inventory/{storeId}/{productId}/restock:
     post:
       tags:
@@ -7308,6 +7538,52 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /dispatch/location/batch:
+    post:
+      tags:
+      - Dispatch
+      summary: Batch location ingest
+      description: 'Up to 20 pings/call, rider self only, per-ping staleness guard, 10s batch throttle (LOCATION_INGESTION.md B1.1).'
+      operationId: ingestLocationBatch
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Ingested
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/surge/zones:
+    get:
+      tags:
+      - Dispatch
+      summary: Surge zones with per-zone multiplier
+      description: 'H3 res-7 demand x supply cells, rule-based per-zone multiplier; 5-min precompute cache.'
+      operationId: listSurgeZones
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Surge zones
+          content:
+            application/json:
+              schema:
+                type: array
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /dispatch/nearest:
     get:
       tags:
@@ -7398,6 +7674,80 @@ paths:
           description: OUT_OF_BOUNDS — lat/lng out of bounds
         '429':
           $ref: '#/components/responses/RateLimited'
+  /notifications/devices:
+    put:
+      tags:
+      - Notifications
+      summary: Register device token
+      description: 'Per-user latest wins. Used by outbound providers (FCM when FCM_SERVICE_ACCOUNT set, console fallback).'
+      operationId: registerDeviceToken
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /notifications/preferences:
+    get:
+      tags:
+      - Notifications
+      summary: Get notification preferences
+      description: 'Channel toggles + quiet hours, applied before fan-out.'
+      operationId: getNotificationPreferences
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Preferences
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags:
+      - Notifications
+      summary: Update notification preferences
+      description: 'Channel toggles + quiet hours, applied before fan-out.'
+      operationId: updateNotificationPreferences
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /notifications:
     get:
       tags:
@@ -8945,6 +9295,14 @@ components:
 
         '
   parameters:
+    StoreId:
+      name: storeId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Store UUID
     OrderId:
       name: id
       in: path

@@ -35,7 +35,7 @@ Without Typesense: Postgres search + facets still green — do not block Stage 1
 | B7 | UIs | partner/manager/admin auto-assign + loads (km); rider **Share location** + my jobs; support loads |
 | B8 | Smoke | `pnpm demo:e2e` (auto-assign, facets, loads, location ping) |
 | B9 | H3 nearest | `GET /dispatch/nearest?lat&lng&k_ring&limit` — res-9 hex membership + kRing (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget) |
-| B10 | Batch solver | `solveBatchAssignment` — Hungarian O(n³), greedy fallback >100 riders (window collector not built) |
+| B10 | Batch solver | `solveBatchAssignment` — Hungarian O(n³), greedy fallback >100 riders; peak-window collector (`collector.ts`) live since 2026-08-03 |
 | B11 | Ingest throttle | `POST /dispatch/location` 1 ping/5s per rider → 429 `RATE_LIMITED` + `Retry-After` |
 
 Explicitly **not** required for this checklist: Valhalla/OSRM map-match, full scoring v2, peak-window batch collector.
