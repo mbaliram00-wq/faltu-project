@@ -22,15 +22,9 @@ export async function expressAuth(req: Request, _res: Response, next: NextFuncti
     return;
   }
   const token = header.slice(7);
-  try {
-    const { payload } = await jwtVerify(token, getSecretKey());
-    (req as unknown as Record<string, unknown>).user = {
-      sub: payload['sub'] as string,
-      role: (payload['role'] as string) ?? 'buyer',
-      storeId: payload['storeId'] as string | undefined,
-    };
-  } catch {
-    // token invalid — continue as anonymous
+  const user = await verifyToken(token);
+  if (user) {
+    (req as unknown as Record<string, unknown>).user = user;
   }
   next();
 }
@@ -61,4 +55,19 @@ export async function signToken(payload: AuthPayload): Promise<string> {
     .setIssuedAt()
     .setExpirationTime('24h')
     .sign(getSecretKey());
+}
+
+/** Verify a JWT against JWT_SECRET; null on any failure (non-throwing). */
+export async function verifyToken(token: string): Promise<AuthPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey());
+    if (typeof payload['sub'] !== 'string') return null;
+    return {
+      sub: payload['sub'],
+      role: (payload['role'] as string) ?? 'buyer',
+      storeId: payload['storeId'] as string | undefined,
+    };
+  } catch {
+    return null;
+  }
 }

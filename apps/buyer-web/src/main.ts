@@ -2106,7 +2106,8 @@ function connectSocket(userId: string | null) {
   ws?.close();
   ws = null;
   if (!userId) return;
-  const s = new WebSocket(`${WS_URL}?userId=${encodeURIComponent(userId)}`);
+  if (!token) return;
+  const s = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
   ws = s;
   s.addEventListener('open', () => {
     s.send(JSON.stringify({ type: 'subscribe', channel: `user:${userId}` }));

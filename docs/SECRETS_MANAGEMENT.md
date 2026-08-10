@@ -11,7 +11,7 @@
 
 | Secret | Used by | Notes |
 | --- | --- | --- |
-| `JWT_SECRET` | Monolith auth | ≥32 chars in production |
+| `JWT_SECRET` | Monolith + ws-gateway auth | ≥32 chars in production |
 | `DATABASE_URL` | Monolith, Prisma | Includes password |
 | `REDIS_URL` | Monolith, ws-gateway | |
 | GHCR / cloud creds | Deploy | GitHub/Actions |

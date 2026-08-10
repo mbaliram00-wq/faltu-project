@@ -292,7 +292,7 @@ The following are **out of contract** until implemented and listed above:
 | Auth HTTP APIs | `/auth/refresh`, login endpoints |
 | WS control plane | WebSocket gateway is separate (`:3001`); not HTTP REST in this matrix |
 
-WebSocket gateway (`apps/backend/ws-gateway`): clients connect with `?userId=`; not part of the OpenAPI HTTP contract.
+WebSocket gateway (`apps/backend/ws-gateway`): clients connect with `?token=` (JWT, `sub` = identity); not part of the OpenAPI HTTP contract.
 
 ---
 

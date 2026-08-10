@@ -1,0 +1,220 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { WebSocket } from 'ws';
+import { createWsGateway, type WsGateway } from './gateway.js';
+import type { AuthPayload } from '@faltu/utils/auth';
+
+const gateways: WsGateway[] = [];
+
+async function startGateway(verifyToken: (t: string) => Promise<AuthPayload | null>): Promise<{
+  gw: WsGateway;
+  port: number;
+}> {
+  const bus = fakeRedisBus();
+  const gw = createWsGateway({ verifyToken, redis: bus.connect(), subscriber: bus.connect() });
+  gateways.push(gw);
+  await new Promise<void>((res) => gw.server.listen(0, res));
+  const addr = gw.server.address() as { port: number };
+  return { gw, port: addr.port };
+}
+
+/** Models ioredis: connections share a channel bus, but a connection in
+ * subscriber mode rejects PUBLISH — guards against collapsing pub+sub onto one
+ * connection (the old code's fatal regression). */
+function fakeRedisBus(): {
+  connect(): {
+    subscribe(ch: string): void;
+    on(event: 'message', listener: (ch: string, msg: string) => void): void;
+    publish(ch: string, msg: string): Promise<number>;
+  };
+} {
+  const subs = new Map<string, Set<(ch: string, msg: string) => void>>();
+  return {
+    connect() {
+      let subscribed = false;
+      return {
+        subscribe(ch: string) {
+          subscribed = true;
+          if (!subs.has(ch)) subs.set(ch, new Set());
+        },
+        on(_ev: 'message', cb: (ch: string, msg: string) => void) {
+          (subs.get('ws:broadcast') ?? subs.set('ws:broadcast', new Set()).get('ws:broadcast')!).add(cb);
+        },
+        async publish(ch: string, msg: string) {
+          if (subscribed) throw new Error('Connection in subscriber mode, only subscriber commands may be used');
+          const cbs = subs.get(ch);
+          if (cbs) for (const cb of cbs) cb(ch, msg);
+          return cbs?.size ?? 0;
+        },
+      };
+    },
+  };
+}
+
+interface Client {
+  ws: WebSocket;
+  next(): Promise<string>;
+}
+
+function connect(port: number, qs: string): Promise<Client> {
+  return new Promise((resolve, reject) => {
+    const queue: string[] = [];
+    const waiters: ((m: string) => void)[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${qs}`);
+    ws.on('message', (d) => {
+      const m = String(d);
+      const w = waiters.shift();
+      if (w) w(m);
+      else queue.push(m);
+    });
+    ws.on('open', () =>
+      resolve({
+        ws,
+        next: () =>
+          queue.length > 0
+            ? Promise.resolve(queue.shift()!)
+            : new Promise<string>((r) => waiters.push(r)),
+      }),
+    );
+    ws.on('error', reject);
+  });
+}
+
+async function closeCode(ws: WebSocket): Promise<number> {
+  return new Promise((resolve) => {
+    ws.on('close', (code) => resolve(code));
+    if (ws.readyState === WebSocket.CLOSED) resolve(1006);
+  });
+}
+
+const valid = { sub: 'u1', role: 'buyer' } as AuthPayload;
+const verifyValid = async (t: string) => (t === 'good-token' ? valid : null);
+
+afterEach(() => {
+  for (const gw of gateways.splice(0)) gw.close();
+});
+
+describe('ws-gateway', () => {
+  it('serves /health with connection count', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { status: string; connections: number };
+    expect(body.status).toBe('ok');
+    expect(body.connections).toBe(0);
+    void gw;
+  });
+
+  it('rejects a connection with no token', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws } = await connect(port, '?userId=u1');
+    expect(await closeCode(ws)).toBe(4001);
+  });
+
+  it('rejects an invalid token', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws } = await connect(port, '?token=bad');
+    expect(await closeCode(ws)).toBe(4001);
+  });
+
+  it('accepts a valid token and announces the verified userId', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    const msg = JSON.parse(await next()) as { type: string; userId: string };
+    expect(msg).toEqual({ type: 'connected', userId: 'u1' });
+    ws.close();
+  });
+
+  it('delivers broadcast events on subscribed channels', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    const payload = { channel: 'user:u1', event: 'order.status', data: { orderId: 'o1' } };
+    await new Promise((r) => setTimeout(r, 30));
+    gw.broadcast(payload);
+    const got = JSON.parse(await next()) as typeof payload;
+    expect(got).toEqual(payload);
+    ws.close();
+  });
+
+  it('does not deliver events for channels the user did not subscribe to', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    await new Promise((r) => setTimeout(r, 30));
+    let received = false;
+    ws.on('message', () => {
+      received = true;
+    });
+    gw.broadcast({ channel: 'user:u2', event: 'order.status', data: {} });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(received).toBe(false);
+    ws.close();
+  });
+
+  it('sendToUser delivers to the matching verified user', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    gw.sendToUser('u1', { channel: 'user:u1', event: 'dispatch.assigned', data: { orderId: 'o2' } });
+    const got = JSON.parse(await next()) as { event: string };
+    expect(got.event).toBe('dispatch.assigned');
+    ws.close();
+  });
+
+  it('rejects subscribing to another user channel (channel authorization)', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u2' }));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    await new Promise((r) => setTimeout(r, 30));
+    gw.broadcast({ channel: 'user:u2', event: 'order.status', data: {} });
+    gw.broadcast({ channel: 'user:u1', event: 'order.status', data: { orderId: 'mine' } });
+    const got = JSON.parse(await next()) as { event: string; channel: string };
+    expect(got).toEqual({ channel: 'user:u1', event: 'order.status', data: { orderId: 'mine' } });
+    ws.close();
+  });
+
+  it('buffers subscribe sent immediately on open (auth race)', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws, next } = await connect(port, '?token=good-token');
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    await next();
+    await new Promise((r) => setTimeout(r, 30));
+    gw.broadcast({ channel: 'user:u1', event: 'order.status', data: { orderId: 'early' } });
+    const got = JSON.parse(await next()) as { data: { orderId: string } };
+    expect(got.data.orderId).toBe('early');
+    ws.close();
+  });
+
+  it('supports multiple sockets for one user; close of one does not ghost the other', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const a = await connect(port, '?token=good-token');
+    await a.next();
+    const b = await connect(port, '?token=good-token');
+    await b.next();
+    gw.sendToUser('u1', { channel: 'user:u1', event: 'order.status', data: { orderId: 'both' } });
+    const ga = JSON.parse(await a.next()) as { data: { orderId: string } };
+    const gb = JSON.parse(await b.next()) as { data: { orderId: string } };
+    expect(ga.data.orderId).toBe('both');
+    expect(gb.data.orderId).toBe('both');
+    a.ws.close();
+    await new Promise((r) => setTimeout(r, 30));
+    gw.sendToUser('u1', { channel: 'user:u1', event: 'order.status', data: { orderId: 'survivor' } });
+    const gb2 = JSON.parse(await b.next()) as { data: { orderId: string } };
+    expect(gb2.data.orderId).toBe('survivor');
+    b.ws.close();
+  });
+
+  it('survives malformed client messages and stays healthy', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws } = await connect(port, '?token=good-token');
+    ws.send('{not json');
+    await new Promise((r) => setTimeout(r, 30));
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    expect(res.status).toBe(200);
+    ws.close();
+  });
+});

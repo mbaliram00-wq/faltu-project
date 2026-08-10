@@ -22,7 +22,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `TYPESENSE_URL` | No | (unset) | Optional product search; omit → Postgres only |
 | `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
 | `REDIS_FALLBACK_URL` | No | `redis://localhost:6380` | Declared; not primary store path |
-| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (**set ≥32 chars in production**) |
+| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**) |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |

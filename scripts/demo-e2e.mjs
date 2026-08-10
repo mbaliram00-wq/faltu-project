@@ -25,33 +25,39 @@ const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001';
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret-change-me';
 
 /** Subscribe to a ws-gateway channel; resolve on first event passing `match`. */
-function waitWsPush(channel, match, timeoutMs = 8000) {
+function waitWsPush(channel, match, timeoutMs = 8000, sub = SEED.buyerId) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${WS_URL}?userId=${encodeURIComponent(SEED.buyerId)}`);
     const timer = setTimeout(() => {
-      ws.close();
       reject(new Error(`ws push timeout on ${channel}`));
     }, timeoutMs);
-    ws.addEventListener('open', () => {
-      ws.send(JSON.stringify({ type: 'subscribe', channel }));
-    });
-    ws.addEventListener('message', (ev) => {
-      let m;
-      try {
-        m = JSON.parse(String(ev.data));
-      } catch {
-        return;
-      }
-      if (m.type === 'connected') return;
-      if (!match(m)) return;
-      clearTimeout(timer);
-      ws.close();
-      resolve(m);
-    });
-    ws.addEventListener('error', () => {
-      clearTimeout(timer);
-      reject(new Error(`ws connection error (${WS_URL})`));
-    });
+    void signToken({ sub, role: 'buyer' })
+      .then((token) => {
+        const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+        ws.addEventListener('open', () => {
+          ws.send(JSON.stringify({ type: 'subscribe', channel }));
+        });
+        ws.addEventListener('message', (ev) => {
+          let m;
+          try {
+            m = JSON.parse(String(ev.data));
+          } catch {
+            return;
+          }
+          if (m.type === 'connected') return;
+          if (!match(m)) return;
+          clearTimeout(timer);
+          ws.close();
+          resolve(m);
+        });
+        ws.addEventListener('error', () => {
+          clearTimeout(timer);
+          reject(new Error(`ws connection error (${WS_URL})`));
+        });
+      })
+      .catch((e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
   });
 }
 

@@ -111,7 +111,7 @@ curl -sS -X PATCH "http://localhost:3000/orders/<orderId>/status" \
 ```bash
 curl -sS http://localhost:3000/health
 curl -sS http://localhost:3001/health
-# WS gateway also accepts WebSocket connections (?userId=)
+# WS gateway also accepts WebSocket connections (?token= JWT, sub = identity)
 # Ensure process: pnpm --filter @faltu/ws-gateway dev  (or pnpm eco dev)
 ```
 

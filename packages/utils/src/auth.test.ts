@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { signToken } from './auth.js';
+import { signToken, verifyToken } from './auth.js';
 import type { Request, Response, NextFunction } from 'express';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => void;
@@ -89,5 +89,30 @@ describe('signToken', () => {
     const token = await signToken({ sub: 'u1', role: 'buyer' });
     expect(typeof token).toBe('string');
     expect(token.split('.').length).toBe(3);
+  });
+});
+
+describe('verifyToken', () => {
+  beforeAll(() => {
+    process.env['JWT_SECRET'] = 'a'.repeat(32);
+  });
+
+  it('round-trips a signed token to its payload', async () => {
+    const token = await signToken({ sub: 'u1', role: 'rider', storeId: 's1' });
+    await expect(verifyToken(token)).resolves.toEqual({ sub: 'u1', role: 'rider', storeId: 's1' });
+  });
+
+  it('returns null for a garbage token', async () => {
+    await expect(verifyToken('not.a.jwt')).resolves.toBeNull();
+  });
+
+  it('returns null when the secret does not match', async () => {
+    const token = await signToken({ sub: 'u1', role: 'buyer' });
+    process.env['JWT_SECRET'] = 'b'.repeat(32);
+    try {
+      await expect(verifyToken(token)).resolves.toBeNull();
+    } finally {
+      process.env['JWT_SECRET'] = 'a'.repeat(32);
+    }
   });
 });

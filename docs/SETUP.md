@@ -291,7 +291,7 @@ pnpm eco dev
 
 Also: `GET /health`, `GET /openapi.json`, `GET /openapi.yaml`.
 
-The WebSocket gateway runs on port 3001 (`GET /health` + WebSocket `?userId=`).
+The WebSocket gateway runs on port 3001 (`GET /health` + WebSocket `?token=` — JWT, `sub` = identity).
 
 Each starts with:
 - Hot-reload (file changes restart automatically)

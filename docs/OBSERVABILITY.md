@@ -48,7 +48,7 @@ Observability breaks into three pillars plus health and alerting:
 | Request ID | `X-Request-Id` header (client-provided or server-generated) | `apps/backend/monolith/src/server.ts:48` |
 | Access log | Pino info log per request with method, url, status, duration, requestId | `apps/backend/monolith/src/server.ts:54-66` |
 | Health endpoint | `GET /health` — checks PostgreSQL + Redis, returns `ok` or `degraded` (503) | `apps/backend/monolith/src/server.ts:85-112` |
-| WS health | `GET /health` — returns connections count + uptime | `apps/backend/ws-gateway/src/server.ts:37-46` |
+| WS health | `GET /health` — returns connections count + uptime | `apps/backend/ws-gateway/src/gateway.ts:71-84` |
 | PII redaction | `redact` config on Pino: auth headers, cookies, password, token | `packages/utils/src/logger.ts:5` |
 | Graceful shutdown | `SIGTERM`/`SIGINT` → close server → disconnect Prisma + Redis → exit | `apps/backend/monolith/src/server.ts:150-161` |
 | Uncaught handlers | `unhandledRejection` → error log, `uncaughtException` → fatal log + exit(1) | `apps/backend/monolith/src/server.ts:166-171` |
