@@ -61,6 +61,13 @@ describe('createReturnSchema evidence URL schemes', () => {
     const base = { orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', reasonCode: 'EXPIRED' as const };
     expect(() => createReturnSchema.parse({ ...base, evidenceUrls: ['https://img.example/ev1.jpg'] })).not.toThrow();
   });
+
+  it('caps evidence at 4 URLs, aligned with order return meta', () => {
+    const base = { orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', reasonCode: 'EXPIRED' as const };
+    const urls = Array.from({ length: 5 }, (_, i) => `https://img.example/ev${i + 1}.jpg`);
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: urls.slice(0, 4) })).not.toThrow();
+    expect(() => createReturnSchema.parse({ ...base, evidenceUrls: urls })).toThrow();
+  });
 });
 
 describe('createReturnRequest', () => {
@@ -73,7 +80,13 @@ describe('createReturnRequest', () => {
       { orderId: 'o1', buyerId: 'b1', reasonCode: 'EXPIRED', evidenceUrls: ['https://img.example/ev1.jpg'] },
       deps,
     );
-    expect(deps.requestReturn).toHaveBeenCalledWith('o1', 'b1', undefined, 'EXPIRED');
+    expect(deps.requestReturn).toHaveBeenCalledWith(
+      'o1',
+      'b1',
+      undefined,
+      'EXPIRED',
+      ['https://img.example/ev1.jpg'],
+    );
     expect(out.status).toBe('PENDING');
     expect(out.evidenceUrls).toEqual(['https://img.example/ev1.jpg']);
   });

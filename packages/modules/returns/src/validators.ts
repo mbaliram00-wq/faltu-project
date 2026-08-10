@@ -7,6 +7,7 @@ export const createReturnSchema = z.object({
   description: z.string().trim().max(1000).optional(),
   /** Partial-line return: the OrderItem ids being returned (empty/absent = whole order). */
   orderItemIds: z.array(z.string().uuid()).max(50).optional(),
+  /** Aligned with the order module's MAX_RETURN_EVIDENCE_COUNT (4). */
   evidenceUrls: z
     .array(
       z
@@ -14,7 +15,7 @@ export const createReturnSchema = z.object({
         .url()
         .refine((u) => /^https?:/i.test(u), { message: 'evidence URL must be http(s)' }),
     )
-    .max(6)
+    .max(4)
     .optional(),
 });
 

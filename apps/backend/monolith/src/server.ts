@@ -1130,9 +1130,9 @@ app.use(
   '/returns',
   publicLimiter,
   createReturnRoutes({
-    requestReturn: (orderId, buyerId, reason, code) => {
+    requestReturn: (orderId, buyerId, reason, code, evidenceUrls) => {
       incCounter('returns_created_total', {});
-      return requestReturn(orderId, buyerId, reason, orderStock, undefined, { code });
+      return requestReturn(orderId, buyerId, reason, orderStock, undefined, { code, evidence: evidenceUrls });
     },
     completeReturn: (orderId, actorId, refundAmountPaisa, restockItemIds) =>
       completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),

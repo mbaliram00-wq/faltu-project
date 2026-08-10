@@ -15411,7 +15411,7 @@
           },
           "evidenceUrls": {
             "type": "array",
-            "maxItems": 6,
+            "maxItems": 4,
             "items": {
               "type": "string",
               "format": "uri"

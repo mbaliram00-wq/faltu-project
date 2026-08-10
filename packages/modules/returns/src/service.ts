@@ -16,6 +16,7 @@ export interface ReturnsServiceDeps {
     buyerId: string,
     reason?: string,
     code?: string,
+    evidenceUrls?: string[],
   ) => Promise<{ id: string; status: string } | null>;
   /**
    * Existing order flow: RETURN_REQUESTED → RETURNED, restocks AVAILABLE,
@@ -105,6 +106,7 @@ export async function createReturnRequest(
     input.buyerId,
     input.description,
     input.reasonCode,
+    input.evidenceUrls,
   );
   if (!order) throw notFound('Order');
   const orderItemIds = input.orderItemIds?.length ? await assertLinesBelongToOrder(input.orderId, input.orderItemIds) : [];

@@ -1334,7 +1334,7 @@ print(r.json())
 | `orderId` | string (UUID) | Yes | Order to return |
 | `reasonCode` | string | Yes | One of `DAMAGED`, `EXPIRED`, `WRONG_ITEM`, `UNDERWEIGHT`, `MISSING`, `QUALITY`, `OTHER` |
 | `description` | string | No | Free-text reason (max 1000 chars) |
-| `evidenceUrls` | string[] | No | Photo/video URLs (max 6, https only) |
+| `evidenceUrls` | string[] | No | Photo/video URLs (max 4, https only) |
 | `orderItemIds` | string[] | No | Partial-line return: OrderItem ids to return (max 50, must belong to the order) |
 
 #### Success response `201` — `ReturnRequest`
