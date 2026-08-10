@@ -67,16 +67,16 @@ _Focus: Stability, Type Safety, and Observability._
 - [ ] **Zero Any Initiative**: 100% type safety across all 11 apps and 8 monolith modules (see ADR-043).
 - [ ] **Financial Integer Migration**: Transition all currency handling to Paisa (Int).
 ^: Automated CI/CD pipeline enforcing AGENTS.md invariants.
-- [ ] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
+- [x] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
 
 ## Phase 2: Foundation & Compliance
 
 _Focus: Real-time efficiency, multi-store operations, and regulatory compliance._
 
-- [ ] **WebSocket Migration**: Live order-status push — monolith publishes on every transition, ws-gateway
+- [x] **WebSocket Migration**: Live order-status push — monolith publishes on every transition, ws-gateway
       (`:3001`, Redis pub/sub fan-out) delivers to per-user channels, buyer-web subscribes + refreshes on push.
       Firestore fully gone from the repo; mobile shells carry the pattern forward.
-- [ ] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
+- [x] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
       (subscribe → checkout → push asserted on `user:{id}` channel).
 - [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.

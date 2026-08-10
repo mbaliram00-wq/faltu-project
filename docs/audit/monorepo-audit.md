@@ -262,6 +262,7 @@ This report contains **35 recommendations** across 10 evaluation areas, prioriti
 | **Priority** | Medium |
 | **Effort** | 2 days |
 | **Reference** | [Node.js cluster](https://nodejs.org/api/cluster.html), [Redis pub/sub](https://redis.io/docs/manual/pubsub/) |
+| **Status** | Deferred (2026-08-10). Broadcast fan-out already scales horizontally for free — every replica subscribes to `ws:broadcast` and fans out to its local connections, so `user:{id}` pushes work across replicas unchanged. The only per-instance state is live connections, which must be local to the machine holding the socket. Redis-backed subscription state would only serve cross-instance `sendToUser`, which has no external callers. Revisit when a second ws-gateway replica or a `sendToUser` consumer exists. |
 
 ---
 
