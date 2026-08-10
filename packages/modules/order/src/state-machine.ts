@@ -18,7 +18,9 @@ const TRANSITIONS: Record<string, string[]> = {
   SETTLED: [],
   /** Stage 6 lite: buyer quality return after delivery. */
   DELIVERED: ['RETURN_REQUESTED'],
-  RETURN_REQUESTED: ['RETURNED'],
+  RETURN_REQUESTED: ['RETURNED', 'REJECTED'],
+  /** Ops rejected the return request (terminal; order stays delivered). */
+  REJECTED: [],
 };
 
 export function canTransition(from: string, to: string): boolean {

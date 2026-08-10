@@ -31,6 +31,7 @@ const PARTNER_TO = new Set([
   'PACKED',
   'ASSIGNED',
   'RETURNED', // Stage 6: complete post-delivery return
+  'REJECTED', // Stage 6: ops rejects a return request
 ]);
 const PICKER_TO = new Set(['PICKING', 'PACKED']);
 const RIDER_TO = new Set([
@@ -39,6 +40,7 @@ const RIDER_TO = new Set([
   'DELIVERED',
   'FAILED_DELIVERY',
   'RETURNED', // reverse logistics; releases HARD stock
+  'REJECTED', // Stage 6: ops rejects a return request
   'RE_ATTEMPT',
 ]);
 const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKED']);
@@ -53,10 +55,11 @@ const MANAGER_TO = new Set([
   'DELIVERED',
   'FAILED_DELIVERY',
   'RETURNED',
+  'REJECTED',
   'RE_ATTEMPT',
 ]);
-/** Support: cancel, refund, complete post-delivery return. */
-const SUPPORT_TO = new Set(['CANCELLED', 'REFUNDED', 'RETURNED']);
+/** Support: cancel, refund, complete/reject post-delivery return. */
+const SUPPORT_TO = new Set(['CANCELLED', 'REFUNDED', 'RETURNED', 'REJECTED']);
 
 /**
  * Buyers: CANCELLED + RETURN_REQUESTED (post-delivery return).

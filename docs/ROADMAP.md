@@ -65,7 +65,7 @@ gantt
 _Focus: Stability, Type Safety, and Observability._
 
 - [ ] **Zero Any Initiative**: 100% type safety across all 11 apps and 8 monolith modules (see ADR-043).
-- [ ] **Financial Integer Migration**: Transition all currency handling to Paisa (Int).
+- [x] **Financial Integer Migration**: Transition all currency handling to Paisa (Int) — money columns are `*Paisa Int`, Razorpay amounts pass paisa ints; Floats reserved for geo/ratio/score.
 ^: Automated CI/CD pipeline enforcing AGENTS.md invariants.
 - [x] **Structured Logging Rollout**: pino via `@faltu/utils/logger` in monolith + ws-gateway.
 
@@ -89,13 +89,13 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       immediate.**
 - [ ] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
       accrual. TCO dashboard deferred. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
-- [ ] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
+- [x] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
       (verified → refund+restock, rejected), admin resolution override. AI image classification + pickup
       scheduling deferred (no CV infra). See [REVERSE_LOGISTICS.md](REVERSE_LOGISTICS.md).
-- [ ] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
+- [x] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
       buyer-web "Add to order" button, window remaining surfaced, demo + unit coverage. Charge-back alignment noted for
       payments rollout.
-- [ ] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
+- [x] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
       admin `PATCH /config/cities/:slug` hot-updates delivery fee, free-delivery threshold, SLA, hours, radius
       (whitelist, effective immediately). See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
 
@@ -125,7 +125,7 @@ _Focus: Fault tolerance and automated recovery._
 
 - [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — planned across
       Order, Notification, Analytics, Location, and Fraud Detection services (not in compose today).
-- [ ] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
+- [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
 - [ ] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
 - [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.

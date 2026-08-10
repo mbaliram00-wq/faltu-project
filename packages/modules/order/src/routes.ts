@@ -9,6 +9,7 @@ import {
   updateStatusSchema,
   addItemsSchema,
   requestReturnSchema,
+  rejectReturnSchema,
   rateOrderSchema,
   cancelOrderSchema,
   updateDeliveryNoteSchema,
@@ -687,10 +688,30 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may request a return');
       }
-      const body = (req.body ?? {}) as { reason?: string; code?: string };
+      const body = (req.body ?? {}) as { reason?: string; code?: string; evidence?: string[] };
       const order = await service.requestReturn(id, user.sub, body.reason, deps, undefined, {
         code: body.code,
+        evidence: body.evidence,
       });
+      res.status(200).json(order);
+    }),
+  );
+
+  /** Stage 6 lite: ops rejects a return request (REJECTED terminal). */
+  orderRoutes.post(
+    '/:id/return/reject',
+    requireAuth,
+    validate(rejectReturnSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!canRequestTransition(user, existing.status, 'REJECTED', existing)) {
+        throw forbidden('Not allowed to reject return');
+      }
+      const reason = (req.body as { reason?: string } | undefined)?.reason;
+      const order = await service.rejectReturn(id, user.sub, deps, reason);
       res.status(200).json(order);
     }),
   );

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isValidStatus } from './state-machine.js';
-import { RETURN_REASON_CODES } from './note.js';
+import { RETURN_REASON_CODES, MAX_RETURN_EVIDENCE_COUNT, MAX_RETURN_EVIDENCE_LEN } from './note.js';
 
 export const createOrderSchema = z.object({
   storeId: z.string().uuid(),
@@ -46,11 +46,21 @@ export const substituteSchema = z.object({
   substituteProductId: z.string().uuid(),
 });
 
-/** Stage 6 + 32 lite — buyer return request (optional free-text + code). */
+/** Stage 6 + 32 lite — buyer return request (optional free-text + code + evidence URLs). */
 export const requestReturnSchema = z.object({
   reason: z.string().trim().max(500).optional(),
   /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER | UNDERWEIGHT | MISSING */
   code: z.enum(RETURN_REASON_CODES).optional(),
+  /** Stage 6: buyer-supplied evidence (image URLs), max 4 × 500 chars. */
+  evidence: z
+    .array(z.string().trim().max(MAX_RETURN_EVIDENCE_LEN))
+    .max(MAX_RETURN_EVIDENCE_COUNT)
+    .optional(),
+});
+
+/** Stage 6 — ops rejects a return request (reason goes to the order event note). */
+export const rejectReturnSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
 });
 
 /** Stage 17 lite — buyer order rating. */

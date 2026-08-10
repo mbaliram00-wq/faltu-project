@@ -109,6 +109,27 @@ describe('canRequestTransition', () => {
     ).toBe(false);
   });
 
+  it('ops roles may reject a return request; buyer may not', () => {
+    for (const role of ['support', 'partner', 'rider', 'manager', 'admin']) {
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-1' },
+          'RETURN_REQUESTED',
+          'REJECTED',
+          order,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      canRequestTransition(
+        { sub: 'b', role: 'buyer' },
+        'RETURN_REQUESTED',
+        'REJECTED',
+        order,
+      ),
+    ).toBe(false);
+  });
+
   it('partner/support may complete post-delivery return', () => {
     expect(
       canRequestTransition(

@@ -17,6 +17,8 @@ export const MAX_DELIVERY_NOTE_LEN = 200;
 export const MAX_CANCEL_REASON_LEN = 200;
 /** Stage 32: return reason max length. */
 export const MAX_RETURN_REASON_LEN = 500;
+export const MAX_RETURN_EVIDENCE_COUNT = 4;
+export const MAX_RETURN_EVIDENCE_LEN = 500;
 
 /** Stage 31: structured cancel codes. */
 export const CANCEL_REASON_CODES = [
@@ -50,6 +52,8 @@ export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
 export interface ReturnReasonMeta {
   code: ReturnReasonCode | null;
   reason: string | null;
+  /** Buyer-supplied evidence (image URLs) attached to the return request. */
+  evidence: string[];
 }
 
 /** Stage 38: structured delivery note types. */
@@ -410,6 +414,7 @@ export function formatReturnReason(meta: ReturnReasonMeta | null): string | null
 export function normalizeReturnMeta(input: {
   reason?: string | null;
   code?: string | null;
+  evidence?: string[];
 }): ReturnReasonMeta | null {
   let code: ReturnReasonCode | null = null;
   if (input.code !== undefined && input.code !== null && String(input.code).trim()) {
@@ -432,15 +437,20 @@ export function normalizeReturnMeta(input: {
       reason = note;
     }
   }
-  if (!code && !reason) return null;
-  return { code, reason };
+  const evidence = (input.evidence ?? [])
+    .map((u) => String(u).trim())
+    .filter((u) => u.length > 0)
+    .slice(0, MAX_RETURN_EVIDENCE_COUNT)
+    .map((u) => u.slice(0, MAX_RETURN_EVIDENCE_LEN));
+  if (!code && !reason && evidence.length === 0) return null;
+  return { code, reason, evidence };
 }
 
 function parseReturnMeta(raw: string | null): ReturnReasonMeta | null {
   if (!raw) return null;
   try {
     if (raw.startsWith('{')) {
-      const data = JSON.parse(raw) as { code?: string; reason?: string };
+      const data = JSON.parse(raw) as { code?: string; reason?: string; evidence?: string[] };
       const code =
         data.code && isReturnReasonCode(String(data.code))
           ? (String(data.code) as ReturnReasonCode)
@@ -449,13 +459,16 @@ function parseReturnMeta(raw: string | null): ReturnReasonMeta | null {
         data.reason != null && String(data.reason).trim()
           ? String(data.reason).trim().slice(0, MAX_RETURN_REASON_LEN)
           : null;
-      if (!code && !reason) return null;
-      return { code, reason };
+      const evidence = Array.isArray(data.evidence)
+        ? data.evidence.map((u) => String(u).trim()).filter((u) => u.length > 0)
+        : [];
+      if (!code && !reason && evidence.length === 0) return null;
+      return { code, reason, evidence };
     }
   } catch {
     /* plain text */
   }
-  return { code: null, reason: raw };
+  return { code: null, reason: raw, evidence: [] };
 }
 
 export async function readReturnMeta(

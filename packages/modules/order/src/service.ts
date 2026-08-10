@@ -661,6 +661,8 @@ export type RequestReturnResult = Order & {
   reason: string | null;
   /** Stage 32 structured return code. */
   returnCode: ReturnReasonCode | null;
+  /** Stage 6 buyer-supplied evidence (image URLs). */
+  evidence: string[];
 };
 
 /**
@@ -674,7 +676,7 @@ export async function requestReturn(
   reason: string | undefined,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
-  opts: { code?: string } = {},
+  opts: { code?: string; evidence?: string[] } = {},
 ): Promise<RequestReturnResult> {
   if (deps.isFeatureEnabled && !(await deps.isFeatureEnabled('buyer_returns'))) {
     throw conflict('Feature disabled: buyer_returns', {
@@ -706,7 +708,7 @@ export async function requestReturn(
 
   let returnMeta: ReturnReasonMeta | null;
   try {
-    returnMeta = normalizeReturnMeta({ reason, code: opts.code });
+    returnMeta = normalizeReturnMeta({ reason, code: opts.code, evidence: opts.evidence });
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'invalid return reason';
     if (msg.includes('invalid return code')) {
@@ -734,7 +736,33 @@ export async function requestReturn(
     returnExpiresAt: expiresAt,
     reason: formatReturnReason(returnMeta),
     returnCode: returnMeta?.code ?? null,
+    evidence: returnMeta?.evidence ?? [],
   };
+}
+
+/**
+ * Stage 6 lite: ops rejects a return request → REJECTED (terminal; order stays
+ * delivered). Reason rides the transition event note.
+ */
+export async function rejectReturn(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+  reason?: string,
+): Promise<Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'RETURN_REQUESTED') {
+    throw conflict(`Can only reject a return when RETURN_REQUESTED (got ${order.status})`, {
+      code: 'RETURN_REJECT_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  const updated = await transitionOrder(orderId, 'REJECTED', actorId, deps, {
+    note: reason?.trim() ? `Return rejected: ${reason.trim()}` : 'Return rejected',
+  });
+  if (!updated) throw notFound('Order');
+  return updated;
 }
 
 export type CompleteReturnResult = Order & {
@@ -890,6 +918,7 @@ export interface OrderTimelineActions {
   canCancel: boolean;
   canReturn: boolean;
   canCompleteReturn: boolean;
+  canRejectReturn: boolean;
   canSettle: boolean;
   /** Stage 17: buyer may submit a first-time rating. */
   canRate: boolean;
@@ -946,6 +975,8 @@ export interface OrderTimeline {
   returnReason: string | null;
   /** Stage 32: structured return code if set. */
   returnCode: ReturnReasonCode | null;
+  /** Stage 6: buyer-supplied evidence URLs if set. */
+  returnEvidence: string[];
 }
 
 const DEFAULT_SLA_MINUTES = 10;
@@ -1096,6 +1127,7 @@ export async function getOrderTimeline(
       canCancel: canRequestTransition(user, order.status, 'CANCELLED', order),
       canReturn: canRequestTransition(user, order.status, 'RETURN_REQUESTED', order),
       canCompleteReturn: canRequestTransition(user, order.status, 'RETURNED', order),
+      canRejectReturn: canRequestTransition(user, order.status, 'REJECTED', order),
       canSettle: Boolean(canSettleRole && managerStoreOk && settleStatusOk),
       canRate,
       canDeleteRating,
@@ -1115,6 +1147,7 @@ export async function getOrderTimeline(
     cancelCode: cancelMeta?.code ?? null,
     returnReason: formatReturnReason(returnMeta),
     returnCode: returnMeta?.code ?? null,
+    returnEvidence: returnMeta?.evidence ?? [],
   };
 }
 

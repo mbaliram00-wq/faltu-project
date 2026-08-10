@@ -36,6 +36,7 @@ import {
   addItemsToPaidOrder,
   ADD_ITEMS_WINDOW_MS,
   requestReturn,
+  rejectReturn,
   getOrder,
   completeReturn,
   cancelOrder,
@@ -891,6 +892,133 @@ describe('requestReturn / completeReturn', () => {
       amountPaisa: 4500,
     });
     expect(onReturnCompleted).toHaveBeenCalledWith(orderId, 'ops', undefined);
+  });
+
+  it('requestReturn stores buyer evidence URLs and surfaces them', async () => {
+    const deliveredAt = new Date();
+    const deliveredRow = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockReset()
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+
+    const evidence = ['https://img.example.com/1.jpg', 'https://img.example.com/2.jpg'];
+    const out = await requestReturn(
+      orderId,
+      buyerId,
+      'leak',
+      {},
+      new Date(deliveredAt.getTime() + 60_000),
+      { code: 'DAMAGED', evidence },
+    );
+    expect(out.status).toBe('RETURN_REQUESTED');
+    expect(out.evidence).toEqual(evidence);
+    expect(out.returnCode).toBe('DAMAGED');
+
+    // timeline surfaces evidence
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+    vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([] as never);
+    const tl = await getOrderTimeline(orderId, { sub: buyerId, role: 'buyer' });
+    expect(tl.returnEvidence).toEqual(evidence);
+  });
+
+  it('caps buyer evidence at MAX_RETURN_EVIDENCE_COUNT (4), dropping extras', async () => {
+    const deliveredAt = new Date();
+    const deliveredRow = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockReset()
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+
+    const urls = Array.from({ length: 6 }, (_, i) => `https://img.example.com/${i + 1}.jpg`);
+    const out = await requestReturn(orderId, buyerId, undefined, {}, new Date(deliveredAt.getTime() + 60_000), {
+      evidence: urls,
+    });
+    expect(out.evidence).toHaveLength(4);
+    expect(out.evidence).toEqual(urls.slice(0, 4));
+  });
+
+  it('rejectReturn moves RETURN_REQUESTED → REJECTED with reason in event note', async () => {
+    const row = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'RETURN_REQUESTED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    const rejected = { ...row, status: 'REJECTED' };
+    vi.mocked(prisma.order.findUnique)
+      .mockReset()
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(row as never)
+      .mockResolvedValueOnce(rejected as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue(rejected as never);
+
+    const out = await rejectReturn(orderId, 'ops', {}, 'no defect found');
+    expect(out.status).toBe('REJECTED');
+    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          toStatus: 'REJECTED',
+          note: expect.stringContaining('no defect found'),
+        }),
+      }),
+    );
+  });
+
+  it('rejectReturn conflicts when order is not RETURN_REQUESTED', async () => {
+    vi.mocked(prisma.order.findUnique).mockReset().mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    await expect(rejectReturn(orderId, 'ops')).rejects.toMatchObject({
+      details: { code: 'RETURN_REJECT_INVALID_STATUS' },
+    });
   });
 
   it('completeReturn skips refund when auto_refund_on_return off', async () => {

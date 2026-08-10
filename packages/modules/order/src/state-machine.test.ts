@@ -23,6 +23,7 @@ describe('canTransition', () => {
     ['REFUNDED', 'SETTLEMENT_PENDING'],
     ['DELIVERED', 'RETURN_REQUESTED'],
     ['RETURN_REQUESTED', 'RETURNED'],
+    ['RETURN_REQUESTED', 'REJECTED'],
   ];
   for (const [from, to] of valid) {
     it(`allows ${from} → ${to}`, () => {
