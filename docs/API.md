@@ -491,7 +491,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
 | `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
-| `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code? }` |
+| `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }` |
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
@@ -605,8 +605,8 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/returns` | buyer (own) / admin/support | Returns; filter `status`/`limit` |
 | `GET` | `/returns/:id` | owner buyer / admin/support | One return request |
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
-| `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified) |
-| `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution |
+| `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified; rejected → order `REJECTED` terminal, notes become reject reason) |
+| `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution (REJECTED → order `REJECTED` terminal) |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
@@ -961,7 +961,7 @@ print(r.json())
 
 #### Allowed statuses (state machine keys)
 
-`CREATED`, `PENDING_PAYMENT`, `PAYMENT_CONFIRMED`, `STORE_ACCEPTED`, `PICKING`, `PACKED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY`, `RE_ATTEMPT`, `RETURNED`, `CANCELLED`, `REFUNDED`, `SETTLEMENT_PENDING`, `SETTLED`
+`CREATED`, `PENDING_PAYMENT`, `PAYMENT_CONFIRMED`, `STORE_ACCEPTED`, `PICKING`, `PACKED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY`, `RE_ATTEMPT`, `RETURNED`, `REJECTED`, `CANCELLED`, `REFUNDED`, `SETTLEMENT_PENDING`, `SETTLED`
 
 #### Allowed transitions
 
@@ -978,7 +978,9 @@ print(r.json())
 | `IN_TRANSIT` | `DELIVERED`, `FAILED_DELIVERY` |
 | `FAILED_DELIVERY` | `RE_ATTEMPT`, `RETURNED` |
 | `RE_ATTEMPT` | `IN_TRANSIT`, `RETURNED` |
+| `RETURN_REQUESTED` | `RETURNED`, `REJECTED` |
 | `RETURNED` | `SETTLEMENT_PENDING` |
+| `REJECTED` | _(terminal)_ |
 | `CANCELLED` | `REFUNDED` |
 | `REFUNDED` | `SETTLEMENT_PENDING` |
 | `SETTLEMENT_PENDING` | `SETTLED` |

@@ -109,8 +109,8 @@ describe('canRequestTransition', () => {
     ).toBe(false);
   });
 
-  it('ops roles may reject a return request; buyer may not', () => {
-    for (const role of ['support', 'partner', 'rider', 'manager', 'admin']) {
+  it('ops roles (admin/support) may reject a return request; buyer/partner/rider/manager may not', () => {
+    for (const role of ['support', 'admin']) {
       expect(
         canRequestTransition(
           { sub: role[0]!, role, storeId: 'store-1' },
@@ -119,6 +119,16 @@ describe('canRequestTransition', () => {
           order,
         ),
       ).toBe(true);
+    }
+    for (const role of ['partner', 'rider', 'manager']) {
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-1' },
+          'RETURN_REQUESTED',
+          'REJECTED',
+          order,
+        ),
+      ).toBe(false);
     }
     expect(
       canRequestTransition(

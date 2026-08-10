@@ -26,6 +26,7 @@ vi.mock('@faltu/db', () => ({
 const deps = {
   requestReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURN_REQUESTED' })),
   completeReturn: vi.fn(async () => ({ id: 'o1', status: 'RETURNED' })),
+  rejectOrder: vi.fn(async () => ({ id: 'o1', status: 'REJECTED' })),
 };
 
 const row = {
@@ -207,8 +208,22 @@ describe('inspectReturn', () => {
     } as never);
     const out = await inspectReturn('r1', 'support1', { verified: false, fssaiFlag: true }, deps);
     expect(deps.completeReturn).not.toHaveBeenCalled();
+    expect(deps.rejectOrder).toHaveBeenCalledWith('o1', 'support1', undefined);
     expect(out.resolutionType).toBe('REJECTED');
     expect(out.fssaiFlag).toBe(true);
+  });
+
+  it('inspect rejected with notes passes them as the reject reason', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      verified: false,
+      resolutionType: 'REJECTED',
+      resolvedAt: new Date(),
+    } as never);
+    await inspectReturn('r1', 'support1', { verified: false, notes: 'no defect found' }, deps);
+    expect(deps.rejectOrder).toHaveBeenCalledWith('o1', 'support1', 'no defect found');
   });
 });
 
@@ -225,6 +240,19 @@ describe('resolveReturn / listReturnRequests', () => {
     } as never);
     await resolveReturn('r1', 'admin1', { type: 'REFUND' }, deps);
     expect(deps.completeReturn).toHaveBeenCalledWith('o1', 'admin1');
+  });
+
+  it('admin REJECTED resolution drives order to REJECTED', async () => {
+    vi.mocked(prisma.returnRequest.findUnique).mockResolvedValue({ ...row } as never);
+    vi.mocked(prisma.returnRequest.update).mockResolvedValue({
+      ...row,
+      status: 'RESOLVED',
+      resolutionType: 'REJECTED',
+      resolvedAt: new Date(),
+    } as never);
+    await resolveReturn('r1', 'admin1', { type: 'REJECTED', notes: 'policy' }, deps);
+    expect(deps.rejectOrder).toHaveBeenCalledWith('o1', 'admin1', 'policy');
+    expect(deps.completeReturn).not.toHaveBeenCalled();
   });
 
   it('COUPON resolution does not touch order', async () => {

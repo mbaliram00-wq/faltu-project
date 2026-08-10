@@ -105,7 +105,7 @@ Rider assigned to pickup | Rider | 60s acceptance | | `PICKED_UP` | Rider has th
 attempt scheduled | System | < 30 min | | `SETTLEMENT_PENDING`
 | Awaiting payout calculation | System | < 5 min | | `SETTLED` | Payout processed | System | N/A | | `CANCELLED` | Order
 cancelled (pre-delivery) | System | N/A | | `REFUNDED` | Payment returned to buyer | System | N/A | | `RETURNED` | Package
-returned to store | Rider | N/A |
+returned to store | Rider | N/A | | `REJECTED` | Return refused by ops (terminal; order stays delivered) | System | N/A | | `RETURN_REQUESTED` | Return refused → `REJECTED` | Ops (admin/support) | N/A |
 
 > **ARCHIVED is not a domain state.** Data archival (> 90 days) is handled by `pg_partman` monthly partitioning and
 > PostgreSQL partition pruning — not by the state machine. Archived orders have the state machine status they had at
@@ -217,7 +217,7 @@ IN_TRANSIT | FAILED_DELIVERY | Rider unable to deliver | Trigger delivery failur
 | New rider assigned | Notify buyer of delay | | FAILED_DELIVERY | RETURNED | Rider returning to store | Update
 inventory | | DELIVERED | SETTLEMENT_PENDING | Payout service notified | Async payout calculation | | SETTLEMENT_PENDING
 | SETTLED | Payout processed | Financial ledger updated | | ANY (pre-delivery) | CANCELLED | Valid per-state rules |
-Release inventory, refund if paid | | DELIVERED | REFUNDED | Refund approved | Execute refund saga | | `RETURNED` | SETTLEMENT_PENDING | Package returned to store | Start payout calculation |
+Release inventory, refund if paid | | DELIVERED | REFUNDED | Refund approved | Execute refund saga | | `RETURNED` | SETTLEMENT_PENDING | Package returned to store | Start payout calculation | | `RETURN_REQUESTED` | `REJECTED` | Return refused (inspect rejected / admin REJECTED override) | Order terminal; no refund |
 
 ## Implementation Package
 

@@ -47,21 +47,26 @@ export const substituteSchema = z.object({
 });
 
 /** Stage 6 + 32 lite — buyer return request (optional free-text + code + evidence URLs). */
-export const requestReturnSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
-  /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER | UNDERWEIGHT | MISSING */
-  code: z.enum(RETURN_REASON_CODES).optional(),
-  /** Stage 6: buyer-supplied evidence (image URLs), max 4 × 500 chars. */
-  evidence: z
-    .array(z.string().trim().max(MAX_RETURN_EVIDENCE_LEN))
-    .max(MAX_RETURN_EVIDENCE_COUNT)
-    .optional(),
-});
-
-/** Stage 6 — ops rejects a return request (reason goes to the order event note). */
-export const rejectReturnSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
-});
+export const requestReturnSchema = z
+  .object({
+    reason: z.string().trim().max(500).optional(),
+    /** Stage 32: DAMAGED | WRONG_ITEM | EXPIRED | QUALITY | OTHER | UNDERWEIGHT | MISSING */
+    code: z.enum(RETURN_REASON_CODES).optional(),
+    /** Stage 6: buyer-supplied evidence (image URLs), max 4 × 500 chars. */
+    evidence: z
+      .array(z.string().trim().max(MAX_RETURN_EVIDENCE_LEN))
+      .max(MAX_RETURN_EVIDENCE_COUNT)
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.evidence?.length && !v.code && !v.reason?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['evidence'],
+        message: 'evidence requires a reason code or reason text',
+      });
+    }
+  });
 
 /** Stage 17 lite — buyer order rating. */
 export const rateOrderSchema = z.object({

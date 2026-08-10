@@ -9,7 +9,7 @@
 
 | Piece | Behavior |
 | --- | --- |
-| Graph | `DELIVERED → RETURN_REQUESTED → RETURNED` |
+| Graph | `DELIVERED → RETURN_REQUESTED → RETURNED | REJECTED` |
 | Request | `POST /orders/:id/return` buyer · 24h after DELIVERED · optional `reason` |
 | Complete | `POST /orders/:id/return/complete` ops · restocks AVAILABLE |
 | `/returns` lifecycle | `POST /returns` (request w/ evidence) · `GET /returns/:id` · `POST /returns/:id/cancel` · `POST /returns/:id/inspect` (ops, verified → refund+restock / rejected) · `POST /returns/:id/resolve` (admin override) |
@@ -155,6 +155,20 @@ PENDING → AWAITING_PICKUP → IN_TRANSIT → INSPECTING → RESOLVED
     ↓                                                        ↓
 CANCELLED                                            REFUNDED / REPLACED / REJECTED
 ```
+
+### Order-side effect of resolution
+
+The order is the single source of truth for its own status — a return resolution
+always drives the order out of `RETURN_REQUESTED` (never leaves it hanging):
+
+| Resolution | Order transition | Effect |
+|-----------|------------------|--------|
+| `REFUND` (inspect verified / admin override) | `RETURN_REQUESTED → RETURNED` | Restock + ledger refund (partial-line: returned lines only) |
+| `REJECTED` (inspect refused / admin override) | `RETURN_REQUESTED → REJECTED` | Terminal; order stays delivered, no refund. Inspect `notes` / resolve `notes` become the order event note |
+| `REPLACEMENT` / `COUPON` | — | ReturnRequest resolved; order remains `RETURN_REQUESTED` pending the replacement/coupon flow (not in this build) |
+
+Driven by the `rejectOrder` dependency wired from the monolith (`/returns/:id/inspect`,
+`/returns/:id/resolve` → `apps/backend/monolith/src/server.ts`), mirroring `completeReturn`.
 
 ---
 

@@ -1582,7 +1582,7 @@
           "Orders"
         ],
         "summary": "Request return after delivery (24h window)",
-        "description": "Stage 6 lite \u2014 buyer only. Order must be DELIVERED and within 24 hours of the\nDELIVERED event. Transitions to RETURN_REQUESTED. Stock unchanged until complete.\nGated by feature flag `buyer_returns`.\nStage 32: optional `{ reason, code }` stored in Redis; timeline `returnReason` + `returnCode`.\n",
+        "description": "Stage 6 lite \u2014 buyer only. Order must be DELIVERED and within 24 hours of the\nDELIVERED event. Transitions to RETURN_REQUESTED. Stock unchanged until complete.\nGated by feature flag `buyer_returns`.\nStage 32: optional `{ reason, code }` stored in Redis; timeline `returnReason` + `returnCode`.\nStage 6: optional `evidence` (image URLs, max 4 x 500 chars) \u2014 requires a reason or code.\n",
         "operationId": "requestOrderReturn",
         "security": [
           {
@@ -1616,6 +1616,15 @@
                       "OTHER"
                     ],
                     "description": "Stage 32 structured return code"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "description": "Buyer-supplied evidence URLs; requires reason or code"
                   }
                 }
               }
@@ -12647,7 +12656,7 @@
           "Returns"
         ],
         "summary": "Record inspection decision",
-        "description": "Admin/support. verified=true \u2192 restock + auto-refund via order flow; false \u2192 RESOLVED REJECTED.",
+        "description": "Admin/support. verified=true \u2192 restock + auto-refund via order flow; false \u2192 RESOLVED REJECTED, order \u2192 REJECTED (terminal).",
         "operationId": "inspectReturnRequest",
         "security": [
           {
@@ -12710,7 +12719,7 @@
           "Returns"
         ],
         "summary": "Override resolution (admin)",
-        "description": "Admin-only. REFUND completes the order flow; REPLACEMENT/COUPON/REJECTED are record-only.",
+        "description": "Admin-only. REFUND completes the order flow; REJECTED rejects the order (terminal). REPLACEMENT/COUPON are record-only.",
         "operationId": "resolveReturnRequest",
         "security": [
           {
@@ -13646,6 +13655,7 @@
           "FAILED_DELIVERY",
           "RE_ATTEMPT",
           "RETURNED",
+          "REJECTED",
           "CANCELLED",
           "REFUNDED",
           "SETTLEMENT_PENDING",

@@ -46,6 +46,7 @@ ADR-010.
 | `IN_TRANSIT`         | Rider en route to customer                            | No       | Not `OUT_FOR_DELIVERY`                              |
 | `DELIVERED`          | Order delivered to customer                           | No       | Fulfilment endpoint; `RETURN_REQUESTED` reopen path |
 | `RETURN_REQUESTED`   | Buyer requested a post-delivery quality return        | No       | Within `RETURN_WINDOW_MS` of DELIVERED              |
+| `REJECTED`           | Return refused by ops; terminal                       | No       | Order stays delivered; no refund                    |
 | `FAILED_DELIVERY`    | Rider could not complete delivery                     | No       | Triggers RE_ATTEMPT or RETURNED                     |
 | `RE_ATTEMPT`         | Second delivery attempt                               | No       | Max 2 retries → RETURNED on 3rd failure             |
 | `RETURNED`           | Order returned to store/warehouse                     | No       |                                                     |
@@ -71,8 +72,9 @@ IN_TRANSIT         → DELIVERED | FAILED_DELIVERY
 FAILED_DELIVERY    → RE_ATTEMPT | RETURNED
 RE_ATTEMPT         → IN_TRANSIT | RETURNED
 DELIVERED          → RETURN_REQUESTED
-RETURN_REQUESTED   → RETURNED
+RETURN_REQUESTED   → RETURNED | REJECTED
 RETURNED           → SETTLEMENT_PENDING
+REJECTED           → (terminal)
 CANCELLED          → REFUNDED
 REFUNDED           → SETTLEMENT_PENDING
 SETTLEMENT_PENDING → SETTLED

@@ -26,6 +26,7 @@ import {
   transitionOrder,
   requestReturn,
   completeReturn,
+  rejectOrder,
   advanceToPaymentConfirmed,
   advanceToRefunded,
   advanceToSettled,
@@ -1135,6 +1136,8 @@ app.use(
     },
     completeReturn: (orderId, actorId, refundAmountPaisa, restockItemIds) =>
       completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),
+    rejectOrder: (orderId: string, actorId: string, reason: string | undefined) =>
+      rejectOrder(orderId, actorId, orderStock, reason),
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign

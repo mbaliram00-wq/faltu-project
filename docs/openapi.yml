@@ -1111,6 +1111,8 @@ paths:
 
         Stage 32: optional `{ reason, code }` stored in Redis; timeline `returnReason` + `returnCode`.
 
+        Stage 6: optional `evidence` (image URLs, max 4 x 500 chars) — requires a reason or code.
+
         '
       operationId: requestOrderReturn
       security:
@@ -1137,6 +1139,13 @@ paths:
                   - QUALITY
                   - OTHER
                   description: Stage 32 structured return code
+                evidence:
+                  type: array
+                  maxItems: 4
+                  items:
+                    type: string
+                    maxLength: 500
+                  description: Buyer-supplied evidence URLs; requires reason or code
       responses:
         '200':
           description: Order is RETURN_REQUESTED + window meta
@@ -8820,7 +8829,7 @@ paths:
       tags:
       - Returns
       summary: Record inspection decision
-      description: 'Admin/support. verified=true → restock + auto-refund via order flow; false → RESOLVED REJECTED.'
+      description: 'Admin/support. verified=true → restock + auto-refund via order flow; false → RESOLVED REJECTED, order → REJECTED (terminal).'
       operationId: inspectReturnRequest
       security:
       - bearerAuth: []
@@ -8859,7 +8868,7 @@ paths:
       tags:
       - Returns
       summary: Override resolution (admin)
-      description: 'Admin-only. REFUND completes the order flow; REPLACEMENT/COUPON/REJECTED are record-only.'
+      description: 'Admin-only. REFUND completes the order flow; REJECTED rejects the order (terminal). REPLACEMENT/COUPON are record-only.'
       operationId: resolveReturnRequest
       security:
       - bearerAuth: []
@@ -9476,6 +9485,7 @@ components:
       - FAILED_DELIVERY
       - RE_ATTEMPT
       - RETURNED
+      - REJECTED
       - CANCELLED
       - REFUNDED
       - SETTLEMENT_PENDING

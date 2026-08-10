@@ -740,31 +740,6 @@ export async function requestReturn(
   };
 }
 
-/**
- * Stage 6 lite: ops rejects a return request → REJECTED (terminal; order stays
- * delivered). Reason rides the transition event note.
- */
-export async function rejectReturn(
-  orderId: string,
-  actorId: string,
-  deps: OrderServiceDeps = {},
-  reason?: string,
-): Promise<Order> {
-  const order = await repo.findOrderById(orderId);
-  if (!order) throw notFound('Order');
-  if (order.status !== 'RETURN_REQUESTED') {
-    throw conflict(`Can only reject a return when RETURN_REQUESTED (got ${order.status})`, {
-      code: 'RETURN_REJECT_INVALID_STATUS',
-      status: order.status,
-    });
-  }
-  const updated = await transitionOrder(orderId, 'REJECTED', actorId, deps, {
-    note: reason?.trim() ? `Return rejected: ${reason.trim()}` : 'Return rejected',
-  });
-  if (!updated) throw notFound('Order');
-  return updated;
-}
-
 export type CompleteReturnResult = Order & {
   /** Stage 9 lite — ledger refund after complete (null if skipped/none). */
   refund: OrderRefundMeta | null;
@@ -820,6 +795,32 @@ export async function completeReturn(
   // Stage 11: composition root may have advanced to SETTLED after refund — re-fetch
   const final = (await repo.findOrderById(orderId)) ?? updated;
   return { ...final, refund };
+}
+
+/**
+ * Stage 6 lite: refuse a return request → REJECTED (terminal; order stays
+ * delivered). Driven by the returns module on inspect-reject / admin REJECTED
+ * override so the order never hangs in RETURN_REQUESTED.
+ */
+export async function rejectOrder(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+  reason?: string,
+): Promise<Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.status !== 'RETURN_REQUESTED') {
+    throw conflict(`Can only reject a return when RETURN_REQUESTED (got ${order.status})`, {
+      code: 'RETURN_REJECT_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  const updated = await transitionOrder(orderId, 'REJECTED', actorId, deps, {
+    note: reason?.trim() ? `Return rejected: ${reason.trim()}` : 'Return rejected',
+  });
+  if (!updated) throw notFound('Order');
+  return updated;
 }
 
 export interface ListOrdersFilter {
@@ -918,7 +919,6 @@ export interface OrderTimelineActions {
   canCancel: boolean;
   canReturn: boolean;
   canCompleteReturn: boolean;
-  canRejectReturn: boolean;
   canSettle: boolean;
   /** Stage 17: buyer may submit a first-time rating. */
   canRate: boolean;
@@ -1127,7 +1127,6 @@ export async function getOrderTimeline(
       canCancel: canRequestTransition(user, order.status, 'CANCELLED', order),
       canReturn: canRequestTransition(user, order.status, 'RETURN_REQUESTED', order),
       canCompleteReturn: canRequestTransition(user, order.status, 'RETURNED', order),
-      canRejectReturn: canRequestTransition(user, order.status, 'REJECTED', order),
       canSettle: Boolean(canSettleRole && managerStoreOk && settleStatusOk),
       canRate,
       canDeleteRating,

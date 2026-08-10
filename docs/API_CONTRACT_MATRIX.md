@@ -64,7 +64,7 @@ Mount prefix: `/orders`
 | `order-tip-edit` | PATCH | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderTipExtra` | Stage 55 edit tip (must exist) |
 | `order-tip-delete` | DELETE | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderTipExtra` | Stage 56 remove tip |
 | `order-add-items` | POST | `/orders/:id/items` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderItems` | +lines 5 min; payment amount sync |
-| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | — (legacy; returns module `/returns` supersedes, no client method) | Stage 6 + 32 `{ reason?, code? }` |
+| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | — (legacy; returns module `/returns` supersedes, no client method) | Stage 6 + 32 `{ reason?, code?, evidence? }` (evidence requires code or reason) |
 | `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
 | `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL | `cancelOrder` | Refund + Stage 29–31 `{ reason?, code? }` |
 | `order-settle` | POST | `/orders/:id/settle` | `packages/modules/order/src/routes.ts` | admin/support/manager | `settleOrder` | Stage 11 settle to SETTLED |
@@ -238,8 +238,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `returns-list` | GET | `/returns` | `packages/modules/returns/src/routes.ts` | buyer (own) / admin/support | `listReturnRequests` | filters status/limit |
 | `returns-get` | GET | `/returns/:id` | `packages/modules/returns/src/routes.ts` | owner / admin/support | `getReturnRequest` | one row |
 | `returns-cancel` | POST | `/returns/:id/cancel` | `packages/modules/returns/src/routes.ts` | buyer (owner) | `cancelReturnRequest` | PENDING only |
-| `returns-inspect` | POST | `/returns/:id/inspect` | `packages/modules/returns/src/routes.ts` | admin/support | `inspectReturnRequest` | verified → refund+restock; else REJECTED |
-| `returns-resolve` | POST | `/returns/:id/resolve` | `packages/modules/returns/src/routes.ts` | admin | `resolveReturnRequest` | override type/amount/notes |
+| `returns-inspect` | POST | `/returns/:id/inspect` | `packages/modules/returns/src/routes.ts` | admin/support | `inspectReturnRequest` | verified → refund+restock; rejected → order REJECTED |
+| `returns-resolve` | POST | `/returns/:id/resolve` | `packages/modules/returns/src/routes.ts` | admin | `resolveReturnRequest` | override type/amount/notes; REJECTED → order REJECTED |
 
 ---
 

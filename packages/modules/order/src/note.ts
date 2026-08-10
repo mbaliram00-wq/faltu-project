@@ -437,13 +437,18 @@ export function normalizeReturnMeta(input: {
       reason = note;
     }
   }
-  const evidence = (input.evidence ?? [])
+  const evidence = normalizeEvidence(input.evidence);
+  if (!code && !reason && evidence.length === 0) return null;
+  return { code, reason, evidence };
+}
+
+/** Trim, drop empties, cap at MAX_RETURN_EVIDENCE_COUNT × MAX_RETURN_EVIDENCE_LEN. */
+function normalizeEvidence(raw: unknown[] | undefined): string[] {
+  return (raw ?? [])
     .map((u) => String(u).trim())
     .filter((u) => u.length > 0)
     .slice(0, MAX_RETURN_EVIDENCE_COUNT)
     .map((u) => u.slice(0, MAX_RETURN_EVIDENCE_LEN));
-  if (!code && !reason && evidence.length === 0) return null;
-  return { code, reason, evidence };
 }
 
 function parseReturnMeta(raw: string | null): ReturnReasonMeta | null {
@@ -459,9 +464,7 @@ function parseReturnMeta(raw: string | null): ReturnReasonMeta | null {
         data.reason != null && String(data.reason).trim()
           ? String(data.reason).trim().slice(0, MAX_RETURN_REASON_LEN)
           : null;
-      const evidence = Array.isArray(data.evidence)
-        ? data.evidence.map((u) => String(u).trim()).filter((u) => u.length > 0)
-        : [];
+      const evidence = Array.isArray(data.evidence) ? normalizeEvidence(data.evidence) : [];
       if (!code && !reason && evidence.length === 0) return null;
       return { code, reason, evidence };
     }

@@ -29,6 +29,16 @@ export interface ReturnsServiceDeps {
     refundAmountPaisa?: number,
     restockItemIds?: string[],
   ) => Promise<{ id: string; status: string } | null>;
+  /**
+   * Existing order flow: RETURN_REQUESTED → REJECTED (terminal; order stays
+   * delivered). Called when a return is refused (inspect rejected / admin
+   * REJECTED override) so the order never hangs in RETURN_REQUESTED.
+   */
+  rejectOrder: (
+    orderId: string,
+    actorId: string,
+    reason?: string,
+  ) => Promise<{ id: string; status: string } | null>;
 }
 
 export interface CreateReturnInput {
@@ -182,6 +192,10 @@ export async function inspectReturn(
       orderItemIds.length > 0 ? orderItemIds : undefined,
     );
     if (!order) throw notFound('Order');
+  } else {
+    // Refused — drive the order out of RETURN_REQUESTED to terminal REJECTED.
+    const order = await deps.rejectOrder(row.orderId, actorId, body.notes);
+    if (!order) throw notFound('Order');
   }
   const updated = await prisma.returnRequest.update({
     where: { id },
@@ -213,6 +227,10 @@ export async function resolveReturn(
   }
   if (body.type === 'REFUND') {
     const order = await deps.completeReturn(row.orderId, actorId);
+    if (!order) throw notFound('Order');
+  } else if (body.type === 'REJECTED') {
+    // Refused — drive the order out of RETURN_REQUESTED to terminal REJECTED.
+    const order = await deps.rejectOrder(row.orderId, actorId, body.notes);
     if (!order) throw notFound('Order');
   }
   const updated = await prisma.returnRequest.update({

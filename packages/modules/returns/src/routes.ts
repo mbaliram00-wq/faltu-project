@@ -152,4 +152,5 @@ export function createReturnRoutes(deps: ReturnsServiceDeps): ReturnType<typeof 
 export const returnsRoutes: ExpressRouter = createReturnRoutes({
   requestReturn: async () => null,
   completeReturn: async () => null,
+  rejectOrder: async () => null,
 });

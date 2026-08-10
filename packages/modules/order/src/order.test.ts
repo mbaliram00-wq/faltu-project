@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { rankCandidates, memPairStatsKv, dietaryRerank, vegFit } from './acceptance.js';
-import { createOrderSchema, updateStatusSchema } from './validators.js';
+import { createOrderSchema, updateStatusSchema, requestReturnSchema } from './validators.js';
 import { AppError } from '@faltu/utils/error';
 
 vi.mock('@faltu/db', () => {
@@ -36,7 +36,6 @@ import {
   addItemsToPaidOrder,
   ADD_ITEMS_WINDOW_MS,
   requestReturn,
-  rejectReturn,
   getOrder,
   completeReturn,
   cancelOrder,
@@ -973,52 +972,18 @@ describe('requestReturn / completeReturn', () => {
     expect(out.evidence).toEqual(urls.slice(0, 4));
   });
 
-  it('rejectReturn moves RETURN_REQUESTED → REJECTED with reason in event note', async () => {
-    const row = {
-      id: orderId,
-      buyerId,
-      storeId,
-      status: 'RETURN_REQUESTED',
-      totalPaisa: 4500,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
-    };
-    const rejected = { ...row, status: 'REJECTED' };
-    vi.mocked(prisma.order.findUnique)
-      .mockReset()
-      .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce(rejected as never);
-    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
-    vi.mocked(prisma.order.update).mockResolvedValue(rejected as never);
-
-    const out = await rejectReturn(orderId, 'ops', {}, 'no defect found');
-    expect(out.status).toBe('REJECTED');
-    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          toStatus: 'REJECTED',
-          note: expect.stringContaining('no defect found'),
-        }),
-      }),
-    );
-  });
-
-  it('rejectReturn conflicts when order is not RETURN_REQUESTED', async () => {
-    vi.mocked(prisma.order.findUnique).mockReset().mockResolvedValue({
-      id: orderId,
-      buyerId,
-      storeId,
-      status: 'DELIVERED',
-      totalPaisa: 4500,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      items: [],
-    } as never);
-    await expect(rejectReturn(orderId, 'ops')).rejects.toMatchObject({
-      details: { code: 'RETURN_REJECT_INVALID_STATUS' },
-    });
+  it('requestReturn schema: evidence requires a reason code or reason text', () => {
+    expect(requestReturnSchema.safeParse({ evidence: ['https://img.example.com/1.jpg'] }).success)
+      .toBe(false);
+    expect(
+      requestReturnSchema.safeParse({ evidence: ['https://img.example.com/1.jpg'], code: 'DAMAGED' })
+        .success,
+    ).toBe(true);
+    expect(
+      requestReturnSchema.safeParse({ evidence: ['https://img.example.com/1.jpg'], reason: 'leak' })
+        .success,
+    ).toBe(true);
+    expect(requestReturnSchema.safeParse({}).success).toBe(true);
   });
 
   it('completeReturn skips refund when auto_refund_on_return off', async () => {

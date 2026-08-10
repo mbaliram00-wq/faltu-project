@@ -175,4 +175,5 @@ Notifications on transition, Temporal saga, multi-store carts — see ROADMAP / 
 
 | Date | Notes |
 | --- | --- |
+| 2026-08-10 | Return evidence (`evidence`, max 4 × 500, requires code or reason) on `requestReturn`; `REJECTED` terminal order state (`RETURN_REQUESTED → REJECTED`, ops admin/support only) driven via returns module `rejectOrder` dep; `canRejectReturn`/reject endpoint removed (single reject path via `/returns/:id/inspect` + `/returns/:id/resolve`) |
 | 2026-07-25 | Module doc; status PATCH owner-or-admin; refined for WerOne Stage 1 |
