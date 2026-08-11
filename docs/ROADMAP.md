@@ -104,7 +104,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 _Focus: Lightweight AI infrastructure that unlocks immediate value without over-investing before the platform has
 production data volume._
 
-- [ ] **AI Gateway Service** — Core live (`@faltu/ai-gateway`): <20-line interface, provider abstraction (Mock/Ollama),
+- [x] **AI Gateway Service** — Core live (`@faltu/ai-gateway`): <20-line interface, provider abstraction (Mock/Ollama),
       model routing per feature, semantic cache (Redis kv; normalized keys, TTL), per-feature cost tracking +
       hard budget (BudgetExceededError). OpenAI/Anthropic adapters plug into the same interface. Centralized LLM access layer (`packages/ai-gateway`). Single API contract all AI features
       call through. Provider abstraction (swap OpenAI/Anthropic/Ollama without code changes). Model routing (cheap model
@@ -114,7 +114,7 @@ production data volume._
       (RRF, k=60). BM25 + vector ANN hybrid scoring. Configurable weights per query type: navigational (70% lexical),
       exploratory (60% semantic). Already defined in `SEARCH_ARCHITECTURE.md` — pull forward for highest immediate user
       impact.
-- [ ] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
+- [x] **AI Reorder Button** — Single LLM call: read last N successful orders → select best candidate → add all items
       with one tap. Tuned prompt, no multi-step graph. Proven retention driver (Blinkit "Reorder", Zomato "Order
       Again"). Falls back to "last order" if LLM unavailable. Minimal latency, zero hallucination risk, clear user
       value.
@@ -126,7 +126,7 @@ _Focus: Fault tolerance and automated recovery._
 - [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — planned across
       Order, Notification, Analytics, Location, and Fraud Detection services (not in compose today).
 - [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
-- [ ] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
+- [x] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
 - [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
 
@@ -134,7 +134,7 @@ _Focus: Fault tolerance and automated recovery._
 
 _Focus: Modern auth, secure tokens, and enterprise provisioning._
 
-- [ ] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
+- [x] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
       ceremony, `@simplewebauthn/browser` for client. Conditional UI autofill. Cross-subdomain rpID (`faltu.app`). See
       ADR-023.
 - [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
@@ -178,7 +178,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
 - [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy
       Nectr/NOICE trajectory, ₹527→₹700 in 4 quarters).
-- [ ] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
+- [x] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
       verification, tiered per-partner rate limits (T1 500/min, T2 2000/min), `Accept-Version` negotiation (latest 2
       parallel), 3σ 7-day rolling-mean volume anomaly detection. Partner-fulfilment framework for regulated utilities (LPG cylinders via
       HPCL-style partnership, pharmacy). **API contract versioning:** `Accept-Version: 2026-10` header-based, breaking
@@ -187,7 +187,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       partner identity via HMAC-SHA256 webhook signature, rate-limit per partner (500 req/min Tier 1, 2000 req/min Tier
       2), anomaly detection on order volume (3σ deviation from 7-day rolling mean → flag for review). White-label
       onboarding SDK for non-grocery verticals.
-- [ ] **MCP Consumer Gateway (pulled forward from Phase 5)** — Read-only tools live (`@faltu/mcp-gateway`, stdio JSON-RPC:
+- [x] **MCP Consumer Gateway (pulled forward from Phase 5)** — Read-only tools live (`@faltu/mcp-gateway`, stdio JSON-RPC:
       `search_products`, `get_product`, `get_order_status`). Cart + checkout tools deferred to write-phase. Public MCP server implementing read-only tools first
       (search_products, get_product, get_order_status), then cart + checkout tools. All major AI vendors converged on
       MCP (97M+ SDK downloads, Linux Foundation). UCP live on Google AI Mode (Mar 2026). Build agent-ready catalog
