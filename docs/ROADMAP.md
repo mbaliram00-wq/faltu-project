@@ -87,7 +87,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       portal sync and other-state rates deferred to portal API availability. See
       [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md). **Pulled forward from Phase 5 — regulatory deadlines are
       immediate.**
-- [ ] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
+- [x] **EV Fleet Telemetry** — Vehicle type per rider (telemetry + ops boards), fee-class mapping feeds welfare
       accrual. TCO dashboard deferred. See [EV_FLEET_TRANSITION.md](EV_FLEET_TRANSITION.md).
 - [x] **Returns Module** — `/returns` lifecycle: buyer request (reason code + evidence), ops inspection
       (verified → refund+restock, rejected), admin resolution override. AI image classification + pickup
@@ -212,7 +212,7 @@ leads without one — build only for cross-ecosystem bundling). Voice Commerce p
 - [ ] **LLM-Enhanced Substitution V2** — Upgrade deterministic V1 with LLM reasoning layer. Dietary fit, meal context,
       brand preference, quality scoring via lightweight LLM (Qwen3-8B local or GPT-4o-mini). Learning from
       `substitution_acceptance` table — boost candidates with high cohort-level acceptance rates.
-- [ ] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
+- [x] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
       invite-only, 5% cashback Z-Coins, priority delivery) — their 3rd attempt after Pass and Daily. Invite-only model
       may differ from blanket discounts. WerOne position: low priority, Phase 5. If built, use invite-only exclusivity
       (Zepto Club pattern) > blanket offer, cross-ecosystem bundling (food + grocery + B2B) > single-app. See
