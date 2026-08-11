@@ -196,6 +196,9 @@ importers:
       '@faltu/modules/risk-engine':
         specifier: workspace:*
         version: link:../../../packages/modules/risk-engine
+      '@faltu/modules/scim':
+        specifier: workspace:*
+        version: link:../../../packages/modules/scim
       '@faltu/modules/shopping-assistant':
         specifier: workspace:*
         version: link:../../../packages/modules/shopping-assistant

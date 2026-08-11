@@ -99,7 +99,7 @@ Runtime / Security, Service Ports & URLs
 | `REDIS_URL` | No | .env.example, apps/backend/logistics/.env.example, apps/backend/catalog/.env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |
 | `SCHEMA_REGISTRY_URL` | No (Stage 2) | .env.example | `http://schema-registry.faltu.internal:8081` |
-| `SCIM_ENABLED` | No | .env.example | `false` |
+| `SCIM_TOKEN` | No | .env.example | unset = disabled |
 | `SCIM_RATE_LIMIT` | No | .env.example | `100` |
 | `SESSION_MANAGER_URL` | No | .env.example | `http://localhost:3028` |
 | `SKIP_ENV_VALIDATION` | No | .env.example | `true` |

@@ -26,6 +26,7 @@
     "@faltu/modules/notification": "workspace:*",
     "@faltu/modules/order": "workspace:*",
     "@faltu/modules/passkey": "workspace:*",
+    "@faltu/modules/scim": "workspace:*",
     "@faltu/modules/payment": "workspace:*",
     "@faltu/modules/payout-settlement": "workspace:*",
     "@faltu/modules/pharmacy": "workspace:*",

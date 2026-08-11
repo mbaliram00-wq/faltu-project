@@ -85,6 +85,7 @@ import { ImageService, imageRoutes } from '@faltu/modules/images';
 import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
+import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
@@ -928,6 +929,24 @@ if (
     }),
   );
   app.use('/images', imageRoutes({ service: imageService }));
+  if (process.env.SCIM_TOKEN) {
+    app.use(
+      '/scim/v2',
+      scimRoutes({
+        provisioning: new ScimProvisioning(redisKv, {
+          onProvisioned: async (record) => {
+            const email =
+              record.emails.find((e) => e.primary)?.value ?? record.emails[0]?.value ?? null;
+            const existing = email ? await prisma.user.findFirst({ where: { email } }) : null;
+            const user =
+              existing ?? (await prisma.user.create({ data: { email, role: 'buyer' } }));
+            return { userId: user.id };
+          },
+        }),
+        token: process.env.SCIM_TOKEN,
+      }),
+    );
+  }
   app.use(
     '/pickpath',
     pickpathRoutes({

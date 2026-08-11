@@ -149,7 +149,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       lock (`/auth/*`; SessionManager). Trusted-device labeling deferred to client UI.
 - [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
-- [ ] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
+- [x] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
       Just-in-time provisioning + automated deprovisioning. See ADR-028.
 
 ## Phase 4: Smart Commerce Operations (2026 H2–2027)
@@ -175,7 +175,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       to V2 (no embeddings service yet); LLM-free.
 - [x] **Supplier App** — Mobile app for B2B supply chain suppliers. Inventory, orders, pricing, settlements. Industry
       benchmark: Zomato Hyperpure ₹1,840 Cr/qtr (+93% YoY).
-- [ ] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
+- [x] **Premium Gourmet Vertical** — Private-label fresh produce line with dedicated dark-store network. Curated
       imported/gourmet section within buyer app. Objective: lift AOV from ~₹550 to ₹700+ (validated by Swiggy
       Nectr/NOICE trajectory, ₹527→₹700 in 4 quarters).
 - [x] **Category Expansion Platform** — Core primitives live (`@faltu/modules/partners`): HMAC-SHA256 webhook
@@ -202,7 +202,7 @@ _Focus: Conversational commerce, multi-modal ordering, external AI agent integra
 makes it table-stakes by 2027). Subscriptions and loyalty moved here from Phase 4 (Zepto killed 2 of 3 models; Blinkit
 leads without one — build only for cross-ecosystem bundling). Voice Commerce pulled forward to Phase 2 (Meesho Vaani + Swiggy+Sarvam + DoorDash all shipped voice — competitive window closing, see ai-integration-plan.md).
 
-- [ ] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
+- [x] **AI Shopping Assistant** — Full 7-stage multi-prompt state graph (ADR-021). Stages: Cart Plan Generation (LLM) →
       Candidate Retrieval (deterministic) → Semantic Relevance Judging (LLM rubric) → Price/Deal Enforcement
       (deterministic) → Quantity Selection (deterministic) → Guardrails → Cart Assembly → Content Refinement (LLM).
       Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s total. **Prerequisites:** AI Gateway must
@@ -225,7 +225,7 @@ _Focus: Self-driving operations, brand intelligence, physical automation._
 **⚠️ Corrections from deep research:** Dark Store Robotics moved to Phase 6 only (requires 10+ stores for AMR payback).
 Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration deferred (only 22% seller activation).
 
-- [ ] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
+- [x] **Agentic Experimentation Pipeline** — Automated signal detection → hypothesis generation → experiment design →
       content deployment. 7-agent pipeline: Signal → Hypothesis → Design → Integrity → Results → Decision → Content.
       **Statistical guardrails:** α=0.05, MDE=10% relative lift, CUPED adjustment (30% variance reduction target).
       **Novelty window:** first 7 days excluded. **Early stopping:** SPRT with β=0.20. **Decision:** requires both p<α

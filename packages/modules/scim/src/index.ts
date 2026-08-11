@@ -353,3 +353,5 @@ export function memScimKv(): ScimKv {
     },
   };
 }
+
+export { scimRoutes, type ScimRouteDeps } from './routes.js';
