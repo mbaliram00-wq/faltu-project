@@ -1,6 +1,6 @@
 export { orderRoutes, createOrderRoutes, listFilter } from './routes.js';
 export type { OrderRouteDeps } from './routes.js';
-export { rankCandidates, memPairStatsKv, dietaryRerank, vegFit } from './acceptance.js';
+export { rankCandidates, memPairStatsKv, dietaryRerank, vegFit, llmRankReorder } from './acceptance.js';
 export type { PairStatsKv, PairStats, SubstitutionCandidate } from './acceptance.js';
 export type { Order, CreateOrderInput } from './types.js';
 // re-export validators for tests

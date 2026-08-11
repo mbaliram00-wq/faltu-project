@@ -84,6 +84,30 @@ export function dietaryRerank(
     .sort((a, b) => b.score - a.score);
 }
 
+/**
+ * Reorder ranked candidates per an LLM response (JSON array of productIds,
+ * e.g. `["p1","p3"]` or `[]` for "none fit"). Unknown ids keep deterministic
+ * order, appended after the LLM's picks. Empty/parse-failure → original order.
+ */
+export function llmRankReorder(
+  llmText: string,
+  ranked: (SubstitutionCandidate & { acceptanceRate: number; score: number })[],
+): (SubstitutionCandidate & { acceptanceRate: number; score: number })[] {
+  const m = llmText.match(/\[[^\]]*\]/);
+  if (!m) return ranked;
+  try {
+    const ids: unknown = JSON.parse(m[0]);
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) return ranked;
+    const wanted = ids as string[];
+    const byId = new Map(ranked.map((c) => [c.productId, c]));
+    const picked = wanted.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => !!c);
+    const rest = ranked.filter((c) => !wanted.includes(c.productId));
+    return [...picked, ...rest];
+  } catch {
+    return ranked;
+  }
+}
+
 /** In-memory pair stats for tests (monolith uses Redis hash). */
 export function memPairStatsKv(): PairStatsKv & { stats: Map<string, Record<string, PairStats>> } {
   const stats = new Map<string, Record<string, PairStats>>();

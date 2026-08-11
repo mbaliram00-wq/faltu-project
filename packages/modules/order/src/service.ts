@@ -180,6 +180,7 @@ export interface OrderServiceDeps {
   /** V2: optional LLM rerank seam (AI Gateway). Applied after deterministic rank. */
   rerankCandidates?: (
     ranked: (SubstitutionCandidate & { acceptanceRate: number; score: number })[],
+    orig: { pricePaisa: number; name?: string | null },
   ) => Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]>;
 }
 
@@ -533,7 +534,7 @@ export async function suggestSubstituteCandidates(
   let ranked = rankCandidates(candidates, orig.pricePaisa, stats);
   if (deps.rerankCandidates) {
     try {
-      ranked = await deps.rerankCandidates(ranked);
+      ranked = await deps.rerankCandidates(ranked, { pricePaisa: orig.pricePaisa, name: orig.name });
     } catch {
       // LLM unavailable → deterministic rank stands
     }

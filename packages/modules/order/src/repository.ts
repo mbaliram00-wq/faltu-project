@@ -54,6 +54,7 @@ export interface ProductForSubstitute {
   productId: string;
   pricePaisa: number;
   category: string | null;
+  name?: string | null;
 }
 
 export async function lookupProductForSubstitute(
@@ -62,13 +63,14 @@ export async function lookupProductForSubstitute(
 ): Promise<ProductForSubstitute | null> {
   const product = await prisma.product.findFirst({
     where: { id: productId, storeId },
-    select: { id: true, pricePaisa: true, category: true },
+    select: { id: true, pricePaisa: true, category: true, name: true },
   });
   if (!product) return null;
   return {
     productId: product.id,
     pricePaisa: product.pricePaisa,
     category: product.category,
+    name: product.name,
   };
 }
 

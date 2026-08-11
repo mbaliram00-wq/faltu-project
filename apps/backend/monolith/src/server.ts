@@ -35,6 +35,7 @@ import {
   cancelOrder,
   readStoreRating,
 } from '@faltu/modules/order';
+import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
   createPaymentRoutes,
   syncAmountToOrderTotal,
@@ -631,6 +632,40 @@ const orderStock: OrderServiceDeps = {
   isFeatureEnabled,
   ratingKv,
   pairStatsKv,
+  /**
+   * Substitution V2 rerank (LLM-Enhanced, roadmap 212): local Qwen3 via
+   * Ollama when LLM_ENABLED=1 (dietary fit / meal context), else the
+   * deterministic dietary rerank (veg-fit, price comfort band).
+   */
+  rerankCandidates:
+    env.LLM_ENABLED === '1'
+      ? async (ranked, orig) => {
+          const gateway = new AiGateway({
+            providers: [new OllamaProvider('ollama')],
+            budgetPaisa: { 'subst-rerank': 2_000 },
+          });
+          const res = await gateway.generate({
+            feature: 'subst-rerank',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You rank substitute grocery products for a picker. Prefer dietary fit, meal context and brand quality. Reply with ONLY a JSON array of productIds in preference order, e.g. ["p2","p1"], or [] if none fit.',
+              },
+              {
+                role: 'user',
+                content: JSON.stringify({
+                  original: orig.name,
+                  pricePaisa: orig.pricePaisa,
+                  candidates: ranked.map((c) => ({ id: c.productId, name: c.name, pricePaisa: c.pricePaisa })),
+                }),
+              },
+            ],
+          });
+          const reordered = llmRankReorder(res.text, ranked);
+          return reordered.length > 0 ? reordered : dietaryRerank(ranked, orig);
+        }
+      : async (ranked, orig) => dietaryRerank(ranked, orig),
   /** Tier-1 order fraud scoring (FRAUD_DETECTION.md) — audit row per order. */
   recordFraudScore: async (o) => {
     await evaluateOrderFraud({ ...o, velocityKv: velocityKv(redis), llmReasoner: fraudLlmReasoner });

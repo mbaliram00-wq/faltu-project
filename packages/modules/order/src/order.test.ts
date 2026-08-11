@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { rankCandidates, memPairStatsKv, dietaryRerank, vegFit } from './acceptance.js';
+import { rankCandidates, memPairStatsKv, dietaryRerank, vegFit, llmRankReorder } from './acceptance.js';
 import { createOrderSchema, updateStatusSchema, requestReturnSchema } from './validators.js';
 import { AppError } from '@faltu/utils/error';
 
@@ -1774,5 +1774,37 @@ describe('dietaryRerank', () => {
     expect(vegFit('Chicken Biryani')).toBe('nonveg');
     expect(vegFit('Paneer Tikka')).toBe('veg');
     expect(vegFit('Gadget')).toBe('unknown');
+  });
+});
+
+describe('llmRankReorder', () => {
+  const base = (productId: string, score: number) => ({
+    productId,
+    pricePaisa: 1000,
+    category: null,
+    name: productId,
+    acceptanceRate: 0,
+    score,
+  });
+
+  it('moves LLM picks to front, keeps rest in deterministic order', () => {
+    const ranked = [base('p1', 0.9), base('p2', 0.8), base('p3', 0.7)];
+    const out = llmRankReorder('["p3","p1"]', ranked);
+    expect(out.map((c) => c.productId)).toEqual(['p3', 'p1', 'p2']);
+  });
+
+  it('unknown ids are ignored, rest keeps order', () => {
+    const ranked = [base('p1', 0.9), base('p2', 0.8)];
+    expect(llmRankReorder('["p9"]', ranked).map((c) => c.productId)).toEqual(['p1', 'p2']);
+  });
+
+  it('empty array = reject all (deterministic fallback applies downstream)', () => {
+    const ranked = [base('p1', 0.9)];
+    expect(llmRankReorder('[]', ranked).map((c) => c.productId)).toEqual(['p1']);
+  });
+
+  it('non-JSON text falls back to original order', () => {
+    const ranked = [base('p1', 0.9), base('p2', 0.8)];
+    expect(llmRankReorder('I would pick p2', ranked).map((c) => c.productId)).toEqual(['p1', 'p2']);
   });
 });
