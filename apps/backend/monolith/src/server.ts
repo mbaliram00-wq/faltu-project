@@ -1,6 +1,7 @@
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
+import { calculateJwkThumbprint } from 'jose';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
@@ -14,9 +15,10 @@ import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
-import { expressAuth, requireAuth, signToken } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, signToken, verifyToken } from '@faltu/utils/auth';
+import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
-import { AppError, asyncHandler } from '@faltu/utils/error';
+import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -952,6 +954,9 @@ if (
         if (verdict.action === 'block-kill' || verdict.action === 'block-flag') {
           throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
         }
+        if (await sessions.isLocked(userId)) {
+          throw new AppError(403, 'ACCOUNT_LOCKED', 'Account locked; use a recovery code');
+        }
         await sessions.create({
           userId,
           role: 'buyer',
@@ -1002,14 +1007,84 @@ if (
         })),
       );
     }),
-  );
-  app.delete(
+  );  app.delete(
     '/auth/passkey/credentials/:id',
     requireAuth,
     asyncHandler(async (req: Request, res: Response) => {
       const credentialId = req.params['id'] as string;
       const ok = await passkeyService.deleteCredential(credentialId);
       res.status(ok ? 204 : 404).end();
+    }),
+  );
+  /** ADR-025: bind a client DPoP key to the access token (cnf.jkt). */
+  app.post(
+    '/auth/dpop/bind',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const body = (req.body ?? {}) as { publicKey?: Record<string, unknown> };
+      if (!body.publicKey || typeof body.publicKey !== 'object') {
+        throw badRequest('publicKey (RFC 7517 JWK) required');
+      }
+      const jkt = await calculateJwkThumbprint(body.publicKey as JsonWebKey);
+      const token = await signToken(user, { cnf: { jkt } });
+      res.json({ token, cnf: { jkt } });
+    }),
+  );
+  /** Security Center: recovery codes (one-time, shown once) + emergency lock. */
+  app.post(
+    '/auth/recovery-codes',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json({ codes: await sessions.generateRecoveryCodes(user.sub) });
+    }),
+  );
+  app.post(
+    '/auth/recovery/use',
+    asyncHandler(async (req: Request, res: Response) => {
+      const code = ((req.body ?? {}) as { code?: string }).code;
+      if (!code) throw badRequest('code required');
+      const userId = await sessions.redeemRecoveryCode(code);
+      if (!userId) throw badRequest('invalid recovery code', { code: 'BAD_RECOVERY_CODE' });
+      await sessions.unlock(userId);
+      await sessions.create({ userId, role: 'buyer', deviceType: 'web', deviceId: 'recovery' });
+      res.json({ token: await signToken({ sub: userId, role: 'buyer' }) });
+    }),
+  );
+  app.post(
+    '/auth/lock',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const revoked = await sessions.lock(user.sub);
+      res.json({ revoked });
+    }),
+  );
+  app.get(
+    '/auth/passkeys',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json({ passkeys: await passkeyService.listCredentials(user.sub) });
+    }),
+  );
+  app.delete(
+    '/auth/passkeys/:credentialId',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const { credentialId } = req.params as { credentialId: string };
+      const ok = await passkeyService.deleteCredential(credentialId);
+      if (!ok) throw notFound('passkey credential');
+      res.status(204).end();
+    }),
+  );
+  app.get(
+    '/auth/login-history',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json({ history: await riskHistoryKv.recent(user.sub, 20) });
     }),
   );
 }
@@ -1047,6 +1122,28 @@ app.use(
         }
         return orig(body);
       }) as typeof res.json;
+    }
+    next();
+  },
+  (req, res, next) => {
+    if (req.method === 'POST' && req.path === '/checkout') {
+      void (async () => {
+        if (await isFeatureEnabled('dpop_required')) {
+          requireDpop({
+            proofKeyToJkt: async (token) => {
+              const payload = await verifyToken(token);
+              return payload?.cnf?.jkt ?? null;
+            },
+            seenJti: async (jti) => (await redis.get(`werone:dpop:jti:${jti}`)) !== null,
+            rememberJti: async (jti) => {
+              await redis.set(`werone:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
+            },
+          })(req, res, next);
+        } else {
+          next();
+        }
+      })();
+      return;
     }
     next();
   },

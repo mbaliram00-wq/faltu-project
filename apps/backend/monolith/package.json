@@ -45,6 +45,7 @@
     "express-rate-limit": "^8.6.0",
     "helmet": "^8.0.0",
     "ioredis": "^5.0.0",
+    "jose": "^6.2.4",
     "pino": "^10.3.1",
     "rate-limit-redis": "^6.0.0",
     "zod": "^4.4.3"

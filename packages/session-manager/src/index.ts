@@ -37,6 +37,15 @@ const USER_INDEX = (userId: string) => `werone:session:idx:${userId}`;
 const FAMILY_INDEX = (familyId: string) => `werone:session:family:${familyId}`;
 const DEVICE_INDEX = (userId: string, deviceType: SessionDevice) =>
   `werone:session:dev:${userId}:${deviceType}`;
+const RECOVERY_KEY = (hash: string) => `werone:recovery:${hash}`;
+const RECOVERY_INDEX = (userId: string) => `werone:recovery:idx:${userId}`;
+const LOCK_KEY = (userId: string) => `werone:lock:${userId}`;
+/** Recovery codes stay redeemable for 30 days after generation. */
+const RECOVERY_TTL_SEC = 30 * 86_400;
+/** Emergency lock persists until unlock (90-day belt-and-suspenders TTL). */
+const LOCK_TTL_SEC = 90 * 86_400;
+/** No 0/O/1/I — readable on paper. */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export interface CreateSessionInput {
   userId: string;
@@ -63,7 +72,8 @@ export class SessionManager {
     this.idleTtlSec = idleTtlSec;
   }
 
-  async create(input: CreateSessionInput): Promise<SessionRecord> {
+  async create(input: CreateSessionInput): Promise<SessionRecord | null> {
+    if (await this.isLocked(input.userId)) return null;
     const now = (input.now ?? new Date()).toISOString();
     const session: SessionRecord = {
       sessionId: crypto.randomUUID(),
@@ -175,6 +185,68 @@ export class SessionManager {
     return out;
   }
 
+  /**
+   * Security Center: generate 10 one-time recovery codes. Previous codes for
+   * the user are invalidated. Codes are stored hashed (SHA-256); only the
+   * hash ever touches the KV.
+   */
+  async generateRecoveryCodes(userId: string): Promise<string[]> {
+    const codes: string[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const chunks: string[] = [];
+      for (let c = 0; c < 3; c += 1) {
+        let chunk = '';
+        for (let k = 0; k < 4; k += 1) {
+          chunk += CODE_ALPHABET[this._randomIndex()];
+        }
+        chunks.push(chunk);
+      }
+      codes.push(`RC-${chunks.join('-')}`);
+    }
+    const old = await this._indexIds(RECOVERY_INDEX(userId));
+    for (const hash of old) {
+      await this.kv.del(RECOVERY_KEY(hash));
+    }
+    for (const code of codes) {
+      const hash = await sha256Hex(code);
+      await this.kv.set(RECOVERY_KEY(hash), userId, RECOVERY_TTL_SEC);
+      await this._indexAdd(RECOVERY_INDEX(userId), hash);
+    }
+    return codes;
+  }
+
+  /** Redeem a one-time recovery code → userId; consumed on success. */
+  async redeemRecoveryCode(code: string): Promise<string | null> {
+    const normalized = code.trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^RC-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(normalized)) return null;
+    const hash = await sha256Hex(normalized);
+    const userId = await this.kv.get(RECOVERY_KEY(hash));
+    if (!userId) return null;
+    await this.kv.del(RECOVERY_KEY(hash));
+    await this._indexRemove(RECOVERY_INDEX(userId), hash);
+    return userId;
+  }
+
+  /** Emergency lock: revoke all sessions, block new logins until unlock(). */
+  async lock(userId: string): Promise<number> {
+    await this.kv.set(LOCK_KEY(userId), '1', LOCK_TTL_SEC);
+    return this.terminateAll(userId);
+  }
+
+  async unlock(userId: string): Promise<void> {
+    await this.kv.del(LOCK_KEY(userId));
+  }
+
+  async isLocked(userId: string): Promise<boolean> {
+    return (await this.kv.get(LOCK_KEY(userId))) !== null;
+  }
+
+  private _randomIndex(): number {
+    const bytes = new Uint32Array(1);
+    crypto.getRandomValues(bytes);
+    return bytes[0]! % CODE_ALPHABET.length;
+  }
+
   private async _write(s: SessionRecord): Promise<void> {
     await this.kv.set(SESSION_KEY(s.sessionId), JSON.stringify(s), this.idleTtlSec);
     await this._indexAdd(USER_INDEX(s.userId), s.sessionId);
@@ -253,4 +325,10 @@ export function memSessionKv(): SessionKv {
       store.delete(key);
     },
   };
+}
+
+/** SHA-256 hex digest (recovery-code storage; only hashes touch the KV). */
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }

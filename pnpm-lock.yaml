@@ -232,6 +232,9 @@ importers:
       ioredis:
         specifier: ^5.0.0
         version: 5.11.1
+      jose:
+        specifier: ^6.2.4
+        version: 6.2.4
       pino:
         specifier: ^10.3.1
         version: 10.3.1

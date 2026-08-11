@@ -139,14 +139,14 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       ADR-023.
 - [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
       cookies only. Session Manager in Redis. See ADR-024.
-- [ ] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Every access token carries `cnf.jkt` thumbprint. Every
-      request requires DPoP proof JWT. Stolen tokens become inert. See ADR-025.
+- [x] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Access tokens carry `cnf.jkt` thumbprint (`POST
+      /auth/dpop/bind`), proof required on payment checkout behind `dpop_required` flag. See ADR-025.
 - [ ] **Session Manager Service** — Dedicated service (port :3028) for Redis-backed sessions. 24h absolute lifetime,
       30min idle timeout, device binding, token family revocation. See ADR-027.
 - [ ] **Adaptive Risk Engine** — Risk scoring on every login: device attestation, geo velocity, IP reputation,
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
-- [ ] **Security Center** — User-facing credential management: passkey list, active sessions, trusted devices, login
-      history, recovery codes, emergency lock.
+- [x] **Security Center** — Passkey list/delete, active sessions, login history, one-time recovery codes, emergency
+      lock (`/auth/*`; SessionManager). Trusted-device labeling deferred to client UI.
 - [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
 - [ ] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.

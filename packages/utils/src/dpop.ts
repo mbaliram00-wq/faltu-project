@@ -6,6 +6,8 @@
  */
 
 import { SignJWT, jwtVerify, exportJWK, importJWK, calculateJwkThumbprint, decodeProtectedHeader } from 'jose';
+import type { Request, Response, NextFunction } from 'express';
+import { AppError } from './error.js';
 
 export interface DpopPayload {
   htm: string;
@@ -113,4 +115,74 @@ export class DpopError extends Error {
 
 function dpopError(code: string, message: string): DpopError {
   return new DpopError(code, message);
+}
+
+export interface RequireDpopOpts {
+  /** Resolve the access token's bound proof key thumbprint (cnf.jkt claim). */
+  proofKeyToJkt: (token: string) => Promise<string | null>;
+  /** Replay guard: true when jti already seen. */
+  seenJti?: (jti: string) => Promise<boolean>;
+  /** Remember a used jti (Redis SET NX + TTL; no-op when omitted). */
+  rememberJti?: (jti: string) => Promise<void>;
+  /** Challenge nonce validator (server nonces for high-security endpoints). */
+  nonceValidator?: (nonce: string | undefined) => Promise<boolean>;
+  clockToleranceSec?: number;
+  /** Build the expected htu (request URL). Defaults to protocol://host+originalUrl; override behind proxies. */
+  htu?: (req: Request) => string;
+}
+
+/**
+ * RFC 9449 enforcement middleware: `Authorization: DPoP <token>` plus a
+ * `DPoP` proof header bound to method, URL, and the access token (ath).
+ * Fails closed — missing scheme, bad proof, or key mismatch → 401/403.
+ */
+export function requireDpop(opts: RequireDpopOpts) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const auth = req.headers['authorization'];
+      if (typeof auth !== 'string' || !auth.startsWith('DPoP ')) {
+        throw new AppError(401, 'DPOP_REQUIRED', 'DPoP scheme authorization required');
+      }
+      const token = auth.slice('DPoP '.length).trim();
+      const proof = req.headers['dpop'];
+      if (typeof proof !== 'string' || !proof) {
+        throw new AppError(401, 'DPOP_PROOF_MISSING', 'DPoP proof header required');
+      }
+      const htu = opts.htu ? opts.htu(req) : `${req.protocol}://${req.get('host') ?? ''}${req.originalUrl ?? req.url}`;
+      const proofJkt = (await verifyDpopProof({
+        proof,
+        expectedHtm: req.method,
+        expectedHtu: htu,
+        nonceValidator: opts.nonceValidator,
+        seenJti: opts.seenJti,
+        clockToleranceSec: opts.clockToleranceSec,
+      })).jkt;
+      if (opts.rememberJti) {
+        const jti = decodeJwtPayload(proof).jti;
+        await opts.rememberJti(jti);
+      }
+      const tokenJkt = await opts.proofKeyToJkt(token);
+      if (!tokenJkt || tokenJkt !== proofJkt) {
+        throw new AppError(401, 'DPOP_JKT_MISMATCH', 'proof key not bound to access token');
+      }
+      next();
+    } catch (e) {
+      if (e instanceof DpopError) {
+        next(new AppError(401, `DPOP_${e.code}`, e.message));
+        return;
+      }
+      next(e);
+    }
+  };
+}
+
+function decodeJwtPayload(proof: string): { jti: string } {
+  const parts = proof.split('.');
+  if (parts.length < 2) throw dpopError('MALFORMED_PROOF', 'proof must be a JWT');
+  const segment = parts[1] ?? '';
+  const payload = JSON.parse(atob(segment.replaceAll('-', '+').replaceAll('_', '/'))) as {
+    jti?: string;
+  };
+  if (typeof payload.jti !== 'string') throw dpopError('NO_JTI', 'jti required');
+  return { jti: payload.jti };
 }

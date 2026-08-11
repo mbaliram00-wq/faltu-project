@@ -5,6 +5,8 @@ export interface AuthPayload {
   sub: string;
   role: string;
   storeId?: string;
+  /** RFC 9449: proof-of-possession key thumbprint when token is DPoP-bound. */
+  cnf?: { jkt: string };
 }
 
 function getSecretKey(): Uint8Array {
@@ -49,8 +51,13 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-export async function signToken(payload: AuthPayload): Promise<string> {
-  return new SignJWT({ sub: payload.sub, role: payload.role, storeId: payload.storeId })
+export async function signToken(payload: AuthPayload, opts: { cnf?: { jkt: string } } = {}): Promise<string> {
+  return new SignJWT({
+    sub: payload.sub,
+    role: payload.role,
+    storeId: payload.storeId,
+    ...(opts.cnf ? { cnf: { jkt: opts.cnf.jkt } } : {}),
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('24h')
@@ -62,10 +69,12 @@ export async function verifyToken(token: string): Promise<AuthPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
     if (typeof payload['sub'] !== 'string') return null;
+    const cnf = payload['cnf'] as { jkt?: string } | undefined;
     return {
       sub: payload['sub'],
       role: (payload['role'] as string) ?? 'buyer',
       storeId: payload['storeId'] as string | undefined,
+      ...(cnf && typeof cnf.jkt === 'string' ? { cnf: { jkt: cnf.jkt } } : {}),
     };
   } catch {
     return null;

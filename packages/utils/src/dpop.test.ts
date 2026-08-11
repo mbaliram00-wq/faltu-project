@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { createDpopProof, verifyDpopProof, jwkThumbprint, DpopError } from './dpop.js';
+import { describe, it, expect, vi } from 'vitest';
+import type { Request, Response } from 'express';
+import { exportJWK } from 'jose';
+import { createDpopProof, verifyDpopProof, jwkThumbprint, DpopError, requireDpop } from './dpop.js';
 
 async function keyPair() {
   return crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
@@ -102,5 +104,71 @@ describe('dpop', () => {
     const { publicKey } = await keyPair();
     const jwk = await crypto.subtle.exportKey('jwk', publicKey);
     expect(await jwkThumbprint(jwk)).toBe(await jwkThumbprint(jwk));
+  });
+});
+
+describe('requireDpop middleware', () => {
+  it('passes through on valid proof bound to token + request', async () => {
+    const { privateKey, publicKey } = await keyPair();
+    const token = 'access-token-abc';
+    const ath = await sha256B64url(token);
+    const proof = await createDpopProof({
+      privateKey,
+      publicKey,
+      htm: 'POST',
+      htu: 'http://localhost:3000/payments/checkout',
+      ath,
+    });
+    const seen: string[] = [];
+    const jkt = await jwkThumbprint(await exportJWK(publicKey));
+    const mw = requireDpop({
+      proofKeyToJkt: () => Promise.resolve(jkt),
+      seenJti: async (jti: string) => seen.includes(jti),
+      rememberJti: async (jti: string) => void seen.push(jti),
+      htu: () => 'http://localhost:3000/payments/checkout',
+    });
+    const req = {
+      method: 'POST',
+      url: '/payments/checkout',
+      headers: { authorization: `DPoP ${token}`, dpop: proof },
+      originalUrl: 'http://localhost:3000/payments/checkout',
+    } as unknown as Request;
+    const next = vi.fn();
+    await mw(req as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledWith();
+    expect(seen).toHaveLength(1);
+  });
+
+  it('rejects when authorization header is missing or not DPoP scheme', async () => {
+    const mw = requireDpop({ proofKeyToJkt: () => Promise.resolve(null) });
+    const next = vi.fn();
+    await mw({ method: 'GET', url: '/x', headers: {} } as unknown as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'DPOP_REQUIRED' }));
+  });
+
+  it('rejects when proof jkt does not match token cnf.jkt', async () => {
+    const { privateKey, publicKey } = await keyPair();
+    const token = 'access-token-abc';
+    const ath = await sha256B64url(token);
+    const proof = await createDpopProof({
+      privateKey,
+      publicKey,
+      htm: 'POST',
+      htu: 'http://localhost:3000/payments/checkout',
+      ath,
+    });
+    const mw = requireDpop({
+      proofKeyToJkt: () => Promise.resolve('different-jkt'),
+      htu: () => 'http://localhost:3000/payments/checkout',
+    });
+    const req = {
+      method: 'POST',
+      url: '/payments/checkout',
+      headers: { authorization: `DPoP ${token}`, dpop: proof },
+      originalUrl: 'http://localhost:3000/payments/checkout',
+    } as unknown as Request;
+    const next = vi.fn();
+    await mw(req as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'DPOP_JKT_MISMATCH' }));
   });
 });

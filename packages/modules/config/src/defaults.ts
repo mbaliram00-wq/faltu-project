@@ -133,6 +133,12 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
     enabled: true,
     killSwitch: false,
   },
+  {
+    key: 'dpop_required',
+    description: 'RFC 9449 DPoP proof required on high-security endpoints (payment checkout)',
+    enabled: false,
+    killSwitch: false,
+  },
 ];
 
 /**
