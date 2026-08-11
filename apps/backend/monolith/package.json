@@ -35,6 +35,7 @@
     "@faltu/modules/risk-engine": "workspace:*",
     "@faltu/modules/shopping-assistant": "workspace:*",
     "@faltu/modules/subscriptions": "workspace:*",
+    "@faltu/modules/trusted-otp": "workspace:*",
     "@faltu/modules/supplier": "workspace:*",
     "@faltu/modules/webhooks": "workspace:*",
     "@faltu/modules/moderation": "workspace:*",

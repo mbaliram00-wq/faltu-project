@@ -16,7 +16,10 @@ import {
 export interface PasskeyRouteDeps {
   service: PasskeyService;
   /** success → session-bound token (monolith composes signToken + session + risk) */
-  issueToken: (input: { userId: string; credentialId: string; ip: string }) => Promise<string>;
+  issueToken: (input: { userId: string; credentialId: string; ip: string }) => Promise<{
+    token: string | null;
+    stepUpRequired?: boolean;
+  }>;
 }
 
 export function passkeyRoutes(deps: PasskeyRouteDeps): Router {
@@ -74,8 +77,8 @@ export function passkeyRoutes(deps: PasskeyRouteDeps): Router {
         return;
       }
       const { userId, credentialId } = await deps.service.loginVerify({ response, expectedChallenge });
-      const token = await deps.issueToken({ userId, credentialId, ip: req.ip ?? '' });
-      res.json({ token, userId });
+      const issued = await deps.issueToken({ userId, credentialId, ip: req.ip ?? '' });
+      res.json({ token: issued.token, userId, ...(issued.stepUpRequired ? { stepUpRequired: true } : {}) });
     } catch (e) {
       handleError(e, res);
     }

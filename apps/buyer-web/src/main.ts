@@ -217,10 +217,25 @@ async function passkeyLogin(): Promise<string> {
     body: JSON.stringify({ response: assertion, expectedChallenge: options.challenge }),
   });
   if (!verRes.ok) throw new Error(`login verify failed: ${verRes.status}`);
-  const { token: newToken } = (await verRes.json()) as { token: string };
-  localStorage.setItem('werone_token', newToken);
-  token = newToken;
-  connectSocket(jwtSub(newToken));
+  const body = (await verRes.json()) as { token: string | null; userId: string; stepUpRequired?: boolean };
+  if (body.stepUpRequired && !body.token) {
+    const code = window.prompt('Suspicious login — enter the OTP sent to your phone');
+    if (!code) throw new Error('step-up cancelled');
+    const stepRes = await fetch(`${API_BASE}/auth/step-up/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: body.userId, code }),
+    });
+    if (!stepRes.ok) throw new Error(`step-up verify failed: ${stepRes.status}`);
+    const { token: newToken } = (await stepRes.json()) as { token: string };
+    localStorage.setItem('werone_token', newToken);
+    token = newToken;
+    connectSocket(jwtSub(newToken));
+    return 'Passkey login OK (OTP step-up)';
+  }
+  localStorage.setItem('werone_token', body.token);
+  token = body.token;
+  connectSocket(jwtSub(body.token));
   return 'Passkey login OK';
 }
 

@@ -87,6 +87,7 @@ import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
+import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
@@ -188,6 +189,19 @@ const badIps = new Set(
 const riskEngine = enablePrototypes && riskHistoryKv ? new RiskEngine(riskHistoryKv, {
   knownBad: async (ip) => badIps.has(ip.toLowerCase()),
 }) : null;
+/** OTP step-up store (Adaptive Risk): hashed codes, 10-min TTL, 5 attempts. */
+const otpKv: OtpKv = {
+  get: async (k) => {
+    const v = await redis.get(k);
+    return v;
+  },
+  set: async (k, v, opts) => {
+    await redis.set(k, v, 'EX', opts?.ttlSec ?? 600);
+  },
+  del: async (k) => {
+    await redis.del(k);
+  },
+};
 const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
 const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const imageService = enablePrototypes
@@ -1021,7 +1035,16 @@ if (
         if (await sessions.isLocked(userId)) {
           throw new AppError(403, 'ACCOUNT_LOCKED', 'Account locked; use a recovery code');
         }
-        const restricted = verdict.action === 'step-up' || verdict.action === 'block-flag';
+        if (verdict.action === 'step-up') {
+          incCounter('risk_otp_issued_total', { level: verdict.level });
+          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: OTP step-up required');
+          await issueOtp(otpKv, { userId, purpose: 'login-step-up' }, async (code) => {
+            // ponytail: ops wires SMS/WhatsApp gateway; code logged for dev
+            logger.info({ userId }, `step-up OTP for ${userId}: ${code}`);
+          });
+          return { token: null, stepUpRequired: true };
+        }
+        const restricted = verdict.action === 'block-flag';
         if (restricted) {
           incCounter('risk_restricted_total', { level: verdict.level });
           logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: session restricted');
@@ -1032,8 +1055,36 @@ if (
           deviceType: 'web',
           deviceId: credentialId,
         });
-        return signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) });
+        return {
+          token: await signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) }),
+          stepUpRequired: false,
+        };
       },
+    }),
+  );
+  app.post(
+    '/auth/step-up/verify',
+    authLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const { userId, code } = req.body as { userId?: string; code?: string };
+      if (!userId || !code) {
+        throw new AppError(400, 'BAD_REQUEST', 'userId and code required');
+      }
+      try {
+        await verifyOtp(otpKv, { userId, purpose: 'login-step-up', code });
+      } catch (e) {
+        if (e instanceof OtpError) {
+          throw new AppError(401, e.code, e.message);
+        }
+        throw e;
+      }
+      await sessions.create({
+        userId,
+        role: 'buyer',
+        deviceType: 'web',
+        deviceId: 'step-up',
+      });
+      res.json({ token: await signToken({ sub: userId, role: 'buyer' }) });
     }),
   );
   app.get(
