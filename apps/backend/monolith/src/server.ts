@@ -361,19 +361,19 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 // Key generators
 const ipKey = (req: Request) => req.ip ?? 'unknown';
 const userIdKey = (req: Request) => {
-  const auth = (req as any).user;
+  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   return auth?.sub ?? req.ip ?? 'unknown';
 };
 const riderIdKey = (req: Request) => {
-  const auth = (req as any).user;
+  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   return auth?.sub ?? req.ip ?? 'unknown';
 };
 const adminKey = (req: Request) => {
-  const auth = (req as any).user;
+  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   return auth?.role === 'admin' ? `admin:${auth.sub}` : req.ip ?? 'unknown';
 };
 const supportKey = (req: Request) => {
-  const auth = (req as any).user;
+  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   return (auth?.role === 'support' || auth?.role === 'admin') ? `support:${auth.sub}` : req.ip ?? 'unknown';
 };
 const webhookKey = (req: Request) => {
@@ -382,7 +382,7 @@ const webhookKey = (req: Request) => {
 };
 const deviceKey = (req: Request) => {
   const deviceId = req.headers['x-device-id'] ?? req.ip ?? 'unknown';
-  const auth = (req as any).user;
+  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
   return `device:${auth?.sub ?? 'anon'}:${deviceId}`;
 };
 
