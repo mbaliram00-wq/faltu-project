@@ -78,7 +78,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       Firestore fully gone from the repo; mobile shells carry the pattern forward.
 - [x] **Redis Pub/Sub**: `ws:broadcast` channel bus (monolith → ws-gateway), proven end-to-end in demo smoke
       (subscribe → checkout → push asserted on `user:{id}` channel).
-- [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
+- [x] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
 - [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
 - [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
@@ -128,7 +128,7 @@ _Focus: Fault tolerance and automated recovery._
 - [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
 - [x] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.
-- [ ] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
+- [x] **Multi-Region Disaster Recovery**: Active-Passive database failover for the core `OrderService`.
 
 ## Phase 3.5: Identity Platform (2026 Q3–Q4)
 
