@@ -68,6 +68,12 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
     killSwitch: false,
   },
   {
+    key: 'hybrid_search',
+    description: 'Hybrid BM25+vector search via RRF when Typesense + Ollama embeddings are set up',
+    enabled: false,
+    killSwitch: false,
+  },
+  {
     key: 'city_delivery_fees',
     description: 'Apply multi-city delivery fee on cart checkout',
     enabled: true,

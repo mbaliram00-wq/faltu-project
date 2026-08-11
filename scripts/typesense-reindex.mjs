@@ -46,12 +46,19 @@ async function main() {
   if (!health.ok) throw new Error(`Typesense health ${health.status}`);
   console.log('✓ typesense health');
 
-  const result = await reindexProductsToTypesense();
+  const result = await reindexProductsToTypesense(undefined, {
+    skipEmbeddings: process.argv.includes('--no-embeddings'),
+  });
   if (result.skipped) {
     console.error('reindex skipped (no TYPESENSE_URL)');
     process.exit(1);
   }
   console.log('✓ indexed', result.indexed, 'products');
+  if (process.argv.includes('--no-embeddings')) {
+    console.log('  (embeddings skipped via --no-embeddings)');
+  } else if (!process.env.OLLAMA_URL || process.env.LLM_ENABLED !== '1') {
+    console.log('  (embeddings skipped — set OLLAMA_URL + LLM_ENABLED=1 to index vectors)');
+  }
   console.log('\nTypesense reindex OK');
 }
 

@@ -13,6 +13,8 @@ const envSchema = z.object({
   KAFKA_BROKER: z.string().default('localhost:9092'),
   /** Tier-3 fraud advisory (FRAUD_DETECTION.md): local Ollama when enabled. */
   LLM_ENABLED: z.enum(['1', '0']).default('0'),
+  /** Local Ollama for embeddings/LLM (hybrid search seam). */
+  OLLAMA_URL: z.string().default('http://localhost:11434'),
   RATE_LIMIT_MAX: z.coerce.number().default(200),
   WS_GATEWAY_URL: z.string().default('http://localhost:3001'),
   /** CORS allowed origin(s). Comma-separated list supported (Vite UIs). */

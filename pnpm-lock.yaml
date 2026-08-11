@@ -904,6 +904,9 @@ importers:
       '@faltu/db':
         specifier: workspace:*
         version: link:../../db
+      '@faltu/modules/search-rrf':
+        specifier: workspace:*
+        version: link:../search-rrf
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../utils

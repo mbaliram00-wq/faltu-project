@@ -19,6 +19,7 @@
   "files": ["dist"],
   "dependencies": {
     "@faltu/db": "workspace:*",
+    "@faltu/modules/search-rrf": "workspace:*",
     "@faltu/utils": "workspace:*",
     "express": "^5.1.0"
   },
