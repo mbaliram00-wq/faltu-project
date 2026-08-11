@@ -81,7 +81,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [ ] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
 - [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
-- [ ] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
+- [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
       class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard + rider-facing
       `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, rider-web card). Shram Suvidha
       portal sync and other-state rates deferred to portal API availability. See
@@ -169,7 +169,7 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
 - [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
       shelves. Build after 100K+ orders/month. Billing: CPC ₹2-₹22 + CPM ₹120-₹850. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`.
-- [ ] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
+- [x] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
       (`POST /orders/:id/substitute`): same-category + ≤1.3× price rule, reserve/release stock swap, buyer notified
       via ws push + inbox, delta shown (order total unchanged). Auto-suggested candidates via cosine scoring deferred
       to V2 (no embeddings service yet); LLM-free.
