@@ -15,7 +15,7 @@ import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
-import { expressAuth, requireAuth, signToken, verifyToken } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
@@ -177,7 +177,15 @@ const riskHistoryKv = enablePrototypes
       },
     }
   : null;
-const riskEngine = enablePrototypes && riskHistoryKv ? new RiskEngine(riskHistoryKv) : null;
+const badIps = new Set(
+  env.RISK_BAD_IPS
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+);
+const riskEngine = enablePrototypes && riskHistoryKv ? new RiskEngine(riskHistoryKv, {
+  knownBad: async (ip) => badIps.has(ip.toLowerCase()),
+}) : null;
 const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
 const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const imageService = enablePrototypes
@@ -943,19 +951,26 @@ if (
     '/auth/passkey',
     passkeyRoutes({
       service: passkeyService,
-      issueToken: async (input: { userId: string; credentialId: string }) => {
-        const { userId, credentialId } = input;
+      issueToken: async (input: { userId: string; credentialId: string; ip: string }) => {
+        const { userId, credentialId, ip } = input;
         const verdict = await riskEngine.evaluate({
           userId,
           deviceId: credentialId,
-          ip: 'passkey',
+          ip,
           at: new Date().toISOString(),
         });
-        if (verdict.action === 'block-kill' || verdict.action === 'block-flag') {
+        if (verdict.action === 'block-kill') {
+          incCounter('risk_blocks_total', { level: verdict.level });
+          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: login blocked');
           throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
         }
         if (await sessions.isLocked(userId)) {
           throw new AppError(403, 'ACCOUNT_LOCKED', 'Account locked; use a recovery code');
+        }
+        const restricted = verdict.action === 'step-up' || verdict.action === 'block-flag';
+        if (restricted) {
+          incCounter('risk_restricted_total', { level: verdict.level });
+          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: session restricted');
         }
         await sessions.create({
           userId,
@@ -963,7 +978,7 @@ if (
           deviceType: 'web',
           deviceId: credentialId,
         });
-        return signToken({ sub: userId, role: 'buyer' });
+        return signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) });
       },
     }),
   );
@@ -1035,6 +1050,7 @@ if (
   app.post(
     '/auth/recovery-codes',
     requireAuth,
+    requireUnrestricted,
     asyncHandler(async (req: Request, res: Response) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       res.json({ codes: await sessions.generateRecoveryCodes(user.sub) });
@@ -1055,6 +1071,7 @@ if (
   app.post(
     '/auth/lock',
     requireAuth,
+    requireUnrestricted,
     asyncHandler(async (req: Request, res: Response) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const revoked = await sessions.lock(user.sub);
@@ -1064,6 +1081,7 @@ if (
   app.get(
     '/auth/passkeys',
     requireAuth,
+    requireUnrestricted,
     asyncHandler(async (req: Request, res: Response) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       res.json({ passkeys: await passkeyService.listCredentials(user.sub) });

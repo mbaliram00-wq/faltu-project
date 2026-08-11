@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { signToken, verifyToken } from './auth.js';
+import { signToken, verifyToken, requireUnrestricted } from './auth.js';
 import type { Request, Response, NextFunction } from 'express';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => void;
@@ -104,6 +104,32 @@ describe('verifyToken', () => {
 
   it('returns null for a garbage token', async () => {
     await expect(verifyToken('not.a.jwt')).resolves.toBeNull();
+  });
+
+  it('round-trips restricted flag in token', async () => {
+    const token = await signToken({ sub: 'u1', role: 'buyer', restricted: true });
+    await expect(verifyToken(token)).resolves.toEqual({ sub: 'u1', role: 'buyer', restricted: true });
+  });
+});
+
+describe('requireUnrestricted', () => {
+  it('passes normal sessions', () => {
+    const res = mockRes();
+    let called = false;
+    requireUnrestricted(mockReq({ sub: 'u1', role: 'buyer' }), res, () => {
+      called = true;
+    });
+    expect(called).toBe(true);
+    expect(res.statusCode).toBe(0);
+  });
+
+  it('rejects restricted sessions with 403', () => {
+    const res = mockRes();
+    requireUnrestricted(mockReq({ sub: 'u1', role: 'buyer', restricted: 'true' }), res, () => {
+      throw new Error('should not call next');
+    });
+    expect(res.statusCode).toBe(403);
+    expect(((res as unknown as { body: { error: { code: string } } }).body).error.code).toBe('RESTRICTED');
   });
 
   it('returns null when the secret does not match', async () => {

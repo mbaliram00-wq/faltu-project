@@ -7,6 +7,8 @@ export interface AuthPayload {
   storeId?: string;
   /** RFC 9449: proof-of-possession key thumbprint when token is DPoP-bound. */
   cnf?: { jkt: string };
+  /** True when risk engine downgraded the session (step-up/high-risk login). */
+  restricted?: boolean;
 }
 
 function getSecretKey(): Uint8Array {
@@ -51,11 +53,22 @@ export function requireRole(...roles: string[]) {
   };
 }
 
+/** Reject risk-downgraded (restricted) sessions on sensitive actions. */
+export function requireUnrestricted(req: Request, res: Response, next: NextFunction): void {
+  const user = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
+  if (user?.restricted) {
+    res.status(403).json({ error: { code: 'RESTRICTED', message: 'Verify your identity to continue' } });
+    return;
+  }
+  next();
+}
+
 export async function signToken(payload: AuthPayload, opts: { cnf?: { jkt: string } } = {}): Promise<string> {
   return new SignJWT({
     sub: payload.sub,
     role: payload.role,
     storeId: payload.storeId,
+    ...(payload.restricted ? { restricted: true } : {}),
     ...(opts.cnf ? { cnf: { jkt: opts.cnf.jkt } } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
@@ -74,6 +87,7 @@ export async function verifyToken(token: string): Promise<AuthPayload | null> {
       sub: payload['sub'],
       role: (payload['role'] as string) ?? 'buyer',
       storeId: payload['storeId'] as string | undefined,
+      ...(payload['restricted'] === true ? { restricted: true } : {}),
       ...(cnf && typeof cnf.jkt === 'string' ? { cnf: { jkt: cnf.jkt } } : {}),
     };
   } catch {

@@ -39,6 +39,8 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  /** Comma-separated known-bad IPs/prefixes for the adaptive risk engine. */
+  RISK_BAD_IPS: z.string().default(''),
 });
 
 
