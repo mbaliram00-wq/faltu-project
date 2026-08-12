@@ -80,7 +80,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
       (subscribe → checkout → push asserted on `user:{id}` channel).
 - [x] **Geospatial Indexing**: Migrate rider location queries from Firestore to PostGIS or Redis Geo for sub-100ms
       candidate ranking.
-- [ ] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
+- [x] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
 - [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
       class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard + rider-facing
       `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, rider-web card). Shram Suvidha
@@ -137,7 +137,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
 - [x] **Passkey-First Authentication** — WebAuthn passkeys as primary auth method. `@simplewebauthn/server` for
       ceremony, `@simplewebauthn/browser` for client. Conditional UI autofill. Cross-subdomain rpID (`faltu.app`). See
       ADR-023.
-- [ ] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
+- [x] **BFF Pattern for API Gateway** — API Gateway terminates OAuth flows server-side for web apps. Tokens in HttpOnly
       cookies only. Session Manager in Redis. See ADR-024.
 - [x] **DPoP Sender-Constrained Tokens** — RFC 9449 binding. Access tokens carry `cnf.jkt` thumbprint (`POST
       /auth/dpop/bind`), proof required on payment checkout behind `dpop_required` flag. See ADR-025.
@@ -147,7 +147,7 @@ _Focus: Modern auth, secure tokens, and enterprise provisioning._
       impossible travel. Low → normal session, Medium → step-up OTP, High → restrict actions, Critical → block + alert.
 - [x] **Security Center** — Passkey list/delete, active sessions, login history, one-time recovery codes, emergency
       lock (`/auth/*`; SessionManager). Trusted-device labeling deferred to client UI.
-- [ ] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
+- [x] **Authorization: ABAC + ReBAC** — OPA/Cedar policy engine for ABAC. OpenFGA for ReBAC (per-resource permissions,
       partner delegation, org hierarchies). See ADR-026.
 - [x] **SCIM 2.0 Enterprise Provisioning** — `/scim/v2/*` endpoints for Okta/Entra ID/Google Workspace integration.
       Just-in-time provisioning + automated deprovisioning. See ADR-028.

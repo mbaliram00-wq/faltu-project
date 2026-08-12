@@ -139,6 +139,133 @@ services:
           cpus: '0.5'
           memory: 512M
 
+  # --- Roadmap platform services (Phase 3). Start with:           ---
+  #   docker compose --profile platform up -d redpanda valhalla temporal
+  # Runbook: docs/DEV_INFRA.md
+
+  redpanda:
+    profiles: ['platform']
+    image: redpandadata/redpanda:v24.3.4
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp
+      - '1'
+      - --memory
+      - 512M
+      - --reserve-memory
+      - 0M
+      - --node-id
+      - '0'
+      - --check=false
+      - --kafka-addr
+      - PLAIN://0.0.0.0:29092
+      - --advertise-kafka-addr
+      - PLAIN://redpanda:29092
+      - --pandaproxy-addr
+      - PLAIN://0.0.0.0:28082
+      - --advertise-pandaproxy-addr
+      - PLAIN://redpanda:28082
+      - --rpc-addr
+      - 0.0.0.0:33145
+      - --advertise-rpc-addr
+      - redpanda:33145
+    ports:
+      - '19092:29092' # Kafka API (KAFKA_BROKER / REDPANDA_BROKERS)
+      - '19644:9644' # Admin API (rpk cluster health)
+      - '18082:28082' # PandaProxy (REST)
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ['CMD-SHELL', "rpk cluster health --api-urls localhost:9644 | grep -E '^Healthy:[[:space:]]+true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+
+  valhalla:
+    profiles: ['platform']
+    image: ghcr.io/valhalla/valhalla:3.5.1
+    # Image ships no entrypoint (bare /bin/bash) — generate config on first
+    # start, then serve. Tiles: optional, see infra/valhalla/custom_files/README.md.
+    command:
+      - bash
+      - -c
+      - '[ -f /custom_files/config.json ] || valhalla_build_config --mjolnir-tile-dir /custom_files/tiles > /custom_files/config.json; exec valhalla_service /custom_files/config.json'
+    ports:
+      - '8002:8002' # routing engine
+    volumes:
+      - ./infra/valhalla/custom_files:/custom_files
+    healthcheck:
+      # /status answers 200 even without tiles — tileless servers just report no tiles.
+      test:
+        [
+          'CMD-SHELL',
+          "bash -c 'exec 3<>/dev/tcp/localhost/8002 && printf \"GET /status HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 1G
+
+  temporal:
+    profiles: ['platform']
+    image: temporalio/auto-setup:1.26.2
+    # auto-setup has no SQLite mode — reuse the repo's Postgres (auto-setup
+    # creates `temporal` + `temporal_visibility` DBs itself on first boot).
+    environment:
+      - DB=postgres12_pgx
+      - DB_PORT=5432
+      - POSTGRES_SEEDS=postgres
+      - POSTGRES_USER=werone
+      - POSTGRES_PWD=werpassword
+      - POSTGRES_TLS_ENABLED=false
+      - ENABLE_ES=false
+    ports:
+      - '7233:7233' # gRPC frontend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', "tctl --address temporal:7233 workflow list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  temporal-ui:
+    profiles: ['platform']
+    image: temporalio/ui:2.31.2
+    ports:
+      - '7234:8080' # web UI (browser → localhost:7234)
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:7234
+    depends_on:
+      temporal:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
   prometheus:
     image: prom/prometheus:v3.1.0
     profiles: ['monitoring']
@@ -166,3 +293,4 @@ volumes:
   redis-cache:
   typesense-data:
   prometheus-data:
+  redpanda-data:
