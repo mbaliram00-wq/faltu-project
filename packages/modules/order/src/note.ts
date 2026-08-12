@@ -415,6 +415,8 @@ export function normalizeReturnMeta(input: {
   reason?: string | null;
   code?: string | null;
   evidence?: string[];
+  /** D.1: forensics photo URL — persisted as the leading evidence entry. */
+  photoUrl?: string;
 }): ReturnReasonMeta | null {
   let code: ReturnReasonCode | null = null;
   if (input.code !== undefined && input.code !== null && String(input.code).trim()) {
@@ -437,7 +439,8 @@ export function normalizeReturnMeta(input: {
       reason = note;
     }
   }
-  const evidence = normalizeEvidence(input.evidence);
+  const photo = input.photoUrl !== undefined && input.photoUrl !== null ? String(input.photoUrl).trim().slice(0, MAX_RETURN_EVIDENCE_LEN) : '';
+  const evidence = normalizeEvidence(photo ? [photo, ...(input.evidence ?? [])] : input.evidence);
   if (!code && !reason && evidence.length === 0) return null;
   return { code, reason, evidence };
 }

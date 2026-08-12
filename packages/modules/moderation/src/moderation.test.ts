@@ -43,6 +43,7 @@ interface ResultRow {
   decision: string;
   rule: string | null;
   reasons: string[];
+  scores?: unknown;
   reviewerId: string | null;
   reviewedAt: Date | null;
   createdAt: Date;
@@ -444,6 +445,30 @@ describe('moderation service', () => {
     const entry = await createBlocklistEntry(deps, { pattern: 'banana spam', type: 'exact' });
     await deleteBlocklistEntry(deps, entry.id);
     expect(deps.blocklist.size).toBe(0);
+  });
+
+  it('moderateText classifies and persists scores into ModerationResult, llm on review only', async () => {
+    const deps = makeDeps({
+      llm: async () => JSON.stringify({ intent: 'spam', severity: 'high', summary: 'repeated spam' }),
+    });
+    const out = await moderateText(deps, {
+      contentId: 'cls-1',
+      contentType: 'review',
+      text: 'great great great great great great buy cheap now',
+    });
+    expect(out.decision).toBe('FLAG');
+    expect(out.classes.spam).toBeGreaterThanOrEqual(0.5);
+    expect(deps.results.get('res-1')?.scores).toEqual(out.classes);
+    expect(out.llm).toEqual({ intent: 'spam', severity: 'high', summary: 'repeated spam' });
+
+    const clean = await moderateText(deps, {
+      contentId: 'cls-2',
+      contentType: 'review',
+      text: 'Fresh organic tomatoes, farm picked',
+    });
+    expect(clean.decision).toBe('ALLOW');
+    expect(clean.llm).toBeUndefined();
+    expect(deps.results.get('res-2')?.scores).toEqual(clean.classes);
   });
 });
 

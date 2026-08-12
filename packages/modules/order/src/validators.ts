@@ -57,6 +57,8 @@ export const requestReturnSchema = z
       .array(z.string().trim().max(MAX_RETURN_EVIDENCE_LEN))
       .max(MAX_RETURN_EVIDENCE_COUNT)
       .optional(),
+    /** D.1: forensics photo URL (merged into evidence for persistence). */
+    photoUrl: z.string().trim().max(MAX_RETURN_EVIDENCE_LEN).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.evidence?.length && !v.code && !v.reason?.trim()) {
@@ -101,4 +103,9 @@ export const addTipExtraSchema = z.object({
 export const cxSchema = z.object({
   orderId: z.string().trim().min(1).max(64),
   query: z.string().trim().min(1).max(500),
+});
+
+/** D.1 — return photo forensics submission (buyer). */
+export const returnPhotoSchema = z.object({
+  photoUrl: z.string().trim().min(1).max(MAX_RETURN_EVIDENCE_LEN),
 });

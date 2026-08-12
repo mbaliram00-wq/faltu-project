@@ -30,6 +30,16 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     }),
   );
 
+  moderationRoutes.post(
+    '/classify',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const { text } = service.parseClassifyInput(req.body);
+      res.json(await service.classifyForReview(text, deps));
+    }),
+  );
+
   moderationRoutes.get(
     '/blocklist',
     requireAuth,

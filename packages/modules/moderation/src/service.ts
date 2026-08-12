@@ -6,6 +6,12 @@
  */
 import { badRequest, notFound } from '@faltu/utils/error';
 import {
+  classifyText,
+  llmClassify,
+  type LlmClassification,
+  type TextClasses,
+} from './classifier.js';
+import {
   CONTENT_TYPES,
   blocklistPrefilter,
   builtinPrefilter,
@@ -58,6 +64,10 @@ export interface ModerateOutput {
   rule: string | null;
   reasons: string[];
   reviewId: string | null;
+  /** Keyword classifier scores, persisted in ModerationResult.scores (Json). */
+  classes: TextClasses;
+  /** LLM intent classification; present when seam wired and review created. */
+  llm?: LlmClassification;
 }
 
 export interface BlocklistEntryView {
@@ -207,6 +217,7 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
     ...rulePrefilter(input.text, input.category, await s.listRules()),
   ];
   const { decision, rule, reasons } = decide(hits);
+  const classes = classifyText(input.text);
 
   await s.upsertResult({
     where: { contentId: input.contentId },
@@ -215,6 +226,7 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
       decision,
       rule,
       reasons,
+      scores: classes,
       reviewedAt: null,
       reviewerId: null,
     },
@@ -224,11 +236,12 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
       decision,
       rule,
       reasons,
+      scores: classes,
     },
   });
 
   if (decision === 'ALLOW') {
-    return { decision, rule, reasons, reviewId: null };
+    return { decision, rule, reasons, reviewId: null, classes, llm: undefined };
   }
   const review = await s.createReview({
     data: {
@@ -240,7 +253,9 @@ export async function moderateText(deps: ModerationServiceDeps, input: ModerateI
       reasons,
     },
   });
-  return { decision, rule, reasons, reviewId: review.id };
+  // LLM only on review-worthy content: cost bounded to FLAG/BLOCK.
+  const llm = deps.llm ? await llmClassify(input.text, { llm: deps.llm }) : undefined;
+  return { decision, rule, reasons, reviewId: review.id, classes, llm };
 }
 
 export function parseBlocklistCreate(body: unknown): {
@@ -565,6 +580,10 @@ export function parseReplySuggestions(body: unknown): { text: string } {
   return { text };
 }
 
+export function parseClassifyInput(body: unknown): { text: string } {
+  return parseReplySuggestions(body);
+}
+
 const REPLY_DRAFTS_JSON_RE = /\[[^\]]*\]/;
 
 /**
@@ -596,4 +615,19 @@ export async function suggestReplyDrafts(
     `Sorry for the trouble. To help resolve "${quote}", please share your order ID and we'll investigate right away.`,
     `This needs a closer look. We're escalating "${quote}" to our senior support team — expect an update within 24 hours.`,
   ];
+}
+
+export interface ClassifyReviewOutput {
+  classes: TextClasses;
+  llm?: LlmClassification;
+}
+
+/** Classifier for review queue (deterministic + LLM seam when wired). */
+export async function classifyForReview(
+  text: string,
+  deps: { llm?: (text: string) => Promise<string> } = {},
+): Promise<ClassifyReviewOutput> {
+  const classes = classifyText(text);
+  const llm = deps.llm ? await llmClassify(text, deps) : undefined;
+  return { classes, llm };
 }

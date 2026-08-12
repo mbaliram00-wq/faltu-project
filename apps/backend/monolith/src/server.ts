@@ -779,6 +779,10 @@ const orderStock: OrderServiceDeps = {
           return res.text;
         }
       : undefined,
+  // ponytail: D.1 vision seam stays undefined — OllamaProvider is text-only
+  // (ChatMessage.content: string, providers.ts), no image-message support;
+  // verdicts fall back to unverifiable until a multimodal provider lands.
+  returnVision: undefined,
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
     try {

@@ -10,10 +10,21 @@ export {
   reviewQueueItem,
   parseModerateInput,
   suggestReplyDrafts,
+  classifyForReview,
   type ModerationServiceDeps,
   type ModerateInput,
   type ModerateOutput,
+  type ClassifyReviewOutput,
 } from './service.js';
+export {
+  classifyText,
+  llmClassify,
+  severityFromClasses,
+  type TextClasses,
+  type LlmClassification,
+  type ClassifierIntent,
+  type ClassifierSeverity,
+} from './classifier.js';
 export {
   builtinPrefilter,
   blocklistPrefilter,

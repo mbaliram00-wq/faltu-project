@@ -4,6 +4,8 @@ import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { cxReply } from './cx.js';
+import { returnsPhotoVerdict, saveReturnPhotoVerdict } from './returnforensics.js';
+import { noteStore } from './service.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
 import {
   createOrderSchema,
@@ -16,6 +18,7 @@ import {
   addTipExtraSchema,
   substituteSchema,
   cxSchema,
+  returnPhotoSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -706,10 +709,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may request a return');
       }
-      const body = (req.body ?? {}) as { reason?: string; code?: string; evidence?: string[] };
+      const body = (req.body ?? {}) as {
+        reason?: string;
+        code?: string;
+        evidence?: string[];
+        photoUrl?: string;
+      };
       const order = await service.requestReturn(id, user.sub, body.reason, deps, undefined, {
         code: body.code,
         evidence: body.evidence,
+        photoUrl: body.photoUrl,
       });
       res.status(200).json(order);
     }),
@@ -731,6 +740,23 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       const order = await service.completeReturn(id, user.sub, deps);
       res.status(200).json(order);
+    }),
+  );
+
+  /** D.1 lite: AI forensics verdict on a buyer-supplied return photo. */
+  orderRoutes.post(
+    '/:id/return/photo',
+    requireAuth,
+    validate(returnPhotoSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      const body = returnPhotoSchema.parse(req.body);
+      const verdict = await returnsPhotoVerdict(body.photoUrl, { vision: deps.returnVision });
+      await saveReturnPhotoVerdict(id, verdict, noteStore(deps));
+      res.json(verdict);
     }),
   );
 

@@ -184,6 +184,8 @@ export interface OrderServiceDeps {
   ) => Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]>;
   /** B.5: optional LLM seam for the CX chat reply (rules reply when absent). */
   cxLlm?: (query: string, context: string) => Promise<string>;
+  /** D.1: optional LLM-vision seam for return photo forensics (unverifiable when absent). */
+  returnVision?: (prompt: string, imageUrl: string) => Promise<string>;
 }
 
 /** Shared refund meta on cancel / return complete. */
@@ -238,7 +240,7 @@ export function normalizeTipPaisa(raw: number | undefined): number {
   return raw;
 }
 
-function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined {
+export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined {
   return deps.noteKv ?? deps.ratingKv;
 }
 
@@ -679,7 +681,7 @@ export async function requestReturn(
   reason: string | undefined,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
-  opts: { code?: string; evidence?: string[] } = {},
+  opts: { code?: string; evidence?: string[]; photoUrl?: string } = {},
 ): Promise<RequestReturnResult> {
   if (deps.isFeatureEnabled && !(await deps.isFeatureEnabled('buyer_returns'))) {
     throw conflict('Feature disabled: buyer_returns', {
@@ -711,7 +713,7 @@ export async function requestReturn(
 
   let returnMeta: ReturnReasonMeta | null;
   try {
-    returnMeta = normalizeReturnMeta({ reason, code: opts.code, evidence: opts.evidence });
+    returnMeta = normalizeReturnMeta({ reason, code: opts.code, evidence: opts.evidence, photoUrl: opts.photoUrl });
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'invalid return reason';
     if (msg.includes('invalid return code')) {

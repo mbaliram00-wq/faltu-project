@@ -986,6 +986,50 @@ describe('requestReturn / completeReturn', () => {
     expect(requestReturnSchema.safeParse({}).success).toBe(true);
   });
 
+  it('requestReturn schema: optional photoUrl ≤ 500 chars', () => {
+    expect(
+      requestReturnSchema.safeParse({ photoUrl: 'https://cdn.faltu.app/images/abc' }).success,
+    ).toBe(true);
+    expect(requestReturnSchema.safeParse({ photoUrl: '' }).success).toBe(true);
+    expect(requestReturnSchema.safeParse({ photoUrl: 'x'.repeat(501) }).success).toBe(false);
+    expect(requestReturnSchema.safeParse({ photoUrl: 'x'.repeat(500) }).success).toBe(true);
+  });
+
+  it('requestReturn stores photoUrl as leading evidence entry', async () => {
+    const deliveredAt = new Date();
+    const deliveredRow = {
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'DELIVERED',
+      totalPaisa: 4500,
+      createdAt: deliveredAt,
+      updatedAt: deliveredAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    };
+    vi.mocked(prisma.order.findUnique)
+      .mockReset()
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce(deliveredRow as never)
+      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.order.update).mockResolvedValue({
+      ...deliveredRow,
+      status: 'RETURN_REQUESTED',
+    } as never);
+
+    const out = await requestReturn(
+      orderId,
+      buyerId,
+      undefined,
+      {},
+      new Date(deliveredAt.getTime() + 60_000),
+      { photoUrl: 'https://cdn.faltu.app/images/abc' },
+    );
+    expect(out.evidence).toEqual(['https://cdn.faltu.app/images/abc']);
+  });
+
   it('completeReturn skips refund when auto_refund_on_return off', async () => {
     const row = {
       id: orderId,
