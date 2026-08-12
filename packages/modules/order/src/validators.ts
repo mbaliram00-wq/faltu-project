@@ -96,3 +96,9 @@ export const updateDeliveryNoteSchema = z.object({
 export const addTipExtraSchema = z.object({
   tipPaisa: z.number().int().positive().max(50_000),
 });
+
+/** B.5 — autonomous CX agent chat query. */
+export const cxSchema = z.object({
+  orderId: z.string().trim().min(1).max(64),
+  query: z.string().trim().min(1).max(500),
+});

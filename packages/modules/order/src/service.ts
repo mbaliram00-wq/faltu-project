@@ -182,6 +182,8 @@ export interface OrderServiceDeps {
     ranked: (SubstitutionCandidate & { acceptanceRate: number; score: number })[],
     orig: { pricePaisa: number; name?: string | null },
   ) => Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]>;
+  /** B.5: optional LLM seam for the CX chat reply (rules reply when absent). */
+  cxLlm?: (query: string, context: string) => Promise<string>;
 }
 
 /** Shared refund meta on cancel / return complete. */

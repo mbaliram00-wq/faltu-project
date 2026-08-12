@@ -1,5 +1,7 @@
 export { orderRoutes, createOrderRoutes, listFilter } from './routes.js';
 export type { OrderRouteDeps } from './routes.js';
+export { cxIntent, cxReply } from './cx.js';
+export type { CxIntent, CxReplyDeps, CxReplyResult } from './cx.js';
 export { rankCandidates, memPairStatsKv, dietaryRerank, vegFit, llmRankReorder } from './acceptance.js';
 export type { PairStatsKv, PairStats, SubstitutionCandidate } from './acceptance.js';
 export type { Order, CreateOrderInput } from './types.js';
@@ -14,6 +16,7 @@ export {
   updateDeliveryNoteSchema,
   addTipExtraSchema,
   substituteSchema,
+  cxSchema,
 } from './validators.js';
 export type {
   CreateOrderDeps,

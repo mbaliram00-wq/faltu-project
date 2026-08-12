@@ -549,9 +549,13 @@ function render() {
         <textarea id="token" rows="3" placeholder="eyJ…">${token}</textarea>
         <div class="row">
           <button type="button" id="devLogin">Dev login (seed buyer)</button>
+          <button type="button" id="cookieLogin" class="ghost" title="ADR-024: HttpOnly session + CSRF double-submit cookies (SameSite=Strict)">Cookie login</button>
           <button type="button" id="saveToken">Save token</button>
           <button type="button" id="whoami" class="ghost">Who am I</button>
           <button type="button" id="reload" class="ghost">Reload stores</button>
+        </div>
+        <div class="row" style="margin-top:.5rem">
+          <button type="button" id="csrfTest" class="ghost" title="POST /orders cookie-only: 403 without x-csrf-token, 201 with it">Test CSRF (POST /orders)</button>
         </div>
       </section>
 
@@ -1293,6 +1297,62 @@ on(document.querySelector('#devLogin'), 'click', () => {
         return loadStores();
       })
       .catch((e) => setStatus(`Dev login failed: ${String(e)}`));
+  });
+on(document.querySelector('#cookieLogin'), 'click', () => {
+    // ADR-024: `cookie: true` sets HttpOnly werone_session + werone_csrf
+    // (SameSite=Strict). Token still returned+stored for demo simplicity —
+    // api-client keeps the bearer path; cookies prove the mechanism.
+    void fetch(`${API_BASE}/auth/dev-login`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: SEED_BUYER_ID, role: 'buyer', cookie: true }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(await res.text());
+        return res.json() as Promise<{ token: string }>;
+      })
+      .then((body) => {
+        token = body.token;
+        localStorage.setItem('werone_token', token);
+        const el = document.querySelector('#token') as HTMLTextAreaElement | null;
+        if (el) el.value = token;
+        connectSocket(jwtSub(token));
+        setStatus(
+          `Cookie login OK · ${document.cookie.includes('werone_session') ? 'werone_session set (HttpOnly)' : 'cookies blocked — check CORS/port'}`,
+        );
+        return loadStores();
+      })
+      .catch((e) => setStatus(`Cookie login failed: ${String(e)}`));
+  });
+on(document.querySelector('#csrfTest'), 'click', () => {
+    // Double-submit demo: cookie-only POST /orders must 403 without the
+    // x-csrf-token echo, and pass with it. No Authorization header sent.
+    const csrf = readCookie('werone_csrf');
+    void (async () => {
+      if (!csrf) {
+        setStatus('No werone_csrf cookie — click Cookie login first');
+        return;
+      }
+      const attempt = (withToken: boolean) =>
+        fetch(`${API_BASE}/orders`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'content-type': 'application/json',
+            ...(withToken ? { 'x-csrf-token': csrf } : {}),
+          },
+          body: JSON.stringify({
+            storeId: selectedStoreId,
+            items: [{ productId: products[0]?.id ?? '33333333-3333-4333-8333-333333333333', quantity: 1 }],
+          }),
+        }).then((r) => r.status);
+      const noHeader = await attempt(false).catch(() => 0);
+      const withHeader = await attempt(true).catch(() => 0);
+      setStatus(
+        `CSRF demo · no x-csrf-token → ${noHeader} (expect 403) · with x-csrf-token → ${withHeader} (expect 201)`,
+      );
+    })();
   });
 on(document.querySelector('#whoami'), 'click', () => {
     void client()
@@ -2114,6 +2174,12 @@ function jwtSub(tokenRaw: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Read non-HttpOnly cookie (CSRF double-submit echo) — works cross-origin on same site. */
+function readCookie(name: string): string | null {
+  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return m ? decodeURIComponent(m[1]!) : null;
 }
 
 /** Live order-status pushes via ws-gateway (Redis pub/sub fan-out on the server side). */

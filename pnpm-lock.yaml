@@ -142,6 +142,9 @@ importers:
       '@faltu/modules/config':
         specifier: workspace:*
         version: link:../../../packages/modules/config
+      '@faltu/modules/darkstore':
+        specifier: workspace:*
+        version: link:../../../packages/modules/darkstore
       '@faltu/modules/dispatch':
         specifier: workspace:*
         version: link:../../../packages/modules/dispatch
@@ -235,6 +238,9 @@ importers:
       express-rate-limit:
         specifier: ^8.6.0
         version: 8.6.0(express@5.2.1)
+      h3-js:
+        specifier: ^4.5.0
+        version: 4.5.0
       helmet:
         specifier: ^8.0.0
         version: 8.3.0
@@ -962,6 +968,25 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/config:
+    dependencies:
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../utils
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1
+    devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
+
+  packages/modules/darkstore:
     dependencies:
       '@faltu/utils':
         specifier: workspace:*

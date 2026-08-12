@@ -66,6 +66,8 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation } from '@faltu/modules/dispatch';
+import { latLngToCell } from 'h3-js';
+import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
@@ -122,6 +124,7 @@ import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
+import { attachCookieAuth, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
 
 const env = getEnv();
 const isProd = env.NODE_ENV === 'production';
@@ -283,6 +286,8 @@ app.use(
       cb(null, false);
     },
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    // ADR-024: buyer-web cookie mode needs credentials on cross-origin (same-site) fetch
+    credentials: true,
   }),
 );
 app.use(compression());
@@ -379,6 +384,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use(expressAuth);
+// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
+// double-submit guards mutating cookie-authed calls (bearer skips).
+app.use(attachCookieAuth);
+app.use(csrfGuard);
 
 const limiter = rateLimit({
   windowMs: 60_000,
@@ -742,6 +751,34 @@ const orderStock: OrderServiceDeps = {
       deviceEvents: await deviceEventsFor(redis, o),
     });
   },
+  /**
+   * B.5 — Autonomous CX agent (ai-integration-plan.md B.5): local Ollama when
+   * LLM_ENABLED=1 refines the rules-first canned reply, else rules stand.
+   */
+  cxLlm:
+    env.LLM_ENABLED === '1'
+      ? async (query: string, context: string) => {
+          const gateway = new AiGateway({
+            providers: [new OllamaProvider('ollama')],
+            budgetPaisa: { 'cx-reply': 3_000 },
+          });
+          const res = await gateway.generate({
+            feature: 'cx-reply',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You are a customer-experience agent. Answer the customer query using only the order context. Be concise and helpful; if the query is out of scope, suggest contacting support.',
+              },
+              {
+                role: 'user',
+                content: `Order context:\n${context}\n\nCustomer query: ${query}`,
+              },
+            ],
+          });
+          return res.text;
+        }
+      : undefined,
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
     try {
@@ -1073,6 +1110,20 @@ if (
   );
   app.use('/dr', drRoutes({ controller: drController }));
   app.use(
+    '/darkstore',
+    createDarkStoreRoutes({
+      zones: async () => {
+        const cells = await darkStoreDemandByCell();
+        return [...cells.entries()].map(([cell, d]) => ({ cell, demand: d.orders }));
+      },
+      zoneDemand: async (cell) => (await darkStoreDemandByCell()).get(cell) ?? null,
+      // ponytail: population density / purchasing power / competitor density
+      // provider is the injectable seam — neutral defaults until a geo
+      // demographics source (e.g. census tiles, competitor census) is wired.
+      meta: async () => ({}),
+    }),
+  );
+  app.use(
     '/experiments',
     experimentsRoutes({
       pipeline: new ExperimentationPipeline({
@@ -1085,8 +1136,8 @@ if (
     '/auth/passkey',
     passkeyRoutes({
       service: passkeyService,
-      issueToken: async (input: { userId: string; credentialId: string; ip: string }) => {
-        const { userId, credentialId, ip } = input;
+      issueToken: async (input: { userId: string; credentialId: string; ip: string; res: Response }) => {
+        const { userId, credentialId, ip, res } = input;
         const verdict = await riskEngine.evaluate({
           userId,
           deviceId: credentialId,
@@ -1121,8 +1172,10 @@ if (
           deviceType: 'web',
           deviceId: credentialId,
         });
+        const token = await signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) });
+        setAuthCookies(res, token);
         return {
-          token: await signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) }),
+          token,
           stepUpRequired: false,
         };
       },
@@ -1150,7 +1203,9 @@ if (
         deviceType: 'web',
         deviceId: 'step-up',
       });
-      res.json({ token: await signToken({ sub: userId, role: 'buyer' }) });
+      const token = await signToken({ sub: userId, role: 'buyer' });
+      setAuthCookies(res, token);
+      res.json({ token });
     }),
   );
   app.get(
@@ -1236,7 +1291,9 @@ if (
       if (!userId) throw badRequest('invalid recovery code', { code: 'BAD_RECOVERY_CODE' });
       await sessions.unlock(userId);
       await sessions.create({ userId, role: 'buyer', deviceType: 'web', deviceId: 'recovery' });
-      res.json({ token: await signToken({ sub: userId, role: 'buyer' }) });
+      const token = await signToken({ sub: userId, role: 'buyer' });
+      setAuthCookies(res, token);
+      res.json({ token });
     }),
   );
   app.post(
@@ -1397,7 +1454,7 @@ app.post(
     if (env.NODE_ENV === 'production') {
       throw new AppError(404, 'NOT_FOUND', 'Not found');
     }
-    const body = req.body as { userId?: string; role?: string; storeId?: string };
+    const body = req.body as { userId?: string; role?: string; storeId?: string; cookie?: boolean };
     const userId = body.userId?.trim();
     if (!userId) {
       throw new AppError(400, 'BAD_REQUEST', 'userId required');
@@ -1409,7 +1466,14 @@ app.post(
     const role = (body.role?.trim() || user.role || 'buyer').slice(0, 32);
     const storeId = body.storeId?.trim() || undefined;
     const token = await signToken({ sub: user.id, role, storeId });
-    res.json({ token, userId: user.id, role, storeId: storeId ?? null });
+    // ADR-024: always set session+csrf cookies; `cookie: true` also proves the
+    // flow in response shape (buyer-web cookie-mode demo). Bearer unchanged.
+    setAuthCookies(res, token);
+    res.json(
+      body.cookie
+        ? { ok: true, token, userId: user.id, role, storeId: storeId ?? null }
+        : { token, userId: user.id, role, storeId: storeId ?? null },
+    );
   }),
 );
 app.use(
@@ -1431,6 +1495,43 @@ const DISPATCH_RIDER_POOL = [
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
 ];
+// Dark Store Location AI (C.5) demand seam: orders + GMV per store over the
+// last 30 days, bucketed to H3 res-7 zones via store lat/lng — same zone
+// resolution as Dispatch surge. Lazy per-process cache; wiped by restart.
+const DARKSTORE_ZONE_RES = 7;
+const DARKSTORE_WINDOW_DAYS = 30;
+const darkStoreDemandByCell = (() => {
+  let cache: Map<string, { orders: number; gmvPaisa: number }> | null = null;
+  return async (): Promise<Map<string, { orders: number; gmvPaisa: number }>> => {
+    if (cache) return cache;
+    const since = new Date(Date.now() - DARKSTORE_WINDOW_DAYS * 86_400_000);
+    const groups = await prisma.order.groupBy({
+      by: ['storeId'],
+      where: { createdAt: { gte: since } },
+      _count: true,
+      _sum: { totalPaisa: true },
+    });
+    const stores = await prisma.store.findMany({ select: { id: true, lat: true, lng: true } });
+    const cellOfStore = new Map<string, string>();
+    for (const s of stores) {
+      if (s.lat != null && s.lng != null) {
+        cellOfStore.set(s.id, latLngToCell(s.lat, s.lng, DARKSTORE_ZONE_RES));
+      }
+    }
+    const cells = new Map<string, { orders: number; gmvPaisa: number }>();
+    for (const g of groups) {
+      const cell = cellOfStore.get(g.storeId);
+      if (!cell) continue; // store without coords contributes no zone
+      const cur = cells.get(cell) ?? { orders: 0, gmvPaisa: 0 };
+      const count = g._count as unknown as { _all?: number } | number | undefined;
+      cur.orders += typeof count === 'number' ? count : count?._all ?? 0;
+      cur.gmvPaisa += g._sum.totalPaisa ?? 0;
+      cells.set(cell, cur);
+    }
+    cache = cells;
+    return cache;
+  };
+})();
 app.use(
   '/dispatch',
   (req, res, next) => {
@@ -1620,6 +1721,12 @@ app.use(
 app.get('/me', requireAuth, (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user;
   res.json(user);
+});
+
+// ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
+app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
+  const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+  res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
 });
 
 // ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.

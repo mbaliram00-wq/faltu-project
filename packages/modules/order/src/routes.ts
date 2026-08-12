@@ -3,6 +3,7 @@ import { validate } from '@faltu/utils/validate';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
+import { cxReply } from './cx.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
 import {
   createOrderSchema,
@@ -14,6 +15,7 @@ import {
   updateDeliveryNoteSchema,
   addTipExtraSchema,
   substituteSchema,
+  cxSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -467,6 +469,20 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       res.json(
         await service.substituteOrderItem(id, body.productId, body.substituteProductId, deps),
       );
+    }),
+  );
+
+  /** B.5 — Autonomous CX agent: intent-classified chat reply (rules-first + optional LLM). */
+  orderRoutes.post(
+    '/cx',
+    requireAuth,
+    validate(cxSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const body = cxSchema.parse(req.body);
+      const order = await service.getOrder(body.orderId);
+      if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
+      res.json(await cxReply(body.orderId, body.query, { llm: deps.cxLlm }));
     }),
   );
 
