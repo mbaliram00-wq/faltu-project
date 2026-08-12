@@ -1,9 +1,25 @@
-/** Image metadata HTTP surface: aspect box for CLS-free layouts. */
+/** Image HTTP surface: upload (admin/ops, base64 JSON) + byte serving by id. */
 import { Router, type Request, type Response } from 'express';
-import { ImageService } from './index.js';
+import express from 'express';
+import { requireRole } from '@faltu/utils/auth';
+import {
+  IMAGE_UUID_RE,
+  ImageService,
+  storeImage,
+  type ImageEncoder,
+  type ImageStorage,
+} from './index.js';
+
+/** 5 MB decoded payload cap (base64 inflates ~1.33x on the wire). */
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export interface ImageRouteDeps {
   service: ImageService;
+  storage: ImageStorage;
+  baseUrl: string;
+  /** May be unresolved (lazy sharp import at mount) — resolved per request. */
+  encoder?: ImageEncoder | Promise<ImageEncoder | undefined>;
 }
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
@@ -16,6 +32,47 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
       return;
     }
     res.json(meta);
+  });
+
+  r.post(
+    '/upload',
+    express.json({ limit: '7mb' }),
+    requireRole('admin', 'ops'),
+    async (req: Request, res: Response) => {
+      const body = (req.body ?? {}) as { data?: unknown; productId?: string; contentType?: string };
+      const data = body.data;
+      if (typeof data !== 'string' || !BASE64_RE.test(data)) {
+        res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'data must be a base64 string' } });
+        return;
+      }
+      const bytes = Buffer.from(data, 'base64');
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) {
+        res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'image empty or exceeds 5MB' } });
+        return;
+      }
+      const encoder = await deps.encoder;
+      const stored = await storeImage(
+        { kv: deps.service.kv, storage: deps.storage, baseUrl: deps.baseUrl, encoder },
+        { bytes, productId: body.productId, contentType: body.contentType },
+      );
+      res.status(201).json({ id: stored.id, url: stored.url, webp: stored.webp });
+    },
+  );
+
+  r.get('/:id', async (req: Request, res: Response) => {
+    const id = req.params['id'] as string;
+    if (!IMAGE_UUID_RE.test(id)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
+    const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
+    if (!bytes) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const type = record?.webp ? 'image/webp' : (record?.contentType ?? 'image/png');
+    res.type(type).send(bytes);
   });
 
   return r;

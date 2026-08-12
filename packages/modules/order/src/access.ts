@@ -4,15 +4,25 @@ import { canTransition } from './state-machine.js';
 /** Store-scoped operational roles (JWT must include storeId). */
 const STORE_STAFF = new Set(['partner', 'picker', 'rider', 'kitchen', 'manager']);
 
-/** Stage 1: owner, admin, support, or store-scoped staff. */
+/**
+ * Stage 1: owner, admin, support, or store-scoped staff.
+ * Optional `enforce` (ROADMAP 150): role-matrix gate bound to the actor's
+ * claims. Ownership stays local — order tuple carries buyerId/storeId but no
+ * Store.partnerId, so buyer-own + store-claim matching above is the ReBAC
+ * dimension; the matrix adds the role dimension on top.
+ */
 export function canAccessOrder(
   user: AuthPayload,
   order: { buyerId: string; storeId: string },
+  enforce?: (resource: string, action: string) => boolean,
 ): boolean {
-  if (user.role === 'admin' || user.role === 'support') return true;
-  if (order.buyerId === user.sub) return true;
-  if (STORE_STAFF.has(user.role) && user.storeId && user.storeId === order.storeId) return true;
-  return false;
+  const base =
+    user.role === 'admin' ||
+    user.role === 'support' ||
+    order.buyerId === user.sub ||
+    (STORE_STAFF.has(user.role) && user.storeId && user.storeId === order.storeId);
+  if (!base) return false;
+  return enforce ? enforce('order', 'read') : true;
 }
 
 /** Roles that list orders for their JWT storeId. */

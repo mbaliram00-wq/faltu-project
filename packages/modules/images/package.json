@@ -20,11 +20,13 @@
     "dist"
   ],
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10",
-    "@types/express": "^5.0.6"
+    "vitest": "^4.1.10"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "@faltu/utils": "workspace:*",
+    "express": "^5.1.0",
+    "sharp": "^0.35.3"
   }
 }

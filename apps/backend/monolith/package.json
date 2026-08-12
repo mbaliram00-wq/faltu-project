@@ -26,13 +26,14 @@
     "@faltu/modules/notification": "workspace:*",
     "@faltu/modules/order": "workspace:*",
     "@faltu/modules/passkey": "workspace:*",
-    "@faltu/modules/scim": "workspace:*",
     "@faltu/modules/payment": "workspace:*",
     "@faltu/modules/payout-settlement": "workspace:*",
     "@faltu/modules/pharmacy": "workspace:*",
     "@faltu/modules/pickpath": "workspace:*",
+    "@faltu/modules/policy": "workspace:*",
     "@faltu/modules/returns": "workspace:*",
     "@faltu/modules/risk-engine": "workspace:*",
+    "@faltu/modules/scim": "workspace:*",
     "@faltu/modules/shopping-assistant": "workspace:*",
     "@faltu/modules/subscriptions": "workspace:*",
     "@faltu/modules/trusted-otp": "workspace:*",
@@ -50,6 +51,7 @@
     "jose": "^6.2.4",
     "pino": "^10.3.1",
     "rate-limit-redis": "^6.0.0",
+    "sharp": "^0.35.3",
     "zod": "^4.4.3"
   },
   "devDependencies": {

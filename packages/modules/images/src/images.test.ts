@@ -6,7 +6,9 @@ import {
   cacheControl,
   ImageService,
   memImagesKv,
+  storeImage,
   VARIANT_LADDER,
+  type ImageStorage,
 } from './index.js';
 
 const CDN = { baseUrl: 'https://cdn.faltu.app' };
@@ -49,5 +51,67 @@ describe('ImageService', () => {
     expect(await svc.aspectBox('ghost')).toBeNull();
     const meta = await svc.getMeta('p1');
     expect(meta?.version).toBe('h1');
+  });
+});
+
+function memImageStorage(): ImageStorage {
+  const store = new Map<string, Buffer>();
+  return {
+    async put(id, buf) {
+      store.set(id, Buffer.from(buf));
+    },
+    async get(id) {
+      return store.get(id) ?? null;
+    },
+  };
+}
+
+describe('storeImage', () => {
+  it('passthrough without encoder keeps bytes as-is (webp false)', async () => {
+    const kv = memImagesKv();
+    const storage = memImageStorage();
+    const input = Buffer.from('png-bytes');
+    const { url, id, webp } = await storeImage(
+      { kv, storage, baseUrl: 'https://cdn.faltu.app' },
+      { bytes: input, productId: 'p1', contentType: 'image/png' },
+    );
+    expect(webp).toBe(false);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(url).toBe(`https://cdn.faltu.app/images/${id}`);
+    expect(await storage.get(id)).toEqual(input);
+    const record = await kv.get(`werone:img:${id}`);
+    expect(JSON.parse(record!)).toMatchObject({ productId: 'p1', webp: false, contentType: 'image/png' });
+  });
+
+  it('encoder path transforms bytes and marks webp true', async () => {
+    const kv = memImagesKv();
+    const storage = memImageStorage();
+    const { webp, id } = await storeImage(
+      { kv, storage, baseUrl: 'https://cdn.faltu.app', encoder: async (buf) => Buffer.from(`webp:${buf.toString()}`) },
+      { bytes: Buffer.from('raw') },
+    );
+    expect(webp).toBe(true);
+    expect((await storage.get(id))?.toString()).toBe('webp:raw');
+  });
+
+  it('roundtrip: getRecord + stored bytes serve the upload', async () => {
+    const kv = memImagesKv();
+    const storage = memImageStorage();
+    const svc = new ImageService(kv, CDN);
+    const { id } = await storeImage(
+      { kv, storage, baseUrl: 'https://cdn.faltu.app', encoder: async () => Buffer.from('webp-bytes') },
+      { bytes: Buffer.from('raw') },
+    );
+    const record = await svc.getRecord(id);
+    expect(record?.webp).toBe(true);
+    expect(await storage.get(id)).toEqual(Buffer.from('webp-bytes'));
+  });
+
+  it('unknown id resolves to no record and no bytes', async () => {
+    const kv = memImagesKv();
+    const storage = memImageStorage();
+    const svc = new ImageService(kv, CDN);
+    expect(await svc.getRecord('missing')).toBeNull();
+    expect(await storage.get('missing')).toBeNull();
   });
 });

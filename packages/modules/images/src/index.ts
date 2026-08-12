@@ -5,6 +5,10 @@
  * infra seams — this module owns the contract both sides work against.
  */
 
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 export interface ImageVariant {
   width: number;
   format: 'webp' | 'avif' | 'original';
@@ -88,7 +92,7 @@ export function cacheControl(version: string): string {
 }
 
 export class ImageService {
-  private readonly kv: ImagesKv;
+  readonly kv: ImagesKv;
   private readonly cdn: CdnConfig;
 
   constructor(kv: ImagesKv, cdn: CdnConfig) {
@@ -114,6 +118,77 @@ export class ImageService {
     if (!meta) return null;
     return { width: meta.width, height: meta.height };
   }
+
+  /** Upload record for a stored image id (not a product id). */
+  async getRecord(id: string): Promise<StoredImageRecord | null> {
+    const raw = await this.kv.get(`werone:img:${id}`);
+    return raw ? (JSON.parse(raw) as StoredImageRecord) : null;
+  }
+}
+
+/** Blob store seam: local disk, S3, or CDN origin. */
+export interface ImageStorage {
+  put(id: string, buf: Buffer | Uint8Array): Promise<void>;
+  get(id: string): Promise<Buffer | Uint8Array | null>;
+}
+
+/** Codec seam: WebP/AVIF encoder (sharp). When absent, bytes pass through. */
+export type ImageEncoder = (buf: Buffer | Uint8Array) => Promise<Buffer | Uint8Array>;
+
+export interface StoredImageRecord {
+  productId: string | null;
+  webp: boolean;
+  createdAt: string;
+  contentType: string | null;
+}
+
+/** UUID shape guard — also kills path traversal on disk-backed ids. */
+export const IMAGE_UUID_RE = /^[0-9a-f-]{36}$/;
+
+export interface StoreImageDeps {
+  kv: ImagesKv;
+  storage: ImageStorage;
+  baseUrl: string;
+  encoder?: ImageEncoder;
+}
+
+/**
+ * Store one upload: deterministic id, optional codec pass (WebP), kv record
+ * `werone:img:{id}`. URL is CDN-shaped (`{baseUrl}/images/{id}`) — the GET
+ * route behind it serves the stored bytes.
+ */
+export async function storeImage(
+  deps: StoreImageDeps,
+  input: { bytes: Buffer | Uint8Array; productId?: string; contentType?: string },
+): Promise<{ url: string; id: string; webp: boolean }> {
+  const id = randomUUID();
+  const bytes = deps.encoder ? await deps.encoder(input.bytes) : input.bytes;
+  await deps.storage.put(id, bytes);
+  const record: StoredImageRecord = {
+    productId: input.productId ?? null,
+    webp: Boolean(deps.encoder),
+    createdAt: new Date().toISOString(),
+    contentType: input.contentType ?? null,
+  };
+  await deps.kv.set(`werone:img:${id}`, JSON.stringify(record));
+  return { url: `${deps.baseUrl}/images/${id}`, id, webp: Boolean(deps.encoder) };
+}
+
+/** Local-disk storage adapter: one file per id under dir. */
+export function diskImageStorage(dir: string): ImageStorage {
+  return {
+    async put(id, buf) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, id), buf);
+    },
+    async get(id) {
+      try {
+        return await readFile(join(dir, id));
+      } catch {
+        return null;
+      }
+    },
+  };
 }
 
 /** In-memory KV for tests/dev. */

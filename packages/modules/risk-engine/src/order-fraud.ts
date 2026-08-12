@@ -5,6 +5,8 @@
  *   - Amount spike: > 3σ from the buyer's 7-day average
  *   - Address velocity: same delivery address, >2 distinct accounts in 1h
  *   - Device velocity: same device, >5 distinct accounts in 24h
+ * Tier 2: code-able ML ensemble (device fingerprint velocity × rules) — the
+ * LSTM half of the doc's ensemble stays unimplemented.
  * Card velocity needs the PSP card fingerprint the schema doesn't carry yet —
  * it lands with payment-method columns, not before.
  */
@@ -32,6 +34,8 @@ export interface OrderFraudVerdict {
   score: number;
   decision: FraudDecision;
   triggeredRules: string[];
+  /** Tier-2 ensemble (rules × device velocity) — present only with deviceEvents. */
+  tier2?: { velocityScore: number; score: number };
 }
 
 /** Rule severities (0.1–1.0 per doc); current rules map to REVIEW actions. */
@@ -56,6 +60,55 @@ export function fraudDecision(score: number): FraudDecision {
   if (score >= 0.7) return 'BLOCK';
   if (score >= 0.4) return 'REVIEW';
   return 'ALLOW';
+}
+
+/* ------------------------------ Tier 2: ML ensemble (code-able half) ------------------------------ */
+
+/** One order fingerprint on a device (24h window, supplied by the caller). */
+export interface DeviceEvent {
+  deviceId: string;
+  address?: string | null;
+  /** ISO timestamp of the order. */
+  at: string;
+}
+
+const DEFAULT_MAX_ACCOUNTS_PER_DEVICE = 4;
+const DEFAULT_MAX_ADDRESSES_PER_DEVICE = 4;
+
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+/** Doc band for one velocity side: ≤2 → 0, 3–max → 0.5, >max → 1. */
+const velocitySide = (count: number, max: number): number =>
+  count > max ? 1 : count >= 3 ? 0.5 : 0;
+
+/**
+ * Device-fingerprint velocity, 0–1: distinct accounts per device blended 50/50
+ * with distinct addresses per device (same thresholds). Pure + deterministic.
+ */
+export function deviceVelocityScore(
+  events: DeviceEvent[],
+  opts: { maxAccountsPerDevice?: number; maxAddressesPerDevice?: number } = {},
+): number {
+  const maxAccounts = opts.maxAccountsPerDevice ?? DEFAULT_MAX_ACCOUNTS_PER_DEVICE;
+  const maxAddresses = opts.maxAddressesPerDevice ?? DEFAULT_MAX_ADDRESSES_PER_DEVICE;
+  // ponytail: deviceId proxies the account — fingerprint events carry no buyer id
+  const accounts = new Set(events.map((e) => e.deviceId)).size;
+  const addresses = new Set<string>();
+  for (const e of events) if (e.address) addresses.add(e.address);
+  return clamp01(
+    0.5 * velocitySide(accounts, maxAccounts) + 0.5 * velocitySide(addresses.size, maxAddresses),
+  );
+}
+
+/** Weighted blend of the Tier-1 rules score and Tier-2 velocity score, 0–1. */
+export function ensembleFraudScore(
+  ruleScore: number,
+  velocityScore: number,
+  weights: { rule?: number; velocity?: number } = {},
+): number {
+  const rule = weights.rule ?? 0.7;
+  const velocity = weights.velocity ?? 0.3;
+  return clamp01(rule * ruleScore + velocity * velocityScore);
 }
 
 /* ------------------------------ Tier 3: LLM advisory ------------------------------ */
@@ -181,6 +234,11 @@ export async function evaluateOrderFraud(input: {
    * output logged on FraudScore. Advisory only — decision never changes.
    * Missing → rules-only scoring.
    */
+  /**
+   * Tier-2 fingerprint history for this device (24h window from the caller).
+   * Missing → Tier-2 skipped, result unchanged; [] → velocity 0 still blends.
+   */
+  deviceEvents?: DeviceEvent[];
   llmReasoner?: (ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null>;
   now?: Date;
 }): Promise<OrderFraudVerdict> {
@@ -245,7 +303,12 @@ export async function evaluateOrderFraud(input: {
       llmSuggestion: advisory?.suggestion,
     },
   });
-  return verdict;
+  let tier2: { velocityScore: number; score: number } | undefined;
+  if (input.deviceEvents !== undefined) {
+    const velocityScore = deviceVelocityScore(input.deviceEvents);
+    tier2 = { velocityScore, score: ensembleFraudScore(verdict.score, velocityScore) };
+  }
+  return tier2 ? { ...verdict, tier2 } : verdict;
 }
 
 /** TTL counter KV — Redis in monolith, memory Map in tests. */

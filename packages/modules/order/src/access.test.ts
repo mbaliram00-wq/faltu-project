@@ -20,6 +20,13 @@ describe('canAccessOrder', () => {
     expect(canAccessOrder({ sub: 'buyer-2', role: 'buyer' }, order)).toBe(false);
     expect(canAccessOrder({ sub: 'p1', role: 'picker', storeId: 'store-2' }, order)).toBe(false);
   });
+
+  it('enforce gate: same-store allowed, cross-store denied, policy-deny wins', () => {
+    const allow = () => true;
+    expect(canAccessOrder({ sub: 's1', role: 'picker', storeId: 'store-1' }, order, allow)).toBe(true);
+    expect(canAccessOrder({ sub: 'p1', role: 'picker', storeId: 'store-2' }, order, allow)).toBe(false);
+    expect(canAccessOrder({ sub: 's1', role: 'picker', storeId: 'store-1' }, order, () => false)).toBe(false);
+  });
 });
 
 describe('listsStoreOrders', () => {

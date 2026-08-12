@@ -1216,6 +1216,35 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Ops: advisory rider pre-positioning suggestions (AI plan B.3). */
+  dispatchRoutes.get(
+    '/reposition-suggestions',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may view reposition suggestions');
+      }
+      let minDemandMultiplier: number | undefined;
+      if (req.query['minDemandMultiplier'] !== undefined && req.query['minDemandMultiplier'] !== '') {
+        const n = Number(req.query['minDemandMultiplier']);
+        if (!Number.isFinite(n) || n < 1) {
+          throw badRequest('minDemandMultiplier must be a number >= 1');
+        }
+        minDemandMultiplier = n;
+      }
+      let limit: number | undefined;
+      if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+        const n = Number(req.query['limit']);
+        if (!Number.isInteger(n) || n < 1 || n > 100) {
+          throw badRequest('limit must be an integer 1–100');
+        }
+        limit = n;
+      }
+      res.json(await service.suggestRepositioning(deps, { minDemandMultiplier, limit }));
+    }),
+  );
+
   dispatchRoutes.get(
     '/nearest',
     requireAuth,

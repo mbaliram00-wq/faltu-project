@@ -20,6 +20,16 @@ export function createModerationRoutes(deps: ModerationRouteDeps): Router {
     }),
   );
 
+  moderationRoutes.post(
+    '/reply-suggestions',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const { text } = service.parseReplySuggestions(req.body);
+      res.json({ drafts: await service.suggestReplyDrafts(text, deps) });
+    }),
+  );
+
   moderationRoutes.get(
     '/blocklist',
     requireAuth,

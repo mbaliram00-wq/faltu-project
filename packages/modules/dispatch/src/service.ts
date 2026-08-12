@@ -18,8 +18,12 @@ import {
   geoIndexUpsert,
   type GeoBucketKv,
 } from './geo-index.js';
-import { h3IndexUpsert, findNearestRidersH3 as findNearestRidersH3Impl } from './h3-index.js';
-import { latLngToCell } from 'h3-js';
+import {
+  h3IndexUpsert,
+  findNearestRidersH3 as findNearestRidersH3Impl,
+  H3_DISPATCH_RESOLUTION,
+} from './h3-index.js';
+import { latLngToCell, cellToLatLng } from 'h3-js';
 import {
   GOOD_MATCH_SCORE,
   MIN_DISPATCH_SCORE,
@@ -793,6 +797,77 @@ export async function precomputeZoneSurgeCache(
     cached++;
   }
   return cached;
+}
+
+/** B.3 Predictive Rider Pre-Positioning: k-ring census radius around a zone centroid. */
+const REPOSITION_K_RING = 2;
+
+export interface RepositionRiderNear {
+  riderId: string;
+  distanceKm: number;
+  currentCell: string;
+}
+
+export interface RepositionHotZone {
+  cell: string;
+  multiplier: number;
+  demandScore: number;
+  ridersNear: RepositionRiderNear[];
+}
+
+export interface RepositionTarget {
+  cell: string;
+  /** Res-9 dispatch-resolution hex at the zone centroid — where riders should stage. */
+  centroidCell: string;
+}
+
+export interface RepositionSuggestion {
+  hotZones: RepositionHotZone[];
+  repositionTargets: RepositionTarget[];
+}
+
+/**
+ * B.3 Predictive Rider Pre-Positioning (docs/ai-integration-plan.md) — advisory,
+ * read-only. Ranks surge zones by multiplier (>= minDemandMultiplier), censuses
+ * idle riders in the k-ring around each zone centroid; zones with zero idle
+ * riders nearby are reposition targets. Actuation (moving riders to
+ * `centroidCell`) is a caller seam.
+ */
+export async function suggestRepositioning(
+  deps: DispatchServiceDeps = {},
+  opts: { minDemandMultiplier?: number; limit?: number } = {},
+): Promise<RepositionSuggestion> {
+  const minMultiplier = opts.minDemandMultiplier ?? 1.5;
+  const limit = opts.limit ?? 10;
+  const { zones } = await zoneSurgeStatus(deps);
+  const hot = zones.filter((z) => z.multiplier >= minMultiplier).slice(0, limit);
+  const hotZones: RepositionHotZone[] = [];
+  const repositionTargets: RepositionTarget[] = [];
+  for (const zone of hot) {
+    const [cLat, cLng] = cellToLatLng(zone.cell);
+    const centroid = { lat: cLat, lng: cLng };
+    const near = await findNearestRidersH3(centroid, REPOSITION_K_RING, deps);
+    const loads = await loadCounts(near.map((r) => r.riderId));
+    const idle = near.filter((r) => (loads[r.riderId] ?? 0) === 0);
+    if (idle.length === 0) {
+      repositionTargets.push({
+        cell: zone.cell,
+        centroidCell: latLngToCell(centroid.lat, centroid.lng, H3_DISPATCH_RESOLUTION),
+      });
+    } else {
+      hotZones.push({
+        cell: zone.cell,
+        multiplier: zone.multiplier,
+        demandScore: zone.demand,
+        ridersNear: idle.map((r) => ({
+          riderId: r.riderId,
+          distanceKm: Math.round(haversineKm(centroid, r) * 1000) / 1000,
+          currentCell: latLngToCell(r.lat, r.lng, H3_DISPATCH_RESOLUTION),
+        })),
+      });
+    }
+  }
+  return { hotZones, repositionTargets };
 }
 
 /**

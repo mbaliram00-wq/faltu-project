@@ -13,6 +13,8 @@ import {
   evaluateOrderFraud,
   fraudDecision,
   recordVelocity,
+  deviceVelocityScore,
+  ensembleFraudScore,
   buildTier3Prompt,
   parseLlmAdvisory,
   LLM_TRIGGER_SCORE,
@@ -208,6 +210,91 @@ describe('evaluateOrderFraud', () => {
       now: new Date('2026-08-03T15:00:00'),
     });
     expect(v.triggeredRules).toContain('address-batch');
+  });
+});
+
+describe('deviceVelocityScore / ensembleFraudScore (Tier 2)', () => {
+  const ev = (deviceId: string, address?: string) => ({ deviceId, address, at: '2026-08-11T09:00:00Z' });
+
+  it('no events → 0', () => {
+    expect(deviceVelocityScore([])).toBe(0);
+  });
+
+  it('5 accounts + 5 addresses → 1 (both sides at max)', () => {
+    const events = ['d1', 'd2', 'd3', 'd4', 'd5'].map((d, i) => ev(d, `Addr ${i}`));
+    expect(deviceVelocityScore(events)).toBe(1);
+  });
+
+  it('blends 50/50: 5 accounts on one address → 0.5', () => {
+    const events = ['d1', 'd2', 'd3', 'd4', 'd5'].map((d) => ev(d, 'Addr X'));
+    expect(deviceVelocityScore(events)).toBe(0.5);
+  });
+
+  it('3–4 side counts → 0.5 band; 2 → 0', () => {
+    expect(deviceVelocityScore(['d1', 'd2', 'd3'].map((d) => ev(d, 'Addr X')))).toBe(0.25);
+    expect(deviceVelocityScore(['d1', 'd2'].map((d) => ev(d)))).toBe(0);
+  });
+
+  it('respects custom maxes and clamps at 1', () => {
+    const oneAccount = [ev('d1', 'Addr X')];
+    expect(deviceVelocityScore(oneAccount, { maxAccountsPerDevice: 1 })).toBe(0);
+    expect(deviceVelocityScore(oneAccount, { maxAccountsPerDevice: 999 })).toBe(0);
+    // custom max only tightens the 1.0 threshold: 2 accounts > max 1 → velocity
+    expect(deviceVelocityScore(['d1', 'd2'].map((d) => ev(d, 'Addr X')), { maxAccountsPerDevice: 1 })).toBe(0.5);
+    expect(
+      deviceVelocityScore(
+        Array.from({ length: 10 }, (_, i) => ev(`d${i}`, `Addr ${i}`)),
+      ),
+    ).toBe(1);
+  });
+
+  it('ensemble math: 0.7*0.8 + 0.3*0.4 = 0.68', () => {
+    expect(ensembleFraudScore(0.8, 0.4)).toBeCloseTo(0.68, 12);
+    expect(ensembleFraudScore(0.5, 0.5, { rule: 0.9, velocity: 0.1 })).toBe(0.5);
+    expect(ensembleFraudScore(2, 2)).toBe(1);
+    expect(ensembleFraudScore(-1, -1)).toBe(0);
+  });
+
+  it('evaluateOrderFraud without deviceEvents → tier2 undefined (back-compat)', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o-t2-1',
+      buyerId: 'b-t2-1',
+      totalPaisa: 1_000,
+      now: new Date('2026-08-11T15:00:00'),
+    });
+    expect(v.tier2).toBeUndefined();
+    expect(v.score).toBe(0);
+  });
+
+  it('empty deviceEvents → tier2 still computed (velocity 0)', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o-t2-2',
+      buyerId: 'b-t2-2',
+      totalPaisa: 1_000,
+      deviceEvents: [],
+      now: new Date('2026-08-11T15:00:00'),
+    });
+    expect(v.tier2).toEqual({ velocityScore: 0, score: 0 });
+  });
+
+  it('high device velocity lifts tier2.score above the plain rules score', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 30 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    const v = await evaluateOrderFraud({
+      orderId: 'o-t2-3',
+      buyerId: 'b-t2-3',
+      totalPaisa: 1_000,
+      deviceEvents: ['d1', 'd2', 'd3', 'd4', 'd5'].map((d, i) => ev(d, `Addr ${i}`)),
+      now: new Date('2026-08-11T15:00:00'),
+    });
+    expect(v.score).toBe(0);
+    expect(v.tier2?.velocityScore).toBe(1);
+    expect(v.tier2?.score).toBe(0.3);
+    expect(v.tier2!.score).toBeGreaterThan(v.score);
   });
 });
 

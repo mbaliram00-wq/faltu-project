@@ -17,6 +17,7 @@ export {
   expireStaleOffers,
   currentSurgeStatus,
   zoneSurgeStatus,
+  suggestRepositioning,
   enqueueBatchAssignment,
   flushBatchAssignments,
   batchCollectorStatus,
@@ -27,6 +28,7 @@ export {
   DEFAULT_STORE_ANCHOR,
 } from './service.js';
 export type { SurgeStatus, SurgeCacheKv } from './service.js';
+export type { RepositionSuggestion } from './service.js';
 export { precomputeZoneSurgeCache } from './service.js';
 export { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP } from './surge.js';
 export type { SurgeInput } from './surge.js';

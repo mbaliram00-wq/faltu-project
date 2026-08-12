@@ -138,4 +138,34 @@ describe('staticDecision', () => {
     expect(staticDecision('admin', 'payout', 'approve', ['admin', 'finance']).allowed).toBe(true);
     expect(staticDecision('buyer', 'payout', 'approve', ['admin', 'finance']).allowed).toBe(false);
   });
+
+  it('monolith matrix: admin allowed, role outside matrix denied', () => {
+    // Mirror of apps/backend/monolith/src/policy.ts ORDER_MATRIX (ALLOW_ROLES + partner).
+    const matrix = [
+      'buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin',
+      'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support', 'partner',
+    ];
+    expect(staticDecision('admin', 'order', 'read', matrix).allowed).toBe(true);
+    expect(staticDecision('outsider', 'order', 'read', matrix).allowed).toBe(false);
+  });
+});
+
+describe('PolicyEngine store-tuple ownership', () => {
+  const engine = new PolicyEngine([
+    { id: 'order-store-read', resource: 'order', action: 'read', roles: ['manager'], requireOwnership: true },
+  ]);
+
+  it('non-owner denied for store-scoped tuple via ownershipMap', async () => {
+    const d = await engine.authorize({
+      role: 'manager',
+      resource: 'order',
+      action: 'read',
+      context: {
+        user: { id: 'mgr2', storeId: 'store-2' },
+        resource: { id: 'order-1', storeId: 'store-1' },
+        owners: ownershipMap([['order-1', 'mgr1']]),
+      },
+    });
+    expect(d.allowed).toBe(false);
+  });
 });

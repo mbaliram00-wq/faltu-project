@@ -9,6 +9,7 @@ export {
   listReviews,
   reviewQueueItem,
   parseModerateInput,
+  suggestReplyDrafts,
   type ModerationServiceDeps,
   type ModerateInput,
   type ModerateOutput,

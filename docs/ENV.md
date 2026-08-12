@@ -32,6 +32,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**) |
 | `ENABLE_PROTOTYPES` | No | `false` | `true`/`1` mounts B2B/AI/DR/passkey routes; default **off** (spine only). Health reports `checks.prototypes` |
+| `UPLOAD_DIR` | No | `./uploads` | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed |
 | `OPENAPI_SPEC_DIR` | No | — | Optional directory containing `openapi.json` / `openapi.yml` |
 
 Copy [`.env.example`](../.env.example) to `.env` for local development.

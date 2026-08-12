@@ -18,7 +18,10 @@ import {
 import { isValidStatus } from './state-machine.js';
 import type { AuthPayload } from '@faltu/utils/auth';
 import type { OrderServiceDeps } from './service.js';
-export type OrderRouteDeps = OrderServiceDeps;
+export type OrderRouteDeps = OrderServiceDeps & {
+  /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
+  enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
+};
 
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
 export function listFilter(req: { query: Record<string, unknown> }): {
@@ -478,7 +481,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const order = await service.getOrder(id);
-    if (!order || !canAccessOrder(user, order)) throw notFound('Order');
+    if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
     // Stage 74: optional ?limit=
     let limit: number | undefined;
     if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
@@ -706,7 +709,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
       if (!canRequestTransition(user, existing.status, 'RETURNED', existing)) {
         throw forbidden('Not allowed to complete return');
       }
@@ -719,7 +722,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const order = await service.getOrder(id);
-    if (!order || !canAccessOrder(user, order)) throw notFound('Order');
+    if (!order || !canAccessOrder(user, order, deps.enforce?.(user))) throw notFound('Order');
     // Stage 111: optional ?includeEvents=true
     const raw = String(req.query['includeEvents'] ?? '').toLowerCase();
     if (raw === 'true' || raw === '1' || raw === 'yes') {
@@ -762,7 +765,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
       if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
         throw forbidden('Not allowed to cancel this order');
       }
@@ -784,7 +787,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
-      if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
       const role = user.role;
       if (role !== 'admin' && role !== 'support' && role !== 'manager') {
         throw forbidden('Only admin/support/manager may settle orders');
@@ -801,7 +804,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    if (!existing || !canAccessOrder(user, existing)) throw notFound('Order');
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       throw forbidden('Transition not allowed for this role');
     }

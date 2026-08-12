@@ -10,6 +10,8 @@ import {
   deleteRule,
   listAllRules,
   escalateOverdueReviews,
+  suggestReplyDrafts,
+  parseReplySuggestions,
 } from './service.js';
 import type { ModerationServiceDeps } from './service.js';
 import {
@@ -442,5 +444,37 @@ describe('moderation service', () => {
     const entry = await createBlocklistEntry(deps, { pattern: 'banana spam', type: 'exact' });
     await deleteBlocklistEntry(deps, entry.id);
     expect(deps.blocklist.size).toBe(0);
+  });
+});
+
+describe('reply suggestion drafts', () => {
+  it('llm seam returns parsed drafts in order', async () => {
+    const drafts = await suggestReplyDrafts('my order is late', {
+      llm: async () => JSON.stringify(['Ack, checking now.', 'Please share order ID.', 'Escalating to senior team.']),
+    });
+    expect(drafts).toEqual(['Ack, checking now.', 'Please share order ID.', 'Escalating to senior team.']);
+  });
+
+  it('llm garbage falls back to exactly 3 non-empty drafts', async () => {
+    const deps = { llm: async () => 'sorry, no json here' };
+    const drafts = await suggestReplyDrafts('my order is late', deps);
+    expect(drafts).toHaveLength(3);
+    for (const d of drafts) expect(d.trim().length).toBeGreaterThan(0);
+  });
+
+  it('no llm seam returns exactly 3 fallback drafts', async () => {
+    const drafts = await suggestReplyDrafts('my order is late');
+    expect(drafts).toHaveLength(3);
+    for (const d of drafts) expect(d).toContain('my order is late');
+  });
+
+  it('missing text throws 400-style error', () => {
+    let err: unknown;
+    try {
+      parseReplySuggestions({});
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' });
   });
 });

@@ -43,6 +43,7 @@ export interface ModerationServiceDeps {
     };
   };
   now?: () => Date;
+  llm?: (text: string) => Promise<string>;
 }
 
 export interface ModerateInput {
@@ -551,4 +552,48 @@ export async function reviewQueueItem(
     });
   }
   return toReviewView(row);
+}
+
+export function parseReplySuggestions(body: unknown): { text: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('JSON body required');
+  }
+  const text = (body as Record<string, unknown>)['text'];
+  if (typeof text !== 'string' || text.length === 0 || text.length > MODERATION_TEXT_LIMIT) {
+    throw badRequest(`text required (≤ ${MODERATION_TEXT_LIMIT} chars)`);
+  }
+  return { text };
+}
+
+const REPLY_DRAFTS_JSON_RE = /\[[^\]]*\]/;
+
+/**
+ * AI reply suggestions (ai-integration-plan.md B.6): LLM drafts when the
+ * seam is wired, deterministic canned templates otherwise. Always 3.
+ */
+export async function suggestReplyDrafts(
+  text: string,
+  deps: { llm?: (text: string) => Promise<string> } = {},
+): Promise<string[]> {
+  if (deps.llm) {
+    try {
+      const raw = await deps.llm(text);
+      const match = raw.match(REPLY_DRAFTS_JSON_RE);
+      if (match) {
+        const parsed: unknown = JSON.parse(match[0]);
+        if (Array.isArray(parsed)) {
+          const drafts = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+          if (drafts.length === 3) return drafts;
+        }
+      }
+    } catch {
+      // fall through to deterministic fallback
+    }
+  }
+  const quote = text.length > 120 ? `${text.slice(0, 120)}…` : text;
+  return [
+    `Thanks for reaching out. We've noted: "${quote}". We're looking into it and will get back to you shortly.`,
+    `Sorry for the trouble. To help resolve "${quote}", please share your order ID and we'll investigate right away.`,
+    `This needs a closer look. We're escalating "${quote}" to our senior support team — expect an update within 24 hours.`,
+  ];
 }

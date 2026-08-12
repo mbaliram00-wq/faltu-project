@@ -15,7 +15,7 @@ import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
-import { expressAuth, requireAuth, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
+import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
@@ -82,14 +82,20 @@ import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
 import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
 import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
 import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
-import { ImageService, imageRoutes } from '@faltu/modules/images';
+import {
+  IMAGE_UUID_RE,
+  ImageService,
+  diskImageStorage,
+  imageRoutes,
+  type ImageEncoder,
+} from '@faltu/modules/images';
 import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
 import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
-import type { VelocityKv } from '@faltu/modules/risk-engine';
+import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { SessionManager } from '@faltu/session-manager';
 import {
@@ -115,6 +121,7 @@ import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
+import { policyEnforcer } from './policy.js';
 
 const env = getEnv();
 const isProd = env.NODE_ENV === 'production';
@@ -207,6 +214,24 @@ const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const imageService = enablePrototypes
   ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
   : null;
+
+/** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
+let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
+function loadWebpEncoder(): Promise<ImageEncoder | undefined> {
+  webpEncoderPromise ??= (async () => {
+    try {
+      const sharp = (await import('sharp')).default;
+      return (bytes: Buffer | Uint8Array) =>
+        sharp(bytes)
+          .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 80 })
+          .toBuffer();
+    } catch {
+      return undefined; // sharp unavailable → passthrough (stored as-is)
+    }
+  })();
+  return webpEncoderPromise;
+}
 const drController = enablePrototypes
   ? new DrController(redisKv, {
       probePrimary: async () => redis.status === 'ready' && (await redis.ping()) === 'PONG',
@@ -262,9 +287,10 @@ app.use(
 );
 app.use(compression());
 // Capture raw body for Razorpay-style HMAC webhook verification.
+// 7mb: image uploads are base64 JSON (5MB binary ≈ 6.7MB on the wire).
 app.use(
   express.json({
-    limit: '1mb',
+    limit: '7mb',
     verify: (req, _res, buf) => {
       (req as Request & { rawBody?: Buffer }).rawBody = buf;
     },
@@ -289,6 +315,29 @@ function velocityKv(redis: Redis): VelocityKv {
       await redis.set(k, v, 'EX', ttl);
     },
   };
+}
+
+/** Tier-2 device window: recent order fingerprints per device (24h, best-effort). */
+const FRAUD_EVENT_WINDOW_SEC = 86_400;
+const FRAUD_EVENT_WINDOW_MAX = 100;
+
+async function deviceEventsFor(
+  redis: Redis,
+  o: { deviceId?: string; deliveryAddress?: string },
+): Promise<DeviceEvent[]> {
+  if (!o.deviceId) return [];
+  try {
+    const key = `werone:fraud:events:${o.deviceId}`;
+    const raw = await redis.get(key);
+    const events: DeviceEvent[] = raw ? (JSON.parse(raw) as DeviceEvent[]) : [];
+    events.push({ deviceId: o.deviceId, address: o.deliveryAddress, at: new Date().toISOString() });
+    // ponytail: JSON string read-modify-write — same race ceiling as velocityKv windows
+    const capped = events.slice(-FRAUD_EVENT_WINDOW_MAX);
+    await redis.set(key, JSON.stringify(capped), 'EX', FRAUD_EVENT_WINDOW_SEC);
+    return capped;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -497,8 +546,8 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
   res.type('application/yaml').send(readFileSync(path, 'utf8'));
 });
 
-// ponytail: placeholder SVGs, no image codec (sharp) — no real photos exist yet.
-// Swap this handler for real file serving + WebP conversion when uploads land.
+// ponytail: placeholder SVGs for products without uploaded images — uuid ids
+// fall through to imageRoutes (registered below) which serves stored bytes.
 const CATEGORY_COLORS: Record<string, string> = {
   Dairy: '#f5e6c8',
   Beverages: '#cfe8f5',
@@ -513,8 +562,12 @@ function categoryColor(category: string | null): string {
 
 app.get(
   '/images/:productId',
-  asyncHandler(async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const productId = String(req.params.productId ?? '');
+    if (IMAGE_UUID_RE.test(productId)) {
+      next();
+      return;
+    }
     const product = await prisma.product.findUnique({
       where: { id: productId },
       select: { id: true, name: true, category: true, imageUrl: true },
@@ -682,7 +735,12 @@ const orderStock: OrderServiceDeps = {
       : async (ranked, orig) => dietaryRerank(ranked, orig),
   /** Tier-1 order fraud scoring (FRAUD_DETECTION.md) — audit row per order. */
   recordFraudScore: async (o) => {
-    await evaluateOrderFraud({ ...o, velocityKv: velocityKv(redis), llmReasoner: fraudLlmReasoner });
+    await evaluateOrderFraud({
+      ...o,
+      velocityKv: velocityKv(redis),
+      llmReasoner: fraudLlmReasoner,
+      deviceEvents: await deviceEventsFor(redis, o),
+    });
   },
   /** Stage 13: SLA from city config for store (default city when store unmatched). */
   getSlaMinutes: async (storeId: string) => {
@@ -977,7 +1035,15 @@ if (
       },
     }),
   );
-  app.use('/images', imageRoutes({ service: imageService }));
+  app.use(
+    '/images',
+    imageRoutes({
+      service: imageService,
+      storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+      baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
+      encoder: loadWebpEncoder(),
+    }),
+  );
   if (process.env.SCIM_TOKEN) {
     app.use(
       '/scim/v2',
@@ -1216,7 +1282,7 @@ if (
 // versions fall through to the module router below (API_VERSIONING.md).
 app.get('/orders', ordersListFork);
 
-app.use('/orders', ordersPostLimiter, createOrderRoutes(orderStock));
+app.use('/orders', ordersPostLimiter, createOrderRoutes({ ...orderStock, enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }) }));
 let razorpayProvider: RazorpayProvider | undefined;
 if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   razorpayProvider = createRazorpayProvider({
@@ -1556,6 +1622,25 @@ app.get('/me', requireAuth, (req: Request, res: Response) => {
   res.json(user);
 });
 
+// ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.
+app.get(
+  '/policy/decide',
+  adminLimiter,
+  requireAuth,
+  requireRole('admin'),
+  (req: Request, res: Response) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const resource = req.query['resource'];
+    const action = req.query['action'];
+    if (resource === undefined || action === undefined) {
+      throw badRequest('resource and action query params required');
+    }
+    const role = req.query['role'] !== undefined ? String(req.query['role']) : user.role;
+    const decision = policyEnforcer({ role, sub: user.sub })(String(resource), String(action));
+    res.json({ decision });
+  },
+);
+
 // Catalog: /stores, /stores/:id/products, /catalog/search (Postgres; Typesense when allowed)
 // Stage 18: store rating aggregates; Stage 24: product available stock
 app.use(
@@ -1614,11 +1699,34 @@ app.use(
 );
 
 // Content moderation: Stage 1 pre-filter + policy engine + human review queue.
+// Reply suggestions (ai-integration-plan.md B.6): local Ollama when LLM_ENABLED=1,
+// else deterministic canned drafts inside the module.
 app.use(
   '/moderation',
   adminLimiter,
   createModerationRoutes({
     prisma,
+    llm:
+      env.LLM_ENABLED === '1'
+        ? async (text: string) => {
+            const gateway = new AiGateway({
+              providers: [new OllamaProvider('ollama')],
+              budgetPaisa: { 'reply-suggestions': 3_000 },
+            });
+            const res = await gateway.generate({
+              feature: 'reply-suggestions',
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    'You are a support agent. Given a customer message, reply with exactly 3 draft responses as a JSON array of strings. Only output the JSON array.',
+                },
+                { role: 'user', content: text },
+              ],
+            });
+            return res.text;
+          }
+        : undefined,
   }),
 );
 

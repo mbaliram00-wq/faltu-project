@@ -180,6 +180,8 @@ export {
   evaluateOrderFraud,
   fraudDecision,
   recordVelocity,
+  deviceVelocityScore,
+  ensembleFraudScore,
   buildTier3Prompt,
   parseLlmAdvisory,
   LLM_TRIGGER_SCORE,
@@ -189,6 +191,7 @@ export type {
   OrderFraudInput,
   OrderFraudVerdict,
   VelocityKv,
+  DeviceEvent,
   Tier3Context,
   LlmAdvisoryOutput,
 } from './order-fraud.js';
