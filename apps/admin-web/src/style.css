@@ -1,15 +1,15 @@
 :root {
   font-family: system-ui, sans-serif;
-  color: #0f172a;
-  background: #0f172a;
+  color: var(--color-text);
+  background: var(--color-text);
   line-height: 1.4;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: linear-gradient(160deg, #0f172a 0%, #1e293b 40%, #0f766e 160%);
-  color: #e2e8f0;
+  background: linear-gradient(160deg, var(--color-text) 0%, var(--color-text-strong) 40%, var(--color-accent) 160%);
+  color: var(--color-border);
 }
 
 .wrap {
@@ -24,13 +24,13 @@ h1 {
 }
 
 .muted {
-  color: #94a3b8;
+  color: var(--color-text-muted);
   font-size: 0.88rem;
 }
 
 .card {
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid #334155;
+  background: var(--color-card-overlay);
+  border: 1px solid var(--color-text-secondary);
   border-radius: 0.75rem;
   padding: 0.9rem 1rem;
   margin: 0.85rem 0;
@@ -42,7 +42,7 @@ label {
   font-size: 0.8rem;
   font-weight: 600;
   margin-bottom: 0.3rem;
-  color: #cbd5e1;
+  color: var(--color-border-strong);
 }
 
 textarea,
@@ -50,12 +50,12 @@ select,
 input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #475569;
+  border: 1px solid var(--color-text-tertiary);
   border-radius: 0.45rem;
   padding: 0.45rem 0.6rem;
   font: inherit;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--color-text);
+  color: var(--color-bg);
 }
 
 .row {
@@ -69,21 +69,21 @@ button {
   border: 0;
   border-radius: 0.45rem;
   padding: 0.4rem 0.75rem;
-  background: #14b8a6;
-  color: #042f2e;
+  background: var(--color-accent-strong);
+  color: var(--color-accent-deep);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
 }
 
 button.ghost {
-  background: #334155;
-  color: #e2e8f0;
+  background: var(--color-text-secondary);
+  color: var(--color-border);
 }
 
 button.danger {
-  background: #f43f5e;
-  color: #fff;
+  background: var(--color-danger);
+  color: var(--color-surface);
 }
 
 button:disabled {
@@ -101,18 +101,18 @@ th,
 td {
   text-align: left;
   padding: 0.4rem 0.35rem;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--color-text-secondary);
   vertical-align: top;
 }
 
 th {
-  color: #94a3b8;
+  color: var(--color-text-muted);
   font-weight: 600;
 }
 
 .status {
   min-height: 1.2rem;
-  color: #5eead4;
+  color: var(--color-accent-soft);
   font-size: 0.9rem;
 }
 
@@ -120,6 +120,6 @@ th {
   display: inline-block;
   padding: 0.1rem 0.4rem;
   border-radius: 999px;
-  background: #334155;
+  background: var(--color-text-secondary);
   font-size: 0.72rem;
 }

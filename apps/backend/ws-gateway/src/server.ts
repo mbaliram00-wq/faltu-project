@@ -18,8 +18,25 @@ if (!secret || secret === '<your-jwt-secret>') {
 const pub = new Redis(redisUrl);
 const sub = new Redis(redisUrl);
 
-const gw = createWsGateway({ redis: pub, subscriber: sub });
+const gw = createWsGateway({
+  redis: pub,
+  subscriber: sub,
+  kafkaBrokers: process.env['KAFKA_BROKER'] ? [process.env['KAFKA_BROKER']] : undefined,
+});
 
 gw.server.listen(PORT, () => {
   logger.info({ port: PORT }, 'ws-gateway started');
 });
+
+// Graceful shutdown: close ws server + Kafka consumers so the consumer group
+// leaves cleanly (stale members delay the next rebalance by sessionTimeout).
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    void (async () => {
+      await Promise.race([gw.close(), new Promise((resolve) => setTimeout(resolve, 5000))]);
+      void pub.quit();
+      void sub.quit();
+      process.exit(0);
+    })();
+  });
+}

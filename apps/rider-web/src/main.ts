@@ -10,6 +10,7 @@ import {
   type DispatchOffer,
   type MyWelfare,
 } from '@faltu/api-client';
+import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';

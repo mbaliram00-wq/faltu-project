@@ -19,6 +19,7 @@
     "@faltu/modules/dispatch": "workspace:*",
     "@faltu/modules/eta": "workspace:*",
     "@faltu/modules/dr": "workspace:*",
+    "@faltu/modules/event-bus": "workspace:*",
     "@faltu/modules/experiments": "workspace:*",
     "@faltu/modules/gourmet": "workspace:*",
     "@faltu/modules/images": "workspace:*",

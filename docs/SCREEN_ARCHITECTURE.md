@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-Cross-app navigation hierarchy, deep-link registry, and route ownership for all 11 apps + ad-platform.
+Cross-app navigation hierarchy, deep-link registry, and route ownership for all 10 apps + ad-platform.
 
 ---
 
@@ -209,6 +209,7 @@ Deep links enable cross-app navigation (e.g. push notification from delivery-app
 | `werone://ticket/{ticketId}` | support-agent-app | `werone://ticket/tkt_789` → Ticket Detail |
 | `werone://dispatch/{orderId}` | admin-app | `werone://dispatch/ord_abc123` → Dispatch Control |
 | `werone://onboarding` | rider-onboarding-app | `werone://onboarding` → Welcome Screen |
+| `werone://onboard-complete?token={jwt}` | delivery-app | Onboarding handoff — validates token via BFF, skips login |
 | N/A | partner-app | N/A — in-app-only experience, no deep links |
 | N/A | picker-packer-app | N/A — in-app-only experience, no deep links |
 | N/A | kitchen-app | N/A — in-app-only experience, no deep links |

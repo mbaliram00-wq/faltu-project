@@ -1,6 +1,6 @@
 # Network Architecture
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-08-13
 **Status: Planned** — Stage 1 is local/docker single-host; production VPC design is target-state.
 
 > **Related:** [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md) · [SECURITY.md](./SECURITY.md) · [CONTAINER_ARCHITECTURE.md](./CONTAINER_ARCHITECTURE.md) · [ADR-018](./adr/018-app-layer-patterns-defer-service-mesh.md)
@@ -14,9 +14,23 @@ Client → :3000 monolith (HTTP)
 Client → :3001 ws-gateway (WS/HTTP health)
 monolith → Postgres :5434 (host map)
 monolith/ws → Redis :6379
+monolith/ws-gateway → Redpanda :19092 (Kafka API)
 ```
 
 No service mesh; no mTLS between processes.
+
+## 1b. Event bus (roadmap 126) — Kafka mirror
+
+`ws:broadcast` events published by the monolith are mirrored to Redpanda topic
+`werone.events` (JSON envelope `{channel, event, data}`) when `KAFKA_BROKER` is
+set. The ws-gateway consumes that topic in addition to Redis and fans out to
+subscribed WebSocket clients. **Best-effort:** Kafka failures are logged and
+swallowed — Redis pub/sub stays the source of truth.
+
+- Producer: monolith, `createBusProducer` (`@faltu/modules/event-bus`), clientId `werone-monolith`
+- Consumer: ws-gateway, `createBusConsumer`, group `werone-ws-gateway` (override via `KAFKA_CONSUMER_GROUP_ID`; unique group per instance in multi-replica deployments)
+- Migrated events so far: `order.substituted`, `order.status`, `dispatch.assigned`
+- Dev: `docker compose up --profile platform` (redpanda advertises `PLAIN://localhost:19092`); topic auto-create disabled — create with `pnpm tsx create-topic.mjs`
 
 ## 2. Target production (outline)
 
@@ -41,6 +55,7 @@ See SECURITY.md threat model. Mobile clients untrusted; data plane trusted only 
 | 3001 | HTTP/WS | Gateway (dev) |
 | 5432/5434 | Postgres | DB |
 | 6379 | Redis | Cache/pubsub |
+| 19092 | Kafka | Redpanda (dev, host-mapped from 29092) |
 
 ## 5. References
 

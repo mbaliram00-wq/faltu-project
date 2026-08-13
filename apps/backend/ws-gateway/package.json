@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@faltu/utils": "workspace:*",
+    "@faltu/modules/event-bus": "workspace:*",
     "ioredis": "^5.0.0",
     "ws": "^8.18.0"
   },

@@ -32,13 +32,15 @@ export interface WsGatewayOptions {
   redis: RedisLike;
   /** Subscriber surface — subscribes to `ws:broadcast`. ioredis: must be its own connection (see above). */
   subscriber: RedisLike;
+  /** Optional Kafka/Redpanda mirror consumer (roadmap 126): set brokers to consume `werone.events` in addition to Redis. */
+  kafkaBrokers?: string[];
 }
 
 export interface WsGateway {
   server: ReturnType<typeof createServer>;
   broadcast(payload: EventPayload): void;
   sendToUser(userId: string, payload: EventPayload): void;
-  close(): void;
+  close(): Promise<void>;
 }
 
 /** Only the user's own channel is subscribable (user:{id} fan-out). */
@@ -51,6 +53,17 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const redis = opts.redis;
   const subscriber = opts.subscriber;
   const subs = new Map<string, Set<Subscription>>();
+  const kafkaConsumers = new Set<{ close(): Promise<void> }>();
+
+  function fanout(payload: EventPayload): void {
+    for (const s of subs.values()) {
+      for (const conn of s) {
+        if (conn.channels.has(payload.channel)) {
+          conn.ws.send(JSON.stringify(payload));
+        }
+      }
+    }
+  }
 
   void subscriber.subscribe('ws:broadcast');
 
@@ -62,14 +75,21 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     } catch {
       return; // malformed pub/sub payload — skip, never crash the fan-out
     }
-    for (const s of subs.values()) {
-      for (const conn of s) {
-        if (conn.channels.has(payload.channel)) {
-          conn.ws.send(JSON.stringify(payload));
-        }
-      }
-    }
+    fanout(payload);
   });
+
+  if (opts.kafkaBrokers?.length) {
+    // Kafka mirror (Redpanda): consume werone.events in addition to Redis.
+    void import('@faltu/modules/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
+      const testGroupId = process.env.KAFKA_CONSUMER_GROUP_ID ?? 'werone-ws-gateway';
+      kafkaConsumers.add(
+        createBusConsumer(opts.kafkaBrokers!, testGroupId, BUS_TOPIC, (value) => {
+          const payload = value as EventPayload;
+          if (payload && typeof payload.channel === 'string') fanout(payload);
+        }),
+      );
+    });
+  }
 
   const server = createServer((req, res) => {
     if (req.url === '/health' || req.url?.startsWith('/health?')) {
@@ -93,9 +113,6 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     const pending: IncomingMessage[] = [];
     let authed = false;
     let subState: Subscription | null = null;
-    // Attach the message handler immediately so messages sent on the client's
-    // 'open' (e.g. first subscribe) are buffered instead of dropped while the
-    // token is still being verified.
     ws.on('message', (event) => {
       let msg: IncomingMessage;
       try {
@@ -104,8 +121,6 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
         return; // malformed client message — ignore, keep the socket
       }
       if (authed && subState) applyMessage(subState, msg);
-      // Cap pre-auth buffering: auth resolves in ms; an unbounded queue lets an
-      // unauthenticated client pin memory while the token verifies.
       else if (pending.length < 32) pending.push(msg);
     });
 
@@ -143,9 +158,10 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
         conn.ws.send(JSON.stringify(payload));
       }
     },
-    close(): void {
+    async close(): Promise<void> {
       wss.close();
-      server.close();
+      await Promise.all([...kafkaConsumers].map((c) => c.close()));
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
 }

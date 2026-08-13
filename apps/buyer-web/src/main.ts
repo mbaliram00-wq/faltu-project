@@ -17,6 +17,7 @@ import {
   CANCEL_REASON_CODES,
   RETURN_REASON_CODES,
 } from '@faltu/api-client';
+import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -233,6 +234,7 @@ async function passkeyLogin(): Promise<string> {
     connectSocket(jwtSub(newToken));
     return 'Passkey login OK (OTP step-up)';
   }
+  if (!body.token) throw new Error('login failed: no token returned');
   localStorage.setItem('werone_token', body.token);
   token = body.token;
   connectSocket(jwtSub(body.token));

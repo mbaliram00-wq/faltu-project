@@ -1,13 +1,14 @@
 # Design System & UI/UX
 
-**Last Updated:** 2026-07-25 (added typography, spacing, elevation, radius, forms, notifications, search, offline)
+**Last Updated:** 2026-08-13 (deduplicated token sections, reconciled shadow scale, fixed app counts)
 **Status: Design Reference — Stage 2+**
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-WerOne uses a unified design system across all eleven apps (buyer, delivery, partner, admin, picker-packer, kitchen,
-support-agent, manager, rider-onboarding, supplier) to ensure visual consistency and development speed.
+WerOne uses a unified design system across all ten apps (buyer, delivery, partner, admin, picker-packer, kitchen,
+support-agent, manager, rider-onboarding, supplier) plus the ad-platform surface to ensure visual consistency and
+development speed.
 
 ---
 
@@ -98,6 +99,9 @@ All primitives use OKLCH for perceptual uniformity. The neutral scale is zinc-ti
 **Key choices:**
 
 - Neutral 950 (`#09090B`) replaces pure black — deep enough for OLED but avoids the "void" feel of `#000000`
+- Neutral 50 (`#FAFAFA`) replaces pure white — reduces eye strain vs `#FFFFFF`
+- Zinc undertone (cool) chosen over stone (warm) per SaaS/dashboard industry standard
+- All reference values use Tailwind Zinc/Teal/Emerald/Amber/Red scales for code parity
 
 ### 2. Spacing Scale
 
@@ -138,15 +142,16 @@ Text hierarchy uses weight and size, not color. See Accessibility section for mi
 
 ### 4. Elevation & Shadows
 
-| Token | Y offset | Blur | Spread | Opacity | Usage |
-|-------|---------|------|--------|---------|-------|
-| `shadow/xs` | 0 | 1 | 0 | 0.05 | Hairline divider, subtle separation |
-| `shadow/sm` | 1 | 2 | 0 | 0.1 | Card default, sheet header |
-| `shadow/md` | 2 | 6 | -1 | 0.15 | Elevated card, dropdown, bottom sheet |
-| `shadow/lg` | 4 | 12 | -2 | 0.2 | Modal, drawer, FAB |
-| `shadow/xl` | 8 | 24 | -4 | 0.25 | Full-screen overlay, alert dialog |
+| Token | Light Mode | Dark Mode | Usage |
+|-------|-----------|-----------|-------|
+| `shadow/xs` | `0 0 1px rgba(24,24,27,0.05)` | `0 0 1px rgba(0,0,0,0.20)` | Hairline divider, subtle separation |
+| `shadow/sm` | `0 1px 2px rgba(24,24,27,0.06)` | `0 1px 2px rgba(0,0,0,0.24)` | Card default, sheet header |
+| `shadow/md` | `0 4px 6px -1px rgba(24,24,27,0.08)` | `0 4px 6px -1px rgba(0,0,0,0.32)` | Elevated card, dropdown, bottom sheet |
+| `shadow/lg` | `0 10px 15px -2px rgba(24,24,27,0.10)` | `0 10px 15px -2px rgba(0,0,0,0.40)` | Modal, drawer, dialog |
+| `shadow/xl` | `0 20px 25px -4px rgba(24,24,27,0.12)` | `0 20px 25px -4px rgba(0,0,0,0.48)` | Full-screen overlay, FAB, alert dialog |
 
-Shadow color: neutral/900 (`#18181B`). Dark mode reduces opacity by 50% (shadows on dark backgrounds are less visible).
+Shadow color: neutral/900 (`#18181B`) in light mode, pure black in dark mode. Dark mode uses ~4× the opacity of light
+mode at the same elevation — shadows on dark backgrounds need more definition to stay visible.
 
 ### 5. Border Radius
 
@@ -161,11 +166,8 @@ Shadow color: neutral/900 (`#18181B`). Dark mode reduces opacity by 50% (shadows
 | `radius/full` | 9999 | Circular avatars, dot indicators |
 
 Cards (compact ops apps) use `radius/sm`. Buyer-facing cards may use `radius/md`.
-- Neutral 50 (`#FAFAFA`) replaces pure white — reduces eye strain vs `#FFFFFF`
-- Zinc undertone (cool) chosen over stone (warm) per SaaS/dashboard industry standard
-- All reference values use Tailwind Zinc/Teal/Emerald/Amber/Red scales for code parity
 
-### 2. Semantic Tokens — Light Mode
+### 6. Semantic Tokens — Light Mode
 
 Semantic tokens are purpose-aliases. Components reference these, never primitives directly.
 
@@ -191,7 +193,7 @@ Semantic tokens are purpose-aliases. Components reference these, never primitive
 | `color/skeleton/base`        | `neutral/200`   | Shimmer fill                       |
 | `color/skeleton/glow`        | `neutral/300`   | Shimmer sweep                      |
 
-### 3. Semantic Tokens — Dark Mode
+### 7. Semantic Tokens — Dark Mode
 
 Dark mode is not an inversion — each token is manually adjusted to maintain contrast and perceptual weight.
 
@@ -217,7 +219,7 @@ Dark mode is not an inversion — each token is manually adjusted to maintain co
 | `color/skeleton/base`        | `neutral/800`   | Was `neutral/200` |
 | `color/skeleton/glow`        | `neutral/700`   | Was `neutral/300` |
 
-### 4. Single-Accent Rule
+### 8. Single-Accent Rule
 
 WerOne follows a **single-accent color strategy** — `color/interactive/*` (teal) is the only chromatic accent for
 actionable UI. All other chromatic tokens (`success`/`warning`/`error`/`info`) are reserved for semantic feedback and
@@ -231,10 +233,10 @@ operational context.
   information architecture
 - Semantic feedback colors (`success`/`warning`/`error`) may appear as indicator badges, alert banners, and status text
   — never as button fills unless the action is destructive (delete, cancel)
-- Neon operational colors (`#39FF14`, `#FF073A`) are restricted to dark-store-only apps and must never appear in
-  buyer/delivery surfaces
+- Neon operational colors (`#39FF14`, `#FF073A`) are restricted to warehouse/ops apps (picker-packer-app, kitchen-app)
+  and must never appear in buyer/delivery surfaces
 
-### 5. Brand Accent Variants (Multi-Brand)
+### 9. Brand Accent Variants (Multi-Brand)
 
 When a partner brand requires a different accent color, the change is isolated to the semantic token layer only —
 primitives, neutral palette, motion, and spacing remain shared.
@@ -252,30 +254,7 @@ primitives, neutral palette, motion, and spacing remain shared.
 - Accent substitution is a Figma Variables mode on the semantic collection — not a separate file or token set
 - Brand accent modes are validated against the same contrast targets: ≥4.5:1 for text, ≥3:1 for UI components
 
-### 2. Typography
-
-All apps use the following standardized text styles:
-
-- **H1**: 32pt, Black (900) — Main screen headers
-- **H2**: 24pt, ExtraBold (800) — Section headers
-- **H3**: 20pt, Bold (700) — Card titles
-- **Body**: 16pt, Regular (400) — General content
-- **Caption**: 12pt, SemiBold (600), Uppercase — Metadata tags
-- **Empty State**: 18pt, Medium (500) — Empty state messages
-- **Error State**: 14pt, Regular (400) — Error descriptions
-
-### 3. Spacing & Layout
-
-A 4pt-grid system is used for all spacing and dimensions.
-
-- **xs**: 4px
-- **sm**: 8px (Inner component padding)
-- **md**: 12px
-- **lg**: 16px (Outer screen padding)
-- **xl**: 24px
-- **xxl**: 32px
-
-### 4. Density Axis
+### 10. Density Axis
 
 Density is a separate mode from light/dark — it lives in its own Figma Variables collection and CSS layer. Never coupled
 to theme.
@@ -295,18 +274,6 @@ to theme.
 - Density preference is user-overridable in settings (System / Comfortable / Default / Compact)
 
 **Implementation:** Density is managed via a React `DensityContext` provided at the app root. Components consume the active density value through a `useDensity()` custom hook, which returns the current density token (`comfortable` | `default` | `compact`). Each component selects the appropriate spacing/sizing variant based on the token, ensuring consistent density application across the screen.
-
-### 5. Shadows & Elevation
-
-| Token         | Elevation | Light Mode                          | Dark Mode                           | Use Case              |
-| ------------- | --------- | ----------------------------------- | ----------------------------------- | --------------------- |
-| `shadow/none` | —         | —                                   | —                                   | Flat surfaces         |
-| `shadow/sm`   | 1dp       | `0 1px 2px rgba(0,0,0,0.06)`       | `0 1px 2px rgba(0,0,0,0.24)`       | Cards, buttons        |
-| `shadow/md`   | 2dp       | `0 4px 6px rgba(0,0,0,0.08)`       | `0 4px 6px rgba(0,0,0,0.32)`       | Modals, bottom sheets |
-| `shadow/lg`   | 4dp       | `0 10px 15px rgba(0,0,0,0.10)`     | `0 10px 15px rgba(0,0,0,0.40)`     | Dialogs, overlays     |
-| `shadow/xl`   | 8dp       | `0 20px 25px rgba(0,0,0,0.12)`     | `0 20px 25px rgba(0,0,0,0.48)`     | FABs, floating menus  |
-
-Dark mode shadows use higher opacity because dark-mode surfaces are darker, requiring more shadow definition.
 
 ---
 
@@ -348,11 +315,11 @@ Dark mode shadows use higher opacity because dark-mode surfaces are darker, requ
 | Interaction            | Trigger         | Animation                                                                   | Haptic          | Color               |
 | ---------------------- | --------------- | --------------------------------------------------------------------------- | --------------- | ------------------- |
 | **Button press**       | Touch down → up | Scale 1.0 → 0.95 → 1.0, 150ms spring                                        | Impact(light)   | —                   |
-| **Toggle on**          | Tap             | Thumb slides 150ms + track tint                                             | Selection       | Primary `#00B386`   |
+| **Toggle on**          | Tap             | Thumb slides 150ms + track tint                                             | Selection       | Primary `#059669`   |
 | **Toggle off**         | Tap             | Thumb slides 150ms + track clears                                           | Selection       | Neutral             |
 | **Payment confirmed**  | Server response | Green checkmark scale 0 → 1.2 → 1.0, 400ms + particle burst (6 dots, 400ms) | Impact(success) | Success `#10B981`   |
 | **Order failed**       | Server response | Icon shake 3px x 3 cycles, 300ms                                            | Impact(warning) | Error `#EF4444`     |
-| **Item added to cart** | Tap add         | Item row highlight pulse, 200ms                                             | Impact(light)   | Secondary `#34D399` |
+| **Item added to cart** | Tap add         | Item row highlight pulse, 200ms                                             | Impact(light)   | Primary `#34D399`   |
 | **SLA breach alert**   | Timer expiry    | Pulsing glow on timer, 1s cycle                                             | Impact(warning) | Neon Red `#FF073A`  |
 | **New dispatch offer** | Server push     | Card slide-in from top, 250ms spring                                        | Notification    | —                   |
 | **Pull to refresh**    | Pull gesture    | Progress line expands to logo glyph as user pulls, spins during refresh     | —               | —                   |
@@ -407,8 +374,8 @@ Shared components are exported from `@faltu/ui` and must follow these rules:
 
 ## Loading / Error / Empty (LEE) States
 
-Every screen across all 11 apps must handle three non-ideal states. These are enforced as a PR requirement — any new
-screen without documented LEE handling is rejected.
+Every screen across all 11 app surfaces (10 apps + ad-platform) must handle three non-ideal states. These are enforced
+as a PR requirement — any new screen without documented LEE handling is rejected.
 
 ### Loading States
 
@@ -623,7 +590,9 @@ thought. We are not flashy; we are competent. Our visual identity reflects this:
 
 ---
 
-## Accessibility (WCAG 2.1 AA)
+## Accessibility (WCAG 2.2 AA)
+
+> Canonical standard: [ACCESSIBILITY.md](./ACCESSIBILITY.md) (WCAG 2.2 AA on web, platform a11y APIs on mobile).
 
 ### Contrast Ratios
 
@@ -663,7 +632,7 @@ thought. We are not flashy; we are competent. Our visual identity reflects this:
 
 ### Accessibility Audit Process
 
-1. **Manual audit checklist** — Every screen is verified against the WCAG 2.1 AA checklist before release: contrast ratios, touch targets, keyboard navigation, screen reader flows, focus management, and reduced-motion compliance.
+1. **Manual audit checklist** — Every screen is verified against the WCAG 2.2 AA checklist before release: contrast ratios, touch targets, keyboard navigation, screen reader flows, focus management, and reduced-motion compliance.
 2. **axe-core CI step** — Web apps run axe-core in CI on every PR. Violations block merge. Known false positives documented in `.axeignore`.
 3. **Screen reader walkthrough** — Before each release, a full screen reader walkthrough (VoiceOver on iOS, TalkBack on Android, NVDA on web) is performed on the three highest-traffic screens.
 4. **Quarterly VPAT** — A full Voluntary Product Accessibility Template assessment is conducted every quarter by an external auditor. Findings are tracked in the accessibility backlog and resolved before the next release.
@@ -803,7 +772,8 @@ Adding a new brand/theme requires touching only:
 
 ## Internationalization (i18n)
 
-**Stage 2 feature.** All UI strings pass through a translation layer:
+**Stage 2 feature.** Stage 1 MVP is English-only (ADR-043) — see [LOCALIZATION.md](./LOCALIZATION.md) for the rollout
+plan. All UI strings pass through a translation layer:
 
 - Translation files: `src/i18n/{locale}.json`
 - Supported: English (en), Hindi (hi), Bengali (bn), Gujarati (gu), Kannada (kn), Malayalam (ml), Marathi (mr), Tamil

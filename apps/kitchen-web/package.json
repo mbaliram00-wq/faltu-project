@@ -9,7 +9,9 @@
     "preview": "vite preview --port 5179",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": { "@faltu/api-client": "workspace:*" },
+  "dependencies": {
+    "@faltu/api-client": "workspace:*"
+  },
   "devDependencies": {
     "typescript": "^7.0.2",
     "vite": "^6.3.5",

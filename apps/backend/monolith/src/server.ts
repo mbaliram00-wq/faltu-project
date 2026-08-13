@@ -95,6 +95,7 @@ import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
+import { createBusProducer, BUS_TOPIC } from '@faltu/modules/event-bus';
 import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
@@ -133,6 +134,16 @@ const app = express();
 // ponytail: one-hop trust for real client IP behind Caddy; required for rate-limit fairness
 if (isProd) app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+// Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
+// KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
+// pub/sub stays the source of truth for the WS gateway.
+const busProducer = env.KAFKA_BROKER ? createBusProducer([env.KAFKA_BROKER], 'werone-monolith') : null;
+async function bcast(channel: string, event: string, data: unknown): Promise<void> {
+  await redis.publish('ws:broadcast', JSON.stringify({ channel, event, data }));
+  if (busProducer) {
+    await busProducer.publish(BUS_TOPIC, { channel, event, data });
+  }
+}
 // Cross-process flag invalidation (FEATURE_FLAGS.md): any process's admin write
 // drops the 60s DB-row flag cache here. Loopback in the current single-process
 // deployment; protects future replicas/consumers.
@@ -874,20 +885,13 @@ const orderStock: OrderServiceDeps = {
       );
       try {
         const wsStart = Date.now();
-        await redis.publish(
-          'ws:broadcast',
-          JSON.stringify({
-            channel: `user:${order.buyerId}`,
-            event: 'order.substituted',
-            data: {
-              orderId: order.id,
-              fromProductId: swap.fromProductId,
-              toProductId: swap.toProductId,
-              deltaPaisa: swap.deltaPaisa,
-              notificationId: notif.id,
-            },
-          }),
-        );
+        await bcast(`user:${order.buyerId}`, 'order.substituted', {
+          orderId: order.id,
+          fromProductId: swap.fromProductId,
+          toProductId: swap.toProductId,
+          deltaPaisa: swap.deltaPaisa,
+          notificationId: notif.id,
+        });
         observeDuration('ws_broadcast_duration_seconds', { event: 'order.substituted' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
@@ -925,19 +929,12 @@ const orderStock: OrderServiceDeps = {
       );
       try {
         const wsStart = Date.now();
-        await redis.publish(
-          'ws:broadcast',
-          JSON.stringify({
-            channel: `user:${order.buyerId}`,
-            event: 'order.status',
-            data: {
-              orderId: order.id,
-              from: fromStatus,
-              to: order.status,
-              notificationId: notif.id,
-            },
-          }),
-        );
+        await bcast(`user:${order.buyerId}`, 'order.status', {
+          orderId: order.id,
+          from: fromStatus,
+          to: order.status,
+          notificationId: notif.id,
+        });
         observeDuration('ws_broadcast_duration_seconds', { event: 'order.status' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
@@ -1569,14 +1566,10 @@ app.use(
             },
           },
         );
-        await redis.publish(
-          'ws:broadcast',
-          JSON.stringify({
-            channel: `user:${riderId}`,
-            event: 'dispatch.assigned',
-            data: { orderId, notificationId: notif.id },
-          }),
-        );
+        await bcast(`user:${riderId}`, 'dispatch.assigned', {
+          orderId,
+          notificationId: notif.id,
+        });
       } catch (err) {
         // Push must never fail the assignment (the ledger is already written).
         logger.warn({ err, riderId, orderId }, 'Rider assign notification failed');

@@ -1,0 +1,127 @@
+/**
+ * Event bus (Redpanda integration, roadmap 126): Kafka producer/consumer
+ * wrappers over kafkajs. Lazy + best-effort: the bus must never break the
+ * hot path — publish failures are swallowed (Redis ws:broadcast remains the
+ * reliable path; Kafka is the mirror/projection).
+ */
+
+export interface BusProducer {
+  publish(topic: string, value: unknown): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface BusConsumer {
+  close(): Promise<void>;
+}
+
+export interface BusDeps {
+  producer?: {
+    send(input: { topic: string; messages: { value: string }[] }): Promise<void>;
+    disconnect(): Promise<void>;
+  };
+  consumer?: {
+    run(input: {
+      eachMessage: (m: { message: { value: Buffer | null } }) => Promise<void>;
+    }): Promise<void>;
+    subscribe(input: { topic: string; fromBeginning?: boolean }): Promise<void>;
+    connect(): Promise<void>;
+    disconnect(): Promise<void>;
+  };
+}
+
+export const BUS_TOPIC = 'werone.events';
+
+export function encodeBusValue(v: unknown): string {
+  return JSON.stringify(v);
+}
+
+/** Null on malformed JSON — consumers skip, never crash. */
+export function decodeBusValue(buf: Buffer | null): unknown {
+  if (!buf) return null;
+  try {
+    return JSON.parse(buf.toString()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort Kafka producer. Without injected deps, loads kafkajs lazily. */
+export function createBusProducer(
+  brokers: string[],
+  clientId: string,
+  deps: BusDeps = {},
+): BusProducer {
+  let producer = deps.producer ?? null;
+  let closed = false;
+  return {
+    async publish(topic: string, value: unknown) {
+      if (closed) return;
+      try {
+        if (!producer) {
+          const { Kafka } = await import('kafkajs');
+          const kafka = new Kafka({ clientId, brokers });
+          const p = kafka.producer();
+          await p.connect();
+          producer = p as unknown as NonNullable<BusDeps['producer']>;
+        }
+        await producer!.send({ topic, messages: [{ value: encodeBusValue(value) }] });
+      } catch (err) {
+        // bus is best-effort — Redis ws:broadcast is the source of truth
+        console.error(`[event-bus] publish to ${topic} failed:`, err);
+      }
+    },
+    async close() {
+      closed = true;
+      try {
+        await producer?.disconnect();
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+/** Kafka consumer for the bus topic. onMessage(decoded) per event; best-effort start. */
+export function createBusConsumer(
+  brokers: string[],
+  groupId: string,
+  topic: string,
+  onMessage: (value: unknown) => void,
+  deps: BusDeps = {},
+): BusConsumer {
+  let consumer = deps.consumer ?? null;
+  let closed = false;
+  const start = async (): Promise<void> => {
+    if (closed) return;
+    if (!consumer) {
+      const { Kafka } = await import('kafkajs');
+      const kafka = new Kafka({ clientId: `${groupId}-consumer`, brokers });
+      const c = kafka.consumer({ groupId });
+      await c.connect();
+      consumer = c;
+    }
+    await consumer.subscribe({ topic, fromBeginning: false });
+    try {
+      await consumer.run({
+        eachMessage: async ({ message }) => {
+          const value = decodeBusValue(message.value);
+          if (value !== null) onMessage(value);
+        },
+      });
+    } catch (err) {
+      console.error(`[event-bus] consumer ${groupId} run() failed:`, err);
+    }
+  };
+  void start().catch((err) => console.error(`[event-bus] consumer ${groupId} start() failed:`, err));
+
+  return {
+    async close() {
+      closed = true;
+      try {
+        await consumer?.disconnect();
+      } catch {
+        // ignore
+      }
+    },
+  };
+}

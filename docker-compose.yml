@@ -162,7 +162,7 @@ services:
       - --kafka-addr
       - PLAIN://0.0.0.0:29092
       - --advertise-kafka-addr
-      - PLAIN://redpanda:29092
+      - PLAIN://localhost:19092
       - --pandaproxy-addr
       - PLAIN://0.0.0.0:28082
       - --advertise-pandaproxy-addr
