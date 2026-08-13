@@ -398,4 +398,27 @@ describe('buildTier3Prompt / parseLlmAdvisory (Tier 3)', () => {
       data: expect.objectContaining({ llmScore: undefined, llmReasoning: undefined }),
     });
   });
+
+  it('emits fraud.verdict to the bus after scoring (Redpanda integration)', async () => {
+    const emit = vi.fn().mockResolvedValue(undefined);
+    const busEvents = { emit } as never;
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ accountAgeDays: 1 } as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.fraudScore.create).mockResolvedValue({} as never);
+
+    const verdict = await evaluateOrderFraud({
+      ...BASE,
+      buyerId: 'b1',
+      orderId: 'o1',
+      busEvents,
+    });
+
+    expect(emit).toHaveBeenCalledTimes(1);
+    const [event, data] = emit.mock.calls[0] as [string, Record<string, unknown>];
+    expect(event).toBe('fraud.verdict');
+    expect(data.orderId).toBe('o1');
+    expect(data.score).toBe(verdict.score);
+    expect(data.decision).toBe(verdict.decision);
+    expect(Array.isArray(data.triggeredRules)).toBe(true);
+  });
 });

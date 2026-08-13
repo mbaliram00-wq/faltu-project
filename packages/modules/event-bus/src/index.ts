@@ -14,6 +14,27 @@ export interface BusConsumer {
   close(): Promise<void>;
 }
 
+/**
+ * Optional domain-event sink modules accept. Modules never import kafkajs —
+ * the monolith wires a producer-backed emitter; tests inject fakes.
+ * CONTRACT: implementers MUST NOT throw — module hot paths await emit().
+ */
+export interface BusEvents {
+  emit(event: string, data: unknown): Promise<void>;
+}
+
+/**
+ * Producer-backed BusEvents. Envelope matches bcast(): { event, data } on the
+ * shared topic; consumers filter by event name.
+ */
+export function createBusEmitter(producer: BusProducer): BusEvents {
+  return {
+    emit(event: string, data: unknown): Promise<void> {
+      return producer.publish(BUS_TOPIC, { event, data });
+    },
+  };
+}
+
 export interface BusDeps {
   producer?: {
     send(input: { topic: string; messages: { value: string }[] }): Promise<void>;

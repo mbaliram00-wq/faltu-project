@@ -95,7 +95,7 @@ import { pickpathRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
-import { createBusProducer, BUS_TOPIC } from '@faltu/modules/event-bus';
+import { createBusProducer, createBusConsumer, createBusEmitter, BUS_TOPIC } from '@faltu/modules/event-bus';
 import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
@@ -143,6 +143,20 @@ async function bcast(channel: string, event: string, data: unknown): Promise<voi
   if (busProducer) {
     await busProducer.publish(BUS_TOPIC, { channel, event, data });
   }
+}
+// Redpanda integration (roadmap Phase 3): domain-event sink handed to modules
+// (location.ping, notification.created, fraud.verdict). Undefined without a
+// broker → modules stay silent; Redis/Postgres stay authoritative either way.
+const busEvents = busProducer ? createBusEmitter(busProducer) : undefined;
+// Bus monitor (roadmap Phase 3): own consumer group on werone.events so every
+// produced event is observable in the monolith log without touching ws fanout.
+if (env.KAFKA_BROKER) {
+  createBusConsumer([env.KAFKA_BROKER], 'werone-monolith-monitor', BUS_TOPIC, (value) => {
+    if (value && typeof value === 'object' && 'event' in value) {
+      const msg = value as { event: string; data?: unknown };
+      logger.info({ event: msg.event, data: msg.data }, 'bus event');
+    }
+  });
 }
 // Cross-process flag invalidation (FEATURE_FLAGS.md): any process's admin write
 // drops the 60s DB-row flag cache here. Loopback in the current single-process
@@ -760,6 +774,7 @@ const orderStock: OrderServiceDeps = {
       velocityKv: velocityKv(redis),
       llmReasoner: fraudLlmReasoner,
       deviceEvents: await deviceEventsFor(redis, o),
+      busEvents,
     });
   },
   /**
@@ -860,13 +875,16 @@ const orderStock: OrderServiceDeps = {
   onSubstituted: async (order, swap) => {
     incCounter('orders_substituted_total', {});
     try {
-      const notif = await recordNotification({
-        userId: order.buyerId,
-        type: 'ORDER_STATUS',
-        title: 'Item substituted',
-        body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
-        data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
-      });
+      const notif = await recordNotification(
+        {
+          userId: order.buyerId,
+          type: 'ORDER_STATUS',
+          title: 'Item substituted',
+          body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
+          data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
+        },
+        { busEvents },
+      );
         await deliverChannels(
         {
           userId: order.buyerId,
@@ -904,13 +922,17 @@ const orderStock: OrderServiceDeps = {
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ) => {
-    try {      const notif = await recordNotification({
-        userId: order.buyerId,
-        type: 'ORDER_STATUS',
-        title: `Order ${order.status}`,
-        body: `Status ${fromStatus} → ${order.status}`,
-        data: { orderId: order.id, from: fromStatus, to: order.status },
-      });
+    try {
+      const notif = await recordNotification(
+        {
+          userId: order.buyerId,
+          type: 'ORDER_STATUS',
+          title: `Order ${order.status}`,
+          body: `Status ${fromStatus} → ${order.status}`,
+          data: { orderId: order.id, from: fromStatus, to: order.status },
+        },
+        { busEvents },
+      );
       await deliverChannels(
         {
           userId: order.buyerId,
@@ -1548,13 +1570,16 @@ app.use(
     // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
     notifyRiderOnAssign: async (riderId: string, orderId: string) => {
       try {
-        const notif = await recordNotification({
-          userId: riderId,
-          type: 'DISPATCH',
-          title: 'New delivery assigned',
-          body: `Pick up order ${orderId.slice(0, 8)}`,
-          data: { orderId },
-        });
+        const notif = await recordNotification(
+          {
+            userId: riderId,
+            type: 'DISPATCH',
+            title: 'New delivery assigned',
+            body: `Pick up order ${orderId.slice(0, 8)}`,
+            data: { orderId },
+          },
+          { busEvents },
+        );
         await deliverChannels(
           { userId: riderId, title: notif.title, body: notif.body, data: { orderId }, priority: 'high' },
           await providersFor(riderId),
@@ -1690,6 +1715,7 @@ app.use(
       await redis.set(key, String(current + 1), 'EX', 86400); // 24h TTL
       logger.info({ riderId, orderId, penaltyCount: current + 1 }, 'Dispatch penalty applied for timeout');
     },
+    busEvents,
     isFeatureEnabled,
     transitionOrder: async (orderId, status, actorId) => {
       if (status === 'ASSIGNED') {

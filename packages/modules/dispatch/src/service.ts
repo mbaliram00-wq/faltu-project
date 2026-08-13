@@ -142,6 +142,17 @@ export interface DispatchServiceDeps {
    * (assign or offer-accept). Missing → no push (polling UIs still work).
    */
   notifyRiderOnAssign?: (riderId: string, orderId: string) => Promise<void>;
+  /**
+   * Optional domain-event sink (Redpanda integration, roadmap Phase 3):
+   * emits `location.ping` after a validated GPS fix is stored. Missing → no
+   * bus traffic; Redis location + indexes stay authoritative.
+   */
+  busEvents?: BusEvents;
+}
+
+/** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
+export interface BusEvents {
+  emit(event: string, data: unknown): Promise<void>;
 }
 
 /**
@@ -1394,6 +1405,12 @@ export async function updateRiderLocation(
     } catch {
       // index is best-effort — per-rider KV still authoritative
     }
+  }
+  // Redpanda integration: the validated fix is now a domain event — fleet ops,
+  // analytics replay and map-match daemons consume location.ping (bus is
+  // best-effort; the Redis fix stays authoritative).
+  if (deps.busEvents) {
+    await deps.busEvents.emit('location.ping', loc);
   }
   return loc;
 }

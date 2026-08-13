@@ -14,6 +14,11 @@ import { prisma } from '@faltu/db';
 
 export type FraudDecision = 'ALLOW' | 'REVIEW' | 'BLOCK';
 
+/** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
+export interface BusEvents {
+  emit(event: string, data: unknown): Promise<void>;
+}
+
 export interface OrderFraudInput {
   /** Order total, paisa. */
   totalPaisa: number;
@@ -241,6 +246,12 @@ export async function evaluateOrderFraud(input: {
   deviceEvents?: DeviceEvent[];
   llmReasoner?: (ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null>;
   now?: Date;
+  /**
+   * Optional domain-event sink (Redpanda integration, roadmap Phase 3):
+   * emits `fraud.verdict` after the audit row lands. Missing → no bus traffic;
+   * the FraudScore row stays authoritative.
+   */
+  busEvents?: BusEvents;
 }): Promise<OrderFraudVerdict> {
   const now = input.now ?? new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
@@ -307,6 +318,15 @@ export async function evaluateOrderFraud(input: {
   if (input.deviceEvents !== undefined) {
     const velocityScore = deviceVelocityScore(input.deviceEvents);
     tier2 = { velocityScore, score: ensembleFraudScore(verdict.score, velocityScore) };
+  }
+  if (input.busEvents) {
+    await input.busEvents.emit('fraud.verdict', {
+      orderId: input.orderId,
+      score: verdict.score,
+      decision: verdict.decision,
+      triggeredRules: verdict.triggeredRules,
+      tier2,
+    });
   }
   return tier2 ? { ...verdict, tier2 } : verdict;
 }

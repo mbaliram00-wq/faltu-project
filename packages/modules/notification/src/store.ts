@@ -8,6 +8,11 @@ interface ContentShape {
   read?: boolean;
 }
 
+/** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
+export interface BusEvents {
+  emit(event: string, data: unknown): Promise<void>;
+}
+
 function asJson(value: ContentShape): Prisma.InputJsonValue {
   return value as unknown as Prisma.InputJsonValue;
 }
@@ -36,9 +41,14 @@ function toRecord(row: {
   };
 }
 
-/** Persist notification (Stage 1: channel=in_app, content holds title/body/data/read). */
+/**
+ * Persist notification (Stage 1: channel=in_app, content holds title/body/data/read).
+ * Optional bus sink (Redpanda integration): emits `notification.created` for
+ * every persisted notification, regardless of channel preferences.
+ */
 export async function recordNotification(
   input: CreateNotificationInput,
+  opts: { busEvents?: BusEvents } = {},
 ): Promise<NotificationRecord> {
   const row = await prisma.notification.create({
     data: {
@@ -54,7 +64,16 @@ export async function recordNotification(
       }),
     },
   });
-  return toRecord(row);
+  const rec = toRecord(row);
+  if (opts.busEvents) {
+    await opts.busEvents.emit('notification.created', {
+      notificationId: rec.id,
+      userId: rec.userId,
+      type: rec.type,
+      createdAt: rec.createdAt,
+    });
+  }
+  return rec;
 }
 
 export interface ListNotificationsOpts {

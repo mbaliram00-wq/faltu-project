@@ -72,6 +72,50 @@ describe('notification store (prisma)', () => {
     );
   });
 
+  it('emits notification.created to the bus when a sink is wired (Redpanda integration)', async () => {
+    vi.mocked(prisma.notification.create).mockResolvedValue({
+      id: 'n1',
+      userId: 'u1',
+      type: 'ORDER_STATUS',
+      channel: 'in_app',
+      status: 'PENDING',
+      content: { title: 'Paid', body: 'ok', data: {}, read: false },
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      sentAt: null,
+    } as never);
+    const emit = vi.fn().mockResolvedValue(undefined);
+    const busEvents = { emit } as never;
+
+    const rec = await recordNotification(
+      { userId: 'u1', type: 'ORDER_STATUS', title: 'Paid', body: 'ok' },
+      { busEvents },
+    );
+
+    expect(emit).toHaveBeenCalledTimes(1);
+    const [event, data] = emit.mock.calls[0] as [string, Record<string, unknown>];
+    expect(event).toBe('notification.created');
+    expect(data.notificationId).toBe('n1');
+    expect(data.userId).toBe('u1');
+    expect(data.type).toBe('ORDER_STATUS');
+    expect(rec.id).toBe('n1');
+  });
+
+  it('records without a bus sink — notification path must never break', async () => {
+    vi.mocked(prisma.notification.create).mockResolvedValue({
+      id: 'n1',
+      userId: 'u1',
+      type: 'ORDER_STATUS',
+      channel: 'in_app',
+      status: 'PENDING',
+      content: { title: 'Paid', body: 'ok', data: {}, read: false },
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      sentAt: null,
+    } as never);
+
+    const rec = await recordNotification({ userId: 'u1', type: 'ORDER_STATUS', title: 'Paid', body: 'ok' });
+    expect(rec.id).toBe('n1');
+  });
+
   it('lists for user and all', async () => {
     const row = {
       id: 'n1',

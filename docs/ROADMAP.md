@@ -1,6 +1,6 @@
 # Technical Roadmap & Evolution
 
-**Last Updated:** 2026-08-02
+**Last Updated:** 2026-08-14
 **Status: Planned** (aspirational — **not** a ship log)
 
 > **TRUTH:** [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) is live vs prototype vs missing.  
@@ -123,8 +123,15 @@ production data volume._
 
 _Focus: Fault tolerance and automated recovery._
 
-- [ ] **Redpanda Integration**: Event-driven communication migrated to Redpanda (Kafka API-compatible) — planned across
-      Order, Notification, Analytics, Location, and Fraud Detection services (not in compose today).
+- [x] **Redpanda Integration**: Event-driven communication on Redpanda (Kafka API-compatible, dev compose platform
+      profile :19092) — `@faltu/modules/event-bus` (kafkajs producer/consumer wrappers, lazy + best-effort, single
+      `werone.events` topic). Live producers: **Order** ws-events mirror (`bcast()` — order.status, order.substituted,
+      dispatch.assigned) and **domain events from the production paths of Notification, Location, and Fraud Detection**
+      (`notification.created`, `location.ping`, `fraud.verdict` via an injected bus sink — modules stay leaf packages
+      behind a structural `BusEvents` contract). Live consumers: ws-gateway (fan-out mirror) + monolith bus monitor
+      (own consumer group, structured log). Redis/Postgres remain the source of truth everywhere — the bus is
+      projection/observability. **Analytics leg deferred** — no analytics emission surface exists yet; the bus awaits
+      it. See [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).
 - [x] **Circuit Breakers**: Hystrix-style breaker around Typesense calls (Catalog → Search, 10 failures / 15s / single half-open trial) — `packages/modules/catalog/src/typesense.ts`.
 - [x] **Chaos Engineering**: `scripts/chaos-dispatch.mjs` — concurrent auto-assign + order-create surges, asserts
       zero 5xx and full 2xx under load. Automated stress testing of the Dispatch Engine under high-concurrency surge scenarios.

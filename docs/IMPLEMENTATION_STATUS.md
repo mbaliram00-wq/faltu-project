@@ -1,6 +1,6 @@
 # Implementation Status vs Architecture
 
-**Last Updated:** 2026-08-02  
+**Last Updated:** 2026-08-14  
 **Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.
 
 > **Rule:** ✅ = durable store (Prisma/Redis product path) + mounted route + automated test/smoke.  
@@ -80,13 +80,13 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Item | Notes |
 | --- | --- |
 | Delivery matching (H3) | 🧪 Weighted RiderScore live on offer path (Haversine ETA proxy; surge/rating/buyer-ETA as injected seams); **Valhalla ETA seam live** — `@faltu/modules/eta` `createEtaProvider` (road-network `sources_to_targets` when `VALHALLA_URL` set, haversine fail-open on engine error, straight-line otherwise) feeds `etaToStoreMin`/`etaToBuyerMin` factors; H3 res-9 hex index + kRing nearest-rider query live on `GET /dispatch/nearest` (k_ring ≤ 4, 422 OUT_OF_BOUNDS, 400 over-budget). Hungarian batch solver live (`solveBatchAssignment`, O(n³) Kuhn–Munkres, greedy fallback >100 riders, brute-force-verified); 500ms peak-window collector live (`collector.ts`, peak-gated, Hungarian flush, admin status/flush/peak-override routes). Valhalla dev server live (docker-compose platform profile; verified /status); map-match daemon still ❌ |
-| Location ingestion pipeline | 🧪 Validated ingest: bounds/freshness + speed & teleport anomaly guards (422 `SPEED_ANOMALY`/`HEX_JUMP_ANOMALY`; stale pings rejected 400), telemetry fields (speed/heading/accuracy/battery), geohash index + H3 res-9 membership, per-rider 1 ping/5s throttle (429 RATE_LIMITED + Retry-After). Map-match/Scylla still ❌; Redpanda dev infra provisioned (docker-compose platform profile), producer seam documented |
+| Location ingestion pipeline | 🧪 Validated ingest: bounds/freshness + speed & teleport anomaly guards (422 `SPEED_ANOMALY`/`HEX_JUMP_ANOMALY`; stale pings rejected 400), telemetry fields (speed/heading/accuracy/battery), geohash index + H3 res-9 membership, per-rider 1 ping/5s throttle (429 RATE_LIMITED + Retry-After). **`location.ping` bus event live** (Redpanda integration — emitted after every validated fix via the injected bus sink; fleet-ops/map-match consumers still ❌). Map-match/Scylla still ❌ |
 | Recommendations service | 🧪 Co-purchase + popularity on OrderItem history (`GET /stores/:storeId/recommendations`); :3020 ONNX re-ranker ❌ |
 | Dynamic pricing | 🧪 Rule-based surge multiplier live (`GET /dispatch/surge`; demand/supply × peak × rain, cap 3.0) feeding Delivery Matching; **surge zone detection live** (`GET /dispatch/surge/zones` — H3 res-7 demand×supply cells, per-zone multiplier; offer path consumes the store's zone via `getZoneSurgeMultiplier`); fee itemization live at checkout (surge applied to city delivery fee, `surgeMultiplier`/`surgeFeePaisa`/charged `deliveryFeePaisa` persisted on Order). ML/weather feed ❌ (5-min zone precompute cache live — `precomputeZoneSurgeCache` startup + interval writer, cache-first seam read) |
 | Fraud ML | 🧪 Tier-1 order fraud rules live (`FraudScore` audit per order): temporal-anomaly (new account + late night) + amount-spike (3σ / 7-day) + device/address velocity (Redis TTL windows: >2 accounts/address/1h, >5 accounts/device/24h; `deviceId`+`deliveryAddress` persisted on Order). Tier-2 code-able ML ensemble live (`deviceVelocityScore` × rules 0.7/0.3, per-device 24h fingerprint window `werone:fraud:events:{deviceId}` → `tier2.velocityScore`/`tier2.score` on verdict; absent window → velocity 0, still blended). Tier-3 LLM advisory live (rules score > 0.6 → Ollama/qwen via `@faltu/ai-gateway`, logged `llmScore`/`llmReasoning`/`llmSuggestion`, decision never changed; `LLM_ENABLED=1`). Card velocity (needs PSP card fingerprint) + Tier-2 LSTM half ❌ |
 | Separate API gateway process | Monolith is edge |
 | Header API versioning product | 🧪 Live on monolith: `Accept-Version` negotiation (date format), `WerOne-Version`/`WerOne-Latest-Version`/RFC 9745 `Deprecation`/RFC 8594 `Sunset` headers, 410 `version_sunset` + 400 `unknown_version`. Two versions served (2026-07-01 deprecated, 2026-08-01 current); per-version handler fork live on `GET /orders` (v2 `{ orders, meta }` shape) |
-| Redpanda / Temporal / Scylla | Not in compose |
+| Redpanda / Temporal / Scylla | Redpanda ✅ dev (compose platform profile :19092) — `@faltu/modules/event-bus`: ws:broadcast mirror + `location.ping` / `notification.created` / `fraud.verdict` domain events (bus sink injected at monolith; Redis/Postgres stay SoT), consumers: ws-gateway fan-out + monolith bus monitor. Analytics events leg ❌ (no emission surface). Temporal/Scylla ❌ |
 | HTTPS termination / alerting / paging | Local HTTP only |
 | Real PSP + FCM/APNs/SMS | — |
 
@@ -111,7 +111,7 @@ Anything not backed here is KV/prototype until a migration lands.
 | 021 AI assistant | 🧪 graph + fallbacks |
 | 023–028 identity stack | 🧪 seams |
 | 029 Typesense | 🧪 client; PG default |
-| 030 Redpanda | ❌ |
+| 030 Redpanda | ✅ bus live (dev compose; mirror + domain events) |
 | 031 PG OLTP | ✅ |
 | 032 Expo | 🧪 shells |
 | 035 Temporal | ❌ |
