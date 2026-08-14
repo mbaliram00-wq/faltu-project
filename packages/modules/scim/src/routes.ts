@@ -18,25 +18,30 @@ export interface ScimRouteDeps {
   token: string;
 }
 
-const schemasDoc = {
-  schemas: [CORE_EXT_SCHEMA],
-  totalResults: 3,
-  Resources: [
-    {
-      id: CORE_USER_SCHEMA,
-      name: 'User',
-      attributes: [
-        { name: 'userName', type: 'string', required: true },
-        { name: 'externalId', type: 'string' },
-        { name: 'active', type: 'boolean' },
-        { name: 'emails', type: 'complex', subAttributes: [{ name: 'value', type: 'string' }] },
-        { name: 'groups', type: 'complex' },
-      ],
-    },
-    { id: CORE_GROUP_SCHEMA, name: 'Group', attributes: [{ name: 'displayName', type: 'string', required: true }] },
-    { id: CORE_EXT_SCHEMA, name: 'Common Attributes', attributes: [{ name: 'meta', type: 'complex' }] },
-  ],
-};
+// ponytail: built lazily — module-scope use of CORE_EXT_SCHEMA would TDZ,
+// because the `export { scimRoutes } from './routes.js'` re-export evaluates
+// this file before index.ts's consts initialize (ESM dependency order).
+function schemasDoc() {
+  return {
+    schemas: [CORE_EXT_SCHEMA],
+    totalResults: 3,
+    Resources: [
+      {
+        id: CORE_USER_SCHEMA,
+        name: 'User',
+        attributes: [
+          { name: 'userName', type: 'string', required: true },
+          { name: 'externalId', type: 'string' },
+          { name: 'active', type: 'boolean' },
+          { name: 'emails', type: 'complex', subAttributes: [{ name: 'value', type: 'string' }] },
+          { name: 'groups', type: 'complex' },
+        ],
+      },
+      { id: CORE_GROUP_SCHEMA, name: 'Group', attributes: [{ name: 'displayName', type: 'string', required: true }] },
+      { id: CORE_EXT_SCHEMA, name: 'Common Attributes', attributes: [{ name: 'meta', type: 'complex' }] },
+    ],
+  };
+}
 
 export function scimRoutes(deps: ScimRouteDeps): Router {
   const r = Router();
@@ -50,7 +55,7 @@ export function scimRoutes(deps: ScimRouteDeps): Router {
   });
 
   r.get('/Schemas', (_req, res) => {
-    res.json(schemasDoc);
+    res.json(schemasDoc());
   });
 
   r.post('/Users', async (req, res) => {
