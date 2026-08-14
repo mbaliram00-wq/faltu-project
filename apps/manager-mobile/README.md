@@ -23,4 +23,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/manager-mobile sta
 - Cancel · events · mark RETURNED after failed delivery
 - View stock; restock +10 (manager store-scoped ACL)
 
-Web twin: `apps/manager-web`. Full product UX: [docs/apps/manager-app.md](../../docs/apps/manager-app.md).
+Web twin: `apps/manager-web`. Full product UX: later phases.

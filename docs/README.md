@@ -240,23 +240,13 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`FRONTEND_ARCHITECTURE.md`](FRONTEND_ARCHITECTURE.md) | Web (Vite/React) architecture (Planned) |
 | [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) | Shared client internals (Planned) |
 
-### Apps (specs — no client packages in monorepo yet)
+### Apps (specs)
 
 | Document | Purpose |
 | --- | --- |
 | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) | Cross-app architecture, shared patterns, nav structure |
 | [`apps/buyer-app.md`](apps/buyer-app.md) | Consumer ordering experience |
 | [`apps/delivery-app.md`](apps/delivery-app.md) | Rider delivery, GPS, earnings, fatigue management |
-| [`apps/picker-packer-app.md`](apps/picker-packer-app.md) | In-store picking, packing, handoff workflows |
-| [`apps/kitchen-app.md`](apps/kitchen-app.md) | Kitchen display system, station management |
-| [`apps/partner-app.md`](apps/partner-app.md) | Partner store management, catalog, analytics |
-| [`apps/manager-app.md`](apps/manager-app.md) | Single-facility ops oversight |
-| [`apps/admin-app.md`](apps/admin-app.md) | System-wide admin, fraud console, fleet ops |
-| [`apps/support-agent-app.md`](apps/support-agent-app.md) | Ticket queue, AI-assisted replies, refund processing |
-| [`apps/rider-onboarding-app.md`](apps/rider-onboarding-app.md) | Rider KYC, document upload, training |
-| [`apps/supplier-app.md`](apps/supplier-app.md) | B2B inventory management, fulfillment, settlements |
-| [`apps/ad-platform.md`](apps/ad-platform.md) | Retail media / ad platform for partners |
-| [`apps/supplier-onboarding-app.md`](apps/supplier-onboarding-app.md) | Supplier KYC and onboarding workflow |
 
 ### Research
 

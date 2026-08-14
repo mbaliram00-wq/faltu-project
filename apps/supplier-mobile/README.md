@@ -22,4 +22,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/supplier-mobile st
 - Product search (`?q=`)
 - Restock +10 / +50
 
-Web twin: `apps/supplier-web`. Full product UX: [docs/apps/supplier-app.md](../../docs/apps/supplier-app.md).
+Web twin: `apps/supplier-web`. Full product UX: later phases.

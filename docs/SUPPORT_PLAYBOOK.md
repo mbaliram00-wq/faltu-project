@@ -3,7 +3,7 @@
 **Last Updated:** 2026-07-25
 **Status: Partial** — process for Stage 1 API support; full agent app tooling Planned.
 
-> **Related:** [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) · [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [PRIVACY.md](./PRIVACY.md) · [apps/support-agent-app.md](./apps/support-agent-app.md) · [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)
+> **Related:** [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) · [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [PRIVACY.md](./PRIVACY.md) · [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)
 
 ---
 

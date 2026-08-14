@@ -23,4 +23,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/admin-mobile start
 - List payments · refund CONFIRMED
 - Global notifications feed (admin list)
 
-Web twin: `apps/admin-web`. Full product UX: [docs/apps/admin-app.md](../../docs/apps/admin-app.md).
+Web twin: `apps/admin-web`. Full product UX: later phases.

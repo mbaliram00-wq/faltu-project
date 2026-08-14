@@ -22,4 +22,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/kitchen-mobile sta
 - Board: PAYMENT_CONFIRMED → STORE_ACCEPTED → PICKING → PACKED
 - Focus open / show all toggle
 
-Web twin: `apps/kitchen-web`. Full product UX: [docs/apps/kitchen-app.md](../../docs/apps/kitchen-app.md).
+Web twin: `apps/kitchen-web`. Full product UX: later phases.

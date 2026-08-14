@@ -25,4 +25,3 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/picker-mobile star
 - **STORE_ACCEPTED → PICKING → PACKED**
 
 Web twin: `apps/picker-web`. Full product UX (scan, bin map): later —
-[docs/apps/picker-packer-app.md](../../docs/apps/picker-packer-app.md).

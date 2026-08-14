@@ -23,4 +23,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/partner-mobile sta
 - Dispatch queue (`GET /dispatch/queue`) + one-tap Dispatch
 - Inventory list + restock +10
 
-Web twin: `apps/partner-web`. Full product UX: [docs/apps/partner-app.md](../../docs/apps/partner-app.md).
+Web twin: `apps/partner-web`. Full product UX: later phases.

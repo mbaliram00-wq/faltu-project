@@ -24,4 +24,4 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/support-mobile sta
 - Refund advice + order events
 - Global notifications feed (support role)
 
-Web twin: `apps/support-web`. Full product UX: [docs/apps/support-agent-app.md](../../docs/apps/support-agent-app.md).
+Web twin: `apps/support-web`. Full product UX: later phases.

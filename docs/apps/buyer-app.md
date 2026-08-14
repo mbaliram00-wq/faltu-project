@@ -608,7 +608,7 @@ Zepto ₹1,635.7 Cr at 151% YoY):
   and keyword-level performance by default.
 - Implementation: Ad Server Service (`/v1/ads/placements`) with separate payment flow from order system
 - Gated behind feature flag `RETAIL_ADS` — 10% → 25% → 50% → 100%
-- For the self-serve ad campaign builder, see [Ad Platform](./ad-platform.md).
+- Ad Platform (retail media) spec: removed with `apps/ad-platform` (2026-08-14)
 
 ### Customer Retention & Journey Orchestration
 

@@ -539,8 +539,8 @@ This is a deliberate choice based on stage and context:
 
 | Gap | Resolution | Doc |
 |-----|-----------|-----|
-| No rider KYC/onboarding app | Created `rider-onboarding-app` (Phase 2) | docs/apps/rider-onboarding-app.md |
-| No dedicated dispatch supervisor view | Added Fleet Ops Console to `admin-app` | docs/apps/admin-app.md |
+| No rider KYC/onboarding app | Created `rider-onboarding-app` (Phase 2) | — |
+| No dedicated dispatch supervisor view | Added Fleet Ops Console to `admin-app` | — |
 | No BNPL/pay-later at checkout | Added BNPL to `buyer-app` (Phase 4) | docs/apps/buyer-app.md |
 | No rider retention economics | Added rider economics + retention to `delivery-app` | docs/apps/delivery-app.md |
 | No restaurant food delivery | Added as Phase 7 (2028+) | docs/ROADMAP.md, docs/PRD.md |

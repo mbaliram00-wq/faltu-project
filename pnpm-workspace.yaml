@@ -1,7 +1,6 @@
 packages:
   - 'apps/backend/*'
   - 'apps/*-app'
-  - 'apps/ad-platform'
   - 'apps/buyer-web'
   - 'apps/admin-web'
   - 'apps/partner-web'
