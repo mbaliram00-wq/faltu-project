@@ -34,6 +34,7 @@
     "@faltu/modules/payout-settlement": "workspace:*",
     "@faltu/modules/pharmacy": "workspace:*",
     "@faltu/modules/pickpath": "workspace:*",
+    "@faltu/modules/bnpl": "workspace:*",
     "@faltu/modules/policy": "workspace:*",
     "@faltu/modules/returns": "workspace:*",
     "@faltu/modules/risk-engine": "workspace:*",

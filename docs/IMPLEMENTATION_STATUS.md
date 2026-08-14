@@ -76,6 +76,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Ad platform app | `apps/ad-platform` | Shell |
 | Private labels | `packages/modules/private-labels` | Brand registry + product margin overlay (25-40% band, Noice 25% mix benchmarks); KV, no catalog/POS/demand integration |
 | Retail media | `packages/modules/retail-media` | Campaign builder (sponsored search/cart injection/brand showcase/push) + delivery stats; true (net-price) vs platform (MRP) ROAS with overstatement %; bid bands CPC ₹2-22/CPM ₹120-850; KV, no auction/serving/PSP |
+| BNPL / Pay Later | `packages/modules/bnpl` | Credit lines from account age (₹5k base, +₹500/yr cap ₹20k), 30-day eligibility floor, 3x/6x installment schedules, credit lock, pay-off, delinquency tracking; KV, no PSP/ledger/SIM integration |
 
 ### ❌ Planned / deferred
 
@@ -128,7 +129,7 @@ Anything not backed here is KV/prototype until a migration lands.
 
 **Spine (use these):** `/health` `/me` `/orders*` `/payments*` `/inventory*` `/stores*` `/catalog/search` `/cart*` `/favorites*` `/config*` `/notifications*` `/dispatch*` `/returns*` `/compliance*`
 
-**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*` `/retail-media*` `/robotics*` (+ SCIM if mounted)
+**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*` `/retail-media*` `/robotics*` `/bnpl*` (+ SCIM if mounted)
 
 Contract drift: `pnpm check:api-contract` — openapi covers all spine routes; prototype groups stay out of contract by policy.
 

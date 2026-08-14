@@ -85,6 +85,7 @@ import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscrip
 import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
 import { PrivateLabelService, privateLabelRoutes } from '@faltu/modules/private-labels';
 import { RetailMediaService, retailMediaRoutes, defaultProjectedDelivery } from '@faltu/modules/retail-media';
+import { BnplService, bnplRoutes } from '@faltu/modules/bnpl';
 import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
 import {
   IMAGE_UUID_RE,
@@ -243,6 +244,7 @@ const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) 
 const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const privateLabelService = enablePrototypes ? new PrivateLabelService(redisKv) : null;
 const retailMediaService = enablePrototypes ? new RetailMediaService(redisKv) : null;
+const bnplService = enablePrototypes ? new BnplService(redisKv) : null;
 const imageService = enablePrototypes
   ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
   : null;
@@ -1039,6 +1041,7 @@ if (
   gourmetService &&
   privateLabelService &&
   retailMediaService &&
+  bnplService &&
   imageService &&
   drController &&
   passkeyService &&
@@ -1156,6 +1159,18 @@ if (
     }),
   );
   app.use('/robotics', roboticsRoutes({ service: new AmrFleetService(redisKv), actor }));
+  app.use(
+    '/bnpl',
+    bnplRoutes({
+      service: bnplService,
+      actor,
+      accountAgeDays: async (userId) => {
+        const u = await prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } });
+        if (!u) return 0;
+        return Math.floor((Date.now() - u.createdAt.getTime()) / (24 * 3600 * 1000));
+      },
+    }),
+  );
   app.use('/dr', drRoutes({ controller: drController }));
   app.use(
     '/darkstore',

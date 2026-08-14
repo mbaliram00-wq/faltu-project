@@ -123,7 +123,10 @@ export class BnplService {
     if (!Number.isInteger(opts.amountPaisa) || opts.amountPaisa <= 0) {
       return { approved: false, reason: 'amount-too-small' };
     }
-    const elig = eligibility({ accountAgeDays: opts.accountAgeDays, delinquentCount: await this._delinquentCount(opts.userId) });
+    const elig = eligibility({
+      accountAgeDays: opts.accountAgeDays,
+      delinquentCount: await this._delinquentCount(opts.userId),
+    });
     if (!elig.eligible) return { approved: false, reason: elig.reason };
     const acct = await this.ensureAccount(opts.userId, opts.accountAgeDays);
     const remaining = acct.limitPaisa - acct.usedPaisa;
@@ -209,3 +212,6 @@ export function memBnplKv(): BnplKv {
     },
   };
 }
+
+export { bnplRoutes } from './routes.js';
+export type { BnplRouteDeps } from './routes.js';

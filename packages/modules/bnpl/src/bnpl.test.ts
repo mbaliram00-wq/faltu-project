@@ -22,7 +22,12 @@ describe('eligibility', () => {
 
 describe('installmentSchedule', () => {
   it('splits evenly, remainder to last, paisa-exact', () => {
-    const inst = installmentSchedule({ amountPaisa: 10_000, orderId: 'o1', schedule: '3x', startIso: '2026-08-02T00:00:00Z' });
+    const inst = installmentSchedule({
+      amountPaisa: 10_000,
+      orderId: 'o1',
+      schedule: '3x',
+      startIso: '2026-08-02T00:00:00Z',
+    });
     expect(inst).toHaveLength(3);
     expect(inst.map((i) => i.amountPaisa)).toEqual([3333, 3333, 3334]);
     expect(inst.reduce((a, b) => a + b.amountPaisa, 0)).toBe(10_000);
@@ -53,10 +58,14 @@ describe('BnplService', () => {
 
   it('rejects under-age and delinquent users', async () => {
     await svc.ensureAccount('u1', 10);
-    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 10 })).approved).toBe(false);
+    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 10 })).approved).toBe(
+      false,
+    );
     await svc.recordMissedInstallment('u1');
     await svc.recordMissedInstallment('u1');
-    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(false);
+    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(
+      false,
+    );
   });
 
   it('rejects over-limit', async () => {
@@ -86,8 +95,12 @@ describe('BnplService', () => {
     await svc.ensureAccount('u1', 90);
     await svc.recordMissedInstallment('u1');
     expect((await svc.getAccount('u1'))?.delinquentCount).toBe(1);
-    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(true);
+    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(
+      true,
+    );
     await svc.recordMissedInstallment('u1');
-    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(false);
+    expect((await svc.approve({ userId: 'u1', amountPaisa: 1000, orderId: 'o1', accountAgeDays: 90 })).approved).toBe(
+      false,
+    );
   });
 });

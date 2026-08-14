@@ -17,8 +17,12 @@
     }
   },
   "files": ["dist"],
+  "dependencies": {
+    "express": "^5.1.0"
+  },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@types/express": "^5.0.6"
   }
 }
