@@ -1,11 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import {
-  createBusProducer,
-  createBusConsumer,
-  encodeBusValue,
-  decodeBusValue,
-  BUS_TOPIC,
-} from './index.js';
+import { createBusProducer, createBusConsumer, encodeBusValue, decodeBusValue, BUS_TOPIC } from './index.js';
 
 const memProducer = (log: string[]) => ({
   producer: {
@@ -73,7 +67,13 @@ describe('createBusProducer', () => {
 describe('createBusConsumer', () => {
   it('routes decoded payloads, skipping malformed ones', async () => {
     const got: unknown[] = [];
-    const c = createBusConsumer(['localhost:19092'], 'g1', BUS_TOPIC, (v) => got.push(v), memConsumer(() => {}));
+    const c = createBusConsumer(
+      ['localhost:19092'],
+      'g1',
+      BUS_TOPIC,
+      (v) => got.push(v),
+      memConsumer(() => {}),
+    );
     await new Promise((r) => setTimeout(r, 10));
     expect(got).toContainEqual({ channel: 'user:1', event: 'x' });
     expect(got).not.toContain(null);

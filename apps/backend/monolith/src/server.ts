@@ -98,7 +98,14 @@ import { pickpathRoutes, AmrFleetService, roboticsRoutes } from '@faltu/modules/
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
-import { createBusProducer, createBusConsumer, createBusEmitter, BUS_TOPIC } from '@faltu/modules/event-bus';
+import {
+  createBusProducer,
+  createBusConsumer,
+  createBusEmitter,
+  createAnalyticsEmitter,
+  BUS_TOPIC,
+  ANALYTICS_TOPIC,
+} from '@faltu/modules/event-bus';
 import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
@@ -151,6 +158,15 @@ async function bcast(channel: string, event: string, data: unknown): Promise<voi
 // (location.ping, notification.created, fraud.verdict). Undefined without a
 // broker → modules stay silent; Redis/Postgres stay authoritative either way.
 const busEvents = busProducer ? createBusEmitter(busProducer) : undefined;
+// Analytics events leg (ANALYTICS_INSTRUMENTATION.md): `domain:action`
+// telemetry on its own topic, decoupled from ws mirror + domain events.
+const analyticsBus = busProducer ? createAnalyticsEmitter(busProducer) : undefined;
+/** Best-effort analytics emission — never breaks the order hot path. */
+function analyticsEvent(name: string, data: unknown): void {
+  analyticsBus?.emit(name, data).catch((err: unknown) => {
+    console.error(`[analytics] ${name} failed:`, err);
+  });
+}
 // Bus monitor (roadmap Phase 3): own consumer group on werone.events so every
 // produced event is observable in the monolith log without touching ws fanout.
 if (env.KAFKA_BROKER) {
@@ -158,6 +174,12 @@ if (env.KAFKA_BROKER) {
     if (value && typeof value === 'object' && 'event' in value) {
       const msg = value as { event: string; data?: unknown };
       logger.info({ event: msg.event, data: msg.data }, 'bus event');
+    }
+  });
+  createBusConsumer([env.KAFKA_BROKER], 'werone-analytics-monitor', ANALYTICS_TOPIC, (value) => {
+    if (value && typeof value === 'object' && 'event' in value) {
+      const msg = value as { event: string; data?: unknown };
+      logger.info({ event: msg.event, data: msg.data }, 'analytics event');
     }
   });
 }
@@ -880,6 +902,7 @@ const orderStock: OrderServiceDeps = {
   },
   onSubstituted: async (order, swap) => {
     incCounter('orders_substituted_total', {});
+    analyticsEvent('order:substituted', { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa });
     try {
       const notif = await recordNotification(
         {
@@ -928,6 +951,12 @@ const orderStock: OrderServiceDeps = {
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ) => {
+    if (fromStatus === 'PENDING_PAYMENT' && order.status === 'PAYMENT_CONFIRMED') {
+      analyticsEvent('order:placed', { orderId: order.id, storeId: order.storeId });
+    }
+    if (order.status === 'DELIVERED') {
+      analyticsEvent('order:delivered', { orderId: order.id, storeId: order.storeId });
+    }
     try {
       const notif = await recordNotification(
         {

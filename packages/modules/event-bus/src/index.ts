@@ -41,9 +41,7 @@ export interface BusDeps {
     disconnect(): Promise<void>;
   };
   consumer?: {
-    run(input: {
-      eachMessage: (m: { message: { value: Buffer | null } }) => Promise<void>;
-    }): Promise<void>;
+    run(input: { eachMessage: (m: { message: { value: Buffer | null } }) => Promise<void> }): Promise<void>;
     subscribe(input: { topic: string; fromBeginning?: boolean }): Promise<void>;
     connect(): Promise<void>;
     disconnect(): Promise<void>;
@@ -51,6 +49,23 @@ export interface BusDeps {
 }
 
 export const BUS_TOPIC = 'werone.events';
+/** Analytics events leg: separate topic so `domain:action` telemetry never
+ * crosses the ws mirror or domain-event streams. No consumer yet beyond the
+ * monolith analytics monitor — ScyllaDB/warehouse projection is deferred. */
+export const ANALYTICS_TOPIC = 'werone.analytics';
+
+/**
+ * Producer-backed BusEvents for analytics telemetry (`domain:action`
+ * taxonomy per ANALYTICS_INSTRUMENTATION.md). Same no-throw contract as
+ * createBusEmitter — emission must never break the hot path.
+ */
+export function createAnalyticsEmitter(producer: BusProducer): BusEvents {
+  return {
+    emit(event: string, data: unknown): Promise<void> {
+      return producer.publish(ANALYTICS_TOPIC, { event, data });
+    },
+  };
+}
 
 export function encodeBusValue(v: unknown): string {
   return JSON.stringify(v);
@@ -67,11 +82,7 @@ export function decodeBusValue(buf: Buffer | null): unknown {
 }
 
 /** Best-effort Kafka producer. Without injected deps, loads kafkajs lazily. */
-export function createBusProducer(
-  brokers: string[],
-  clientId: string,
-  deps: BusDeps = {},
-): BusProducer {
+export function createBusProducer(brokers: string[], clientId: string, deps: BusDeps = {}): BusProducer {
   let producer = deps.producer ?? null;
   let closed = false;
   return {
