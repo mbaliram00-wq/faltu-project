@@ -174,9 +174,10 @@ Subscriptions moved from Phase 4 → Phase 5 (Zepto killed 2 of 3 subscription m
       benchmark). Margins: 25-40% vs 9% third-party. Build contract manufacturing network. See
       `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.1`. 🧪 Prototype: brand registry + product margin overlay behind
       `ENABLE_PROTOTYPES` (`/private-labels`, KV).
-- [ ] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
+- [x] **Retail Media / Ad Platform** — Self-serve ad platform for brands. Sponsored search, cart injection, brand
       shelves. Build after 100K+ orders/month. Billing: CPC ₹2-₹22 + CPM ₹120-₹850. See
-      `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`.
+      `docs/ECOSYSTEM_FUTURE_PROOF.md§3.3.2`. 🧪 Prototype: campaign builder + delivery stats with true (net-price)
+      vs platform (MRP) ROAS behind `ENABLE_PROTOTYPES` (`/retail-media`, KV).
 - [x] **Smart Substitutions V1** — Picker-initiated substitution when item is out-of-stock during picking
       (`POST /orders/:id/substitute`): same-category + ≤1.3× price rule, reserve/release stock swap, buyer notified
       via ws push + inbox, delta shown (order total unchanged). Auto-suggested candidates via cosine scoring deferred

@@ -84,6 +84,7 @@ import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
 import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
 import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
 import { PrivateLabelService, privateLabelRoutes } from '@faltu/modules/private-labels';
+import { RetailMediaService, retailMediaRoutes, defaultProjectedDelivery } from '@faltu/modules/retail-media';
 import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
 import {
   IMAGE_UUID_RE,
@@ -241,6 +242,7 @@ const otpKv: OtpKv = {
 const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
 const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const privateLabelService = enablePrototypes ? new PrivateLabelService(redisKv) : null;
+const retailMediaService = enablePrototypes ? new RetailMediaService(redisKv) : null;
 const imageService = enablePrototypes
   ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
   : null;
@@ -1036,6 +1038,7 @@ if (
   subscriptionService &&
   gourmetService &&
   privateLabelService &&
+  retailMediaService &&
   imageService &&
   drController &&
   passkeyService &&
@@ -1073,6 +1076,14 @@ if (
       // ponytail: no live sales feed yet — mix report returns {} until
       // order data flows into the bus. Catalog + margin ops work today.
       provideSales: async () => ({}),
+    }),
+  );
+  app.use(
+    '/retail-media',
+    retailMediaRoutes({
+      service: retailMediaService,
+      actor,
+      projectedDelivery: defaultProjectedDelivery,
     }),
   );
   app.use(
