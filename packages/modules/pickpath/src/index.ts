@@ -132,7 +132,11 @@ export function batchOrders(opts: {
 }): BatchResult {
   const maxBatchSize = opts.maxBatchSize ?? 12;
   const batches: { pickIds: string[]; distance: number }[] = [];
-  const remaining = opts.orders.map((o, i) => ({ idx: i, zones: new Set(o.items.map((it) => it.zone)), items: o.items }));
+  const remaining = opts.orders.map((o, i) => ({
+    idx: i,
+    zones: new Set(o.items.map((it) => it.zone)),
+    items: o.items,
+  }));
   let totalDistance = 0;
   while (remaining.length > 0) {
     const first = remaining.shift()!;
@@ -173,4 +177,15 @@ export function batchingSavings(batched: BatchResult, solo: BatchResult): number
 }
 
 export { pickpathRoutes } from './routes.js';
+export { roboticsRoutes } from './robotics-routes.js';
+export type { RoboticsRouteDeps } from './robotics-routes.js';
 export type { PickpathRouteDeps } from './routes.js';
+export {
+  automationTier,
+  requiredFleetSize,
+  fleetCapacityPicksHr,
+  capacityRatio,
+  AmrFleetService,
+  memAmrKv,
+} from './robotics.js';
+export type { AmrRobot, FleetPlan, TelemetrySample, AmrKv, TierSpec, RobotStatus, AutomationTier } from './robotics.js';

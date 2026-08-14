@@ -240,13 +240,14 @@ Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration de
       **Novelty window:** first 7 days excluded. **Early stopping:** SPRT with β=0.20. **Decision:** requires both p<α
       AND margin improvement >5%. **Integrity:** SRM detection via chi-square, auto-pause on p<0.01. Zero manual handoff
       from anomaly to promotion.
-- [ ] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
+- [x] **Dark Store Robotics Roadmap** — Pick-path optimisation AI for picker workflow (sequence orders for minimum
       travel time across ambient/chilled/frozen zones). Event-driven via Redpanda (order.picked, order.packed events
       trigger AMR tote transport commands). AMR control plane over gRPC bidirectional stream. **Phasing:** Start with
       AMR-assisted picking (120-150 picks/hr, $25K-$50K/robot, 18-24mo payback) — not full automation. Full ASRS
       (AutoStore/Ocado) only above 1,000 orders/day per store. **Fallback:** when AMR fleet <50% capacity, revert to
       manual picking via existing Picker Service. Predictive maintenance tracking (battery, motor, LiDAR health) for
-      fleets beyond 10 stores.
+      fleets beyond 10 stores. 🧪 Prototype: tier planning (manual/AMR/ASRS), fleet sizing + capacity-fallback
+      (`/robotics`, KV; Redpanda/gRPC control plane deferred).
 
 ## Phase 7: Restaurant Food Delivery Marketplace (2028+)
 

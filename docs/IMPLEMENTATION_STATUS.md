@@ -65,7 +65,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Partners webhooks | `packages/modules/partners` + `packages/modules/webhooks` | Inbound HMAC primitives; outbound delivery (signed, retry, auto-disable) live |
 | Content moderation | `packages/modules/moderation` | Stage 1 pre-filter + policy engine + review queue live (`/moderation` admin); ML classifier (keyword + LLM seam) + reply suggestions live; image/ticket classifiers ❌ |
 | Images | `packages/modules/images` | URL/meta helpers; no sharp/CDN pipeline live |
-| Pick path | `packages/modules/pickpath` | Algorithms; ops product thin |
+| Pick path | `packages/modules/pickpath` | Algorithms; ops product thin. **Robotics leg:** tier planning (manual 80-100 / AMR 120-150 / ASRS 200-400 picks-hr), fleet sizing, <50% capacity → manual fallback, predictive maintenance (battery/motor/LiDAR) — `/robotics`, KV; AMR gRPC control plane + Redpanda triggers ❌ |
 | Shopping assistant | `packages/modules/shopping-assistant` | 7-stage graph defaults to heuristics |
 | AI gateway | `packages/ai-gateway` | Interface + mock/Ollama seams |
 | MCP gateway | `packages/mcp-gateway` | stdio JSON-RPC tools |
@@ -128,7 +128,7 @@ Anything not backed here is KV/prototype until a migration lands.
 
 **Spine (use these):** `/health` `/me` `/orders*` `/payments*` `/inventory*` `/stores*` `/catalog/search` `/cart*` `/favorites*` `/config*` `/notifications*` `/dispatch*` `/returns*` `/compliance*`
 
-**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*` `/retail-media*` (+ SCIM if mounted)
+**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*` `/retail-media*` `/robotics*` (+ SCIM if mounted)
 
 Contract drift: `pnpm check:api-contract` — openapi covers all spine routes; prototype groups stay out of contract by policy.
 

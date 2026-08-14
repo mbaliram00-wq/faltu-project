@@ -93,7 +93,7 @@ import {
   imageRoutes,
   type ImageEncoder,
 } from '@faltu/modules/images';
-import { pickpathRoutes } from '@faltu/modules/pickpath';
+import { pickpathRoutes, AmrFleetService, roboticsRoutes } from '@faltu/modules/pickpath';
 import { DrController, drRoutes } from '@faltu/modules/dr';
 import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
 import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
@@ -1155,6 +1155,7 @@ if (
       ordersForBatch: async () => [],
     }),
   );
+  app.use('/robotics', roboticsRoutes({ service: new AmrFleetService(redisKv), actor }));
   app.use('/dr', drRoutes({ controller: drController }));
   app.use(
     '/darkstore',
