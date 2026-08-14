@@ -123,3 +123,8 @@ th {
   background: var(--color-text-secondary);
   font-size: 0.72rem;
 }
+
+/* S1.10 — dark mode default (ops app); palette lives in web-tokens html.dark. */
+html.dark { color-scheme: dark; }
+html.dark body { background: var(--color-bg); }
+html.dark .card { background: var(--color-surface); border-color: var(--color-border); }

@@ -33,6 +33,21 @@
   --color-danger: #f43f5e;
 }
 
+/* Dark theme — ops apps default to dark (UX_ACTION_PLAN S1.10). */
+html.dark {
+  --color-bg: #0f172a;
+  --color-bg-raised: #1e293b;
+  --color-surface: #1e293b;
+  --color-text: #e2e8f0;
+  --color-text-strong: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-text-tertiary: #cbd5e1;
+  --color-text-muted: #cbd5e1;
+  --color-border: #334155;
+  --color-border-strong: #475569;
+  --color-danger: #fb7185;
+}
+
 /* Keyboard accessibility: visible focus everywhere, accent ring. */
 :focus-visible {
   outline: 2px solid var(--color-accent);

@@ -129,3 +129,11 @@ pre {
   font-size: 0.9rem;
   color: var(--color-accent);
 }
+
+/* S1.4 — item-added-to-cart pulse (UI_UX_SYSTEM §Micro-interaction catalog). */
+@keyframes w-cart-pulse {
+  0% { background: transparent; }
+  40% { background: var(--w-cart-pulse-color); color: var(--color-text-strong); }
+  100% { background: transparent; }
+}
+.w-cart-add-pulse { animation: w-cart-pulse 200ms ease-out; border-radius: 0.375rem; padding: 0 0.25rem; }

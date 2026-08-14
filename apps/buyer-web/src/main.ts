@@ -19,6 +19,8 @@ import {
 } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
+import { etaRangeLabel, cartAddFeedback } from '@faltu/buyer-app';
+import { prefersReducedMotion } from '@faltu/utils/ui';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -403,6 +405,16 @@ async function addToCart(productId: string) {
   try {
     cart = await client().addCartItem(selectedStoreId, productId, 1);
     setStatus(`Cart · ${cart.items.length} line(s)`);
+    // S1.4 — item-added-to-cart micro-interaction (UI_UX_SYSTEM catalog).
+    const statusEl = document.querySelector('.status');
+    if (statusEl) {
+      const fx = cartAddFeedback({ reducedMotion: prefersReducedMotion() });
+      if (fx.animationClass) {
+        statusEl.classList.add(fx.animationClass);
+        statusEl.style.setProperty('--w-cart-pulse-color', fx.color);
+        setTimeout(() => statusEl.classList.remove(fx.animationClass), fx.durationMs);
+      }
+    }
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e));
   }
@@ -937,9 +949,15 @@ function render() {
             </div>
             <p class="muted" style="margin:0 0 .5rem">
               ${
-                orderTimeline.etaMinutes != null
-                  ? `ETA ~ <strong>${orderTimeline.etaMinutes}</strong> min`
-                  : 'No active ETA'
+                (() => {
+                  const tl = orderTimeline as OrderTimeline & { etaMin?: number | null; etaMax?: number | null };
+                  if (tl.etaMin != null && tl.etaMax != null && tl.etaMin <= tl.etaMax) {
+                    return `ETA ~ <strong>${etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })}</strong>`;
+                  }
+                  return orderTimeline.etaMinutes != null
+                    ? `ETA ~ <strong>${orderTimeline.etaMinutes}</strong> min`
+                    : 'No active ETA';
+                })()
               }
               · ${orderTimeline.totalPaisa} paisa
               ${

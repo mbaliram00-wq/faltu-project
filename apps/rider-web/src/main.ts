@@ -12,6 +12,8 @@ import {
 } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
+import { urgencyBorder, thumbZoneCss } from '@faltu/delivery-app';
+import { darkModeDefault } from '@faltu/utils/ui';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -141,8 +143,9 @@ function render() {
                     .map(
                       (of) => {
                         const ms = Math.max(0, new Date(of.expiresAt).getTime() - Date.now());
+                        const urg = urgencyBorder(ms / 60000) === 'none' ? '' : `u-${urgencyBorder(ms / 60000)}`;
                         return `
-              <tr>
+              <tr class="${urg}">
                 <td><code>${short(of.orderId)}</code></td>
                 <td>${(ms / 1000).toFixed(0)}s</td>
                 <td><button type="button" data-accept-offer="${of.orderId}">Accept</button>
@@ -414,6 +417,15 @@ on(document.querySelector('#ping-loc'), 'click', () => {
     });
   });
 }
+
+// S1.10 — dark mode default (ops app); stored 'light' override wins.
+document.documentElement.classList.toggle(
+  'dark',
+  darkModeDefault({ load: () => localStorage.getItem('werone_theme') }) === 'dark',
+);
+const styleEl = document.createElement('style');
+styleEl.textContent = thumbZoneCss();
+document.head.appendChild(styleEl);
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));

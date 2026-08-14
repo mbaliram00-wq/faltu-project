@@ -5,6 +5,10 @@ import type { ScreenId } from './screens.js';
 export type { AppConfig, ScreenId };
 export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
+export { createShortPickFlow } from './short-pick.js';
+export type { ShortPickFlow, ShortPickEvent, ShortPickPhase } from './short-pick.js';
+export { scanConfirm, CANNOT_CONFIRM_REASON } from './scan-confirm.js';
+export type { ScanConfirmInput, ScanConfirmResult } from './scan-confirm.js';
 
 export interface CreateAppOptions {
   baseUrl?: string;

@@ -5,6 +5,7 @@
 import { createApiClient, type AuthUser, type Order, type StoreProduct } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
+import { darkModeDefault } from '@faltu/utils/ui';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -220,6 +221,12 @@ on(document.querySelector('#reload'), 'click', () => {
     });
   });
 }
+
+// S1.10 — dark mode default (ops app); stored 'light' override wins.
+document.documentElement.classList.toggle(
+  'dark',
+  darkModeDefault({ load: () => localStorage.getItem('werone_picker_theme') }) === 'dark',
+);
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));

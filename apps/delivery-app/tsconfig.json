@@ -8,6 +8,7 @@
   "include": ["src"],
   "references": [
     { "path": "../../packages/api-client" },
-    { "path": "../../packages/types" }
+    { "path": "../../packages/types" },
+    { "path": "../../packages/utils" }
   ]
 }

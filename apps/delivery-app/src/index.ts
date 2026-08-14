@@ -5,6 +5,11 @@ import type { ScreenId } from './screens.js';
 export type { AppConfig, ScreenId };
 export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
+export { THUMB_ZONE, MIN_TAP_TARGET, insideThumbZone, thumbZoneCss } from './thumb-zone.js';
+export { urgencyBorder, URGENCY_WARNING, URGENCY_ERROR } from './urgency.js';
+export type { Urgency } from './urgency.js';
+export { dndReply, DND_SPEED_KMH } from './dnd.js';
+export { arrivingSoonLabel, ARRIVING_SOON_METERS } from './arriving.js';
 
 export interface CreateAppOptions {
   baseUrl?: string;
