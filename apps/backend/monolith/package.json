@@ -22,6 +22,7 @@
     "@faltu/modules/event-bus": "workspace:*",
     "@faltu/modules/experiments": "workspace:*",
     "@faltu/modules/gourmet": "workspace:*",
+    "@faltu/modules/private-labels": "workspace:*",
     "@faltu/modules/images": "workspace:*",
     "@faltu/modules/inventory": "workspace:*",
     "@faltu/modules/kitchen": "workspace:*",

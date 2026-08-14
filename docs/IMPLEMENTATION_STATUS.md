@@ -74,6 +74,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | DR controller | `packages/modules/dr` | Failover state machine on KV; no multi-region PG |
 | `*-app` domain shells | `apps/*-app` | `createApiClient` wrappers; “UI not bundled” |
 | Ad platform app | `apps/ad-platform` | Shell |
+| Private labels | `packages/modules/private-labels` | Brand registry + product margin overlay (25-40% band, Noice 25% mix benchmarks); KV, no catalog/POS/demand integration |
 
 ### ❌ Planned / deferred
 
@@ -126,7 +127,7 @@ Anything not backed here is KV/prototype until a migration lands.
 
 **Spine (use these):** `/health` `/me` `/orders*` `/payments*` `/inventory*` `/stores*` `/catalog/search` `/cart*` `/favorites*` `/config*` `/notifications*` `/dispatch*` `/returns*` `/compliance*`
 
-**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` (+ SCIM if mounted)
+**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*` `/subscriptions*` `/gourmet*` `/assistant*` `/images*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*` (+ SCIM if mounted)
 
 Contract drift: `pnpm check:api-contract` — openapi covers all spine routes; prototype groups stay out of contract by policy.
 

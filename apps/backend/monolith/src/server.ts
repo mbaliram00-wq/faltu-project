@@ -83,6 +83,7 @@ import { KitchenService, kitchenRoutes } from '@faltu/modules/kitchen';
 import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
 import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
 import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
+import { PrivateLabelService, privateLabelRoutes } from '@faltu/modules/private-labels';
 import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
 import {
   IMAGE_UUID_RE,
@@ -239,6 +240,7 @@ const otpKv: OtpKv = {
 };
 const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
 const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
+const privateLabelService = enablePrototypes ? new PrivateLabelService(redisKv) : null;
 const imageService = enablePrototypes
   ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
   : null;
@@ -1033,6 +1035,7 @@ if (
   pharmacyService &&
   subscriptionService &&
   gourmetService &&
+  privateLabelService &&
   imageService &&
   drController &&
   passkeyService &&
@@ -1060,6 +1063,16 @@ if (
           category: p.category,
         }));
       },
+    }),
+  );
+  app.use(
+    '/private-labels',
+    privateLabelRoutes({
+      service: privateLabelService,
+      actor,
+      // ponytail: no live sales feed yet — mix report returns {} until
+      // order data flows into the bus. Catalog + margin ops work today.
+      provideSales: async () => ({}),
     }),
   );
   app.use(
