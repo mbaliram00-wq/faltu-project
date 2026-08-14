@@ -1,5 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { reducedMotionQuery, prefersReducedMotion, setButtonLoading, skeletonPill, darkModeDefault, resolveTheme } from './ui.js';
+import {
+  isFall,
+  crashCountdown,
+  settlementTimeline,
+  reducedMotionQuery,
+  prefersReducedMotion,
+  setButtonLoading,
+  skeletonPill,
+  darkModeDefault,
+  resolveTheme,
+} from './ui.js';
 
 const media: { matches: boolean; listeners: (() => void)[] } = { matches: false, listeners: [] };
 
@@ -131,5 +141,60 @@ describe('S1.10 — dark mode default for ops apps', () => {
     const theme = resolveTheme('light', { save: (t) => saves.push(t) });
     expect(theme).toBe('light');
     expect(saves).toEqual(['light']);
+  });
+});
+
+describe('S2.13 — crash detection (shared WSafetyOverlay logic)', () => {
+  it('flags a hard deceleration as a fall', () => {
+    expect(isFall({ gForce: 3.2, moving: false })).toBe(true);
+  });
+
+  it('ignores ordinary braking', () => {
+    expect(isFall({ gForce: 1.4, moving: true })).toBe(false);
+  });
+
+  it('ignores a hard jolt while still moving', () => {
+    expect(isFall({ gForce: 4.0, moving: true })).toBe(false);
+  });
+
+  it('starts the 15s countdown at the fall moment', () => {
+    const c = crashCountdown(new Date('2026-08-14T10:00:00Z'), '2026-08-14T10:00:00Z');
+    expect(c.secondsRemaining).toBe(15);
+  });
+
+  it('counts down and auto-calls', () => {
+    const c = crashCountdown(new Date('2026-08-14T10:00:14Z'), '2026-08-14T10:00:00Z');
+    expect(c.secondsRemaining).toBe(1);
+    expect(c.autoCall).toBe(false);
+  });
+
+  it('auto-calls at zero', () => {
+    const c = crashCountdown(new Date('2026-08-14T10:00:15Z'), '2026-08-14T10:00:00Z');
+    expect(c.secondsRemaining).toBe(0);
+    expect(c.autoCall).toBe(true);
+  });
+
+  it('auto-calls when the rider never answered', () => {
+    const c = crashCountdown(new Date('2026-08-14T10:00:30Z'), '2026-08-14T10:00:00Z');
+    expect(c.autoCall).toBe(true);
+  });
+});
+
+describe('S2.20 — settlement timeline (shared)', () => {
+  it('maps pending to the first step', () => {
+    const steps = settlementTimeline('pending');
+    expect(steps[0]).toMatchObject({ label: 'pending', done: false, current: true });
+    expect(steps[1]).toMatchObject({ label: 'processing', done: false, current: false });
+  });
+
+  it('maps settled to all steps done', () => {
+    const steps = settlementTimeline('settled');
+    expect(steps.every((s) => s.done)).toBe(true);
+  });
+
+  it('passes through unknown statuses as a single step', () => {
+    const steps = settlementTimeline('hold');
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ label: 'hold', current: true });
   });
 });

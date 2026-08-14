@@ -6,6 +6,8 @@ import {
   sequenceByZone,
   batchOrders,
   batchingSavings,
+  reroutePickPath,
+  flagColdChain,
   type Layout,
   type PickItem,
 } from './index.js';
@@ -77,5 +79,58 @@ describe('batchOrders', () => {
 
     const solo = batchOrders({ layout, orders: orders.map((o) => ({ ...o, items: [...o.items] })), maxBatchSize: 1 });
     expect(batchingSavings(batched, solo)).toBeGreaterThan(0);
+  });
+});
+
+describe('S2.7 — dynamic pick path reroute', () => {
+  const layout: Layout = {
+    zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
+  };
+  const items: PickItem[] = [
+    { productId: 'a', x: 1, y: 1, zone: 'ambient', quantity: 1 },
+    { productId: 'b', x: 2, y: 1, zone: 'chilled', quantity: 1 },
+    { productId: 'c', x: 3, y: 1, zone: 'frozen', quantity: 1 },
+  ];
+
+  it('re-sequences after a skip and drops the item', () => {
+    const seq = sequenceByZone(layout, items);
+    const rerouted = reroutePickPath(layout, seq, ['b']);
+    expect(rerouted.items.map((i) => i.productId)).not.toContain('b');
+    expect(rerouted.items.length).toBe(2);
+  });
+
+  it('recomputes distance after removal', () => {
+    const seq = sequenceByZone(layout, items);
+    const rerouted = reroutePickPath(layout, seq, ['c']);
+    expect(rerouted.totalDistance).toBeLessThan(seq.totalDistance);
+  });
+
+  it('skipping an unknown item changes nothing', () => {
+    const seq = sequenceByZone(layout, items);
+    const rerouted = reroutePickPath(layout, seq, ['zzz']);
+    expect(rerouted.items.map((i) => i.productId)).toEqual(seq.items.map((i) => i.productId));
+  });
+});
+
+describe('S2.8 — cold-chain flag for highlights', () => {
+  const layout: Layout = {
+    zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
+  };
+  const items: PickItem[] = [
+    { productId: 'amb-1', x: 1, y: 1, zone: 'ambient', quantity: 1 },
+    { productId: 'amb-2', x: 2, y: 1, zone: 'ambient', quantity: 1 },
+    { productId: 'chill-1', x: 1, y: 1, zone: 'chilled', quantity: 1 },
+  ];
+
+  it('flags frozen/chilled items as cold-chain', () => {
+    const flagged = flagColdChain(sequenceByZone(layout, items));
+    expect(flagged.items.find((i) => i.productId === 'chill-1')?.coldChain).toBe(true);
+    expect(flagged.items.find((i) => i.productId === 'amb-1')?.coldChain).toBe(false);
+  });
+
+  it('keeps zone runs contiguous so the chain is walked once', () => {
+    const flagged = flagColdChain(sequenceByZone(layout, items));
+    const runs = new Set(flagged.items.map((i) => i.zone));
+    expect(flagged.zoneTransitions).toBe(runs.size - 1);
   });
 });

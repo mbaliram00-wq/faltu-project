@@ -10,7 +10,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@faltu/api-client": "workspace:*"
+    "@faltu/api-client": "workspace:*",
+    "@faltu/utils": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

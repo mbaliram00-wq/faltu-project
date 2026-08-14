@@ -115,6 +115,9 @@ importers:
       '@faltu/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
     devDependencies:
       typescript:
         specifier: ^7.0.2
@@ -546,6 +549,9 @@ importers:
       '@faltu/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
     devDependencies:
       typescript:
         specifier: ^7.0.2

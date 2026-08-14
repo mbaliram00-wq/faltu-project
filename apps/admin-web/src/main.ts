@@ -15,6 +15,7 @@ import {
   type WelfareSummary,
   type CityConfig,
 } from '@faltu/api-client';
+import { darkModeDefault } from '@faltu/utils/ui';
 import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
 
@@ -784,6 +785,12 @@ async function advanceToDelivered(orderId: string) {
   }
   return order;
 }
+
+// S2.23 — dark mode default (ops app); stored 'light' override wins.
+document.documentElement.classList.toggle(
+  'dark',
+  darkModeDefault({ load: () => localStorage.getItem('werone_admin_theme') }) === 'dark',
+);
 
 render();
 if (token) {

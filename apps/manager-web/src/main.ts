@@ -11,6 +11,7 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
 } from '@faltu/api-client';
+import { darkModeDefault } from '@faltu/utils/ui';
 import '../../../packages/modules/web-tokens/tokens.css';
 import './style.css';
 
@@ -331,6 +332,12 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
 }
+
+// S2.23 — dark mode default (ops app); stored 'light' override wins.
+document.documentElement.classList.toggle(
+  'dark',
+  darkModeDefault({ load: () => localStorage.getItem('werone_manager_theme') }) === 'dark',
+);
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));

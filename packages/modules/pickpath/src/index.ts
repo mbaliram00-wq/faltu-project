@@ -176,6 +176,33 @@ export function batchingSavings(batched: BatchResult, solo: BatchResult): number
   return Math.round(((solo.totalDistance - batched.totalDistance) / solo.totalDistance) * 100);
 }
 
+/** S2.7 — Dynamic re-route: drop skipped items and recompute the sequence. */
+export function reroutePickPath(
+  layout: Layout,
+  seq: PickSequence,
+  skippedProductIds: string[],
+): PickSequence {
+  const remaining = seq.items.filter((i) => !skippedProductIds.includes(i.productId));
+  if (remaining.length === seq.items.length) return seq;
+  return sequenceByZone(layout, remaining);
+}
+
+export interface ColdChainItem extends PickItem {
+  coldChain: boolean;
+}
+
+export interface ColdChainSequence extends PickSequence {
+  items: ColdChainItem[];
+}
+
+/** S2.8 — Cold-chain flag for the picker UI highlight (zone runs stay contiguous). */
+export function flagColdChain(seq: PickSequence): ColdChainSequence {
+  return {
+    ...seq,
+    items: seq.items.map((i) => ({ ...i, coldChain: i.zone !== 'ambient' })),
+  };
+}
+
 export { pickpathRoutes } from './routes.js';
 export { roboticsRoutes } from './robotics-routes.js';
 export type { RoboticsRouteDeps } from './robotics-routes.js';
