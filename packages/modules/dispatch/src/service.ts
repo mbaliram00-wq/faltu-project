@@ -135,6 +135,10 @@ export interface DispatchServiceDeps {
   surgeAcceptanceKv?: SurgeAcceptanceKv;
   /** Called when no rider reaches GOOD_MATCH_SCORE after radius expansion. */
   escalateToOps?: (orderId: string, reason: string, bestScore: number) => Promise<void>;
+  /** KV for the Ops escalation log (get/set of `dispatch:escalations`). Missing → not stored. */
+  escalationKv?: { get(key: string): Promise<string | null>; set(key: string, value: string): Promise<void> };
+  /** Timeout penalty counts per rider (expired offers). Missing → no score dock. */
+  getPenaltyCount?: (riderId: string) => Promise<number>;
   /** Called when an offer expires (timeout) to penalize the rider's score. */
   penalizeOnTimeout?: (riderId: string, orderId: string) => Promise<void>;
   /**
@@ -1144,6 +1148,44 @@ async function gatherFactorInputs(
   );
 }
 
+/** Escalation log key + cap (Ops surface: GET /dispatch/escalations). */
+export const ESCALATIONS_KEY = 'dispatch:escalations';
+export const ESCALATIONS_CAP = 50;
+
+export interface EscalationEvent {
+  orderId: string;
+  reason: string;
+  bestScore: number;
+  at: string;
+}
+
+/** Append an escalation to the Ops log (newest-first, capped). Best-effort. */
+export async function recordEscalation(
+  deps: Pick<DispatchServiceDeps, 'escalationKv'>,
+  e: Omit<EscalationEvent, 'at'>,
+): Promise<void> {
+  if (!deps.escalationKv) return;
+  try {
+    const raw = JSON.parse((await deps.escalationKv.get(ESCALATIONS_KEY)) ?? '[]') as EscalationEvent[];
+    raw.unshift({ ...e, at: new Date().toISOString() });
+    await deps.escalationKv.set(ESCALATIONS_KEY, JSON.stringify(raw.slice(0, ESCALATIONS_CAP)));
+  } catch {
+    // log is best-effort — never break the offer path
+  }
+}
+
+/** Ops surface: recent escalations, newest-first. */
+export async function listEscalations(
+  deps: Pick<DispatchServiceDeps, 'escalationKv'>,
+): Promise<EscalationEvent[]> {
+  if (!deps.escalationKv) return [];
+  try {
+    return JSON.parse((await deps.escalationKv.get(ESCALATIONS_KEY)) ?? '[]') as EscalationEvent[];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Open an offer for one order to the best-matched pool riders.
  * Delivery Matching (docs/DELIVERY_MATCHING.md): weighted RiderScore ranking,
@@ -1174,21 +1216,35 @@ export async function createOffers(
   const idleCount = pool.filter((id) => (loads[id] ?? 0) === 0).length;
   const fleetUtilization = pool.length > 0 ? (pool.length - idleCount) / pool.length : 1.0;
   const hour = new Date().getHours();
+  const timeoutPenalties: Record<string, number> = {};
+  if (deps.getPenaltyCount) {
+    for (const id of pool) {
+      try {
+        timeoutPenalties[id] = await deps.getPenaltyCount(id);
+      } catch {
+        timeoutPenalties[id] = 0;
+      }
+    }
+  }
   let ranked = rankCandidates(
     await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm),
-    { surgeFactor, fleetUtilization, hour },
+    { surgeFactor, fleetUtilization, hour, timeoutPenalties },
   );
   // Doc thresholds: no rider > 0.5 → expand radius by 1 step and retry once.
   if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.geoIndexKv) {
     const wider = rankCandidates(
       await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2),
-      { surgeFactor, fleetUtilization, hour },
+      { surgeFactor, fleetUtilization, hour, timeoutPenalties },
     );
     if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
   }
-  // Escalate to Ops if still no good match after expansion (DELIVERY_MATCHING.md).
-  if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.escalateToOps) {
-    await deps.escalateToOps(orderId, 'NO_GOOD_MATCH', ranked[0]!.score);
+  // Escalate to Ops if still no good match after expansion (DELIVERY_MATCHING.md) —
+  // "no rider with score > 0.5": a neutral 0.5 rider (no GPS/rating data) or a
+  // penalized pool is not a good match either.
+  if (ranked[0]!.score <= GOOD_MATCH_SCORE && deps.escalateToOps) {
+    const bestScore = ranked[0]!.score;
+    await recordEscalation(deps, { orderId, reason: 'NO_GOOD_MATCH', bestScore });
+    await deps.escalateToOps(orderId, 'NO_GOOD_MATCH', bestScore);
   }
   // Riders under 0.2 are not dispatched unless no other option exists.
   const eligible = ranked.filter((r) => r.score >= MIN_DISPATCH_SCORE);

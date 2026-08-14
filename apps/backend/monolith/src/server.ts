@@ -1847,6 +1847,11 @@ app.use(
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
       // In production: page on-call, create PagerDuty incident, etc.
     },
+    escalationKv: redisKv,
+    getPenaltyCount: async (riderId: string) => {
+      const raw = await redis.get(`dispatch:penalty:${riderId}`);
+      return parseInt(raw ?? '0', 10) || 0;
+    },
     penalizeOnTimeout: async (riderId: string, orderId: string) => {
       incCounter('dispatch_penalties_total', {});
       // Store penalty in Redis for score adjustment in future matches

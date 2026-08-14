@@ -64,6 +64,13 @@ Output: { riderId, score, eta }
       └─ On timeout → select next candidate, penalize rider score
 ```
 
+**Live:** timeout penalty = `dispatch:penalty:{riderId}` counter (24h TTL) written by
+`penalizeOnTimeout` on offer expiry; `getPenaltyCount` feeds it back into
+`scoreCandidates` as −0.05 per timed-out offer (floored at 0). Escalation when no
+rider scores > 0.5 after the radius expansion — including an empty or
+data-less pool (neutral 0.5 is not a good match) — fires `escalateToOps` and
+appends to the capped Ops log (`GET /dispatch/escalations`, newest-first, cap 50).
+
 ## Batch Optimization
 
 During peak hours (defined by Dynamic Pricing Service — live predicate: surge multiplier ≥ 1.5, injectable `isPeakHour`), the matcher switches to batch mode:

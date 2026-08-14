@@ -102,6 +102,41 @@ describe('scoreCandidates', () => {
   });
 });
 
+describe('timeout penalties (DELIVERY_MATCHING.md: timeout → penalize score)', () => {
+  it('docks 0.05 per timed-out offer', () => {
+    const [a, b] = scoreCandidates(
+      [
+        { riderId: 'r1', ...NEUTRAL },
+        { riderId: 'r2', ...NEUTRAL },
+      ],
+      { timeoutPenalties: { r1: 2 } },
+    );
+    expect(a!.score).toBeCloseTo(0.5 - 2 * 0.05, 10);
+    expect(b!.score).toBeCloseTo(0.5, 10);
+  });
+
+  it('floors at 0 (never negative)', () => {
+    const [a] = scoreCandidates([{ riderId: 'r1', ...NEUTRAL }], { timeoutPenalties: { r1: 99 } });
+    expect(a!.score).toBe(0);
+  });
+
+  it('no penalties → unchanged scores', () => {
+    const [a] = scoreCandidates([{ riderId: 'r1', ...NEUTRAL }]);
+    expect(a!.score).toBeCloseTo(0.5, 10);
+  });
+
+  it('survives rankCandidates ranking', () => {
+    const ranked = rankCandidates(
+      [
+        { riderId: 'r1', ...NEUTRAL },
+        { riderId: 'r2', ...NEUTRAL },
+      ],
+      { timeoutPenalties: { r1: 9 } },
+    );
+    expect(ranked[0]!.riderId).toBe('r2');
+  });
+});
+
 describe('rankCandidates', () => {
   it('sorts desc by score, stable on ties', () => {
     const ranked = rankCandidates([

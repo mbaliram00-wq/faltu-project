@@ -12,6 +12,8 @@ export const CITY_SPEED_KMH = 25;
 /** Doc thresholds: below MIN only if no other option; below GOOD → expand radius. */
 export const MIN_DISPATCH_SCORE = 0.2;
 export const GOOD_MATCH_SCORE = 0.5;
+/** Score docked per expired offer (DELIVERY_MATCHING.md: timeout → penalize rider score). */
+export const TIMEOUT_PENALTY_PER_OFFER = 0.05;
 
 /** Base weights for RiderScore (sum to 1.0). */
 export const BASE_RIDER_SCORE_WEIGHTS = {
@@ -119,6 +121,8 @@ export function scoreCandidates(
     surgeFactor?: number;
     fleetUtilization?: number;
     hour?: number;
+    /** riderId → count of timed-out offers; docks score 0.05 each. */
+    timeoutPenalties?: Record<string, number>;
   } = {},
 ): RiderScore[] {
   const weights = (options.surgeFactor != null && options.fleetUtilization != null && options.hour != null)
@@ -140,6 +144,10 @@ export function scoreCandidates(
     for (const key of keys) {
       score += weights[key] * normalizedByKey.get(key)![idx]!;
     }
+    const timedOut = (options.timeoutPenalties?.[input.riderId] ?? 0) * TIMEOUT_PENALTY_PER_OFFER;
+    // round to 1e-4 — float drift at the GOOD_MATCH_SCORE boundary would flip
+    // escalation/eligibility on otherwise-identical pools (storage rounds there too)
+    score = Math.round(Math.max(0, score - timedOut) * 10_000) / 10_000;
     const factors: RiderScoreFactors = {
       etaToStoreMin: input.etaToStoreMin,
       etaToBuyerMin: input.etaToBuyerMin,
@@ -160,6 +168,7 @@ export function rankCandidates(
     surgeFactor?: number;
     fleetUtilization?: number;
     hour?: number;
+    timeoutPenalties?: Record<string, number>;
   } = {},
 ): RiderScore[] {
   return scoreCandidates(inputs, options)

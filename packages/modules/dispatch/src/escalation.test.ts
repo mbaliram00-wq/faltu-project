@@ -1,0 +1,168 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('@faltu/db', () => {
+  const order = { findUnique: vi.fn(), findMany: vi.fn() };
+  const dispatchOffer = { findMany: vi.fn(), updateMany: vi.fn(), createManyAndReturn: vi.fn() };
+  const dispatchAssignment = { findMany: vi.fn() };
+  return { prisma: { order, dispatchOffer, dispatchAssignment } };
+});
+
+import { prisma } from '@faltu/db';
+import { createOffers, recordEscalation, listEscalations, ESCALATIONS_CAP } from './service.js';
+import type { DispatchServiceDeps } from './service.js';
+
+function memKv() {
+  const store = new Map<string, string>();
+  return {
+    kv: {
+      get: async (k: string) => store.get(k) ?? null,
+      set: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+    store,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  (prisma.order.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    id: 'order-1',
+    status: 'PACKED',
+    storeId: 'store-1',
+  });
+  (prisma.dispatchOffer.findMany as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  (prisma.dispatchOffer.updateMany as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 0 });
+  (prisma.dispatchAssignment.findMany as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  (prisma.dispatchOffer.createManyAndReturn as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    async ({ data }: { data: { riderId: string; score: number }[] }) =>
+      data.map((d) => ({
+        id: `offer-${d.riderId}`,
+        orderId: 'order-1',
+        riderId: d.riderId,
+        status: 'OFFERED',
+        score: d.score,
+        factors: null,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })),
+  );
+});
+
+describe('escalation — no rider ≥ 0.5 after radius expansion', () => {
+  const locKv = (locs: Record<string, { lat: number; lng: number }>) => ({
+    get: async (k: string) => {
+      const riderId = k.replace('werone:rider:loc:', '');
+      const l = locs[riderId];
+      return l ? JSON.stringify({ ...l, updatedAt: new Date().toISOString() }) : null;
+    },
+    set: async () => {},
+  });
+
+  it('escalates when no rider has data (fallback neutral 0.5 is not a good match)', async () => {
+    const escalateToOps = vi.fn().mockResolvedValue(undefined);
+    const { kv } = memKv();
+    await createOffers('order-1', [], { riderPool: [], escalateToOps, escalationKv: kv });
+    expect(escalateToOps).toHaveBeenCalledWith('order-1', 'NO_GOOD_MATCH', 0.5);
+  });
+
+  it('escalates when the best rider stays under GOOD_MATCH_SCORE (penalties dock them below)', async () => {
+    const escalateToOps = vi.fn().mockResolvedValue(undefined);
+    const { kv } = memKv();
+    // r1 would clear 0.5 on factors alone (~0.725) but 7 timed-out offers dock it below
+    await createOffers('order-1', [], {
+      riderPool: ['r1', 'r2'],
+      locationKv: locKv({
+        r1: { lat: 28.45, lng: 77.02 },
+        r2: { lat: 30.0, lng: 79.0 },
+      }),
+      getRiderRating: async (riderId) => (riderId === 'r1' ? 5 : 1),
+      getPenaltyCount: async (riderId) => (riderId === 'r1' ? 7 : 0),
+      escalateToOps,
+      escalationKv: kv,
+    });
+    expect(escalateToOps).toHaveBeenCalledTimes(1);
+    const [orderId, reason, bestScore] = escalateToOps.mock.calls[0] as [string, string, number];
+    expect(orderId).toBe('order-1');
+    expect(reason).toBe('NO_GOOD_MATCH');
+    expect(bestScore).toBeLessThan(0.5);
+  });
+
+  it('does not escalate when a rider clears 0.5', async () => {
+    const escalateToOps = vi.fn().mockResolvedValue(undefined);
+    await createOffers('order-1', [], {
+      riderPool: ['r1', 'r2'],
+      locationKv: locKv({
+        r1: { lat: 28.45, lng: 77.02 },
+        r2: { lat: 30.0, lng: 79.0 },
+      }),
+      getRiderRating: async (riderId) => (riderId === 'r1' ? 5 : 1),
+      escalateToOps,
+    });
+    expect(escalateToOps).not.toHaveBeenCalled();
+  });
+});
+
+describe('escalation log (Ops visibility)', () => {
+  it('stores escalations and lists newest-first', async () => {
+    const { kv, store } = memKv();
+    await recordEscalation({ escalationKv: kv } as DispatchServiceDeps, {
+      orderId: 'o1',
+      reason: 'NO_GOOD_MATCH',
+      bestScore: 0.3,
+    });
+    await recordEscalation({ escalationKv: kv } as DispatchServiceDeps, {
+      orderId: 'o2',
+      reason: 'NO_GOOD_MATCH',
+      bestScore: 0,
+    });
+    const list = await listEscalations({ escalationKv: kv } as DispatchServiceDeps);
+    expect(list.map((e) => e.orderId)).toEqual(['o2', 'o1']);
+    expect(list[0]!.bestScore).toBe(0);
+    expect(store.has('dispatch:escalations')).toBe(true);
+  });
+
+  it('caps the log at ESCALATIONS_CAP entries', async () => {
+    const { kv } = memKv();
+    for (let i = 0; i < ESCALATIONS_CAP + 20; i++) {
+      await recordEscalation({ escalationKv: kv } as DispatchServiceDeps, {
+        orderId: `o${i}`,
+        reason: 'NO_GOOD_MATCH',
+        bestScore: 0.1,
+      });
+    }
+    const list = await listEscalations({ escalationKv: kv } as DispatchServiceDeps);
+    expect(list).toHaveLength(ESCALATIONS_CAP);
+    expect(list[0]!.orderId).toBe(`o${ESCALATIONS_CAP + 19}`);
+  });
+
+  it('createOffers writes the escalation into the log', async () => {
+    const { kv } = memKv();
+    await createOffers('order-1', [], {
+      riderPool: [],
+      escalateToOps: vi.fn().mockResolvedValue(undefined),
+      escalationKv: kv,
+    });
+    const list = await listEscalations({ escalationKv: kv } as DispatchServiceDeps);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ orderId: 'order-1', reason: 'NO_GOOD_MATCH' });
+  });
+});
+
+describe('timeout penalty wiring (offer path)', () => {
+  it('passes per-rider penalty counts into scoring — docked score lands on the offer', async () => {
+    const { kv } = memKv();
+    const createManyAndReturn = prisma.dispatchOffer.createManyAndReturn as unknown as ReturnType<typeof vi.fn>;
+    await createOffers('order-1', [], {
+      riderPool: ['r1', 'r2'],
+      getPenaltyCount: async (riderId) => (riderId === 'r1' ? 2 : 0),
+      escalationKv: kv,
+    });
+    const { data } = createManyAndReturn.mock.calls[0]![0] as {
+      data: { riderId: string; score: number }[];
+    };
+    const byRider = new Map(data.map((d) => [d.riderId, d.score]));
+    expect(byRider.get('r1')).toBeCloseTo(0.5 - 2 * 0.05, 10);
+    expect(byRider.get('r2')).toBeCloseTo(0.5, 10);
+  });
+});

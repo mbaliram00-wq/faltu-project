@@ -1246,6 +1246,20 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
   );
 
   dispatchRoutes.get(
+    '/escalations',
+    /** Ops: capped list of NO_GOOD_MATCH escalation events (newest first). */
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      // DELIVERY_MATCHING.md: ops visibility into NO_GOOD_MATCH escalations.
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may view escalations');
+      }
+      res.json({ escalations: await service.listEscalations(deps) });
+    }),
+  );
+
+  dispatchRoutes.get(
     '/nearest',
     requireAuth,
     asyncHandler(async (req, res) => {
