@@ -86,6 +86,7 @@ import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
 import { PrivateLabelService, privateLabelRoutes } from '@faltu/modules/private-labels';
 import { RetailMediaService, retailMediaRoutes, defaultProjectedDelivery } from '@faltu/modules/retail-media';
 import { BnplService, bnplRoutes } from '@faltu/modules/bnpl';
+import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
 import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
 import {
   IMAGE_UUID_RE,
@@ -182,6 +183,46 @@ if (env.KAFKA_BROKER) {
       logger.info({ event: msg.event, data: msg.data }, 'analytics event');
     }
   });
+  // Map-match daemon (DELIVERY_MATCHING.md): consume location.ping fixes into
+  // per-rider windows; match at 4 fixes and publish location.matched back.
+  createBusConsumer([env.KAFKA_BROKER], 'werone-map-match', BUS_TOPIC, (value) => {
+    if (value && typeof value === 'object' && 'event' in value) {
+      const msg = value as { event: string; data?: { riderId?: string; lat?: number; lng?: number; accuracy?: number; updatedAt?: string } };
+      if (msg.event !== 'location.ping' || !msg.data?.riderId) return;
+      const fix = {
+        riderId: msg.data.riderId,
+        lat: msg.data.lat as number,
+        lng: msg.data.lng as number,
+        accuracy: msg.data.accuracy,
+        time: Math.floor(Date.parse(msg.data.updatedAt ?? new Date().toISOString()) / 1000),
+        updatedAt: msg.data.updatedAt,
+      };
+      mapMatchWindow
+        .push(fix)
+        .then(async () => {
+          if (!(await mapMatchWindow.isReady(fix.riderId))) return;
+          const points = await mapMatchWindow.drain(fix.riderId);
+          // guard: concurrent pings can double-pass isReady; the second drain
+          // comes back empty — skip rather than fire an empty trace_route
+          if (points.length < WINDOW_MIN_FIXES) return;
+          const res = await mapMatchService.matchTrack(fix.riderId, points);
+          if (res.matched) {
+            await busEvents?.emit('location.matched', {
+              riderId: res.riderId,
+              trackId: res.trackId,
+              distanceKm: res.distanceKm,
+              durationMin: res.durationMin,
+              pointsMatched: res.pointsMatched,
+            });
+            logger.info({ trackId: res.trackId, riderId: res.riderId, distanceKm: res.distanceKm }, 'location.matched');
+          }
+        })
+        .catch((err: unknown) => {
+          // daemon is best-effort — never crash the consumer
+          console.error('[map-match] window/match failed:', err);
+        });
+    }
+  });
 }
 // Cross-process flag invalidation (FEATURE_FLAGS.md): any process's admin write
 // drops the 60s DB-row flag cache here. Loopback in the current single-process
@@ -267,6 +308,27 @@ const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
 const privateLabelService = enablePrototypes ? new PrivateLabelService(redisKv) : null;
 const retailMediaService = enablePrototypes ? new RetailMediaService(redisKv) : null;
 const bnplService = enablePrototypes ? new BnplService(redisKv) : null;
+// Map-match daemon (DELIVERY_MATCHING.md): Valhalla /trace_route seam, fail-open
+// without VALHALLA_URL (matches nothing, stores nothing). KV windows per rider.
+const mapMatchService = new MapMatchService({
+  kv: redisKv,
+  viaValhalla: process.env['VALHALLA_URL']
+    ? async (payload) => {
+        const res = await fetch(`${String(process.env['VALHALLA_URL']).replace(/\/$/, '')}/trace_route`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = (await res.json()) as { error_code?: number; status_code?: number };
+        if (!res.ok || body.status_code === 400) {
+          // no tiles / no edges near location — fail open like the ETA provider
+          throw new Error(`trace_route rejected (${body.error_code ?? res.status})`);
+        }
+        return body;
+      }
+    : undefined,
+});
+const mapMatchWindow = new MatchWindow(redisKv);
 const imageService = enablePrototypes
   ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
   : null;
@@ -1189,11 +1251,20 @@ if (
   );
   app.use('/robotics', roboticsRoutes({ service: new AmrFleetService(redisKv), actor }));
   app.use(
+    '/map-match',
+    mapMatchRoutes({
+      service: mapMatchService,
+      valhallaUrl: process.env['VALHALLA_URL'],
+      brokerConfigured: Boolean(env.KAFKA_BROKER),
+      actor,
+    }),
+  );
+  app.use(
     '/bnpl',
     bnplRoutes({
       service: bnplService,
       actor,
-      accountAgeDays: async (userId) => {
+      accountAgeDays: async (userId: string) => {
         const u = await prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } });
         if (!u) return 0;
         return Math.floor((Date.now() - u.createdAt.getTime()) / (24 * 3600 * 1000));
