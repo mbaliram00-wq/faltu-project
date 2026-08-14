@@ -69,7 +69,7 @@ Output: { riderId, score, eta }
 `scoreCandidates` as −0.05 per timed-out offer (floored at 0). Escalation when no
 rider scores > 0.5 after the radius expansion — including an empty or
 data-less pool (neutral 0.5 is not a good match) — fires `escalateToOps` and
-appends to the capped Ops log (`GET /dispatch/escalations`, newest-first, cap 50); ops close the loop via idempotent `POST /dispatch/escalations/:id/resolve` (actor + optional note).
+appends to the capped Ops log (`GET /dispatch/escalations`, newest-first, cap 50); ops close the loop via idempotent `POST /dispatch/escalations/:id/resolve` (actor + optional note) or one-shot `POST /dispatch/escalations/:id/reassign` (force-assign to a chosen rider — via the shared `assignOrder` primitive — then auto-resolve; rejects already-resolved escalations).
 
 ## Batch Optimization
 

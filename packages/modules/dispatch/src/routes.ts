@@ -1277,6 +1277,28 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  dispatchRoutes.post(
+    '/escalations/:id/reassign',
+    /** Ops: force-assign the escalated order to a rider, closes the escalation. */
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may reassign escalations');
+      }
+      const id = req.params['id'] as string;
+      const riderId = typeof req.body?.riderId === 'string' ? req.body.riderId.trim() : '';
+      if (!riderId) {
+        throw badRequest('riderId required');
+      }
+      const note =
+        typeof req.body?.note === 'string' && req.body.note.trim() !== ''
+          ? req.body.note.trim().slice(0, 500)
+          : undefined;
+      res.status(201).json(await service.reassignEscalation(deps, id, riderId, user.sub, note));
+    }),
+  );
+
   dispatchRoutes.get(
     '/nearest',
     requireAuth,

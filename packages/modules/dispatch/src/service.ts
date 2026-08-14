@@ -1217,6 +1217,41 @@ export async function resolveEscalation(
 }
 
 /**
+ * Ops: force-assign the escalated order to a chosen rider and close the
+ * escalation in one step. Already-resolved → conflict (use POST /dispatch/
+ * assign directly for re-assigns). Assignment runs first — a failed assign
+ * leaves the escalation open.
+ */
+export async function reassignEscalation(
+  deps: DispatchServiceDeps,
+  id: string,
+  riderId: string,
+  actorId: string,
+  note?: string,
+): Promise<{ escalation: EscalationEvent; assignment: DispatchAssignment }> {
+  if (!deps.escalationKv) throw notFound('Escalation');
+  const list = await listEscalations(deps);
+  const ev = list.find((e) => e.id === id);
+  if (!ev) throw notFound('Escalation');
+  if (ev.resolvedAt) {
+    throw conflict('Escalation already resolved — use POST /dispatch/assign to re-assign', {
+      code: 'ESCALATION_RESOLVED',
+      escalationId: id,
+    });
+  }
+  const assignment = await assignOrder(ev.orderId, riderId, actorId, deps);
+  ev.resolvedAt = new Date().toISOString();
+  ev.resolvedBy = actorId;
+  ev.note = note ?? `reassigned to ${riderId}`;
+  try {
+    await deps.escalationKv.set(ESCALATIONS_KEY, JSON.stringify(list));
+  } catch {
+    // best effort — log must never break ops
+  }
+  return { escalation: ev, assignment };
+}
+
+/**
  * Open an offer for one order to the best-matched pool riders.
  * Delivery Matching (docs/DELIVERY_MATCHING.md): weighted RiderScore ranking,
  * riders < 0.2 dropped unless no option, radius expands once if best < 0.5.

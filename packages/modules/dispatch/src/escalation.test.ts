@@ -1,14 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
-  const order = { findUnique: vi.fn(), findMany: vi.fn() };
+  const order = {
+    findUnique: vi.fn().mockResolvedValue({ id: 'order-1', status: 'PACKED', storeId: 'store-1', dispatch: null }),
+    findMany: vi.fn(),
+  };
   const dispatchOffer = { findMany: vi.fn(), updateMany: vi.fn(), createManyAndReturn: vi.fn() };
-  const dispatchAssignment = { findMany: vi.fn() };
+  const dispatchAssignment = {
+    findMany: vi.fn(),
+    upsert: vi.fn().mockResolvedValue({
+      id: 'asg-1',
+      orderId: 'order-1',
+      riderId: 'r9',
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }),
+  };
   return { prisma: { order, dispatchOffer, dispatchAssignment } };
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, recordEscalation, listEscalations, resolveEscalation, ESCALATIONS_CAP } from './service.js';
+import { createOffers, recordEscalation, listEscalations, resolveEscalation, reassignEscalation, ESCALATIONS_CAP } from './service.js';
 import type { DispatchServiceDeps } from './service.js';
 
 function memKv() {
@@ -193,5 +206,43 @@ describe('resolveEscalation (ops handling)', () => {
   it('throws notFound for unknown id', async () => {
     const { kv } = memKv();
     await expect(resolveEscalation({ escalationKv: kv }, 'nope', 'ops-1')).rejects.toThrow('Escalation not found');
+  });
+});
+
+describe('reassignEscalation (ops force-assign)', () => {
+  it('assigns the escalated order to the chosen rider and resolves the escalation', async () => {
+    const { kv, store } = memKv();
+    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
+    const [ev] = await listEscalations({ escalationKv: kv });
+    const { assignment, escalation } = await reassignEscalation(
+      { escalationKv: kv, riderPool: ['r1'] },
+      ev!.id,
+      'r9',
+      'ops-1',
+    );
+    expect(assignment.riderId).toBe('r9');
+    expect(assignment.status).toBe('ASSIGNED');
+    expect(escalation.resolvedBy).toBe('ops-1');
+    expect(escalation.note).toBe('reassigned to r9');
+    const [persisted] = await listEscalations({ escalationKv: kv });
+    expect(persisted!.resolvedAt).toBeDefined();
+    expect(store.get('dispatch:escalations')).toContain('ops-1');
+  });
+
+  it('rejects reassign of an already-resolved escalation', async () => {
+    const { kv } = memKv();
+    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
+    const [ev] = await listEscalations({ escalationKv: kv });
+    await resolveEscalation({ escalationKv: kv }, ev!.id, 'ops-1');
+    await expect(
+      reassignEscalation({ escalationKv: kv }, ev!.id, 'r9', 'ops-2'),
+    ).rejects.toThrow('Escalation already resolved');
+  });
+
+  it('throws notFound for unknown id', async () => {
+    const { kv } = memKv();
+    await expect(reassignEscalation({ escalationKv: kv }, 'nope', 'r9', 'ops-1')).rejects.toThrow(
+      'Escalation not found',
+    );
   });
 });
