@@ -1259,6 +1259,24 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  dispatchRoutes.post(
+    '/escalations/:id/resolve',
+    /** Ops: mark an escalation handled. Idempotent. */
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (!DISPATCH_ROLES.has(user.role)) {
+        throw forbidden('Only partner/manager/admin/support may resolve escalations');
+      }
+      const id = req.params['id'] as string;
+      const note =
+        typeof req.body?.note === 'string' && req.body.note.trim() !== ''
+          ? req.body.note.trim().slice(0, 500)
+          : undefined;
+      res.json({ escalation: await service.resolveEscalation(deps, id, user.sub, note) });
+    }),
+  );
+
   dispatchRoutes.get(
     '/nearest',
     requireAuth,

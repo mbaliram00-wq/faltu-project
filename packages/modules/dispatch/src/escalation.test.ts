@@ -8,7 +8,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, recordEscalation, listEscalations, ESCALATIONS_CAP } from './service.js';
+import { createOffers, recordEscalation, listEscalations, resolveEscalation, ESCALATIONS_CAP } from './service.js';
 import type { DispatchServiceDeps } from './service.js';
 
 function memKv() {
@@ -164,5 +164,34 @@ describe('timeout penalty wiring (offer path)', () => {
     const byRider = new Map(data.map((d) => [d.riderId, d.score]));
     expect(byRider.get('r1')).toBeCloseTo(0.5 - 2 * 0.05, 10);
     expect(byRider.get('r2')).toBeCloseTo(0.5, 10);
+  });
+});
+
+describe('resolveEscalation (ops handling)', () => {
+  it('marks an escalation resolved with actor + note, persisted across reads', async () => {
+    const { kv, store } = memKv();
+    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.4 });
+    const [ev] = await listEscalations({ escalationKv: kv });
+    const resolved = await resolveEscalation({ escalationKv: kv }, ev!.id, 'ops-1', 'rider will be contacted by phone');
+    expect(resolved.resolvedAt).toBeDefined();
+    expect(resolved.resolvedBy).toBe('ops-1');
+    expect(resolved.note).toBe('rider will be contacted by phone');
+    const [again] = await listEscalations({ escalationKv: kv });
+    expect(again!.resolvedBy).toBe('ops-1');
+  });
+
+  it('is idempotent — resolving twice keeps the original resolution', async () => {
+    const { kv } = memKv();
+    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
+    const [ev] = await listEscalations({ escalationKv: kv });
+    await resolveEscalation({ escalationKv: kv }, ev!.id, 'ops-1', 'note one');
+    const again = await resolveEscalation({ escalationKv: kv }, ev!.id, 'ops-2', 'note two');
+    expect(again.resolvedBy).toBe('ops-1');
+    expect(again.note).toBe('note one');
+  });
+
+  it('throws notFound for unknown id', async () => {
+    const { kv } = memKv();
+    await expect(resolveEscalation({ escalationKv: kv }, 'nope', 'ops-1')).rejects.toThrow('Escalation not found');
   });
 });

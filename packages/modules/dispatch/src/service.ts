@@ -1,5 +1,6 @@
 import { prisma } from '@faltu/db';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
+import { randomUUID } from 'node:crypto';
 import type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 import {
   MAX_RIDER_SPEED_KMH,
@@ -1153,21 +1154,26 @@ export const ESCALATIONS_KEY = 'dispatch:escalations';
 export const ESCALATIONS_CAP = 50;
 
 export interface EscalationEvent {
+  id: string;
   orderId: string;
   reason: string;
   bestScore: number;
   at: string;
+  /** Ops handling (resolveEscalation). */
+  resolvedAt?: string;
+  resolvedBy?: string;
+  note?: string;
 }
 
 /** Append an escalation to the Ops log (newest-first, capped). Best-effort. */
 export async function recordEscalation(
   deps: Pick<DispatchServiceDeps, 'escalationKv'>,
-  e: Omit<EscalationEvent, 'at'>,
+  e: Omit<EscalationEvent, 'id' | 'at'>,
 ): Promise<void> {
   if (!deps.escalationKv) return;
   try {
     const raw = JSON.parse((await deps.escalationKv.get(ESCALATIONS_KEY)) ?? '[]') as EscalationEvent[];
-    raw.unshift({ ...e, at: new Date().toISOString() });
+    raw.unshift({ ...e, id: randomUUID(), at: new Date().toISOString() });
     await deps.escalationKv.set(ESCALATIONS_KEY, JSON.stringify(raw.slice(0, ESCALATIONS_CAP)));
   } catch {
     // log is best-effort — never break the offer path
@@ -1184,6 +1190,30 @@ export async function listEscalations(
   } catch {
     return [];
   }
+}
+
+/** Ops: mark an escalation handled (idempotent — resolving twice is a no-op). */
+export async function resolveEscalation(
+  deps: Pick<DispatchServiceDeps, 'escalationKv'>,
+  id: string,
+  resolvedBy: string,
+  note?: string,
+): Promise<EscalationEvent> {
+  if (!deps.escalationKv) throw notFound('Escalation');
+  const list = await listEscalations(deps);
+  const ev = list.find((e) => e.id === id);
+  if (!ev) throw notFound('Escalation');
+  if (!ev.resolvedAt) {
+    ev.resolvedAt = new Date().toISOString();
+    ev.resolvedBy = resolvedBy;
+    if (note) ev.note = note;
+    try {
+      await deps.escalationKv.set(ESCALATIONS_KEY, JSON.stringify(list));
+    } catch {
+      // best effort — log must never break ops
+    }
+  }
+  return ev;
 }
 
 /**
