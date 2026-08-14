@@ -225,3 +225,4 @@ export function memRetailMediaKv(): RetailMediaKv {
 
 export { retailMediaRoutes } from './routes.js';
 export type { RetailMediaRouteDeps } from './routes.js';
+export { defaultProjectedDelivery } from './routes.js';

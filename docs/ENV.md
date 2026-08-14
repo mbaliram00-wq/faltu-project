@@ -26,6 +26,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
+| `RISK_BAD_IPS` | No | `` | Comma-separated IPs seeded as known-bad into the risk engine (`ipReputation.knownBad` → hard `risky` verdict at order risk scoring) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
