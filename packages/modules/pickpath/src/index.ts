@@ -96,20 +96,57 @@ export function sequencePicks(
  */
 export function sequenceByZone(layout: Layout, items: PickItem[]): PickSequence {
   const zoneOrder: Zone[] = ['frozen', 'chilled', 'ambient'];
-  const sorted = [...items].sort((a, b) => zoneOrder.indexOf(a.zone) - zoneOrder.indexOf(b.zone));
+  const byZone = new Map<Zone, PickItem[]>();
+  for (const item of items) {
+    const list = byZone.get(item.zone) ?? [];
+    list.push(item);
+    byZone.set(item.zone, list);
+  }
+  // B.2 — within each zone, walk in shelf-adjacent order (greedy NN from the
+  // current position); zone runs stay contiguous so the chain is walked once.
+  const ordered: PickItem[] = [];
   let current = { x: 0, y: 0 };
   let totalDistance = 0;
   const runs: { zone: Zone; count: number }[] = [];
-  for (const item of sorted) {
-    totalDistance += dist(current, itemPos(layout, item));
-    current = itemPos(layout, item);
-    const last = runs[runs.length - 1];
-    if (last && last.zone === item.zone) last.count += 1;
-    else runs.push({ zone: item.zone, count: 1 });
+  for (const zone of zoneOrder) {
+    const remaining = byZone.get(zone) ?? [];
+    byZone.delete(zone);
+    while (remaining.length > 0) {
+      let bestIdx = 0;
+      let bestD = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = dist(current, itemPos(layout, remaining[i]!));
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
+      }
+      const next = remaining.splice(bestIdx, 1)[0]!;
+      ordered.push(next);
+      totalDistance += bestD;
+      current = itemPos(layout, next);
+      const last = runs[runs.length - 1];
+      if (last && last.zone === next.zone) last.count += 1;
+      else runs.push({ zone: next.zone, count: 1 });
+    }
+  }
+  // Zones outside the canonical order (new aisles) must still be picked —
+  // walk them last rather than silently dropping the SKUs.
+  for (const [zone, remaining] of byZone) {
+    const origin = layout.zoneOrigin[zone] ?? { x: 0, y: 0 };
+    for (const next of remaining) {
+      ordered.push(next);
+      const pos = { x: origin.x + next.x, y: origin.y + next.y };
+      totalDistance += dist(current, pos);
+      current = pos;
+      const last = runs[runs.length - 1];
+      if (last && last.zone === zone) last.count += 1;
+      else runs.push({ zone, count: 1 });
+    }
   }
   totalDistance += dist(current, { x: 0, y: 0 }); // return to dock
   return {
-    items: sorted,
+    items: ordered,
     totalDistance,
     zoneTransitions: Math.max(0, runs.length - 1),
     runs,

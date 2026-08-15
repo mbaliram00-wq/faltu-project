@@ -11,6 +11,7 @@ export type FeatureName =
   | 'assistant'
   | 'support-reply'
   | 'support-summary'
+  | 'support-voice'
   | 'moderation';
 
 export const DEGRADED_OUTPUTS: Record<FeatureName, string> = {
@@ -20,6 +21,7 @@ export const DEGRADED_OUTPUTS: Record<FeatureName, string> = {
   substitution: 'deterministic V1 scoring (price proximity + name tokens)',
   assistant: 'regex intent → keyword search → price filter',
   'support-reply': 'static reply template',
+  'support-voice': 'orders, returns, delays; escalate to human on no match',
   'support-summary': 'status summary',
   moderation: 'allow through; flag for async human review',
 };
@@ -84,6 +86,75 @@ export type VoiceIntent =
 export interface VoiceParse {
   intent: VoiceIntent;
   items: string[];
+}
+
+/** B.4 — Support-call voice intent over the phone (rules-first; the LLM
+ *  path routes to `support-voice` when available). */
+export type SupportVoiceIntent = 'track' | 'returns' | 'delay' | 'human' | 'fallback';
+
+export interface SupportVoiceParse {
+  intent: SupportVoiceIntent;
+  orderRef?: string;
+}
+
+const ORDER_REF_RE = /\b([A-Z]{1,10}-[A-Z0-9]{4,10})\b/;
+const SUPPORT_RULES: [SupportVoiceIntent, RegExp][] = [
+  ['track', /where is|status|track|deliver|reach/i],
+  ['returns', /refund|return|money back|damage|wrong item/i],
+  ['delay', /late|delay|long wait|what happened/i],
+  ['human', /human|agent|person|talk to/i],
+];
+
+export function parseSupportVoiceIntent(utterance: string): SupportVoiceParse {
+  const text = utterance.trim();
+  const hint = SUPPORT_RULES.find(([, re]) => re.test(text));
+  const match = text.toUpperCase().match(ORDER_REF_RE);
+  return { intent: hint?.[0] ?? 'fallback', orderRef: match?.[0] };
+}
+
+/** B.6 — Keyword triage of a support ticket into a service queue. */
+export type TicketCategory = 'delay' | 'item-issue' | 'refund' | 'other';
+
+export function classifyTicket(text: string): TicketCategory {
+  const t = text.toLowerCase();
+  if (/late|delay|eta|not arrived|30 min|40 min|slow|been an hour/.test(t)) return 'delay';
+  if (/broken|missing|wrong item|damaged|spoilt|expired/.test(t)) return 'item-issue';
+  if (/refund|money back|charge|price/.test(t)) return 'refund';
+  return 'other';
+}
+
+export interface ReplySuggestion {
+  priority: 'first' | 'escalation' | 'resolution';
+  text: string;
+}
+
+/** B.6 — Three canned replies (first touch → escalation → resolution).
+ *  The live path replaces these with LLM drafts under moderation. */
+export function suggestReplies(ticketText: string): ReplySuggestion[] {
+  const category = classifyTicket(ticketText);
+  const byCategory: Record<TicketCategory, ReplySuggestion[]> = {
+    delay: [
+      { priority: 'first', text: 'We are on it — your order is delayed, we have flagged it to the store.' },
+      { priority: 'escalation', text: 'Escalating to the delivery lead for a live check.' },
+      { priority: 'resolution', text: 'Order delivered or full refund initiated — sorry for the delay.' },
+    ],
+    'item-issue': [
+      { priority: 'first', text: 'Sorry for the damaged item — we will replace or refund it.' },
+      { priority: 'escalation', text: 'Sent to the store to verify stock for a replacement.' },
+      { priority: 'resolution', text: 'Replacement on the way / refund done.' },
+    ],
+    refund: [
+      { priority: 'first', text: 'Refunds are initiated within 2 hours of review.' },
+      { priority: 'escalation', text: 'Pushing your case to finance for immediate review.' },
+      { priority: 'resolution', text: 'Refund issued — check your payment method.' },
+    ],
+    other: [
+      { priority: 'first', text: 'Thanks for reaching out — we have noted your query.' },
+      { priority: 'escalation', text: 'Routing to the right team for a definitive answer.' },
+      { priority: 'resolution', text: 'Resolved — reply if anything else comes up.' },
+    ],
+  };
+  return [...byCategory[category]];
 }
 
 const KEYWORD_RULES: [VoiceIntent, RegExp][] = [

@@ -126,8 +126,10 @@ describe('S2.4 — smart substitution card', () => {
         { productId: 's3', name: 'Bread 400g', unitPaisa: 45 },
       ],
     );
-    expect(card.productId).toBe('s2');
-    expect(card.priceDiffPaisa).toBe(-35);
+    // B.1 deterministic score supersedes the S2.4 pack-price heuristic:
+    // same-brand pack now wins over a same-size other brand.
+    expect(card.productId).toBe('s1');
+    expect(card.priceDiffPaisa).toBe(-315);
     expect(card.reason).toBe('same product, cheaper');
   });
 

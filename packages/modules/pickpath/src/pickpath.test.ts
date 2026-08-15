@@ -134,3 +134,59 @@ describe('S2.8 — cold-chain flag for highlights', () => {
     expect(flagged.zoneTransitions).toBe(runs.size - 1);
   });
 });
+
+describe('B.2 — within-zone position adjacency', () => {
+  const layout: Layout = {
+    zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
+  };
+
+  it('walks the zone in shelf-adjacent order, not input order', () => {
+    const seq = sequenceByZone(layout, [
+      { productId: 'far', x: 5, y: 0, zone: 'ambient', quantity: 1 },
+      { productId: 'near', x: 1, y: 0, zone: 'ambient', quantity: 1 },
+      { productId: 'mid', x: 3, y: 0, zone: 'ambient', quantity: 1 },
+    ]);
+    expect(seq.items.map((i) => i.productId)).toEqual(['near', 'mid', 'far']);
+  });
+
+  it('never increases total distance vs input order', () => {
+    const input = [
+      { productId: 'a', x: 0, y: 2, zone: 'ambient', quantity: 1 },
+      { productId: 'b', x: 4, y: 0, zone: 'ambient', quantity: 1 },
+      { productId: 'c', x: 1, y: 1, zone: 'ambient', quantity: 1 },
+    ];
+    const seq = sequenceByZone(layout, input);
+    let baseline = 0;
+    let cur = { x: 0, y: 0 };
+    for (const i of input) {
+      baseline += dist(cur, itemPos(layout, i));
+      cur = itemPos(layout, i);
+    }
+    baseline += dist(cur, { x: 0, y: 0 });
+    expect(seq.totalDistance).toBeLessThanOrEqual(baseline);
+  });
+
+  it('keeps zone runs contiguous (no cross-zone interleaving)', () => {
+    const seq = sequenceByZone(layout, [
+      { productId: 'f1', x: 1, y: 1, zone: 'frozen', quantity: 1 },
+      { productId: 'a1', x: 0, y: 0, zone: 'ambient', quantity: 1 },
+      { productId: 'f2', x: 2, y: 1, zone: 'frozen', quantity: 1 },
+    ]);
+    expect(seq.runs.map((r) => r.zone)).toEqual(['frozen', 'ambient']);
+  });
+});
+
+describe('B.2 — non-canonical zones', () => {
+  const layout2: Layout = {
+    zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
+  };
+
+  it('walks unknown zones last instead of dropping SKUs', () => {
+    const seq = sequenceByZone(layout2, [
+      { productId: 'k1', x: 5, y: 5, zone: 'bulk' as unknown as Zone, quantity: 1 },
+      { productId: 'a1', x: 0, y: 0, zone: 'ambient', quantity: 1 },
+    ]);
+    expect(seq.items.map((i) => i.productId)).toEqual(['a1', 'k1']);
+    expect(seq.totalDistance).toBeGreaterThan(0);
+  });
+});
