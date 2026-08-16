@@ -2,6 +2,9 @@ import { createApiClient, type FaltuApiClient, type Order } from '@faltu/api-cli
 import { APP_CONFIG, type AppConfig } from './config.js';
 import type { ScreenId } from './screens.js';
 
+/** B1.3 default ping cadence — 15s (server allows 1/5s per rider). */
+export const PING_INTERVAL_MS = 15_000;
+
 export type { AppConfig, ScreenId };
 export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
@@ -28,6 +31,15 @@ export interface AppInstance {
   startTransit: (orderId: string) => Promise<Order>;
   markDelivered: (orderId: string) => Promise<Order>;
   markFailedDelivery: (orderId: string) => Promise<Order>;
+  /**
+   * B1.3 location ping loop: POST /dispatch/location every intervalMs
+   * (default 15s; server allows 1/5s per rider) while the returned stop
+   * fn is not called. Errors are logged and swallowed — ping is best-effort.
+   */
+  startLocationPing: (
+    getLocation: () => Promise<{ lat: number; lng: number }>,
+    intervalMs?: number,
+  ) => () => void;
 }
 
 /**
@@ -57,5 +69,23 @@ export function createApp(options: CreateAppOptions = {}): AppInstance {
     startTransit: (orderId) => api.transitionOrderStatus(orderId, 'IN_TRANSIT'),
     markDelivered: (orderId) => api.transitionOrderStatus(orderId, 'DELIVERED'),
     markFailedDelivery: (orderId) => api.transitionOrderStatus(orderId, 'FAILED_DELIVERY'),
+    startLocationPing: (getLocation, intervalMs = PING_INTERVAL_MS) => {
+      let stopped = false;
+      const tick = async () => {
+        if (stopped) return;
+        try {
+          const { lat, lng } = await getLocation();
+          await api.updateDispatchLocation(lat, lng);
+        } catch {
+          // best-effort; next tick retries
+        }
+      };
+      void tick();
+      const timer = setInterval(tick, intervalMs);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    },
   };
 }

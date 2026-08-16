@@ -69,7 +69,7 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 | --- | --- | --- |
 | B1.1 | Ping endpoint hardened | ✅ `POST /dispatch/location` + batch ingest (`POST /dispatch/location/batch`, up to 20 pings, 10s throttle) — max staleness guards, future timestamps rejected |
 | B1.2 | Hot storage | ✅ Rider positions in existing Redis geo-index (`geo-index.ts`); TTL per rider key; stale-rider sweeper (60s interval timer in monolith) |
-| B1.3 | Rider-app loop | delivery-app/rider-web sends ping every 15s while `active`; foreground-only acceptable |
+| B1.3 | Rider-app loop | ✅ delivery-app `startLocationPing` (default 15s, best-effort, stop() to end) → POST `/dispatch/location`; foreground-only — rider-web/mobile wiring is caller's job |
 | B1.4 | Privacy | ✅ Location readable only by dispatch internals + admin; rider history not persisted beyond TTL `[gap-fill: matches PRIVACY.md intent; persistent trip history is Stage C+ decision]` |
 
 ### B2. H3 candidate selection

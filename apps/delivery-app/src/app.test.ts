@@ -43,5 +43,27 @@ describe('delivery-app', () => {
     const order = await app.markDelivered(id);
     expect(order.status).toBe('DELIVERED');
   });
+
+  it('startLocationPing posts GPS every interval and stops', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ riderId: 'r1' }),
+    });
+    const app = createApp({
+      getToken: () => 'rider-tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const stop = app.startLocationPing(async () => ({ lat: 12.97, lng: 77.59 }), 20);
+    await new Promise((r) => setTimeout(r, 55));
+    stop();
+    const posts = fetchImpl.mock.calls.filter(
+      (c) => c[0] === 'http://localhost:3000/dispatch/location',
+    );
+    expect(posts.length).toBeGreaterThanOrEqual(2);
+    const body = JSON.parse(String(posts[0]![1]!.body)) as { lat: number; lng: number };
+    expect(body).toEqual({ lat: 12.97, lng: 77.59 });
+  });
 });
 

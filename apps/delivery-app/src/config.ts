@@ -25,7 +25,8 @@ export const APP_CONFIG: AppConfig = {
   capabilities: [
     "orders:list",
     "orders:get",
-    "orders:transition"
+    "orders:transition",
+    "location:ping"
   ] as const,
   defaultApiBaseUrl: 'http://localhost:3000',
 };
