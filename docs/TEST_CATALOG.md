@@ -35,6 +35,7 @@
 | `apps/delivery-app/src/app.test.ts` | delivery-app | 4 tests |
 | `apps/delivery-app/src/stage2.test.ts` | delivery-app | 16 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 14 tests |
+| `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
 | `packages/ai-gateway/src/gateway.test.ts` | ai-gateway | 4 tests |
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |

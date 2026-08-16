@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-08-16 — live AI consumers had no degraded outputs for their features
+
+- **Symptom:** the four live monolith consumers (`fraud-advisory`, `subst-rerank`, `cx-reply`, `reply-suggestions`) used feature names absent from `DEGRADED_OUTPUTS` — on provider failure the gateway fail-opened with the generic "fallback unavailable for feature" string, which would be fed to `parseLlmAdvisory`/`llmRankReorder`/JSON parsers. `subst-rerank` also silently shadowed the `substitution` degraded output it was meant to reuse.
+- **Root cause:** `FeatureName` enumerated 9 roadmap-era features; consumer features were added to monolith wiring without extending the enum, and no test asserted degraded behavior per live feature.
+- **Fix:** added the four live features to `DEGRADED_OUTPUTS` with consumer-parseable text (`[]` for JSON features, `confidence: 0…` for fraud); `eval-golden.test.ts` locks fail-open text + parseability + budgets + cache-key stability per live feature (offline — no Ollama needed).
+- **Prevention rule:** every feature the monolith wires into the gateway must exist in `FeatureName` + `DEGRADED_OUTPUTS` with parser-safe text — enforced by the golden eval table, which lists the live features explicitly.
+- **Promoted:** yes — golden eval test (2026-08-16); keep LIVE_FEATURES in sync when consumers are added.
+
 ### 2026-08-16 — order state machine and CONTEXT.md claimed 1:1 but nothing enforced it
 
 - **Symptom:** CONTEXT.md "Allowed Transitions" claims to mirror `state-machine.ts` 1:1; a drift would silently desync the canonical machine from the glossary (ADR-010 three-dialect rule), and the diagrams we shipped (docs/assets/order-lifecycle-*) would inherit the wrong truth.
