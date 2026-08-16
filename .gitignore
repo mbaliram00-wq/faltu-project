@@ -12,3 +12,4 @@ coverage/
 .tmp/
 /agency-agents/
 uploads/
+test-results.xml

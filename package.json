@@ -29,7 +29,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-"verify": "pnpm typecheck && pnpm test && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
+    "verify": "pnpm typecheck && pnpm test --coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
     "prepare": "husky",
     "lint-staged": "lint-staged"
   },
@@ -54,6 +54,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/coverage-v8": "^4.1.10",
     "eslint": "^10.7.0",
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",

@@ -36,7 +36,7 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 | `pnpm lint` | ESLint | ✅ Required | ✅ Required |
 | `pnpm test` | Vitest (unit) | ✅ Required | ✅ Required |
 | Integration tests | Vitest + Docker | ✅ Required | ✅ Required |
-| Coverage gate | `vitest --coverage` | ❌ Not enforced (73 tests, no threshold) | Required (85/80/90% per file type) |
+| Coverage gate | `vitest --coverage` (v8, whole-repo) | ✅ Enforced — floor lines 30% / stmts 28% / funcs 25% / branches 20% (`vitest.config.ts`), part of `pnpm verify` + CI gate; ratchet up, never down | Required (85/80/90% per file type) |
 | SAST | SonarQube | ❌ Not configured | Required on PR |
 | Contract (PACT) | PACT broker | ❌ Not configured | Required on API change |
 | E2E (hot-path) | Detox | ❌ Not configured | Required on every PR |
@@ -52,9 +52,17 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 
 | Date | Change |
 |------|--------|
+| 2026-08-16 | Coverage gate enforced (v8, floor lines 30%, part of verify); JUnit artifacts + retry:1 for flakes. Ratchet policy below. |
 | 2026-07-25 | Added Testing Philosophy, Release Criteria, Changelog sections. Marked aspirational targets clearly. Actual count corrected to 58 unit + 1 integration. |
 | 2026-07-22 | Added integration test infra (Docker Compose, vitest config, setup script) |
 | 2026-07-19 | Initial draft — full target pyramid, PACT contracts, chaos scenarios |
+
+### Coverage ratchet policy
+
+- Floor lives in `vitest.config.ts` → `coverage.thresholds`; part of `pnpm verify` and the CI gate, so pre-push and CI enforce the same number.
+- **Raise** at milestones (new module promoted, test-writing sprint): bump the lowest comfortably-exceeded threshold, commit the bump as its own `chore(test):` commit, update this row.
+- **Never lower** a threshold except to re-baseline after a deliberate scope reduction (dead-code sweep), and only with a ledger entry in `docs/audit/lessons-ledger.md` explaining why.
+- Coverage is a floor, not a target — the philosophy above (test the risk, not the code) still governs what gets tested.
 
 ---
 

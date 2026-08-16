@@ -24,6 +24,14 @@ jobs:
       - run: pnpm install
       - name: Full gate
         run: pnpm verify
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-artifacts
+          path: |
+            test-results.xml
+            coverage/coverage-summary.json
 
   integration:
     needs: [gate]
