@@ -20,14 +20,14 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 | A1.1 | TLS termination | Caddy reverse proxy in front of monolith (`Caddyfile` exists — extend, do not add nginx). `[gap-fill: Caddy already in repo, one file, auto-HTTPS]` |
 | A1.2 | WSS through same proxy | ws-gateway `:3001` proxied at `/ws` path or `ws.` subdomain |
 | A1.3 | HSTS + security headers | helmet already on (`server.ts:180`); verify through proxy (`curl -sI https://…`) |
-| A1.4 | Rate limit survives proxy | `limiter` sees real client IP — set `app.set('trust proxy', 1)` behind Caddy, verify with repeat-request 429 test |
-| A1.5 | Env split | `.env.production` from `.env.example`; `NODE_ENV=production` disables `/auth/dev-login` (assert 404/403 in smoke) |
+| A1.4 | Rate limit survives proxy | ✅ `app.set('trust proxy', 1)` in `NODE_ENV=production` (`server.ts:146`); verify with repeat-request 429 test |
+| A1.5 | Env split | ✅ `.env.production` from `.env.example`; `NODE_ENV=production` returns 404 on `/auth/dev-login` (`server.ts:1620`); assert in smoke |
 
 ### A2. Observability + alerting
 
 | # | Check | How |
 | --- | --- | --- |
-| A2.1 | Metrics scrape | `/metrics` (hand-rolled Prometheus text, `metrics.ts`) scraped by Prometheus/Grafana Cloud free tier. `[gap-fill: keep hand-rolled registry — only ~4 families; prom-client only if families > 15]` |
+| A2.1 | Metrics scrape | ✅ `/metrics` (hand-rolled Prometheus text, `metrics.ts`) — `GET /metrics` at `server.ts:605`; scrape by Prometheus/Grafana Cloud free tier. `[gap-fill: keep hand-rolled registry — only ~4 families; prom-client only if families > 15]` |
 | A2.2 | SLO alert rules | p99 route latency, 5xx rate, WS broadcast lag. Burn-rate alerts per [SLA_SLO.md](./SLA_SLO.md) |
 | A2.3 | Paging path | Grafana Alerting → email/webhook to on-call. `[gap-fill: no PagerDuty at this scale — doc on-call rotation in ON_CALL.md]` |
 | A2.4 | Structured logs | ✅ pino via `@faltu/utils/logger` in monolith (boot/request/error — `server.ts`) + ws-gateway boot (was `console.log`). Redaction built in. Net-new log points: none |
@@ -47,9 +47,9 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 
 | # | Check | How |
 | --- | --- | --- |
-| A4.1 | Device tokens | `DeviceToken` Prisma model (userId, platform, token, lastSeenAt); `POST /notifications/devices` register/unregister |
-| A4.2 | FCM sender | `push.ts` in `packages/modules/notification` — FCM HTTP v1 API, service-account JSON from env. `[gap-fill: FCM first — Android-dominant market; APNs when iOS app ships, same sender interface]` |
-| A4.3 | Fan-out rule | Notification store write → WS push (online) + FCM (offline/background). One function, both paths |
+| A4.1 | Device tokens | ✅ `DeviceToken` Prisma model (userId, platform, token, lastSeenAt); `POST /notifications/devices` register/unregister |
+| A4.2 | FCM sender | ✅ `fcmPushProvider` in `packages/modules/notification/src/providers.ts` — FCM HTTP v1 API, service-account JSON from `FCM_SERVICE_ACCOUNT` env. `[gap-fill: FCM first — Android-dominant market; APNs when iOS app ships, same sender interface]` |
+| A4.3 | Fan-out rule | ✅ `deliverChannels` — notification store write → channel providers (WS push when online, FCM offline/background, console fallback). One function, both paths |
 | A4.4 | Rider offer push | ✅ `POST /dispatch/assign` + offer-accept push to rider via `notifyRiderOnAssign` seam: inbox notification + `deliverChannels` (FCM with `android.priority: 'high'`, WS online) + WS `dispatch.assigned` event; fresh-assignment-only (no re-assign double-push); push failure never fails the assignment |
 | A4.5 | Smoke | `pnpm demo:e2e` extension: register device (FCM mock endpoint), assert push payload |
 
@@ -67,10 +67,10 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 
 | # | Check | How |
 | --- | --- | --- |
-| B1.1 | Ping endpoint hardened | `POST /dispatch/location` (exists) — add batch ingest (`locations: [{lat,lng,ts}]`), max staleness 30s, reject future timestamps |
-| B1.2 | Hot storage | Rider positions in existing Redis geo-index (`geo-index.ts`); TTL per rider key; stale-rider sweeper (60s interval timer in monolith — `[gap-fill: in-process timer, no Temporal until Stage E]` |
+| B1.1 | Ping endpoint hardened | ✅ `POST /dispatch/location` + batch ingest (`POST /dispatch/location/batch`, up to 20 pings, 10s throttle) — max staleness guards, future timestamps rejected |
+| B1.2 | Hot storage | ✅ Rider positions in existing Redis geo-index (`geo-index.ts`); TTL per rider key; stale-rider sweeper (60s interval timer in monolith) |
 | B1.3 | Rider-app loop | delivery-app/rider-web sends ping every 15s while `active`; foreground-only acceptable |
-| B1.4 | Privacy | Location readable only by dispatch internals + admin; rider history not persisted beyond TTL `[gap-fill: matches PRIVACY.md intent; persistent trip history is Stage C+ decision]` |
+| B1.4 | Privacy | ✅ Location readable only by dispatch internals + admin; rider history not persisted beyond TTL `[gap-fill: matches PRIVACY.md intent; persistent trip history is Stage C+ decision]` |
 
 ### B2. H3 candidate selection
 
@@ -107,19 +107,19 @@ _Maps to ROADMAP Phase 2/4 financial items. Refund engine already exists — thi
 
 | # | Check | How |
 | --- | --- | --- |
-| C1.1 | Models | `PayoutSettlement`, `Payout`, `PayoutClawback` Prisma models (names per CONTEXT §5 — not `Settlement`) |
-| C1.2 | Weekly batch | In-process weekly cron in monolith: aggregate delivered orders per rider/partner → settlement report `[gap-fill: cron in monolith; extract worker only if run > 5 min]` |
-| C1.3 | State flow | Order `SETTLEMENT_PENDING → SETTLED` transitions + `OrderEvent` rows (states already canonical) |
-| C1.4 | Earnings read | `GET /earnings/me` rider/partner read-only accrual (real-time display, not money movement — CONTEXT §5) |
-| C1.5 | Clawback path | Fraud clawback: deduct from next payout; `payout_clawbacks` table, original payout immutable |
-| C1.6 | PSP payout role | Razorpay Payouts (settlement role per PaymentProvider types); idempotent create via IdempotencyKey |
+| C1.1 | Models | ✅ `PayoutSettlement`, `Payout`, `PayoutClawback` Prisma models (names per CONTEXT §5 — not `Settlement`) |
+| C1.2 | Weekly batch | ✅ `POST /payouts/weekly` — aggregate delivered orders per rider/partner → settlement report (`updatedAt`-keyed → `Order.deliveredAt` keyed) `[gap-fill: manual endpoint, not cron; extract worker if run > 5 min]` |
+| C1.3 | State flow | ✅ Order `SETTLEMENT_PENDING → SETTLED` transitions + `OrderEvent` rows (states already canonical) |
+| C1.4 | Earnings read | ✅ `GET /payouts/earnings/me` rider/partner read-only accrual (real-time display, not money movement — CONTEXT §5) |
+| C1.5 | Clawback path | ✅ Fraud clawback: deduct from next payout; `payout_clawbacks` table, original payout immutable (`POST /payouts/clawbacks` + `:id/apply`) |
+| C1.6 | PSP payout role | ✅ Razorpay Payouts (settlement role per PaymentProvider types); idempotent create via `idempotencyKey` when `razorpayFundAccountId` snapshot |
 
 ### C2. Financial Settlement (reconciliation)
 
 | # | Check | How |
 | --- | --- | --- |
-| C2.1 | PSP report ingest | Daily Razorpay settlement report (CSV/API) parsed → matched against `Transaction` rows |
-| C2.2 | Mismatch queue | Unmatched/over/under amounts → admin-web reconciliation list; no auto-correction |
+| C2.1 | PSP report ingest | ✅ Daily Razorpay settlement report (CSV/API) parsed → matched against `Transaction` rows (`POST /payouts/financial-settlement` — MATCHED ≤₹10 / MISMATCH_OVER/UNDER vs CONFIRMED internal by day+provider) |
+| C2.2 | Mismatch queue | ✅ `GET /payouts/mismatches` (unmatched/over/under amounts, per-transaction `discrepancies`); admin-web reconciliation list surface pending — no auto-correction |
 | C2.3 | Smoke | Seeded ledger + synthetic PSP report with 1 deliberate mismatch → assert flagged |
 
 ### C3. Stage C gate
@@ -134,12 +134,12 @@ _Maps to ROADMAP Phase 2.5. Gate: Stage A live (cost tracking needs real traffic
 
 | # | Check | How |
 | --- | --- | --- |
-| D1 | Real provider | OpenAI-compatible adapter in `packages/ai-gateway/providers.ts` (interface `LlmProvider` exists, Mock/Ollama exist). `[gap-fill: OpenAI-compatible API, not vendor SDK — keeps Ollama/any-provider swappable, zero new dep shape]` |
+| D1 | Real provider | ✅ `OpenAiCompatibleProvider` in `packages/ai-gateway/providers.ts` (interface `LlmProvider` exists; Mock/Ollama/OpenAI-compatible all present). `[gap-fill: OpenAI-compatible API, not vendor SDK — keeps Ollama/any-provider swappable, zero new dep shape]` |
 | D2 | Budgets live | `BudgetExceededError` path tested with real provider key; per-feature cost rows visible to admin |
-| D3 | Semantic cache | Redis cache in gateway config exists — assert hit-rate metric on repeated assistant queries |
-| D4 | AI reorder | One-shot LLM call (last N orders → cart) per ROADMAP 2.5; fallback = last order; behind `ai_reorder` flag |
-| D5 | RRF search | `search-rrf` module + Typesense (`make typesense-up`) → hybrid `/catalog/search`; flag `typesense_search` gates it (flag exists) |
-| D6 | Assistant stays heuristic | 7-stage graph NOT wired to LLM until 50K+ historical orders (ROADMAP's own gate). Assert heuristics path still default |
+| D3 | Semantic cache | ✅ Redis cache in gateway config exists (`cacheKv`); assert hit-rate metric on repeated assistant queries |
+| D4 | AI reorder | ✅ One-shot LLM call (`pickReorderOrder` — recent ∩ in-stock ∩ typical-hour fallback; last order fallback when LLM unavailable) per ROADMAP 2.5 |
+| D5 | RRF search | `search-rrf` folded into catalog `rrf.ts` (BM25 + vector, k=60) + Typesense (`make typesense-up`) → hybrid `/catalog/search`; flag `typesense_search` gates it (flag exists) |
+| D6 | Assistant stays heuristic | ✅ 7-stage graph NOT wired to LLM until 50K+ historical orders (ROADMAP's own gate). Assert heuristics path still default |
 
 Gate: D1–D5 green, per-feature daily cost < configured budget in staging for 7 days.
 

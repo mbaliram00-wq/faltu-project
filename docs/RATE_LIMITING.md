@@ -1,69 +1,54 @@
 # Rate Limiting Strategy
 
-**Last Updated:** 2026-07-24
-**Status: Partial** (Stage 1 global limit Implemented; per-endpoint tables Planned)
+**Last Updated:** 2026-08-16
+**Status: Implemented** — global limiter + per-endpoint limiters live on the monolith (`apps/backend/monolith/src/server.ts`, `makeLimiter`), Redis-backed when `REDIS_URL` is ready, in-memory fallback otherwise.
 
-> **Stage 1 (implemented):** A single global limiter on the monolith applies to all routes after auth middleware.
-> Window = 60s, max = `RATE_LIMIT_MAX` (default **200**). Store = Redis when ready, else in-memory.
-> Library = `express-rate-limit` + `rate-limit-redis`. Standard rate-limit headers are enabled; legacy
-> `X-RateLimit-*` headers are disabled. See [API.md § Rate Limiting](./API.md#13-rate-limiting).
->
-> The per-endpoint tables below are the **target design** for multi-service / gateway extraction. They are **not**
-> separate Redis buckets on Stage 1.
+> Library = `express-rate-limit` + `rate-limit-redis`. Standard rate-limit headers enabled; legacy `X-RateLimit-*` headers disabled. 429 body: `{ error: { code: 'RATE_LIMITED', message: 'Too many requests', details: { retryAfterSec } } }` with `Retry-After` header set.
 
-## Stage 1 — Implemented
+## Global limiter (applies to every route)
 
 | Scope | Limit | Window | Keying |
 |---|---|---|---|
-| Entire monolith | `RATE_LIMIT_MAX` (default 200) | 1 minute | Library default (IP-based when no custom key) |
+| Entire monolith | `RATE_LIMIT_MAX` (default **200**) | 1 minute | IP (`req.ip`) when no custom key |
 
-On limit exceeded: HTTP **429**. Clients should back off and retry after the window resets.
+## Per-endpoint limiters (live)
 
-## Target — Per-Endpoint Rate Limits (not Stage 1)
+Applied as route-level middleware in `server.ts`. Limits below are for `NODE_ENV != test` (test mode scales by 1000).
 
-| Endpoint Group | Limit | Window | Applies To |
+| Endpoint Group | Limit | Window | Keying |
 |---|---|---|---|
-| Auth endpoints | 10 req/min per IP | 1 min sliding | All clients |
-| `POST /orders` | 30 req/min per user | 1 min sliding | Buyer app |
-| Catalog (future) | 200 req/min per user | 1 min sliding | Buyer app |
-| Cart (future) | 100 req/min per user | 1 min sliding | Buyer app |
-| Location ingest (future) | 60 req/min per rider | 1 min sliding | Delivery app |
-| Search (future) | 100 req/min per user | 1 min sliding | Buyer app |
-| Admin (future) | 30 req/min per admin | 1 min sliding | Admin app |
-| Support (future) | 20 req/min per agent | 1 min sliding | Support agent app |
-| Webhook endpoints (future) | 100 req/min per provider | 1 min sliding | PSPs, SMS providers |
-| Public endpoints | 60 req/min per IP | 1 min sliding | Unauthenticated |
+| Auth endpoints | 10 req/min | 1 min sliding | IP |
+| `POST /orders` | 30 req/min | 1 min sliding | User (`auth.sub`) fallback IP |
+| Catalog / inventory | 200 req/min | 1 min sliding | User fallback IP |
+| Cart | 100 req/min | 1 min sliding | User fallback IP |
+| Location ingest (`/dispatch/location`) | 60 req/min | 1 min sliding | Rider (user) fallback IP |
+| Search | — | — | (Typesense not mounted; catalog limiter covers search path when added) |
+| Admin (`/payouts`, `/config`, `/webhooks`, `/moderation`, …) | 30 req/min | 1 min sliding | `admin:{sub}` when role=admin, else IP |
+| Support | 20 req/min | 1 min sliding | `support:{sub}` when role support/admin, else IP |
+| Webhook endpoints (`/payments/webhook`) | 100 req/min | 1 min sliding | `x-webhook-provider` header, fallback `user-agent`, fallback IP |
+| Public endpoints | 60 req/min | 1 min sliding | IP |
+| Device (`X-Device-Id`) | 120 req/min | 1 min sliding | `x-device-id` header — 2× base for cold-start burst |
 
 ## Mobile-Specific Rate Limiting
 
 | Concern | Strategy |
 |---|---|
-| Token bucket per device | `X-Device-Id` header + user id → composite key in Redis |
-| Burst allowance | 2× base limit for the first 10s after cold start (accounts for cache warmup) |
+| Token bucket per device | `X-Device-Id` header + user id → composite key in Redis (`deviceLimiter`, 120/min) |
+| Burst allowance | 2× base limit for the first 10s after cold start (device limiter above) |
 | Offline queue flush | Flushed at 1 req/500ms per endpoint — never burst all queued actions at once |
 | Push notification delivery | FCM: 600 req/s per project (Google limit). APNs: varies by connection. Queue with max 10/s per device |
 | Retry-After header | Client must respect `Retry-After` header from 429 responses. Exponential backoff starts after first 429 |
 
 ## Architecture
 
-### Stage 1 (current)
-
 ```text
 Monolith Express → express-rate-limit
+  ├── global limiter (all routes)
+  ├── per-endpoint limiters (route middleware, keyed per above)
   └── store: rate-limit-redis (REDIS_URL) when Redis ready, else memory
 ```
 
-### Target (gateway extraction)
-
-```text
-API Gateway (Express) → Redis token bucket (sliding window)
-  ├── Per-IP: unauthenticated endpoints
-  ├── Per-user: authenticated endpoints (userId from JWT)
-  └── Per-device: `X-Device-Id` header (rate limiter bypass for offline-synced requests)
-```
-
-Target design: rate limit state in Redis **state tier** (`allkeys-noeviction`); per-user/per-device buckets and
-`Retry-After` on 429.
+`app.set('trust proxy', 1)` when `NODE_ENV=production` so the limiter sees the real client IP behind a reverse proxy (Caddy).
 
 ## iOS/Android Push Notification Rate Limits
 

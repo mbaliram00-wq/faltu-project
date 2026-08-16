@@ -356,15 +356,14 @@ File uploads and multipart forms are not supported.
 
 | Property | Value |
 | --- | --- |
-| Scope | Global for the monolith (all routes after auth middleware) |
+| Scope | Global limiter on all routes + per-endpoint limiters (auth, orders, cart, inventory/catalog, location ingest, admin, support, webhooks, public, device) |
 | Window | 60,000 ms (1 minute) |
-| Max requests | `RATE_LIMIT_MAX` env (default **200** per window) |
+| Global max | `RATE_LIMIT_MAX` env (default **200** per window) |
+| Per-endpoint max | See [RATE_LIMITING.md](./RATE_LIMITING.md) — e.g. `POST /orders` 30/min per user, auth 10/min per IP, admin 30/min per admin |
 | Store | Redis (`REDIS_URL`) when Redis is ready; in-memory fallback otherwise |
 | Library | `express-rate-limit` + `rate-limit-redis` |
 
-When limited, clients receive HTTP **429** from the rate limiter (library default body). Wait for the window to reset before retrying. Prefer exponential backoff.
-
-Historical per-endpoint tables in [RATE_LIMITING.md](./RATE_LIMITING.md) describe a target design; they are **not** fully implemented as separate buckets on Stage 1.
+When limited, clients receive HTTP **429** with `Retry-After` header and body `{ error: { code: 'RATE_LIMITED', ... } }`. Wait for the window to reset before retrying. Prefer exponential backoff.
 
 ---
 
