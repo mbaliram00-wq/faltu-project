@@ -347,6 +347,9 @@ importers:
       '@faltu/buyer-app':
         specifier: workspace:*
         version: link:../buyer-app
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
     devDependencies:
       typescript:
         specifier: ^7.0.2
@@ -745,30 +748,6 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/feature-flags:
-    devDependencies:
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-
-  packages/mcp-gateway:
-    devDependencies:
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
-
-  packages/modules/ads:
-    devDependencies:
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
-
   packages/modules/bnpl:
     dependencies:
       express:
@@ -812,9 +791,6 @@ importers:
       '@faltu/db':
         specifier: workspace:*
         version: link:../../db
-      '@faltu/modules/search-rrf':
-        specifier: workspace:*
-        version: link:../search-rrf
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../utils
@@ -940,6 +916,10 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   packages/modules/eta:
+    dependencies:
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../utils
     devDependencies:
       typescript:
         specifier: ^7.0.2
@@ -1141,15 +1121,6 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/modules/partners:
-    devDependencies:
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
-
   packages/modules/passkey:
     dependencies:
       '@simplewebauthn/server':
@@ -1260,15 +1231,6 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
-  packages/modules/private-label:
-    devDependencies:
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
-
   packages/modules/private-labels:
     dependencies:
       express:
@@ -1331,6 +1293,9 @@ importers:
       '@faltu/db':
         specifier: workspace:*
         version: link:../../db
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../utils
     devDependencies:
       typescript:
         specifier: ^7.0.2
@@ -1348,15 +1313,6 @@ importers:
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
-
-  packages/modules/search-rrf:
-    devDependencies:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
