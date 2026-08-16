@@ -19,7 +19,6 @@
       "@faltu/types": ["./packages/types/src"],
       "@faltu/db": ["./packages/db/src"],
       "@faltu/api-client": ["./packages/api-client/src"],
-      "@faltu/feature-flags": ["./packages/feature-flags/src"],
       "@faltu/modules/*": ["./packages/modules/*/src"],
       "@faltu/utils/*": ["./packages/utils/src/*"]
     }
