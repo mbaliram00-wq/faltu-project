@@ -5,12 +5,13 @@ export {
   listWebhooks,
   updateWebhook,
   deleteWebhook,
-  deliverWebhook,
+  enqueueWebhookDelivery,
+  processWebhookDeliveries,
   signPartnerWebhook,
   nextWebhookRetryDelayMs,
   shouldDisableWebhook,
   WEBHOOK_MAX_FAILURES,
-  WEBHOOK_MAX_RETRIES,
+  WEBHOOK_WORKER_BATCH,
 } from './service.js';
 export type {
   WebhookServiceDeps,
@@ -18,4 +19,5 @@ export type {
   CreateWebhookInput,
   UpdateWebhookInput,
   WebhookView,
+  WebhookDeliveryRow,
 } from './service.js';

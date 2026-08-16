@@ -67,10 +67,12 @@ Delivery contract:
 
 Retry & disable policy:
 
-1. Exponential backoff on failure: 2s → 4s → 8s → 16s (cap 60s).
-2. After 5 consecutive failures the webhook is auto-disabled (`enabled=false`, `disabledAt` set) and no longer dispatched.
-3. Success resets the failure streak; re-enabling via admin PATCH also resets it.
-4. Delivery is best-effort and never blocks the order transition; pending retries are in-process (`ponytail:` note — retries lost on restart; outbox table + worker is the upgrade path).
+1. Each transition enqueues one `WebhookDelivery` outbox row per enabled webhook (durable — survives restarts).
+2. A monolith worker sweeps due rows every 2s; each attempt is a single signed `POST`.
+3. Exponential backoff between attempts: 2s → 4s → 8s → 16s (cap 60s), scheduled via `nextAttemptAt`.
+4. After 5 consecutive failures the webhook is auto-disabled (`enabled=false`, `disabledAt` set), no longer dispatched, and the failed row is dead-lettered (marked delivered — no DLQ; revisit if volume grows).
+5. Success resets the failure streak; re-enabling via admin PATCH also resets it.
+6. Delivery is best-effort and never blocks the order transition.
 
 Secret handling: the secret is auto-generated (or caller-supplied, min 16 chars) and returned exactly once at creation — it is never readable again from the API.
 

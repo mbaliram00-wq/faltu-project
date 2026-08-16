@@ -5,30 +5,39 @@ import {
   listWebhooks,
   updateWebhook,
   deleteWebhook,
-  deliverWebhook,
+  enqueueWebhookDelivery,
+  processWebhookDeliveries,
   signPartnerWebhook,
   nextWebhookRetryDelayMs,
   shouldDisableWebhook,
   WEBHOOK_MAX_FAILURES,
 } from './service.js';
-import type { PartnerWebhookRow, WebhookServiceDeps } from './service.js';
+import type { PartnerWebhookRow, WebhookDeliveryRow, WebhookServiceDeps } from './service.js';
 
 interface Row extends PartnerWebhookRow {
   createdAt?: Date;
   updatedAt?: Date;
 }
 
+interface Delivery extends WebhookDeliveryRow {
+  updatedAt?: Date;
+}
+
 function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDeps & {
   rows: Map<string, Row>;
-  posts: { url: string; headers: Record<string, string> }[];
+  deliveries: Map<string, Delivery>;
+  posts: { url: string; headers: Record<string, string>; body: string }[];
 } {
   const rows = new Map<string, Row>();
-  const posts: { url: string; headers: Record<string, string> }[] = [];
+  const deliveries = new Map<string, Delivery>();
+  const posts: { url: string; headers: Record<string, string>; body: string }[] = [];
   const deps: WebhookServiceDeps & {
     rows: Map<string, Row>;
-    posts: { url: string; headers: Record<string, string> }[];
+    deliveries: Map<string, Delivery>;
+    posts: { url: string; headers: Record<string, string>; body: string }[];
   } = {
     rows,
+    deliveries,
     posts,
     prisma: {
       partnerWebhook: {
@@ -65,12 +74,44 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
           if (!rows.delete(args.where.id)) throw new Error('not found');
         },
       },
+      webhookDelivery: {
+        create: async (args: { data: Record<string, unknown> }) => {
+          const row = {
+            id: `del-${deliveries.size + 1}`,
+            attempts: 0,
+            deliveredAt: null,
+            nextAttemptAt: new Date('2026-01-01T00:00:00Z'),
+            createdAt: new Date('2026-01-01T00:00:00Z'),
+            updatedAt: new Date('2026-01-01T00:00:00Z'),
+            ...args.data,
+          } as Delivery;
+          deliveries.set(row.id, row);
+          return row;
+        },
+        findMany: async (args: {
+          where?: { deliveredAt?: null; nextAttemptAt?: { lte: Date } };
+          take?: number;
+        }) => {
+          const now = args.where?.nextAttemptAt?.lte ?? new Date('2026-01-03T00:00:00Z');
+          const out = [...deliveries.values()]
+            .filter((d) => d.deliveredAt === null && d.nextAttemptAt <= now)
+            .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
+            .slice(0, args.take ?? 50);
+          return out;
+        },
+        update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          const row = deliveries.get(args.where.id);
+          if (!row) throw new Error('not found');
+          const updated = { ...row, ...args.data, updatedAt: new Date('2026-01-02T00:00:00Z') } as Delivery;
+          deliveries.set(row.id, updated);
+          return updated;
+        },
+      },
     },
-    post: async (url: string, init: { headers: Record<string, string> }) => {
-      posts.push({ url, headers: init.headers });
+    post: async (url: string, init: { headers: Record<string, string>; body: string }) => {
+      posts.push({ url, headers: init.headers, body: init.body });
       return { ok: true, status: 200 };
     },
-    sleep: async () => {},
     now: () => new Date('2026-01-03T00:00:00Z'),
     ...overrides,
   };
@@ -89,6 +130,18 @@ const baseRow = (id: string, overrides: Partial<Row> = {}): Row => ({
   disabledAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
+  ...overrides,
+});
+
+const baseDelivery = (id: string, webhookId: string, overrides: Partial<Delivery> = {}): Delivery => ({
+  id,
+  webhookId,
+  event: 'order.status.changed',
+  payload: { event: 'order.status.changed', orderId: 'o1' },
+  attempts: 0,
+  deliveredAt: null,
+  nextAttemptAt: new Date('2026-01-01T00:00:00Z'),
+  createdAt: new Date('2026-01-01T00:00:00Z'),
   ...overrides,
 });
 
@@ -170,58 +223,92 @@ describe('webhook CRUD', () => {
   });
 });
 
-describe('deliverWebhook', () => {
-  it('posts signed JSON and resets the failure streak on success', async () => {
+describe('webhook outbox', () => {
+  it('enqueueWebhookDelivery persists a pending outbox row', async () => {
     const deps = makeDeps();
-    const row = baseRow('w1', { failureCount: 3 });
-    deps.rows.set('w1', row);
-    const ok = await deliverWebhook(deps, row, { event: 'order.status.changed', orderId: 'o1' });
-    expect(ok).toBe(true);
+    deps.rows.set('w1', baseRow('w1'));
+    const del = await enqueueWebhookDelivery(deps, { id: 'w1' }, { event: 'order.status.changed', orderId: 'o1' });
+    expect(del.webhookId).toBe('w1');
+    expect(del.deliveredAt).toBeNull();
+    expect(deliveryStoreFor(deps).size).toBe(1);
+  });
+
+  it('processWebhookDeliveries posts signed JSON and delivers the row on success', async () => {
+    const deps = makeDeps();
+    deps.rows.set('w1', baseRow('w1', { failureCount: 3 }));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    const handled = await processWebhookDeliveries(deps);
+    expect(handled).toBe(1);
     expect(deps.posts).toHaveLength(1);
-    expect(deps.posts[0]?.url).toBe(row.url);
+    expect(deps.posts[0]?.url).toBe('https://partner.example.com/hook');
     expect(deps.posts[0]?.headers['X-Faltu-Event']).toBe('order.status.changed');
     expect(deps.posts[0]?.headers['X-Faltu-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(JSON.parse(deps.posts[0]!.body)).toMatchObject({ event: 'order.status.changed', orderId: 'o1' });
+    expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
     expect(deps.rows.get('w1')).toMatchObject({ failureCount: 0, lastFailureAt: null });
     expect(deps.rows.get('w1')?.lastSuccessAt).toEqual(new Date('2026-01-03T00:00:00Z'));
   });
 
-  it('retries with exponential backoff, increments failures, disables at threshold', async () => {
-    const delays: number[] = [];
-    let fails = 0;
+  it('failed attempt schedules a backoff retry, incrementing attempts', async () => {
     const deps = makeDeps({
-      post: async () => {
-        fails += 1;
-        return { ok: false, status: 503 };
-      },
-      sleep: async (ms: number) => {
-        delays.push(ms);
-      },
+      post: async () => ({ ok: false, status: 503 }),
     });
-    const row = baseRow('w1');
-    deps.rows.set('w1', row);
-    const ok = await deliverWebhook(deps, row, { event: 'e' });
-    expect(ok).toBe(false);
-    expect(fails).toBe(5);
-    expect(delays).toEqual([2_000, 4_000, 8_000, 16_000]);
-    expect(deps.rows.get('w1')).toMatchObject({ failureCount: 5, enabled: false });
+    deps.rows.set('w1', baseRow('w1'));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    await processWebhookDeliveries(deps);
+    const del = deps.deliveries.get('d1')!;
+    expect(del.deliveredAt).toBeNull();
+    expect(del.attempts).toBe(1);
+    expect(del.nextAttemptAt).toEqual(new Date('2026-01-03T00:00:02Z'));
+    expect(deps.rows.get('w1')).toMatchObject({ failureCount: 1, enabled: true });
+  });
+
+  it('disables the webhook and dead-letters the row at the failure threshold', async () => {
+    const deps = makeDeps({
+      post: async () => ({ ok: false, status: 503 }),
+    });
+    deps.rows.set('w1', baseRow('w1', { failureCount: WEBHOOK_MAX_FAILURES - 1 }));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    await processWebhookDeliveries(deps);
+    expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
+    expect(deps.rows.get('w1')).toMatchObject({ failureCount: WEBHOOK_MAX_FAILURES, enabled: false });
     expect(deps.rows.get('w1')?.disabledAt).toEqual(new Date('2026-01-03T00:00:00Z'));
   });
 
-  it('recovers on a later retry and resets the streak', async () => {
+  it('retries are not lost across worker ticks — row stays pending until delivered', async () => {
+    let clock = new Date('2026-01-03T00:00:00Z');
     let fails = 0;
     const deps = makeDeps({
+      now: () => new Date(clock.getTime()),
       post: async () => {
         fails += 1;
         return { ok: fails >= 3, status: fails >= 3 ? 200 : 500 };
       },
-      sleep: async () => {},
     });
-    const row = baseRow('w1');
-    deps.rows.set('w1', row);
-    const ok = await deliverWebhook(deps, row, { event: 'e' });
-    expect(ok).toBe(true);
+    deps.rows.set('w1', baseRow('w1'));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    await processWebhookDeliveries(deps); // fail 1 → backoff 2s
+    expect(deps.deliveries.get('d1')?.deliveredAt).toBeNull();
+    clock.setSeconds(clock.getSeconds() + 60);
+    await processWebhookDeliveries(deps); // fail 2 → backoff 4s
+    expect(deps.deliveries.get('d1')?.deliveredAt).toBeNull();
+    clock.setSeconds(clock.getSeconds() + 60);
+    await processWebhookDeliveries(deps); // fail 3 → success
+    expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date(clock.toISOString()));
     expect(fails).toBe(3);
     expect(deps.rows.get('w1')).toMatchObject({ failureCount: 0, enabled: true });
+  });
+
+  it('dead-letters rows whose webhook was disabled or deleted', async () => {
+    const deps = makeDeps();
+    deps.rows.set('w1', baseRow('w1', { enabled: false }));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    deps.deliveries.set('d2', baseDelivery('d2', 'gone'));
+    const handled = await processWebhookDeliveries(deps);
+    expect(handled).toBe(2);
+    expect(deps.posts).toHaveLength(0);
+    expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
+    expect(deps.deliveries.get('d2')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
   });
 
   it('never throws on transport errors', async () => {
@@ -230,8 +317,13 @@ describe('deliverWebhook', () => {
         throw new Error('ECONNREFUSED');
       },
     });
-    const row = baseRow('w1');
-    deps.rows.set('w1', row);
-    await expect(deliverWebhook(deps, row, { event: 'e' })).resolves.toBe(false);
+    deps.rows.set('w1', baseRow('w1'));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    await expect(processWebhookDeliveries(deps)).resolves.toBe(1);
+    expect(deps.deliveries.get('d1')?.deliveredAt).toBeNull();
   });
 });
+
+function deliveryStoreFor(deps: WebhookServiceDeps & { deliveries: Map<string, Delivery> }) {
+  return deps.deliveries;
+}

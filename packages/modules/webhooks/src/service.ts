@@ -3,8 +3,6 @@ import { notFound } from '@faltu/utils/error';
 
 /** Consecutive failures before a webhook is auto-disabled (1 initial + 4 retries). */
 export const WEBHOOK_MAX_FAILURES = 5;
-/** Retries after the initial attempt (each scheduled with backoff). */
-export const WEBHOOK_MAX_RETRIES = 4;
 /** Exponential backoff base: 2s, 4s, 8s, 16s (cap 60s). */
 export const WEBHOOK_RETRY_BASE_MS = 2_000;
 export const WEBHOOK_RETRY_CAP_MS = 60_000;
@@ -51,14 +49,17 @@ export interface WebhookServiceDeps {
       update: unknown;
       delete: unknown;
     };
+    webhookDelivery: {
+      create: unknown;
+      findMany: unknown;
+      update: unknown;
+    };
   };
   /** POST sender — global fetch in monolith, mock in tests. */
   post?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{
     ok: boolean;
     status?: number;
   }>;
-  /** In-process backoff sleep — real timer in monolith, fake timers in tests. */
-  sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }
 
@@ -175,63 +176,144 @@ export async function deleteWebhook(deps: WebhookServiceDeps, id: string): Promi
   await db.delete({ where: { id } });
 }
 
+export interface WebhookDeliveryRow {
+  id: string;
+  webhookId: string;
+  event: string;
+  payload: Record<string, unknown>;
+  attempts: number;
+  deliveredAt?: Date | null;
+  nextAttemptAt: Date;
+  createdAt?: Date;
+}
+
+function deliveryStore(deps: WebhookServiceDeps) {
+  if (!deps.prisma?.webhookDelivery) throw new Error('webhook service requires webhookDelivery deps');
+  const d = deps.prisma.webhookDelivery;
+  return {
+    create: d.create as (args: { data: Record<string, unknown> }) => Promise<unknown>,
+    findMany: d.findMany as (args?: Record<string, unknown>) => Promise<unknown>,
+    update: d.update as (args: {
+      where: { id: string };
+      data: Record<string, unknown>;
+    }) => Promise<unknown>,
+  };
+}
+
+/** Rows swept per worker tick. */
+export const WEBHOOK_WORKER_BATCH = 50;
+
 /**
- * One delivery + full retry chain. Best-effort: never throws. On success resets
- * the failure streak; on failure increments it and retries with exponential
- * backoff until WEBHOOK_MAX_FAILURES, then disables the webhook.
+ * Persist one outbound delivery to the outbox. The worker retries it across
+ * restarts — the old in-process chain lost pending retries on restart.
+ * Never blocks the caller; failures surface in the worker tick.
  */
-export async function deliverWebhook(
+export async function enqueueWebhookDelivery(
   deps: WebhookServiceDeps,
-  webhook: PartnerWebhookRow,
+  webhook: { id: string },
   payload: Record<string, unknown>,
-  attempt = 0,
-): Promise<boolean> {
+): Promise<WebhookDeliveryRow> {
+  const db = deliveryStore(deps);
+  const row = (await db.create({
+    data: {
+      webhookId: webhook.id,
+      event: String(payload.event ?? ''),
+      payload,
+    },
+  })) as unknown as WebhookDeliveryRow;
+  return row;
+}
+
+/**
+ * One worker tick: sweep due outbox rows, attempt each once, schedule retry
+ * with exponential backoff, disable the webhook at the failure threshold.
+ * Idempotent — safe to run on every tick. Best-effort: never throws.
+ */
+export async function processWebhookDeliveries(
+  deps: WebhookServiceDeps,
+): Promise<number> {
   const db = store(deps);
-  const body = JSON.stringify(payload);
+  const outbox = deliveryStore(deps);
   const post = deps.post ?? ((url, init) => fetch(url, init));
-  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const now = deps.now ?? (() => new Date());
 
-  let ok: boolean;
-  try {
-    const res = await post(webhook.url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
-        'X-Faltu-Event': String(payload.event ?? ''),
-      },
-      body,
-    });
-    ok = res.ok;
-  } catch {
-    ok = false;
-  }
+  const rows = (await outbox.findMany({
+    where: { deliveredAt: null, nextAttemptAt: { lte: now() } },
+    orderBy: { createdAt: 'asc' },
+    take: WEBHOOK_WORKER_BATCH,
+  })) as unknown as WebhookDeliveryRow[];
+  if (rows.length === 0) return 0;
 
-  if (ok) {
+  let handled = 0;
+  for (const row of rows) {
+    const webhook = (await db.findUnique({ where: { id: row.webhookId } })) as unknown as
+      | PartnerWebhookRow
+      | null;
+    // Webhook gone or disabled — dead-letter the row (dropped, no DLQ).
+    if (!webhook || !webhook.enabled) {
+      await outbox.update({
+        where: { id: row.id },
+        data: { deliveredAt: now(), attempts: row.attempts + 1 },
+      });
+      handled += 1;
+      continue;
+    }
+
+    const body = JSON.stringify(row.payload);
+    let ok: boolean;
+    try {
+      const res = await post(webhook.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
+          'X-Faltu-Event': row.event,
+        },
+        body,
+      });
+      ok = res.ok;
+    } catch {
+      ok = false;
+    }
+
+    if (ok) {
+      await outbox.update({
+        where: { id: row.id },
+        data: { deliveredAt: now() },
+      });
+      await db.update({
+        where: { id: webhook.id },
+        data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null },
+      });
+      handled += 1;
+      continue;
+    }
+
+    const failures = webhook.failureCount + 1;
     await db.update({
       where: { id: webhook.id },
-      data: { failureCount: 0, lastSuccessAt: now(), lastFailureAt: null },
+      data: { failureCount: failures, lastFailureAt: now() },
     });
-    return true;
+    if (shouldDisableWebhook(failures)) {
+      await db.update({
+        where: { id: webhook.id },
+        data: { enabled: false, disabledAt: now() },
+      });
+      await outbox.update({
+        where: { id: row.id },
+        data: { deliveredAt: now(), attempts: failures },
+      });
+    } else {
+      await outbox.update({
+        where: { id: row.id },
+        data: {
+          attempts: failures,
+          nextAttemptAt: new Date(now().getTime() + nextWebhookRetryDelayMs(failures)),
+        },
+      });
+    }
+    handled += 1;
   }
-
-  const failures = webhook.failureCount + 1;
-  await db.update({
-    where: { id: webhook.id },
-    data: { failureCount: failures, lastFailureAt: now() },
-  });
-  if (shouldDisableWebhook(failures)) {
-    await db.update({
-      where: { id: webhook.id },
-      data: { enabled: false, disabledAt: now() },
-    });
-    return false;
-  }
-  if (attempt < WEBHOOK_MAX_RETRIES) {
-    await sleep(nextWebhookRetryDelayMs(attempt + 1));
-    return deliverWebhook(deps, { ...webhook, failureCount: failures }, payload, attempt + 1);
-  }
-  return false;
+  return handled;
 }
 

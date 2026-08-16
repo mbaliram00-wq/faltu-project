@@ -369,8 +369,27 @@ model PartnerWebhook {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  deliveries    WebhookDelivery[]
 
   @@index([storeId])
+}
+
+/// Outbox for outbound partner webhook deliveries — survives restarts.
+/// Worker sweeps rows where `deliveredAt` is null and `nextAttemptAt` is due.
+model WebhookDelivery {
+  id            String         @id @default(uuid())
+  webhookId     String
+  event         String
+  payload       Json
+  attempts      Int            @default(0)
+  deliveredAt   DateTime?
+  nextAttemptAt DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  webhook       PartnerWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([deliveredAt, nextAttemptAt])
+  @@index([webhookId])
 }
 
 model ModerationResult {

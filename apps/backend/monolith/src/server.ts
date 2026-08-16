@@ -131,7 +131,7 @@ import {
   resetFlagCache,
   FLAG_INVALIDATE_CHANNEL,
 } from '@faltu/modules/config';
-import { createWebhookRoutes, deliverWebhook } from '@faltu/modules/webhooks';
+import { createWebhookRoutes, enqueueWebhookDelivery, processWebhookDeliveries } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
 import type { Request, Response, NextFunction } from 'express';
@@ -1089,8 +1089,9 @@ const orderStock: OrderServiceDeps = {
           logger.warn({ err, orderId: order.id }, 'Compliance accrual failed');
         }
       }
-      // Outbound partner webhooks: signed POST, exponential retry, auto-disable
-      // after 5 consecutive failures. Best-effort — never blocks the transition.
+      // Outbound partner webhooks: signed POST via the durable outbox — the
+      // worker retries with exponential backoff and auto-disables after 5
+      // consecutive failures. Best-effort — never blocks the transition.
       try {
         const webhooks = await prisma.partnerWebhook.findMany({
           where: { storeId: order.storeId, enabled: true },
@@ -1104,7 +1105,9 @@ const orderStock: OrderServiceDeps = {
           timestamp: new Date().toISOString(),
         };
         for (const wh of webhooks) {
-          void deliverWebhook({ prisma }, wh, payload);
+          void enqueueWebhookDelivery({ prisma }, wh, payload).catch((err) => {
+            logger.warn({ err, webhookId: wh.id }, 'Webhook enqueue failed');
+          });
         }
       } catch (err) {
         logger.warn({ err, orderId: order.id }, 'Partner webhook dispatch failed');
@@ -2200,6 +2203,11 @@ let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 const STALE_RIDER_SWEEP_INTERVAL_MS = 60 * 1000;
 let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
+// Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
+// WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
+const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
+let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
+
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
   surgePrecomputeTimer = setInterval(async () => {
@@ -2271,6 +2279,18 @@ function startStaleRiderSweep() {
   }, STALE_RIDER_SWEEP_INTERVAL_MS);
 }
 
+function startWebhookWorker() {
+  if (webhookWorkerTimer) return;
+  webhookWorkerTimer = setInterval(async () => {
+    try {
+      const handled = await processWebhookDeliveries({ prisma });
+      if (handled > 0) logger.debug({ handled }, 'Webhook outbox worker processed rows');
+    } catch (err) {
+      logger.warn({ err }, 'Webhook outbox worker failed');
+    }
+  }, WEBHOOK_WORKER_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2293,12 +2313,14 @@ const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'faltu monolith started');
   startSurgePrecompute();
   startStaleRiderSweep();
+  startWebhookWorker();
 });
 
 function shutdown(signal: string) {
   logger.info({ signal }, 'Shutdown signal received');
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
   if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
+  if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');
