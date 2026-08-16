@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@faltu/api-client": "workspace:*",
-    "@faltu/buyer-app": "workspace:*"
+    "@faltu/buyer-app": "workspace:*",
+    "@faltu/utils": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

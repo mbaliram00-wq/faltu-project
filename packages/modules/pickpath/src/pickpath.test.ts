@@ -10,6 +10,7 @@ import {
   flagColdChain,
   type Layout,
   type PickItem,
+  type Zone,
 } from './index.js';
 
 const layout: Layout = {
@@ -150,7 +151,7 @@ describe('B.2 — within-zone position adjacency', () => {
   });
 
   it('never increases total distance vs input order', () => {
-    const input = [
+    const input: PickItem[] = [
       { productId: 'a', x: 0, y: 2, zone: 'ambient', quantity: 1 },
       { productId: 'b', x: 4, y: 0, zone: 'ambient', quantity: 1 },
       { productId: 'c', x: 1, y: 1, zone: 'ambient', quantity: 1 },
