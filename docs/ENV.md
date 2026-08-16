@@ -25,6 +25,9 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
+| `OPENAI_API_KEY` | No | — | OpenAI-compatible chat-completions key (@faltu/ai-gateway `OpenAiCompatibleProvider`; Azure/Groq/Together/vLLM via `OPENAI_API_BASE`) |
+| `OPENAI_API_BASE` | No | `https://api.openai.com/v1` | Base URL for the OpenAI-compatible `/chat/completions` endpoint |
+| `OPENAI_MODEL` | No | `gpt-4o-mini` | Default model for the OpenAI-compatible provider |
 | `RISK_BAD_IPS` | No | `` | Comma-separated IPs seeded as known-bad into the risk engine (`ipReputation.knownBad` → hard `risky` verdict at order risk scoring) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
