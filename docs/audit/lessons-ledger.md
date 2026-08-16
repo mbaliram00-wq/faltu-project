@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-08-16 — per-app coverage gate: 9 web UIs at 0%, global floor hid it
+
+- **Symptom:** whole-repo floor (30% lines) passed while every one of the 9 `*-web` apps had zero tests; monolith sat at 15.9%. The global number masked app-level gaps.
+- **Root cause:** one global threshold can be met by strong packages while whole app surfaces ship untested.
+- **Fix:** `check-app-coverage.mjs` reads `coverage/coverage-summary.json`, groups by app, enforces a per-app floor map (ratchet-up only, floors = measured baselines: buyer-app 85, delivery-app 90, ws-gateway 65, monolith 15, web UIs 0-with-warning). Wired into `pnpm verify` after `test --coverage`. `.d.ts` files excluded from the v8 report (declaration noise).
+- **Prevention rule:** coverage gates must be per-ownable-unit (app/module), never only global — a global floor cannot see an untested surface.
+- **Promoted:** yes — verify step `check:app-coverage` (2026-08-16). Next milestone: raise web-UI floors to 10 and add a test file per app.
+
 ### 2026-08-16 — live AI consumers had no degraded outputs for their features
 
 - **Symptom:** the four live monolith consumers (`fraud-advisory`, `subst-rerank`, `cx-reply`, `reply-suggestions`) used feature names absent from `DEGRADED_OUTPUTS` — on provider failure the gateway fail-opened with the generic "fallback unavailable for feature" string, which would be fed to `parseLlmAdvisory`/`llmRankReorder`/JSON parsers. `subst-rerank` also silently shadowed the `substitution` degraded output it was meant to reuse.

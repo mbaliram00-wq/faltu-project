@@ -13,6 +13,7 @@ export default defineConfig({
         '**/dist/**',
         '**/node_modules/**',
         '**/src/index.ts',
+        '**/*.d.ts',
       ],
       reporter: ['text', 'json-summary'],
       thresholds: {

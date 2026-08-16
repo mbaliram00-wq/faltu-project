@@ -59,8 +59,8 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 
 ### Coverage ratchet policy
 
-- Floor lives in `vitest.config.ts` → `coverage.thresholds`; part of `pnpm verify` and the CI gate, so pre-push and CI enforce the same number.
-- **Raise** at milestones (new module promoted, test-writing sprint): bump the lowest comfortably-exceeded threshold, commit the bump as its own `chore(test):` commit, update this row.
+- Global floor lives in `vitest.config.ts` → `coverage.thresholds`; **per-app floors** live in `docs/scripts/check-app-coverage.mjs` (each app's line % — web UIs currently at floor 0 with a warning until they gain tests). Both are part of `pnpm verify` and the CI gate, so pre-push and CI enforce the same numbers.
+- **Raise** at milestones (new module promoted, test-writing sprint): bump the lowest comfortably-exceeded threshold, commit the bump as its own `chore(test):` commit, update the table above.
 - **Never lower** a threshold except to re-baseline after a deliberate scope reduction (dead-code sweep), and only with a ledger entry in `docs/audit/lessons-ledger.md` explaining why.
 - Coverage is a floor, not a target — the philosophy above (test the risk, not the code) still governs what gets tested.
 

@@ -22,6 +22,7 @@
     "build": "pnpm -r build",
     "build:packages": "pnpm -r --filter \"./packages/**\" build",
     "check:api-contract": "node docs/scripts/check-api-contract.mjs",
+    "check:app-coverage": "node docs/scripts/check-app-coverage.mjs",
     "check:env-docs": "node docs/scripts/check-env-docs.mjs",
     "check:workspace": "node docs/scripts/check-workspace.mjs",
     "check:docs": "bash docs/scripts/check-docs.sh",
@@ -29,7 +30,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm typecheck && pnpm test --coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
+    "verify": "pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
     "prepare": "husky",
     "lint-staged": "lint-staged"
   },
