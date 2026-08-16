@@ -2308,6 +2308,58 @@ function startWebhookWorker() {
   }, WEBHOOK_WORKER_INTERVAL_MS);
 }
 
+// E2 — outbox from PG: order_events is append-only, so a polling publisher
+// mirrors every transition to the bus as `order.transitions`. Cursor kept in
+// Redis so restarts resume instead of re-publishing. Duplicate-safe by design
+// (mirror bus; consumers filter by (orderId, from, to, at)).
+const ORDER_EVENTS_BUS_INTERVAL_MS = 5_000;
+const ORDER_EVENTS_BUS_BATCH = 200;
+const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
+let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
+
+async function publishOrderEventsToBus(): Promise<void> {
+  if (!busProducer) return;
+  let cursor: Date | null = null;
+  try {
+    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
+    if (raw) cursor = new Date(Number(raw));
+  } catch {
+    // fresh cursor
+  }
+  const rows = await prisma.orderEvent.findMany({
+    where: cursor ? { createdAt: { gt: cursor } } : undefined,
+    orderBy: { createdAt: 'asc' },
+    take: ORDER_EVENTS_BUS_BATCH,
+  });
+  if (rows.length === 0) return;
+  for (const row of rows) {
+    await busProducer.publish(BUS_TOPIC, {
+      event: 'order.transitions',
+      data: {
+        orderId: row.orderId,
+        fromStatus: row.fromStatus,
+        toStatus: row.toStatus,
+        actorId: row.actorId,
+        note: row.note ?? undefined,
+        at: row.createdAt.toISOString(),
+      },
+    });
+  }
+  const last = rows[rows.length - 1]!;
+  await redis.set(ORDER_EVENTS_CURSOR_KEY, String(last.createdAt.getTime()));
+}
+
+function startOrderEventsBusPublisher() {
+  if (orderEventsBusTimer || !env.KAFKA_BROKER) return;
+  orderEventsBusTimer = setInterval(async () => {
+    try {
+      await publishOrderEventsToBus();
+    } catch (err) {
+      logger.warn({ err }, 'Order-events bus publisher failed');
+    }
+  }, ORDER_EVENTS_BUS_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2331,6 +2383,7 @@ const server = app.listen(env.PORT, () => {
   startSurgePrecompute();
   startStaleRiderSweep();
   startWebhookWorker();
+  startOrderEventsBusPublisher();
 });
 
 function shutdown(signal: string) {
@@ -2338,6 +2391,7 @@ function shutdown(signal: string) {
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
   if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
+  if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');

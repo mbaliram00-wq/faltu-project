@@ -157,9 +157,9 @@ _Do NOT start on schedule. Start only when a trigger fires. Maps to ROADMAP Phas
 
 | # | Check | How |
 | --- | --- | --- |
-| E1 | Redpanda in compose | Single broker, dev profile first |
-| E2 | Outbox from PG | `order_events` table is already append-only → CDC or polling publisher to Redpanda. `[gap-fill: polling publisher first (50 lines), Debezium only when lag matters]` |
-| E3 | Consumers | notification + analytics consume `order.transitions`; produce via `@faltu/saga-patterns` |
+| E1 | Redpanda in compose | ✅ single broker, `platform` profile (host 19092→29092); verified live (`rpk cluster info`) |
+| E2 | Outbox from PG | ✅ polling publisher in monolith (`startOrderEventsBusPublisher`): order_events → BUS_TOPIC `order.transitions` every 5s, batch 200, Redis cursor (`faltu:bus:order-events-cursor`) — restart-safe, duplicate-tolerant mirror. Debezium only when lag matters |
+| E3 | Consumers | ✅ analytics leg: `order:placed`/`order:delivered` on ANALYTICS_TOPIC + monitor consumers (map-match daemon already live). Notification leg intentionally not on bus — Redis pub/sub stays authoritative for WS fanout (bus = mirror by design) |
 | E4 | Temporal decision | Only if T3 fired: refund saga first workflow; workflow code lives in owning module per CONTEXT §8 Saga rule |
 
 ---
