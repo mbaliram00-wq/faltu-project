@@ -88,3 +88,47 @@ groups:
           severity: warning
         annotations:
           summary: WS broadcast p99 latency above 5s for 5 minutes
+
+  # SLA_SLO.md recording rules (error budget)
+  - record: slo:burn_rate_1h
+    expr: |
+      (1 - (
+        sum(rate(http_requests_total{status=~"5.."}[1h])) /
+        sum(rate(http_requests_total[1h]))
+      )) / 0.999
+  - record: slo:error_budget_remaining
+    expr: |
+      1 - (
+        sum(rate(http_requests_total{status=~"5.."}[30d])) /
+        sum(rate(http_requests_total[30d]))
+      ) / (1 - 0.999)
+  - alert: HighP99Latency
+    expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: p99 request latency above 500ms for 10 minutes
+  - alert: HighBurnRate
+    expr: slo:burn_rate_1h > 0.25
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: Error budget burn rate above 25% for 1h window
+  - alert: ErrorBudgetDepleted
+    expr: slo:error_budget_remaining < 0.5
+    for: 10m
+    labels:
+      severity: critical
+    annotations:
+      summary: Error budget below 50% remaining
+  - alert: WsBroadcastLag
+    expr: |
+      sum(rate(ws_broadcast_duration_seconds_sum[5m]))
+        / clamp_min(sum(rate(ws_broadcast_duration_seconds_count[5m])), 1) > 1
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: WS broadcast average above 1s over 5 minutes

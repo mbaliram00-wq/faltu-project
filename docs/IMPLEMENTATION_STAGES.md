@@ -28,10 +28,10 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 | # | Check | How |
 | --- | --- | --- |
 | A2.1 | Metrics scrape | ✅ `/metrics` (hand-rolled Prometheus text, `metrics.ts`) — `GET /metrics` at `server.ts:605`; scrape by Prometheus/Grafana Cloud free tier. `[gap-fill: keep hand-rolled registry — only ~4 families; prom-client only if families > 15]` |
-| A2.2 | SLO alert rules | p99 route latency, 5xx rate, WS broadcast lag. Burn-rate alerts per [SLA_SLO.md](./SLA_SLO.md) |
-| A2.3 | Paging path | Grafana Alerting → email/webhook to on-call. `[gap-fill: no PagerDuty at this scale — doc on-call rotation in ON_CALL.md]` |
+| A2.2 | SLO alert rules | ✅ `infra/prometheus.rules.yml`: MonolithDown, High5xxRate, HighP99Latency, WsBroadcastLag + burn-rate (HighBurnRate/ErrorBudgetDepleted) per [SLA_SLO.md](./SLA_SLO.md) |
+| A2.3 | Paging path | ✅ gap-fill: no PagerDuty at this scale — rotation process documented in [ON_CALL.md](./ON_CALL.md) (escalation + handoff, Stage-1 surface); Grafana Alerting webhook when Grafana joins compose |
 | A2.4 | Structured logs | ✅ pino via `@faltu/utils/logger` in monolith (boot/request/error — `server.ts`) + ws-gateway boot (was `console.log`). Redaction built in. Net-new log points: none |
-| A2.5 | Order SLA dashboard | p95 order-to-doorstep from `order_events` timestamps — one SQL query + Grafana panel |
+| A2.5 | Order SLA dashboard | 🧪 layout + per-panel alert spec in [SLA_SLO.md](./SLA_SLO.md) §3 (p95/p99 per service, burn-rate, RED, SLA timers); Grafana panel provisioning deferred — no Grafana service in compose |
 
 ### A3. Real PSP
 
