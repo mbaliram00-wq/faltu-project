@@ -3,7 +3,7 @@
 **Last Updated:** 2026-08-02  
 **Status: Implemented** (policy)
 
-Packages under `packages/modules/{supplier,kitchen,pharmacy,subscriptions,gourmet,shopping-assistant,images,pickpath,dr,experiments,passkey,scim,bnpl,ads,private-label,risk-engine,policy,partners,search-rrf}` and `packages/{ai-gateway,mcp-gateway,session-manager}` are **prototypes** until promoted.
+Packages under `packages/modules/{supplier,kitchen,pharmacy,subscriptions,gourmet,shopping-assistant,images,pickpath,dr,experiments,passkey,scim,bnpl,risk-engine,policy}` and `packages/{ai-gateway,session-manager}` are **prototypes** until promoted. Removed 2026-08 (zero consumers): `ads`, `private-label`, `partners`, `web-tokens` (kept — design-token CSS), `search-rrf` (folded into catalog), `mcp-gateway`, `feature-flags`.
 
 ## Runtime
 

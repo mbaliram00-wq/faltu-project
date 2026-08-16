@@ -1,3 +1,3 @@
 #!/usr/bin/env sh
-# Full monorepo + docs excellence gate (matches pnpm verify / eco gate)
+# Full monorepo + docs excellence gate (pnpm verify)
 pnpm verify

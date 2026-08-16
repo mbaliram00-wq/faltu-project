@@ -1,7 +1,7 @@
 # Web Frontend Architecture
 
-**Last Updated:** 2026-07-25
-**Status: Planned** — no web apps in repo (admin/manager/support/kitchen/ad-platform are specs only).
+**Last Updated:** 2026-08-14
+**Status: Partial** — 9 Vite role UIs live (`apps/*-web`, :5173–:5181, thin but runnable, web-tokens palette); this doc remains the target-stack reference for planned depth (admin/manager/support/kitchen/ad-platform UI depth).
 
 > **Related:** [apps/APP_ARCHITECTURE.md](./apps/APP_ARCHITECTURE.md) · [UI_UX_SYSTEM.md](./UI_UX_SYSTEM.md) · [AUTHENTICATION.md](./AUTHENTICATION.md) · [API.md](./API.md)
 
@@ -18,9 +18,9 @@
 | UI | `@faltu/ui` + design tokens |
 | Errors | Sentry (Planned) |
 
-## 2. Apps (Planned packages)
+## 2. Apps
 
-admin-app, manager-app, support-agent-app, kitchen-app, ad-platform — see `docs/apps/*`.
+Live: `apps/*-web` (9) — buyer, admin, partner, support, picker, rider, kitchen, manager, supplier. Planned depth for the remaining role surfaces (admin/manager/support/kitchen) — see `docs/apps/*`.
 
 ## 3. BFF boundary
 

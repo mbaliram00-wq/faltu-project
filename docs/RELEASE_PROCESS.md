@@ -129,6 +129,5 @@ Watch logs for 15–30 minutes after deploy ([OBSERVABILITY.md](./OBSERVABILITY.
 ## 12. References
 
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml)
-- [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)
 - [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md)
 - [ON_CALL.md](./ON_CALL.md)

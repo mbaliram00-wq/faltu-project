@@ -1,0 +1,65 @@
+# AGENTS.md — AI Implementer Entry Point
+
+Faltu: hyperlocal 10-minute delivery (q-commerce) platform. pnpm monorepo, TypeScript, Express modular monolith + Prisma/PostgreSQL + Redis.
+
+## Truth hierarchy (when docs disagree, top wins)
+
+1. **Code**
+2. [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) — live (✅) vs prototype (🧪) vs absent (❌)
+3. [`docs/API.md`](docs/API.md) + [`docs/openapi.yml`](docs/openapi.yml) — HTTP contract
+4. [`docs/BACKEND_CANONICAL.md`](docs/BACKEND_CANONICAL.md) — backend layout
+5. Everything else (ARCHITECTURE.md, ROADMAP.md, apps/* specs are partly aspirational)
+
+Glossary/ubiquitous language: [`docs/CONTEXT.md`](docs/CONTEXT.md). Docs index: [`docs/README.md`](docs/README.md).
+Visual map (truth hierarchy + implement/verify loop): [`docs/assets/ai-agent-onboarding.html`](docs/assets/ai-agent-onboarding.html).
+
+## Commands
+
+```bash
+make setup            # first time: install, docker up, schema, seed, build packages
+make dev              # monolith :3000 + ws-gateway :3001
+pnpm verify           # FULL gate — run before commit: typecheck, test, lint, build, workspace, api-contract, docs
+pnpm check:monorepo   # fast subset: workspace + api-contract + env-docs + docs
+pnpm test             # unit (vitest); pnpm test:integration for PG/Redis-backed
+pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith)
+```
+
+## Hard rules (enforced by `pnpm verify` — violations fail CI)
+
+- **Money:** integer paisa only (₹1 = 100 paisa). Never floats, never `cents`. ADR-005.
+- **Order states:** `SCREAMING_SNAKE`; transitions only per `packages/modules/order/src/state-machine.ts` (mirrored in docs/CONTEXT.md §1). ADR-002/010.
+- **Module boundaries:** domain modules (`packages/modules/*`) must NOT import sibling modules. Cross-module effects wired in monolith composition root (`apps/backend/monolith/src/server.ts`). ADR-013.
+- **Package conventions:** `@faltu/*` name, `private: true`, `type: module`, library exports → `dist/`; consumers use `workspace:*`.
+- **HTTP surface change** ⇒ update openapi.yml + API.md + API_CONTRACT_MATRIX.md, then `pnpm check:api-contract`. Prototype mounts stay out of contract by policy.
+- **Env var change** ⇒ update `.env.example` + `docs/ENV.md`, then `pnpm check:env-docs`.
+- **Docs:** every top-level `docs/*.md`, `docs/apps/*.md`, `docs/standards/*.md` needs `**Status:**` (Implemented | Partial | Planned | Historical) in first 40 lines. Checked by `pnpm check:docs`.
+- **New module** ⇒ steps in [`docs/modules/README.md`](docs/modules/README.md#adding-a-domain-module-this-repo) (includes writing `docs/modules/<name>.md` + listing in indexes).
+- Errors: `AppError` envelope (docs/ERROR_HANDLING.md). Logging: Pino structured, no `console.log` (ADR-007).
+
+## Live vs prototype
+
+- Stage 1 spine (✅): order, payment, inventory, notification, dispatch, catalog, cart, config, returns, compliance, payout-settlement → mounted under `/orders` `/payments` etc.
+- Prototypes (🧪): mounted only with `ENABLE_PROTOTYPES=true`; in-memory `mem*Kv` stores; heuristic "AI". Do not treat as product. Policy: docs/PROTOTYPES.md.
+- Not built (❌): production HTTPS, real PSP payouts, push (FCM/APNs live as best-effort seams), multi-region, Temporal, ScyllaDB.
+
+## Repo map (actual, 2026-08)
+
+```text
+apps/backend/monolith/    # Express HTTP edge :3000 — all mounts in src/server.ts
+apps/backend/ws-gateway/  # WebSocket fan-out :3001
+apps/*-web/               # 9 Vite UIs :5173–:5181
+apps/*-mobile/            # 9 Expo shells
+apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
+packages/modules/         # 40 domain packages (7 spine + prototypes)
+packages/{db,types,utils,api-client,feature-flags,ai-gateway,mcp-gateway,session-manager}
+docs/                     # engineering knowledge base (~100 docs)
+```
+
+## Key conventions for edits
+
+- Monolith mounts: `apps/backend/monolith/src/server.ts`.
+- Prisma = source of durable truth: `packages/db/prisma/schema.prisma`; migrate per docs/DATA_MIGRATION.md.
+- Redis keyspace prefixes: `faltu:cart:*`, `faltu:geo:*`, `faltu:fraud:*`.
+- Feature flags: Postgres `FeatureFlag` SoT + Redis overlay (`packages/modules/config`).
+- Tests: vitest colocated `*.test.ts`; catalog in docs/TEST_CATALOG.md.
+- Commits: conventional commits (`feat(scope): …`); pre-push hook runs `pnpm verify`.

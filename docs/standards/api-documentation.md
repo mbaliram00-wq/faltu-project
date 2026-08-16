@@ -245,7 +245,7 @@ Workflow when changing the API:
 3. Update `docs/API.md` endpoint sections and examples.
 4. Update `docs/API_CONTRACT_MATRIX.md` (route ID + operationId).
 5. Update integration tests that assert status codes and shapes.
-6. Run `pnpm check:api-contract` (included in `pnpm eco gate`).
+6. Run `pnpm check:api-contract` (included in `pnpm verify`).
 7. Note breaking changes in changelog / deprecation sections.
 
 ---
