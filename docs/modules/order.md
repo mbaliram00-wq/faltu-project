@@ -158,7 +158,7 @@ Envelope: [ERROR_HANDLING.md](../ERROR_HANDLING.md).
 
 - No stock validation on create.
 - Rejects unknown product or product not in order store (400).
-- Any owner can PATCH any legal edge (no “only admin can settle”).
+- Settlements (`SETTLED`) are admin-only via `PATCH /:id/status` ACL + guarded `POST /:id/settle` (admin/support/manager, store-scoped for manager).
 - No domain events bus.
 - Admin list with empty `buyerId` query yields empty list.
 
