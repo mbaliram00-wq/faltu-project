@@ -13332,6 +13332,47 @@
         }
       }
     },
+    "/ai/costs": {
+      "get": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Per-feature AI spend snapshot (admin)",
+        "description": "D2 \u2014 in-memory cost/call/latency rows per AI feature from the live onCall hook. Resets on restart.",
+        "operationId": "getAiCosts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cost snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "costs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/payouts/mismatches": {
       "get": {
         "tags": [

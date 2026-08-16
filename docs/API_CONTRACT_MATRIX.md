@@ -275,6 +275,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `payouts-clawback-apply` | POST | `/payouts/clawbacks/:id/apply` | `packages/modules/payout-settlement/src/routes.ts` | admin | `applyClawback` | C1.5 decrement next payout; APPLIED; 409 non-PENDING / exceeds amount |
 | `payouts-financial` | POST | `/payouts/financial-settlement` | `packages/modules/payout-settlement/src/routes.ts` | admin | `ingestFinancialSettlement` | C2.1 PSP report vs CONFIRMED internal (day+provider); MATCHED / PENDING_REVIEW ≤₹1 / MISMATCH_OVER/UNDER |
 | `payouts-mismatches` | GET | `/payouts/mismatches` | `packages/modules/payout-settlement/src/routes.ts` | admin/support | `listReconciliationMismatches` | C2.2 mismatches + reviews, newest first |
+| `ai-costs` | GET | `/ai/costs` | `apps/backend/monolith/src/server.ts` | admin | `getAiCosts` | D2 in-memory per-feature spend snapshot (onCall hook); resets on restart |
 
 ---
 

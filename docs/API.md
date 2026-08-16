@@ -614,6 +614,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `POST` | `/payouts/clawbacks/:id/apply` | admin | C1.5 apply clawback to next payout |
 | `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
 | `GET` | `/payouts/mismatches` | admin/support | C2.2 reconciliation mismatches; `?limit=` |
+| `GET` | `/ai/costs` | admin | D2 per-feature AI spend snapshot (in-memory) |
 
 ---
 
@@ -1489,6 +1490,10 @@ Matches against CONFIRMED internal payments (provider + createdAt day). Result: 
 #### `GET /payouts/mismatches` (admin/support)
 
 Rows with status `MISMATCH_OVER` / `MISMATCH_UNDER` / `PENDING_REVIEW`, newest first. `?limit=` max 200.
+
+#### `GET /ai/costs` (admin)
+
+Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature, calls, costPaisa, tokens, latencyMs (avg), cached, degraded }] }`, sorted by cost desc. In-memory — resets on restart. Feeds IMPLEMENTATION_STAGES.md D2.
 
 #### Errors
 

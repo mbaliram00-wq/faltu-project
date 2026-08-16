@@ -382,6 +382,6 @@ export class AiGateway {
   }
 }
 
-export { MockProvider, OllamaProvider } from './providers.js';
+export { MockProvider, OllamaProvider, OpenAiCompatibleProvider } from './providers.js';
 export { DEGRADED_OUTPUTS } from './degraded.js';
 export type { FeatureName } from './degraded.js';

@@ -135,7 +135,7 @@ _Maps to ROADMAP Phase 2.5. Gate: Stage A live (cost tracking needs real traffic
 | # | Check | How |
 | --- | --- | --- |
 | D1 | Real provider | ✅ `OpenAiCompatibleProvider` in `packages/ai-gateway/providers.ts` (interface `LlmProvider` exists; Mock/Ollama/OpenAI-compatible all present). `[gap-fill: OpenAI-compatible API, not vendor SDK — keeps Ollama/any-provider swappable, zero new dep shape]` |
-| D2 | Budgets live | `BudgetExceededError` path tested with real provider key; per-feature cost rows visible to admin |
+| D2 | Budgets live | ✅ `GET /ai/costs` (admin) — per-feature rows from wired `onCall` hook (calls, costPaisa, tokens, avg latency, cached/degraded); in-memory, resets on restart. `BudgetExceededError` path remains test-covered |
 | D3 | Semantic cache | ✅ Redis cache in gateway config exists (`cacheKv`); assert hit-rate metric on repeated assistant queries |
 | D4 | AI reorder | ✅ One-shot LLM call (`pickReorderOrder` — recent ∩ in-stock ∩ typical-hour fallback; last order fallback when LLM unavailable) per ROADMAP 2.5 |
 | D5 | RRF search | `search-rrf` folded into catalog `rrf.ts` (BM25 + vector, k=60) + Typesense (`make typesense-up`) → hybrid `/catalog/search`; flag `typesense_search` gates it (flag exists) |

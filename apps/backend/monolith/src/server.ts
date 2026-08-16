@@ -111,6 +111,7 @@ import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/truste
 import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
+import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
 import { SessionManager } from '@faltu/session-manager';
 import {
   createCartRoutes,
@@ -470,6 +471,7 @@ const fraudLlmReasoner: ((ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null
         const gateway = new AiGateway({
           providers: [new OllamaProvider('ollama')],
           budgetPaisa: { 'fraud-advisory': 5_000 }, // 5₹ per run ceiling
+          onCall: recordAiCall,
         });
         const res = await gateway.generate({
           feature: 'fraud-advisory',
@@ -621,6 +623,18 @@ app.get('/metrics', async (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
   res.send(renderMetrics());
 });
+
+// AI spend visibility (IMPLEMENTATION_STAGES.md D2) — per-feature cost rows
+// from the live onCall hook; in-memory, resets on restart.
+app.get(
+  '/ai/costs',
+  adminLimiter,
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json({ costs: aiCostSnapshot() });
+  }),
+);
 
 app.get('/health', async (_req: Request, res: Response) => {
   const checks: Record<string, string> = {};
@@ -834,6 +848,7 @@ const orderStock: OrderServiceDeps = {
           const gateway = new AiGateway({
             providers: [new OllamaProvider('ollama')],
             budgetPaisa: { 'subst-rerank': 2_000 },
+            onCall: recordAiCall,
           });
           const res = await gateway.generate({
             feature: 'subst-rerank',
@@ -877,6 +892,7 @@ const orderStock: OrderServiceDeps = {
           const gateway = new AiGateway({
             providers: [new OllamaProvider('ollama')],
             budgetPaisa: { 'cx-reply': 3_000 },
+            onCall: recordAiCall,
           });
           const res = await gateway.generate({
             feature: 'cx-reply',
@@ -1990,6 +2006,7 @@ app.use(
             const gateway = new AiGateway({
               providers: [new OllamaProvider('ollama')],
               budgetPaisa: { 'reply-suggestions': 3_000 },
+              onCall: recordAiCall,
             });
             const res = await gateway.generate({
               feature: 'reply-suggestions',
