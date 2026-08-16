@@ -22,14 +22,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
       - run: pnpm install
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm build
-      - name: API contract sync
-        run: pnpm check:api-contract
-      - name: Documentation quality
-        run: pnpm check:docs
+      - name: Full gate
+        run: pnpm verify
 
   integration:
     needs: [gate]
@@ -83,6 +77,7 @@ jobs:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          RATE_LIMIT_MAX: "100000"
           LOG_LEVEL: silent
       - run: pnpm vitest run --config vitest.integration.ts
         env:
@@ -90,6 +85,32 @@ jobs:
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent
+      - name: Start ws-gateway
+        run: |
+          pnpm --filter @faltu/ws-gateway build
+          pnpm --filter @faltu/ws-gateway start &
+          sleep 2
+          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && break; sleep 1; done
+        env:
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          LOG_LEVEL: silent
+      - name: Build @faltu/utils (smoke scripts import dist/)
+        run: pnpm --filter @faltu/utils build
+      - name: Demo e2e smoke
+        run: pnpm demo:e2e
+        env:
+          API_URL: http://localhost:3000
+          WS_URL: ws://localhost:3001
+          PAYMENT_WEBHOOK_SECRET: dev-webhook-secret-change-me
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: WebSocket smoke
+        run: pnpm ws:smoke
+        env:
+          WS_URL: ws://localhost:3001
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
   docker:
     needs: [gate]

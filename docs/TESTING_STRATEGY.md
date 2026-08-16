@@ -1,11 +1,13 @@
 # Testing Strategy
 
-**Last Updated:** 2026-07-25 (added philosophy, release criteria, changelog; clarified actual vs planned)
+**Last Updated:** 2026-08-16 (CI gate == verify; e2e/ws smoke now run in CI)
 **Status: Partial**
 
-> **Stage 1 (actual):** Unit tests under `packages/utils` (5 files), `packages/modules/{order,payment,inventory}` (4 files),
-> plus monolith integration test (1 file). **73 tests, 10 test files**. Everything below that
-> mentions PACT, chaos, E2E, load testing, Detox, Percy, BrowserStack, Testcontainers, or k6 is **aspirational /**
+> **Stage 1 (actual):** Unit tests across `packages/**` + `apps/**` (94 files, counts drift — see
+> TEST_CATALOG.md, auto-synced by `scripts/sync-test-catalog.mjs`), monolith integration tests
+> (2 files), `pnpm demo:e2e` lifecycle smoke + `pnpm ws:smoke` — both run in the CI integration job
+> against a live monolith + ws-gateway. Everything below that
+> mentions PACT, chaos, load testing, Detox, Percy, BrowserStack, Testcontainers, or k6 is **aspirational /**
 > **Planned**. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ---

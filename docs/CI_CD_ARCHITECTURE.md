@@ -31,12 +31,7 @@ Runs on `ubuntu-latest`, Node **24**, pnpm **10**:
 | Step | Command / action | Purpose |
 | --- | --- | --- |
 | Install | `pnpm install` | Workspace deps |
-| Typecheck | `pnpm typecheck` | TS correctness |
-| Lint | `pnpm lint` | ESLint |
-| Unit tests | `pnpm test` | Vitest unit suite |
-| Build | `pnpm build` | `pnpm -r build` |
-| API contract | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ matrix |
-| Docs quality | `pnpm check:docs` | Internal links / doc gates |
+| Full gate | `pnpm verify` | typecheck + lint + unit tests + build + workspace + API contract + docs — identical to the local pre-push hook (`package.json` `verify`), so CI can never pass what the hook rejects |
 
 ## 3. CI — integration job
 
@@ -47,17 +42,11 @@ Depends on gate. Provisions:
 | PostgreSQL 17 | `postgres:17` | 5434→5432 |
 | Redis 7 | `redis:7-alpine` | 6379 |
 
-Then: `prisma migrate deploy` → seed → build/start monolith → integration tests (`pnpm test:integration` path as configured in workflow).
+Then: `prisma db push` + seed → build/start monolith (with `RATE_LIMIT_MAX=100000`) → integration tests (`vitest.integration.ts`) → build/start ws-gateway → `pnpm demo:e2e` (full lifecycle smoke against the running monolith + gateway) → `pnpm ws:smoke` (Redis fan-out round-trip).
 
 ## 4. Deploy workflow
 
-Two jobs (monolith, ws-gateway):
-
-1. Checkout + install (monolith job)
-2. `docker build` with service Dockerfile
-3. `docker push` to `ghcr.io/${{ github.repository }}/<service>:latest`
-
-**Stage 1 limits:** no staging environment, no SHA tags required, no automated k8s/ECS apply, no smoke test post-push. Operators must pull and run images.
+**Not built — no `deploy.yml` exists.** The `docker` CI job (main-only) builds the monolith and ws-gateway images but never pushes. Operators must build and run images manually.
 
 ## 5. Local parity commands
 
