@@ -5,6 +5,8 @@
  * Deterministic, pure TS — feeds SessionManager termination on critical.
  */
 
+import { haversineKm } from '@faltu/utils/geo';
+
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 
 export interface RiskInput {
@@ -47,20 +49,7 @@ const DEFAULT_MAX_SPEED_KMH = 900; // commercial flight
 const DEFAULT_TRAVEL_WINDOW_SEC = 60 * 60; // 1h
 const DEFAULT_RECENT_WINDOW_MS = 15 * 60 * 1000; // 15min behavioral velocity
 
-/** Distances in km (haversine). */
-export function haversineKm(
-  a: { lat: number; lng: number },
-  b: { lat: number; lng: number },
-): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+export { haversineKm };
 
 export interface RiskVerdict {
   score: number;

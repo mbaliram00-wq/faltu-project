@@ -18,7 +18,8 @@
   },
   "files": ["dist"],
   "dependencies": {
-    "@faltu/db": "workspace:*"
+    "@faltu/db": "workspace:*",
+    "@faltu/utils": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
