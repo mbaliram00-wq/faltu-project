@@ -138,7 +138,7 @@ _Maps to ROADMAP Phase 2.5. Gate: Stage A live (cost tracking needs real traffic
 | D2 | Budgets live | ✅ `GET /ai/costs` (admin) — per-feature rows from wired `onCall` hook (calls, costPaisa, tokens, avg latency, cached/degraded); in-memory, resets on restart. `BudgetExceededError` path remains test-covered |
 | D3 | Semantic cache | ✅ Redis cache in gateway config exists (`cacheKv`); assert hit-rate metric on repeated assistant queries |
 | D4 | AI reorder | ✅ One-shot LLM call (`pickReorderOrder` — recent ∩ in-stock ∩ typical-hour fallback; last order fallback when LLM unavailable) per ROADMAP 2.5 |
-| D5 | RRF search | `search-rrf` folded into catalog `rrf.ts` (BM25 + vector, k=60) + Typesense (`make typesense-up`) → hybrid `/catalog/search`; flag `typesense_search` gates it (flag exists) |
+| D5 | RRF search | ✅ `rrf.ts` (BM25 + vector, k=60) + Typesense live: `make typesense-up` + reindex → `/catalog/search` returns `backend: typesense` (flag `typesense_search` gates; hybrid needs Ollama embeddings) |
 | D6 | Assistant stays heuristic | ✅ 7-stage graph NOT wired to LLM until 50K+ historical orders (ROADMAP's own gate). Assert heuristics path still default |
 
 Gate: D1–D5 green, per-feature daily cost < configured budget in staging for 7 days.

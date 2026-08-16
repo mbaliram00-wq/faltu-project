@@ -103,7 +103,7 @@ export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<bo
         { name: 'pricePaisa', type: 'int32' },
         { name: 'category', type: 'string', facet: true, optional: true },
         { name: 'imageUrl', type: 'string', optional: true },
-        { name: 'embedding', type: 'float32[]', optional: true },
+        { name: 'embedding', type: 'float[]', optional: true },
       ],
       default_sorting_field: 'pricePaisa',
     }),
