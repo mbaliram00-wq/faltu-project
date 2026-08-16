@@ -17,11 +17,6 @@
       "import": "./dist/auth.js",
       "default": "./dist/auth.js"
     },
-    "./bff": {
-      "types": "./dist/bff.d.ts",
-      "import": "./dist/bff.js",
-      "default": "./dist/bff.js"
-    },
     "./dpop": {
       "types": "./dist/dpop.d.ts",
       "import": "./dist/dpop.js",
