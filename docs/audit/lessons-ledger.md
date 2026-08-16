@@ -36,6 +36,12 @@
 
 ## Entries
 
+### 2026-08-16 — backend ratchet: all monolith pure modules 100%, server.ts alone remains
+
+- **What:** extracted placeholder-SVG/image-ETag logic (server.ts → placeholder-image.ts), tested policy.ts and versioned-handlers.ts directly (mock @faltu/modules/order). Monolith 17.4 → 20.5%, floor 17 → 20. Every standalone monolith module now 100% covered: ai-costs, cookies, metrics, placeholder-image, policy, rate-limit-keys, versioned-handlers, versioning.
+- **Test-write lesson:** versioned-handlers' all-roles branch passes `null` (not sub) when no buyerId query — the fork intentionally treats all-roles like ops/admin; a wrong first assertion caught the actual semantics (assert against code, not assumption).
+- **Next lever:** server.ts (851 executable lines, 0%) needs either (a) NODE_V8_COVERAGE child-process capture of integration tests, or (b) splitting mount-registration (routers into files). Do (a) when integration coverage matters for the gate.
+
 ### 2026-08-16 — pnpm test:integration was broken: migrate deploy on a migration-less repo, .env ignored, teardown nuked dev infra
 
 - **Symptom:** `pnpm test:integration` failed with P1001 (`localhost:5432`) then P3005 ("database schema is not empty"); its teardown ran `docker compose down` and destroyed the shared dev containers (postgres/redis up for 8h).

@@ -661,17 +661,7 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
 
 // ponytail: placeholder SVGs for products without uploaded images — uuid ids
 // fall through to imageRoutes (registered below) which serves stored bytes.
-const CATEGORY_COLORS: Record<string, string> = {
-  Dairy: '#f5e6c8',
-  Beverages: '#cfe8f5',
-};
-function categoryColor(category: string | null): string {
-  const fallback = ['#e8e4f2', '#e4f2e8', '#f2e4e4', '#f2efe4'];
-  if (!category) return fallback[0]!;
-  let h = 0;
-  for (const ch of category) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return fallback[h % fallback.length]!;
-}
+import { CATEGORY_COLORS, categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
 
 app.get(
   '/images/:productId',
@@ -690,16 +680,8 @@ app.get(
       return;
     }
     const name = product.name.slice(0, 40);
-    const color = CATEGORY_COLORS[product.category ?? ''] ?? categoryColor(product.category);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
-  <rect width="400" height="300" fill="${color}"/>
-  <text x="200" y="140" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#333">${name}</text>
-  <text x="200" y="180" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#666">${product.category ?? ''}</text>
-</svg>`;
-    const etag = `"${createHash('sha1')
-      .update(`${product.id}:${product.name}:${product.category ?? ''}`)
-      .digest('hex')
-      .slice(0, 16)}"`;
+    const svg = placeholderSvg(product.name, product.category);
+    const etag = placeholderEtag(product.id, product.name, product.category);
     res.setHeader('ETag', etag);
     // CDN-ready: max-age 1 day; ETag changes when name/category change.
     res.setHeader('Cache-Control', 'public, max-age=86400');

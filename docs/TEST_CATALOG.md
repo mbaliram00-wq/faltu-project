@@ -25,7 +25,10 @@
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 4 tests |
+| `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 4 tests |
+| `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 6 tests |
+| `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
 | `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 11 tests |

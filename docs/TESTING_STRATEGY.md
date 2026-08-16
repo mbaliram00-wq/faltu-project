@@ -36,7 +36,7 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 | `pnpm lint` | ESLint | ✅ Required | ✅ Required |
 | `pnpm test` | Vitest (unit) | ✅ Required | ✅ Required |
 | Integration tests | Vitest + Docker | ✅ Required | ✅ Required |
-| Coverage gate | `vitest --coverage` (v8, whole-repo) | ✅ Enforced — floor lines 38% / stmts 36% / funcs 30% / branches 28% (`vitest.config.ts`) + per-app floors (see `check-app-coverage.mjs`), part of `pnpm verify` + CI gate; ratchet up, never down | Required (85/80/90% per file type) |
+| Coverage gate | `vitest --coverage` (v8, whole-repo) | ✅ Enforced — floor lines 40% / stmts 38% / funcs 31% / branches 29% (`vitest.config.ts`) + per-app floors (see `check-app-coverage.mjs`), part of `pnpm verify` + CI gate; ratchet up, never down | Required (85/80/90% per file type) |
 | SAST | SonarQube | ❌ Not configured | Required on PR |
 | Contract (PACT) | PACT broker | ❌ Not configured | Required on API change |
 | E2E (hot-path) | Detox | ❌ Not configured | Required on every PR |
