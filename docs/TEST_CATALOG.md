@@ -21,6 +21,7 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
+| `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 4 tests |
@@ -32,9 +33,17 @@
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
 | `apps/buyer-app/src/ux.test.ts` | buyer-app | 12 tests |
 | `apps/buyer-app/src/voice-commerce.test.ts` | buyer-app | 8 tests |
+| `apps/buyer-web/src/main.test.ts` | buyer-web | 1 tests |
 | `apps/delivery-app/src/app.test.ts` | delivery-app | 4 tests |
 | `apps/delivery-app/src/stage2.test.ts` | delivery-app | 16 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 14 tests |
+| `apps/kitchen-web/src/main.test.ts` | kitchen-web | 1 tests |
+| `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
+| `apps/partner-web/src/main.test.ts` | partner-web | 1 tests |
+| `apps/picker-web/src/main.test.ts` | picker-web | 1 tests |
+| `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
+| `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |
+| `apps/support-web/src/main.test.ts` | support-web | 1 tests |
 | `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
 | `packages/ai-gateway/src/gateway.test.ts` | ai-gateway | 4 tests |
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |

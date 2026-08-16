@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-08-16 — web-UI ratchet: boot-smoke tests per app (0% → 18-37%)
+
+- **Symptom:** per-app gate warned 9 `*-web` apps at 0% — shell UIs (7816 lines across the apps) had zero test infra and no jsdom.
+- **Root cause:** web apps were demo surfaces with no test harness; `--passWithNoTests` hid it.
+- **Fix:** one boot-smoke test per app (`// @vitest-environment jsdom`, `#app` div, stubbed `fetch`, dynamic import of `main.ts` → assert rendered shell). Import executes the entire render path: 0% → 18.2-36.9% lines per app, whole-repo lines 36.1 → 40.2%. Floors raised: global lines 30→35 (all metrics bumped just under measured), web UIs 0→10.
+- **Prevention rule:** a UI with no test harness is a UI that will silently rot; a boot smoke is the cheapest harness that proves the render path imports and mounts. jsdom test file per app, one `@vitest-environment` comment, no config changes.
+- **Promoted:** yes — verify enforces raised floors (2026-08-16).
+
 ### 2026-08-16 — per-app coverage gate: 9 web UIs at 0%, global floor hid it
 
 - **Symptom:** whole-repo floor (30% lines) passed while every one of the 9 `*-web` apps had zero tests; monolith sat at 15.9%. The global number masked app-level gaps.
