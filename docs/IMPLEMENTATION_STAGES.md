@@ -51,7 +51,7 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 | A4.2 | FCM sender | ✅ `fcmPushProvider` in `packages/modules/notification/src/providers.ts` — FCM HTTP v1 API, service-account JSON from `FCM_SERVICE_ACCOUNT` env. `[gap-fill: FCM first — Android-dominant market; APNs when iOS app ships, same sender interface]` |
 | A4.3 | Fan-out rule | ✅ `deliverChannels` — notification store write → channel providers (WS push when online, FCM offline/background, console fallback). One function, both paths |
 | A4.4 | Rider offer push | ✅ `POST /dispatch/assign` + offer-accept push to rider via `notifyRiderOnAssign` seam: inbox notification + `deliverChannels` (FCM with `android.priority: 'high'`, WS online) + WS `dispatch.assigned` event; fresh-assignment-only (no re-assign double-push); push failure never fails the assignment |
-| A4.5 | Smoke | `pnpm demo:e2e` extension: register device (FCM mock endpoint), assert push payload |
+| A4.5 | Smoke | ✅ demo-e2e registers FCM device token (`PUT /notifications/devices`) then asserts ws-gateway `order.status` push payload (Redis fan-out; real FCM needs creds — dev = console fallback) |
 
 ### A5. Stage A gate
 

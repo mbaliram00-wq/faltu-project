@@ -185,6 +185,15 @@ async function main() {
   );
   console.log('✓ inventory before', invBefore);
 
+  // A4.5: register an FCM device token (NOTIFICATIONS.md §3) — the push
+  // seam is asserted below on the ws-gateway fan-out; FCM delivery itself
+  // needs real creds (dev = console fallback).
+  const device = await json('PUT', '/notifications/devices', {
+    token: buyer,
+    body: { token: `demo-e2e-mock-${Date.now()}`, platform: 'android' },
+  });
+  console.log('✓ device token registered', device?.token ?? '');
+
   // ── 1) Happy path → DELIVERED (consume) ──────────────────────────
   const order = await json('POST', '/orders', {
     token: buyer,
