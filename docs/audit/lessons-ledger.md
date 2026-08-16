@@ -1,0 +1,53 @@
+# Lessons Ledger
+
+**Last Updated:** 2026-08-16
+**Status: Implemented** — failure-response ledger for the implementation loop.
+
+> The self-improving half of the loop. Every fix that taught the codebase something
+> new gets an entry here. Entries that state a **Prevention rule** worth enforcing
+> project-wide get promoted into AGENTS.md hard rules (manual step — see below).
+> Related: [AGENTS.md](../../AGENTS.md) · [TESTING_STRATEGY.md](../TESTING_STRATEGY.md) · [DECISIONS.md](../DECISIONS.md)
+
+---
+
+## How to use
+
+1. After fixing a regression, a CI failure, or a doc-drift catch, append an entry below (oldest at the bottom).
+2. If the failure exposed a knowledge gap rather than a plain bug, promote the rule:
+   - copy the **Prevention rule** into AGENTS.md (Hard rules or Conventions),
+   - if a machine check can enforce it, add the check to `pnpm verify` (like `check:api-contract`),
+   - mark `Promoted:` with the commit/date.
+3. ADRs remain the home for architectural decisions; this ledger is for *operational* lessons only.
+   A lesson that contradicts a design decision goes to [DECISIONS.md](../DECISIONS.md), not here.
+
+## Entry template
+
+```markdown
+### YYYY-MM-DD — <short symptom>
+
+- **Symptom:** what broke / what drifted
+- **Root cause:** why it happened (one paragraph, no blame)
+- **Fix:** what changed
+- **Prevention rule:** the enforceable rule that prevents recurrence
+- **Promoted:** not yet / AGENTS.md rule + check name (date)
+```
+
+---
+
+## Entries
+
+### 2026-08-16 — test catalog drifted from reality (11 listed vs 94 files)
+
+- **Symptom:** TEST_CATALOG.md listed 11 unit files while the workspace held 94; an orphan table row sat outside the table; TESTING_STRATEGY.md quoted "73 tests".
+- **Root cause:** hand-maintained inventory tables drift as test files are added; nothing failed when they went stale.
+- **Fix:** `scripts/sync-test-catalog.mjs` regenerates the unit/integration tables from the file system; `check:docs` gained a freshness gate so `pnpm verify` fails on stale catalogs.
+- **Prevention rule:** any inventory of code artifacts (test files, routes, env vars) must be machine-generated or machine-checked — hand-maintained counts rot.
+- **Promoted:** yes — check:docs section 12 (2026-08-16, commit in slice 3).
+
+### 2026-08-16 — CI gate weaker than the pre-push hook
+
+- **Symptom:** CI gate ran typecheck/lint/test/build/contract/docs individually and skipped `check:workspace` + `check:env-docs`, while the pre-push hook ran full `pnpm verify` — a push could go green in CI but fail the local hook, and nobody would notice until the next push.
+- **Root cause:** CI steps were written as an explicit list once and never reconciled with the evolving `verify` script.
+- **Fix:** gate job now runs `pnpm verify` verbatim; integration job additionally runs `demo:e2e` + `ws:smoke` against the live monolith/ws-gateway.
+- **Prevention rule:** CI must run the same command chain as the local gate — if `package.json` `verify` changes, CI must not need a parallel edit.
+- **Promoted:** yes — enforced structurally (single `verify` entry point), 2026-08-16.

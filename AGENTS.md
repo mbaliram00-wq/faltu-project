@@ -18,10 +18,12 @@ Visual map (truth hierarchy + implement/verify loop): [`docs/assets/ai-agent-onb
 ```bash
 make setup            # first time: install, docker up, schema, seed, build packages
 make dev              # monolith :3000 + ws-gateway :3001
-pnpm verify           # FULL gate — run before commit: typecheck, test, lint, build, workspace, api-contract, docs
+pnpm verify           # FULL gate — run before commit: typecheck, test (+coverage floor), lint, build, workspace, api-contract, docs
 pnpm check:monorepo   # fast subset: workspace + api-contract + env-docs + docs
 pnpm test             # unit (vitest); pnpm test:integration for PG/Redis-backed
 pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith)
+
+After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promotion path: rule → AGENTS.md hard rule → verify check).
 ```
 
 ## Hard rules (enforced by `pnpm verify` — violations fail CI)

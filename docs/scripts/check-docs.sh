@@ -224,6 +224,15 @@ else
   check "workspace" "Workspace integrity failed" "fail"
 fi
 
+# ── 12. Test catalog freshness ───────────────────────────────
+echo ""
+echo "▸ Checking TEST_CATALOG.md matches workspace test files..."
+if node "$DOCS_DIR/../scripts/sync-test-catalog.mjs" --check >/dev/null 2>&1; then
+  check "TEST_CATALOG.md" "Test catalog fresh" "pass"
+else
+  check "TEST_CATALOG.md" "Stale — run: node scripts/sync-test-catalog.mjs" "fail"
+fi
+
 # ── Summary ─────────────────────────────────────────────────
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
