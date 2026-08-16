@@ -383,5 +383,5 @@ export class AiGateway {
 }
 
 export { MockProvider, OllamaProvider } from './providers.js';
-export { DEGRADED_OUTPUTS, pickReorderOrder, parseVoiceIntent } from './degraded.js';
-export type { FeatureName, VoiceIntent, VoiceParse, ReorderOrder, ReorderPick } from './degraded.js';
+export { DEGRADED_OUTPUTS } from './degraded.js';
+export type { FeatureName } from './degraded.js';

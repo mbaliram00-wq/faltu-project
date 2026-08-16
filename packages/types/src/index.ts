@@ -1,8 +1,3 @@
-export type UUID = string;
-export type Timestamp = string;
-export type Email = string;
-export type Phone = string;
-
 export type { Paisa } from './paisa.js';
 export { fromRupees, toRupees, format } from './paisa.js';
 

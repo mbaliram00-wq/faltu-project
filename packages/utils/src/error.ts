@@ -65,14 +65,3 @@ export function forbidden(message = 'Forbidden') {
 export function conflict(message: string, details?: unknown) {
   return new AppError(409, 'CONFLICT', message, details);
 }
-
-/** 429 with RFC 6585 `Retry-After` (seconds). */
-export function rateLimited(message: string, retryAfterSec: number, details?: unknown) {
-  return new AppError(
-    429,
-    'RATE_LIMITED',
-    message,
-    details,
-    { 'Retry-After': String(retryAfterSec) },
-  );
-}

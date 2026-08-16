@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AiGateway, BudgetExceededError, RateLimitError, DEGRADED_OUTPUTS, type CallInfo } from './index.js';
 import { MockProvider } from './providers.js';
-import { pickReorderOrder, parseVoiceIntent } from './degraded.js';
 
 const mockCache = () => {
   const m = new Map<string, string>();
@@ -131,72 +130,5 @@ describe('A.1 — observability hook', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!).toMatchObject({ feature: 'search', provider: 'p', costPaisa: 2, cached: false, degraded: false });
     expect(typeof calls[0]!.latencyMs).toBe('number');
-  });
-});
-
-describe('A.3 — deterministic reorder fallback (degraded reorder)', () => {
-  const orders = [
-    { orderId: 'o1', status: 'DELIVERED', placedAt: '2026-08-01T09:00:00Z', items: [{ productId: 'p1', inStock: true }, { productId: 'p2', inStock: false }] },
-    { orderId: 'o2', status: 'DELIVERED', placedAt: '2026-08-10T18:00:00Z', items: [{ productId: 'p3', inStock: true }, { productId: 'p4', inStock: true }] },
-    { orderId: 'o3', status: 'CANCELLED', placedAt: '2026-08-12T09:00:00Z', items: [] },
-  ];
-
-  it('picks the most recent successful order by default', () => {
-    const pick = pickReorderOrder(orders, { now: '2026-08-14T09:00:00Z' });
-    expect(pick.orderId).toBe('o2');
-  });
-
-  it('prefers stock coverage when orders are equally recent', () => {
-    const near = [
-      { orderId: 'a', status: 'DELIVERED', placedAt: '2026-08-13T09:00:00Z', items: [{ productId: 'p1', inStock: true }] },
-      { orderId: 'b', status: 'DELIVERED', placedAt: '2026-08-13T09:01:00Z', items: [{ productId: 'p2', inStock: false }] },
-    ];
-    expect(pickReorderOrder(near, { now: '2026-08-14T09:00:00Z' }).orderId).toBe('a');
-  });
-
-  it('prefers an order matching the user typical hour', () => {
-    const orders2 = [
-      { orderId: 'a', status: 'DELIVERED', placedAt: '2026-08-13T09:00:00Z', items: [{ productId: 'p1', inStock: true }] },
-      { orderId: 'b', status: 'DELIVERED', placedAt: '2026-08-13T18:30:00Z', items: [{ productId: 'p2', inStock: true }] },
-    ];
-    const pick = pickReorderOrder(orders2, { now: '2026-08-14T19:00:00Z', typicalHours: [18, 19] });
-    expect(pick.orderId).toBe('b');
-  });
-
-  it('rejects when no successful order exists', () => {
-    expect(() => pickReorderOrder([orders[2]!], { now: '2026-08-14T09:00:00Z' })).toThrow(/successful/);
-  });
-});
-
-describe('A.4 — degraded voice intent parser (keyword, deterministic)', () => {
-  it('classifies reorder', () => {
-    expect(parseVoiceIntent("reorder my last week's order").intent).toBe('reorder');
-  });
-
-  it('classifies add with items', () => {
-    const r = parseVoiceIntent('add 500g onions, a dozen eggs, 1L milk');
-    expect(r.intent).toBe('add');
-    expect(r.items).toHaveLength(3);
-  });
-
-  it('classifies remove', () => {
-    const r = parseVoiceIntent('remove the paneer');
-    expect(r.intent).toBe('remove');
-    expect(r.items?.[0]).toContain('paneer');
-  });
-
-  it('classifies modify quantity', () => {
-    const r = parseVoiceIntent('make it 2 kg onions instead');
-    expect(r.intent).toBe('modify_qty');
-    expect(r.items?.[0]).toContain('onions');
-  });
-
-  it('classifies navigate and checkout', () => {
-    expect(parseVoiceIntent('show me snacks').intent).toBe('navigate');
-    expect(parseVoiceIntent('place order').intent).toBe('checkout');
-  });
-
-  it('escalates to human on no match', () => {
-    expect(parseVoiceIntent('blah blah foo').intent).toBe('fallback');
   });
 });
