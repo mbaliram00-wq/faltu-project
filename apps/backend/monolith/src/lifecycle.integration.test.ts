@@ -26,6 +26,16 @@ async function mintBuyerToken(): Promise<string | null> {
   }
 }
 
+async function mintAdminToken(): Promise<string | null> {
+  try {
+    process.env['JWT_SECRET'] ??= 'development-secret-not-for-production';
+    const { signToken } = await import('@faltu/utils/auth');
+    return signToken({ sub: '00000000-0000-4000-8000-000000000000', role: 'admin' });
+  } catch {
+    return null;
+  }
+}
+
 async function serverUp(): Promise<boolean> {
   try {
     const res = await fetch(`${BASE}/health`);
@@ -37,11 +47,15 @@ async function serverUp(): Promise<boolean> {
 
 describe('lifecycle integration (optional)', () => {
   let token: string | null = null;
+  let adminToken: string | null = null;
   let live = false;
 
   beforeAll(async () => {
     live = await serverUp();
-    if (live) token = await mintBuyerToken();
+    if (live) {
+      token = await mintBuyerToken();
+      adminToken = await mintAdminToken();
+    }
   });
 
   it('order → checkout → webhook → cancel releases stock', async (ctx) => {
@@ -118,5 +132,64 @@ describe('lifecycle integration (optional)', () => {
     }).then((r) => r.json())) as { available: number; reserved: number };
     expect(invEnd.available).toBe(invBefore.available);
     expect(invEnd.reserved).toBe(invBefore.reserved);
+  });
+
+  it('C2.3: synthetic PSP report with 1 deliberate mismatch is flagged', async (ctx) => {
+    if (!live || !token || !adminToken) {
+      ctx.skip();
+      return;
+    }
+    const buyerHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // Seed a CONFIRMED payment in the internal ledger (4500 paisa).
+    const orderRes = await fetch(`${BASE}/orders`, {
+      method: 'POST',
+      headers: buyerHeaders,
+      body: JSON.stringify({
+        storeId: SEED.storeId,
+        items: [{ productId: SEED.productId, quantity: 1 }],
+      }),
+    });
+    expect(orderRes.status).toBe(201);
+    const order = (await orderRes.json()) as { id: string; totalPaisa: number };
+    const payRes = await fetch(`${BASE}/payments/checkout`, {
+      method: 'POST',
+      headers: buyerHeaders,
+      body: JSON.stringify({ orderId: order.id }),
+    });
+    expect(payRes.status).toBe(201);
+    const payment = (await payRes.json()) as { id: string };
+    const whRes = await fetch(`${BASE}/payments/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': WEBHOOK_SECRET },
+      body: JSON.stringify({ paymentId: payment.id, gatewayTxId: `sim_c23_${order.id.slice(0, 8)}` }),
+    });
+    expect(whRes.status).toBe(200);
+
+    // PSP report omits ₹5 of the internal ₹45 → deliberate MISMATCH_UNDER.
+    const batchId = `sim_c23_${Date.now()}`;
+    const ingestRes = await fetch(`${BASE}/payouts/financial-settlement`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        reportDate: new Date().toISOString().slice(0, 10),
+        provider: 'razorpay',
+        pspBatchId: batchId,
+        pspGrossPaisa: 4_000,
+        pspFeesPaisa: 0,
+        pspNetPaisa: 4_000,
+        rawReport: { rows: 1 },
+      }),
+    });
+    expect(ingestRes.status).toBe(201);
+    const ingested = (await ingestRes.json()) as { status: string; variancePaisa: number };
+    expect(ingested.status).toBe('MISMATCH_UNDER');
+    expect(ingested.variancePaisa).toBeLessThan(-1_000);
+
+    const mismatches = (await fetch(`${BASE}/payouts/mismatches?limit=5`, {
+      headers: adminHeaders,
+    }).then((r) => r.json())) as { pspBatchId: string; status: string }[];
+    expect(mismatches.some((m) => m.pspBatchId === batchId && m.status === 'MISMATCH_UNDER')).toBe(true);
   });
 });

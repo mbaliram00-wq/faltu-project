@@ -23,7 +23,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
 | `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**) |
 | `LOG_LEVEL` | No | `info` | Pino level |
-| `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
+| `KAFKA_BROKER` | No | `localhost:19092` | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Monolith wires it (`event-bus` mirror, best-effort); a dead broker fails fast (retries 0, 1s timeout) — no hot-path stall |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
 | `OLLAMA_URL` | No | `http://localhost:11434` | Local Ollama endpoint (@faltu/ai-gateway `OllamaProvider`) |
 | `OLLAMA_MODEL` | No | `qwen3:8b` | Ollama model name |
@@ -80,7 +80,7 @@ Runtime / Security, Service Ports & URLs
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
 | `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
-| `KAFKA_BROKER` | No | apps/backend/catalog/.env.example | `localhost:9092` |
+| `KAFKA_BROKER` | No | .env.example | `localhost:19092` (Redpanda) |
 | `LOGISTICS_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3003` |
 | `NODE_ENV` | No | .env.example, apps/backend/payment/.env.example, apps/backend/payout/.env.example, apps/backend/dispatch/.env.example, apps/backend/logistics/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example, apps/backend/notification/.env.example, apps/backend/support/.env.example | `development` |
 | `NOTIFICATION_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3005` |

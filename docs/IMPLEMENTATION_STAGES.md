@@ -17,9 +17,9 @@ _Blocks everything. No new features. Maps to ROADMAP Phase 1 + the ❌ "Producti
 
 | # | Check | How |
 | --- | --- | --- |
-| A1.1 | TLS termination | Caddy reverse proxy in front of monolith (`Caddyfile` exists — extend, do not add nginx). `[gap-fill: Caddy already in repo, one file, auto-HTTPS]` |
-| A1.2 | WSS through same proxy | ws-gateway `:3001` proxied at `/ws` path or `ws.` subdomain |
-| A1.3 | HSTS + security headers | helmet already on (`server.ts:180`); verify through proxy (`curl -sI https://…`) |
+| A1.1 | TLS termination | ✅ `Caddyfile` (repo root): localhost + prod blocks, auto-HTTPS via Let's Encrypt, `local_certs` for dev — live-proxy verify pending (infra) |
+| A1.2 | WSS through same proxy | ✅ `reverse_proxy /ws/* ws-gateway:3001` in Caddyfile (path-based) + `handle_path` alt block |
+| A1.3 | HSTS + security headers | ✅ helmet on monolith (`server.ts:180`) + Caddy `header` block (HSTS, nosniff, DENY frame, referrer, permissions); proxy pass-through verify pending (infra) |
 | A1.4 | Rate limit survives proxy | ✅ `app.set('trust proxy', 1)` in `NODE_ENV=production` (`server.ts:146`); verify with repeat-request 429 test |
 | A1.5 | Env split | ✅ `.env.production` from `.env.example`; `NODE_ENV=production` returns 404 on `/auth/dev-login` (`server.ts:1620`); assert in smoke |
 
@@ -76,9 +76,9 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 
 | # | Check | How |
 | --- | --- | --- |
-| B2.1 | H3 indexing | `h3-js` dep; riders indexed at res 9 (dispatch) per [CONTEXT.md](./CONTEXT.md) §7; kRing(2) candidate query |
-| B2.2 | Fallback | H3 query returns 0 riders → widen ring → fall back to current haversine scan. Never 500 on empty geo |
-| B2.3 | Boundary test | Riders on hexagon edge both found (H3 equidistant property); unit test with fixed coords |
+| B2.1 | H3 indexing | ✅ `h3-js` dep; `h3IndexUpsert` at res 9 (`H3_DISPATCH_RESOLUTION`), `findNearestRidersH3` kRing query (max ring 4), wired in dispatch routes |
+| B2.2 | Fallback | ✅ `findNearestRidersH3WithFallback` — ring widen, haversine fallback, empty geo returns [] (no 500) |
+| B2.3 | Boundary test | ✅ 10 unit tests incl. edge/boundary + fallback (`h3-index.test.ts`) |
 
 ### B3. Scoring + DispatchOffer lifecycle
 
@@ -120,7 +120,7 @@ _Maps to ROADMAP Phase 2/4 financial items. Refund engine already exists — thi
 | --- | --- | --- |
 | C2.1 | PSP report ingest | ✅ Daily Razorpay settlement report (CSV/API) parsed → matched against `Transaction` rows (`POST /payouts/financial-settlement` — MATCHED ≤₹10 / MISMATCH_OVER/UNDER vs CONFIRMED internal by day+provider) |
 | C2.2 | Mismatch queue | ✅ `GET /payouts/mismatches` (unmatched/over/under amounts, per-transaction `discrepancies`); admin-web reconciliation list surface pending — no auto-correction |
-| C2.3 | Smoke | Seeded ledger + synthetic PSP report with 1 deliberate mismatch → assert flagged |
+| C2.3 | Smoke | ✅ `lifecycle.integration.test.ts` — seeded CONFIRMED payment + synthetic report ₹5 short → `MISMATCH_UNDER` flagged in `GET /payouts/mismatches` (live-server smoke, skips when down) |
 
 ### C3. Stage C gate
 

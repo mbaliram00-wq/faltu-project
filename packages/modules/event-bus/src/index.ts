@@ -91,7 +91,14 @@ export function createBusProducer(brokers: string[], clientId: string, deps: Bus
       try {
         if (!producer) {
           const { Kafka } = await import('kafkajs');
-          const kafka = new Kafka({ clientId, brokers });
+          const kafka = new Kafka({
+            clientId,
+            brokers,
+            // Bus is a mirror — a dead broker must fail fast, not stall the
+            // hot path with KafkaJS default retry (5 backoff tries ≈ 9s).
+            retry: { retries: 0, initialRetryTime: 100, maxRetryTime: 1000 },
+            connectionTimeout: 1000,
+          });
           const p = kafka.producer();
           await p.connect();
           producer = p as unknown as NonNullable<BusDeps['producer']>;
