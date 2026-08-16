@@ -137,7 +137,7 @@ _Maps to ROADMAP Phase 2.5. Gate: Stage A live (cost tracking needs real traffic
 | D1 | Real provider | ✅ `OpenAiCompatibleProvider` in `packages/ai-gateway/providers.ts` (interface `LlmProvider` exists; Mock/Ollama/OpenAI-compatible all present). `[gap-fill: OpenAI-compatible API, not vendor SDK — keeps Ollama/any-provider swappable, zero new dep shape]` |
 | D2 | Budgets live | ✅ `GET /ai/costs` (admin) — per-feature rows from wired `onCall` hook (calls, costPaisa, tokens, avg latency, cached/degraded); in-memory, resets on restart. `BudgetExceededError` path remains test-covered |
 | D3 | Semantic cache | ✅ Redis cache in gateway config exists (`cacheKv`); assert hit-rate metric on repeated assistant queries |
-| D4 | AI reorder | ✅ One-shot LLM call (`pickReorderOrder` — recent ∩ in-stock ∩ typical-hour fallback; last order fallback when LLM unavailable) per ROADMAP 2.5 |
+| D4 | AI reorder | ✅ Degraded deterministic reorder output (`reorder` in ai-gateway degraded registry — no `pickReorderOrder` symbol; buyer-app reorder-card consumes it) |
 | D5 | RRF search | ✅ `rrf.ts` (BM25 + vector, k=60) + Typesense live: `make typesense-up` + reindex → `/catalog/search` returns `backend: typesense` (flag `typesense_search` gates; hybrid needs Ollama embeddings) |
 | D6 | Assistant stays heuristic | ✅ 7-stage graph NOT wired to LLM until 50K+ historical orders (ROADMAP's own gate). Assert heuristics path still default |
 
