@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> WerOne uses two saga approaches: **choreography** (via Redpanda event bus) for simple fire-and-forget flows, and
+> Faltu uses two saga approaches: **choreography** (via Redpanda event bus) for simple fire-and-forget flows, and
 > **orchestration** (via Temporal) for complex multi-step flows requiring retries, timeouts, and human-in-loop.
 
 ## When to Use Each
@@ -50,7 +50,7 @@ Order | Payout, Notification, Analytics | `{ orderId, riderId, storeId }` | | `p
 
 ### Why Temporal?
 
-| Feature | Benefit for WerOne | | --- | ---------|-------------------| | Deterministic replay | Saga resumes exactly
+| Feature | Benefit for Faltu | | --- | ---------|-------------------| | Deterministic replay | Saga resumes exactly
 where it left off after service restart | | Infinite timers | "Wait 30 min for rider assignment, then escalate" | |
 Human-in-loop | "Pause saga, wait for Ops decision, resume with choice" | | Compensation | Automatic rollback workflow
 on failure | | Visibility | Web UI for all running sagas, their state, and stack traces |

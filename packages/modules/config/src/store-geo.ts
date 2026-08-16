@@ -43,7 +43,7 @@ export interface StoreGeoKv {
   expire?(key: string, ttlSec: number): Promise<void>;
 }
 
-const bucketKey = (cell: string) => `werone:geo:store:${cell}`;
+const bucketKey = (cell: string) => `faltu:geo:store:${cell}`;
 const BUCKET_TTL_SEC = 86_400; // 24h
 
 /** Cells intersecting a coverage circle (center within radius + half-diag). */

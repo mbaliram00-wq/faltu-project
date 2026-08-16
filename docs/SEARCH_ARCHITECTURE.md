@@ -16,7 +16,7 @@
 | Fail-open | Any Typesense error → Postgres ILIKE |
 
 
-> WerOne search uses a three-engine architecture: **Typesense** for product/store search (sub-20ms p99), **OpenSearch**
+> Faltu search uses a three-engine architecture: **Typesense** for product/store search (sub-20ms p99), **OpenSearch**
 > for log analytics and support ticket search, and a **Qwen2 two-tower semantic model** with HNSW ANN index for natural
 > language query understanding. This hybrid approach follows Uber Eats' semantic search, Zepto's Mixture-of-Experts
 > ranking, and the industry shift away from Elasticsearch for product search.

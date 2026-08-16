@@ -794,7 +794,7 @@ describe('favorites (Stage 19)', () => {
     const kv = memoryKv();
     configureFavoritesKv(kv);
     await addFavorite('u1', storeId, productId);
-    expect(kv.data.has('werone:favorites:u1')).toBe(true);
+    expect(kv.data.has('faltu:favorites:u1')).toBe(true);
     _resetFavoritesForTests();
     configureFavoritesKv(kv);
     const list = await listFavorites('u1');
@@ -979,7 +979,7 @@ describe('delivery pin (Stage 27–28)', () => {
       citySlug: 'bengaluru',
       label: 'Office',
     });
-    expect(kv.data.has('werone:buyer:pin:u1')).toBe(true);
+    expect(kv.data.has('faltu:buyer:pin:u1')).toBe(true);
     _resetPinsForTests();
     configurePinKv(kv);
     const p = await getDeliveryPin('u1');

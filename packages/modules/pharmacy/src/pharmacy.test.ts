@@ -115,7 +115,7 @@ describe('PharmacyService', () => {
     const otc = await svc.addItem({ pharmacyId, name: 'P', pricePaisa: 500, schedule: 'OTC', available: true });
     const pharm = await svc.getPharmacy(pharmacyId);
     pharm!.status = 'paused';
-    await kv.set(`werone:rx:pharm:${pharmacyId}`, JSON.stringify(pharm));
+    await kv.set(`faltu:rx:pharm:${pharmacyId}`, JSON.stringify(pharm));
     await expect(
       svc.createOrder({ pharmacyId, userId: 'u1', items: [{ itemId: otc.id, quantity: 1 }], at: AT }),
     ).rejects.toThrow('pharmacy paused');

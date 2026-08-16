@@ -21,7 +21,7 @@ const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_partner_token') ?? '';
+let token = localStorage.getItem('faltu_partner_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let buyerFilter = '';
@@ -116,7 +116,7 @@ function invFor(productId: string): InventoryLevel | undefined {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Partner</h1>
+      <h1>Faltu Partner</h1>
       <p class="muted">Store ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token partner</code></p>
 
       <section class="card">
@@ -291,7 +291,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_partner_token', token);
+    localStorage.setItem('faltu_partner_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));

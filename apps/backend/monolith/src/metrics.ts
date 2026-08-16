@@ -133,7 +133,7 @@ function renderHistograms(): string {
 }
 
 export function renderMetrics(): string {
-  return `# werone monolith metrics
+  return `# faltu monolith metrics
 ${renderCounters()}
 ${renderGauges()}
 ${renderHistograms()}

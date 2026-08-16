@@ -55,15 +55,15 @@ export interface PharmacyKv {
   set(key: string, value: string): Promise<void>;
 }
 
-const PHARM_KEY = (id: string) => `werone:rx:pharm:${id}`;
-const PHARM_INDEX = 'werone:rx:pharms';
-const ITEM_KEY = (id: string) => `werone:rx:item:${id}`;
-const ITEM_INDEX = (pharmacyId: string) => `werone:rx:items:${pharmacyId}`;
-const RX_KEY = (id: string) => `werone:rx:${id}`;
-const RX_INDEX = (userId: string) => `werone:rx:user:${userId}`;
-const RX_ALL = 'werone:rx:all';
-const ORDER_KEY = (id: string) => `werone:rx:order:${id}`;
-const ORDER_INDEX = (pharmacyId: string) => `werone:rx:orders:${pharmacyId}`;
+const PHARM_KEY = (id: string) => `faltu:rx:pharm:${id}`;
+const PHARM_INDEX = 'faltu:rx:pharms';
+const ITEM_KEY = (id: string) => `faltu:rx:item:${id}`;
+const ITEM_INDEX = (pharmacyId: string) => `faltu:rx:items:${pharmacyId}`;
+const RX_KEY = (id: string) => `faltu:rx:${id}`;
+const RX_INDEX = (userId: string) => `faltu:rx:user:${userId}`;
+const RX_ALL = 'faltu:rx:all';
+const ORDER_KEY = (id: string) => `faltu:rx:order:${id}`;
+const ORDER_INDEX = (pharmacyId: string) => `faltu:rx:orders:${pharmacyId}`;
 
 /** Prescription is usable: APPROVED + not expired. */
 export function isUsableRx(rx: Prescription, atIso: string): boolean {

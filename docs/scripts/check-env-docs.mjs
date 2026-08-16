@@ -71,7 +71,7 @@ function envMdHasKey(md, key) {
 
 function main() {
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  console.log('  WerOne Stage 1 Env Docs Check');
+  console.log('  Faltu Stage 1 Env Docs Check');
   console.log('  schema → .env.example + ENV.md');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('');

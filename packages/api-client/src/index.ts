@@ -1,5 +1,5 @@
 /**
- * Stage 1 HTTP client for WerOne modular monolith.
+ * Stage 1 HTTP client for Faltu modular monolith.
  * Paths match docs/API.md (unversioned). No React/Expo deps.
  */
 import type { OrderStatus } from '@faltu/types';
@@ -192,13 +192,6 @@ export const CANCEL_REASON_CODES = [
   'OTHER',
 ] as const;
 
-export const DELIVERY_NOTE_CODES = [
-  'LEAVE_AT_DOOR',
-  'CALL_ON_ARRIVAL',
-  'DO_NOT_RING',
-  'OTHER',
-] as const;
-
 export const RETURN_REASON_CODES = [
   'DAMAGED',
   'WRONG_ITEM',
@@ -251,7 +244,7 @@ export interface Notification {
   [key: string]: unknown;
 }
 
-export interface WeroneApiClient {
+export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
   me: () => Promise<AuthUser>;
@@ -1984,7 +1977,7 @@ export interface DispatchQueueItem {
   [key: string]: unknown;
 }
 
-export function createApiClient(options: ApiClientOptions): WeroneApiClient {
+export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 

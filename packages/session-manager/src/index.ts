@@ -32,14 +32,14 @@ export interface SessionKv {
 export const SESSION_ABSOLUTE_TTL_SEC = 86_400; // 24h
 export const SESSION_IDLE_TTL_SEC = 1_800; // 30min
 
-const SESSION_KEY = (id: string) => `werone:session:${id}`;
-const USER_INDEX = (userId: string) => `werone:session:idx:${userId}`;
-const FAMILY_INDEX = (familyId: string) => `werone:session:family:${familyId}`;
+const SESSION_KEY = (id: string) => `faltu:session:${id}`;
+const USER_INDEX = (userId: string) => `faltu:session:idx:${userId}`;
+const FAMILY_INDEX = (familyId: string) => `faltu:session:family:${familyId}`;
 const DEVICE_INDEX = (userId: string, deviceType: SessionDevice) =>
-  `werone:session:dev:${userId}:${deviceType}`;
-const RECOVERY_KEY = (hash: string) => `werone:recovery:${hash}`;
-const RECOVERY_INDEX = (userId: string) => `werone:recovery:idx:${userId}`;
-const LOCK_KEY = (userId: string) => `werone:lock:${userId}`;
+  `faltu:session:dev:${userId}:${deviceType}`;
+const RECOVERY_KEY = (hash: string) => `faltu:recovery:${hash}`;
+const RECOVERY_INDEX = (userId: string) => `faltu:recovery:idx:${userId}`;
+const LOCK_KEY = (userId: string) => `faltu:lock:${userId}`;
 /** Recovery codes stay redeemable for 30 days after generation. */
 const RECOVERY_TTL_SEC = 30 * 86_400;
 /** Emergency lock persists until unlock (90-day belt-and-suspenders TTL). */

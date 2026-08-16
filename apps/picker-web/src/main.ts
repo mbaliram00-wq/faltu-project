@@ -11,7 +11,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_picker_token') ?? '';
+let token = localStorage.getItem('faltu_picker_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let products: StoreProduct[] = [];
@@ -67,7 +67,7 @@ function render() {
   );
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Picker</h1>
+      <h1>Faltu Picker</h1>
       <p class="muted">Floor ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token picker</code></p>
 
       <section class="card">
@@ -172,7 +172,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_picker_token', token);
+    localStorage.setItem('faltu_picker_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
@@ -225,7 +225,7 @@ on(document.querySelector('#reload'), 'click', () => {
 // S1.10 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
-  darkModeDefault({ load: () => localStorage.getItem('werone_picker_theme') }) === 'dark',
+  darkModeDefault({ load: () => localStorage.getItem('faltu_picker_theme') }) === 'dark',
 );
 
 render();

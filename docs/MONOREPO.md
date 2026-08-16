@@ -1,7 +1,7 @@
 # Monorepo Layout (Stage 1)
 
-**Last Updated:** 2026-07-25
-**Status: Partial** — backend live; client apps are TS shells (no Expo/Vite host)
+**Last Updated:** 2026-08-14
+**Status: Partial** — backend live; 9 Vite web UIs + 9 Expo mobile shells runnable; only `buyer-app`/`delivery-app` TS domain shells remain (10 dead shells + `ad-platform` removed 2026-08)
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 > Naming: [NAMING.md](./NAMING.md) · Reading list: [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md)
@@ -14,19 +14,21 @@ Defined in `pnpm-workspace.yaml`:
 
 | Package | Path | Role |
 | --- | --- | --- |
-| `werone` | `.` | Root scripts, gate, docs checks |
+| `faltu` | `.` | Root scripts, gate, docs checks |
 | `@faltu/monolith` | `apps/backend/monolith` | HTTP API `:3000` |
 | `@faltu/ws-gateway` | `apps/backend/ws-gateway` | WebSocket + `GET /health` `:3001` |
 | `@faltu/api-client` | `packages/api-client` | Stage 1 fetch client for all apps |
-| `@faltu/*-app` / `@faltu/ad-platform` | `apps/*-app`, `apps/ad-platform` | Client shells — `createApp()` + Stage 1 API |
+| `@faltu/buyer-app` / `@faltu/delivery-app` | `apps/buyer-app`, `apps/delivery-app` | Client domain shells — `createApp()` + Stage 1 API (only 2 remaining) |
+| `@faltu/*-web` | `apps/*-web` (9) | Vite role UIs `:5173`–`:5181` |
+| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo role shells |
 | `@faltu/db` | `packages/db` | Prisma schema + client — [modules/db.md](./modules/db.md) |
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
-| `@faltu/modules/order` | `packages/modules/order` | Orders domain — [modules/order.md](./modules/order.md) |
-| `@faltu/modules/payment` | `packages/modules/payment` | Payments domain — [modules/payment.md](./modules/payment.md) |
-| `@faltu/modules/inventory` | `packages/modules/inventory` | Inventory domain — [modules/inventory.md](./modules/inventory.md) |
+| `@faltu/api-client` | `packages/api-client` | Fetch client |
+| `@faltu/ai-gateway` · `@faltu/session-manager` | `packages/*` | Cross-cutting seams (prototype-grade); `feature-flags` + `mcp-gateway` removed 2026-08 (zero consumers) |
+| `@faltu/modules/*` (36) | `packages/modules/*` | 8 spine (order, payment, inventory, notification, dispatch, catalog, cart, config — see [modules/README.md](./modules/README.md)) + prototypes per [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
 
-**Client shells (Partial):** domain config + API capabilities; **not** Expo/React Native or Vite UI hosts yet.
+**Client apps:** `*-web` Vite UIs and `*-mobile` Expo shells are runnable; `buyer-app`/`delivery-app` hold TDD'd headless UX logic consumed by the web UIs.
 
 ---
 
@@ -55,8 +57,7 @@ Rules of thumb:
 | --- | --- |
 | `make setup` | First-time: install, docker, schema, seed, build packages |
 | `make dev` / `pnpm eco dev` | Build packages + monolith + WS gateway |
-| `pnpm verify` / `pnpm gate` / `make gate` | typecheck → test → lint → build → **workspace** → api-contract → docs |
-| `pnpm polish` | Same as `verify` (alias for “make it green”) |
+| `pnpm verify` | typecheck → test → lint → build → **workspace** → api-contract → docs |
 | `pnpm check:workspace` | Package naming, private/module, exports→dist, no cross-module deps |
 | `pnpm check:monorepo` / `pnpm eco monorepo` | workspace + api-contract + env-docs + docs |
 | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ matrix ↔ API.md |
@@ -89,9 +90,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, test, build, **api-contrac
 
 ```text
 @faltu/monolith
-  ├── @faltu/modules/order
-  ├── @faltu/modules/payment
-  ├── @faltu/modules/inventory
+  ├── @faltu/modules/{order, payment, inventory, notification, dispatch, catalog, cart, config, …}  (20+ mounts)
   ├── @faltu/db
   └── @faltu/utils
         └── (jose, pino, zod, express types)
@@ -99,7 +98,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, test, build, **api-contrac
 modules/* → @faltu/db, @faltu/types, @faltu/utils
 @faltu/ws-gateway → @faltu/utils (and Redis)
 
-@faltu/*-app / @faltu/ad-platform
+@faltu/*-web / *-mobile / buyer-app / delivery-app
   └── @faltu/api-client → @faltu/types
 ```
 
@@ -109,8 +108,8 @@ modules/* → @faltu/db, @faltu/types, @faltu/utils
 
 ## Adding a package
 
-1. Create under `packages/`, `packages/modules/`, or `apps/*-app` with `package.json` (`@faltu/…`, `private: true`, `type: module`, `exports` → `dist` for libraries).
-2. Ensure path is covered by `pnpm-workspace.yaml` globs (`apps/backend/*`, `apps/*-app`, `apps/ad-platform`, `packages/*`, `packages/modules/*`).
+1. Create under `packages/`, `packages/modules/`, or `apps/` with `package.json` (`@faltu/…`, `private: true`, `type: module`, `exports` → `dist` for libraries).
+2. Ensure path is covered by `pnpm-workspace.yaml` (`apps/backend/*`, `apps/*-app`, explicit `apps/*-web` / `apps/*-mobile` lines, `packages/modules/*`, explicit `packages/{db,types,utils,api-client,ai-gateway,session-manager}` — there is **no** bare `packages/*` glob; add a new top-level package explicitly).
 3. Client apps must depend on `@faltu/api-client`. Domain modules must not depend on sibling modules.
 4. `pnpm install` + `pnpm --filter <name> build` + `pnpm check:workspace`.
 5. Wire into monolith only when the HTTP surface is ready.

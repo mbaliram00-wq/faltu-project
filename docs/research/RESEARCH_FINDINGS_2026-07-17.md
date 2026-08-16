@@ -38,47 +38,47 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
 - [6. Printstar / Print-on-Demand Ecosystem](#6-printstar--print-on-demand-ecosystem)
   - [Key Patterns](#key-patterns)
   - [Parallels to Quick Commerce](#parallels-to-quick-commerce)
-  - [Missing from WerOne](#missing-from-werone)
+  - [Missing from Faltu](#missing-from-faltu)
 - [7. Industry Reports — Market Context](#7-industry-reports--market-context)
   - [Market Sizing (India 2026)](#market-sizing-india-2026)
   - [Critical Trends](#critical-trends)
-- [8. Actionable Feature Recommendations for WerOne](#8-actionable-feature-recommendations-for-werone)
+- [8. Actionable Feature Recommendations for Faltu](#8-actionable-feature-recommendations-for-faltu)
   - [Tier 1 — Must-Add (Competitive Necessity)](#tier-1--must-add-competitive-necessity)
   - [Tier 2 — Differentiation](#tier-2--differentiation)
   - [Tier 3 — Ecosystem & Monetization](#tier-3--ecosystem--monetization)
   - [Tier 4 — Operational Excellence](#tier-4--operational-excellence)
-- [9. Critical Gaps in Current WerOne Docs](#9-critical-gaps-in-current-werone-docs)
+- [9. Critical Gaps in Current Faltu Docs](#9-critical-gaps-in-current-faltu-docs)
 - [10. Round 2: Southeast Asia / LATAM Quick Commerce Models](#10-round-2-southeast-asia--latam-quick-commerce-models)
   - [GrabMart (SEA) — Key Numbers](#grabmart-sea--key-numbers)
   - [Grab Revenue Model](#grab-revenue-model)
   - [Three SEA Quick Commerce Models](#three-sea-quick-commerce-models)
   - [Grab's AI Moats](#grabs-ai-moats)
-  - [Key Implication for WerOne](#key-implication-for-werone)
+  - [Key Implication for Faltu](#key-implication-for-faltu)
 - [11. Round 2: Dark Store Automation — Ocado IQ & Robotics](#11-round-2-dark-store-automation--ocado-iq--robotics)
   - [Ocado IQ — AI-Powered Fulfillment Execution](#ocado-iq--ai-powered-fulfillment-execution)
   - [Ocado AMR Fleet](#ocado-amr-fleet)
   - [Store-Based Automation (New 2026)](#store-based-automation-new-2026)
-  - [Key Implications for WerOne](#key-implications-for-werone)
+  - [Key Implications for Faltu](#key-implications-for-faltu)
 - [12. Round 2: Blinkit / Zepto / Swiggy Engineering Deep-Dive](#12-round-2-blinkit--zepto--swiggy-engineering-deep-dive)
   - [Zepto Search Architecture (Llama 3-8B + KNN + MoE)](#zepto-search-architecture-llama-3-8b--knn--moe)
   - [Zepto Product Enrichment (1.5M reads/min)](#zepto-product-enrichment-15m-readsmin)
   - [Zepto AI Support Platform (75% automation)](#zepto-ai-support-platform-75-automation)
   - [Blinkit Technical Architecture](#blinkit-technical-architecture)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [13. Round 2: Global Regulatory Landscape for Quick Commerce](#13-round-2-global-regulatory-landscape-for-quick-commerce)
   - [India — 10-Minute Delivery Ban (Jan 2026)](#india--10-minute-delivery-ban-jan-2026)
   - [India — State-Level Gig Worker Legislation](#india--state-level-gig-worker-legislation)
   - [India — Accident & Insurance Data](#india--accident--insurance-data)
   - [Kenya — Courier Hailing Licence (July 2026)](#kenya--courier-hailing-licence-july-2026)
   - [EU/Germany — Rider Classification](#eugermany--rider-classification)
-  - [Key Implications for WerOne](#key-implications-for-werone)
+  - [Key Implications for Faltu](#key-implications-for-faltu)
 - [14. Round 2: Quick Commerce Tech Stack Landscape](#14-round-2-quick-commerce-tech-stack-landscape)
   - [6-Layer Architecture (Industry Standard)](#6-layer-architecture-industry-standard)
   - [3-Phase Maturity Model](#3-phase-maturity-model)
   - [Delivery Management Platforms (7 Mapped)](#delivery-management-platforms-7-mapped)
   - [Build vs Buy Recommendations](#build-vs-buy-recommendations)
   - [Cost Benchmarks (2026)](#cost-benchmarks-2026)
-  - [Key Implications for WerOne](#key-implications-for-werone)
+  - [Key Implications for Faltu](#key-implications-for-faltu)
 - [15. Round 2: Additional Actionable Findings](#15-round-2-additional-actionable-findings)
   - [Subscription Model for Retention](#subscription-model-for-retention)
   - [Dynamic Small Basket Fee](#dynamic-small-basket-fee)
@@ -90,31 +90,31 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
   - [Three Competing Models](#three-competing-models)
   - [Key Metrics](#key-metrics)
   - [Key Challenges](#key-challenges)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [18. Round 3: European Quick Commerce — Rise, Fall & Consolidation](#18-round-3-european-quick-commerce--rise-fall--consolidation)
   - [Timeline](#timeline)
   - [Flink's Turnaround Playbook (2026)](#flinks-turnaround-playbook-2026)
   - [Market Context](#market-context)
-  - [Key Lessons for WerOne](#key-lessons-for-werone)
+  - [Key Lessons for Faltu](#key-lessons-for-faltu)
 - [19. Round 3: US Quick Commerce — The 15-Minute Frontier](#19-round-3-us-quick-commerce--the-15-minute-frontier)
   - [Market Size & Growth](#market-size--growth)
   - [Key Players (2026)](#key-players-2026)
   - [The 15-Minute Prediction](#the-15-minute-prediction)
   - [US vs India Structural Differences](#us-vs-india-structural-differences)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [20. Round 3: China Quick Commerce — The $137B Benchmark](#20-round-3-china-quick-commerce--the-137b-benchmark)
   - [Market Scale (2026)](#market-scale-2026)
   - [Meituan's Model](#meituans-model)
   - [The "Ten Red Lines" (July 1, 2026)](#the-ten-red-lines-july-1-2026)
   - [Lower-Tier Market Explosion](#lower-tier-market-explosion)
-  - [Key Lessons for WerOne](#key-lessons-for-werone)
+  - [Key Lessons for Faltu](#key-lessons-for-faltu)
 - [21. Round 3: Dark Store Energy & Sustainability Management](#21-round-3-dark-store-energy--sustainability-management)
   - [Energy Consumption Breakdown (Supermarkets/Food Retail)](#energy-consumption-breakdown-supermarketsfood-retail)
   - [Achievable Results (Peer-Reviewed Study)](#achievable-results-peer-reviewed-study)
   - [PV + Battery Storage Economics](#pv--battery-storage-economics)
   - [Carbon-Aware Cooling](#carbon-aware-cooling)
   - [Case Study: Midcounties Co-op](#case-study-midcounties-co-op)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [22. Round 3: Payment Innovation & Fraud Detection in QC](#22-round-3-payment-innovation--fraud-detection-in-qc)
   - [Visa Checkout Intelligence Layer (April 2026)](#visa-checkout-intelligence-layer-april-2026)
   - [Modern Fraud Detection Architecture (Production 200ms SLA)](#modern-fraud-detection-architecture-production-200ms-sla)
@@ -123,7 +123,7 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
   - [BNPL-Specific Fraud (2026 Innovations)](#bnpl-specific-fraud-2026-innovations)
   - [Risk-Adaptive Security (State of the Art, 2026)](#risk-adaptive-security-state-of-the-art-2026)
   - [Layered Fraud Defense (Best Practice)](#layered-fraud-defense-best-practice)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [23. Updated Critical Gaps (Post-Round 3, Total 30)](#23-updated-critical-gaps-post-round-3-total-30)
 - [24. Round 4: Grocery OS / Fulfillment OS Platforms](#24-round-4-grocery-os--fulfillment-os-platforms)
   - [Fulfillment Format Comparison](#fulfillment-format-comparison)
@@ -131,38 +131,38 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
   - [Fabric Fresh (Grocery-Specific Fulfillment OS)](#fabric-fresh-grocery-specific-fulfillment-os)
   - [Dematic + AutoStore (Case Study: Kesko, Finland)](#dematic--autostore-case-study-kesko-finland)
   - [Symbotic (Retail Grocery)](#symbotic-retail-grocery)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [25. Round 4: Agentic Commerce — MCP Frameworks & Standards](#25-round-4-agentic-commerce--mcp-frameworks--standards)
   - [Emerging Protocol Stack](#emerging-protocol-stack)
   - [UCP/AP2/MCP Architecture (Standard Pattern)](#ucpap2mcp-architecture-standard-pattern)
   - [Key Implementations (2026)](#key-implementations-2026)
   - [AP2 Payment Security](#ap2-payment-security)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [26. Round 4: Dark Store Inventory Management Technology](#26-round-4-dark-store-inventory-management-technology)
   - [Three Technology Approaches](#three-technology-approaches)
   - [Computer Vision Applications](#computer-vision-applications)
   - [RFID Market Scale](#rfid-market-scale)
   - [Smart Shelf + AI Vision + RFID Convergence](#smart-shelf--ai-vision--rfid-convergence)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [27. Round 4: AI/ML Demand Forecasting for Quick Commerce](#27-round-4-aiml-demand-forecasting-for-quick-commerce)
   - [Model Performance Benchmarks (Peer-Reviewed, 1.2M orders, 180 dark stores)](#model-performance-benchmarks-peer-reviewed-12m-orders-180-dark-stores)
   - [Key Findings](#key-findings)
   - [Quick Commerce vs Traditional Forecasting](#quick-commerce-vs-traditional-forecasting)
   - [Feature Engineering (Best Practice)](#feature-engineering-best-practice)
   - [Delivery Time Prediction (QuickMind)](#delivery-time-prediction-quickness)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [28. Round 4: LATAM Quick Commerce — Rappi, iFood & Market Dynamics](#28-round-4-latam-quick-commerce--rappi-ifood--market-dynamics)
   - [Market Size](#market-size)
   - [Rappi Turbo Model](#rappi-turbo-model)
   - [iFood Dominance in Brazil](#ifood-dominance-in-brazil)
   - [LATAM Regulatory Trends](#latam-regulatory-trends)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [29. Round 4: Subscription Models & Loyalty in Quick Commerce](#29-round-4-subscription-models--loyalty-in-quick-commerce)
   - [Current Subscription Landscape](#current-subscription-landscape)
   - [Key Insight: Subscriptions Are Failing to Anchor Loyalty in QC](#key-insight-subscriptions-are-failing-to-anchor-loyalty-in-qc)
   - [What Works](#what-works)
   - [What Doesn't Work](#what-doesnt-work)
-  - [Implications for WerOne](#implications-for-werone)
+  - [Implications for Faltu](#implications-for-faltu)
 - [31. Middle East & Africa — Quick Commerce](#31-middle-east--africa--quick-commerce)
   - [Market Size & Growth](#market-size--growth)
   - [Gulf (GCC) — Mature Market](#gulf-gcc--mature-market)
@@ -305,7 +305,7 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
 - Multi-tenant with per-tenant isolated PostgreSQL
 - 15-state order state machine, AI learning loop with A/B experiments
 - Connector ecosystem (Shopify, Amazon SP-API, WooCommerce planned)
-- **Gap for WerOne:** No LLM-based adaptive sourcing strategy documented; only DISTANCE_OPTIMAL/COST_OPTIMAL exist.
+- **Gap for Faltu:** No LLM-based adaptive sourcing strategy documented; only DISTANCE_OPTIMAL/COST_OPTIMAL exist.
 
 ### DarkPulse (Hyperlocal Dark Store Orchestrator)
 
@@ -314,7 +314,7 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
 - "Shopify for dark stores" — platform for entrepreneurs
 - Multi-stage: Zone Discovery → Trend Intelligence → Store Orchestration → Data-Driven Stocking
 - Uses Archestra.AI MCP gateway (65+ tools, 7 MCP servers)
-- **Gap for WerOne:** No trend-to-inventory pipeline, no density-gap analysis, no 3rd-party orchestration.
+- **Gap for Faltu:** No trend-to-inventory pipeline, no density-gap analysis, no 3rd-party orchestration.
 
 ### Darkstori (Quick Commerce Analytics)
 
@@ -322,21 +322,21 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
 - DBSCAN clustering for greenfield zone identification
 - Huff's Gravity Model for spatial pull simulation
 - Perishables decay sigmoid markdown optimization
-- **Gap for WerOne:** Only basic expiry tracking; no ML-powered markdown optimization or placement scoring.
+- **Gap for Faltu:** Only basic expiry tracking; no ML-powered markdown optimization or placement scoring.
 
 ### QuickMind Analytics
 
 - Delivery time ML prediction (Random Forest R²=0.9658)
 - SLA breach pattern analysis, partner quality scoring
 - 30+ SQL business intelligence queries
-- **Gap for WerOne:** No ML delivery time prediction model documented; no partner quality scoring.
+- **Gap for Faltu:** No ML delivery time prediction model documented; no partner quality scoring.
 
 ### UrbanLogistics AI
 
 - MILP (Mixed Integer Linear Programming) for dark store location optimization
 - Capacitated Facility Location Problem solver
 - PuLP optimization engine
-- **Gap for WerOne:** No store placement optimization beyond basic distance heuristics.
+- **Gap for Faltu:** No store placement optimization beyond basic distance heuristics.
 
 ### Witylogix (Delivery Management)
 
@@ -344,13 +344,13 @@ UrbanLogistics AI, OpenGeoDemand, CLRP_MD)
 - Multi-provider routing (Mapbox, OSRM, Google Maps, HERE, GraphHopper, TomTom)
 - PostgreSQL RLS for multi-tenant isolation
 - Driver mobile app with background GPS + proof of delivery
-- **Gap for WerOne:** Zone-based pricing not documented; only single routing provider; no POD capture.
+- **Gap for Faltu:** Zone-based pricing not documented; only single routing provider; no POD capture.
 
 ---
 
 ## 2. Reddit — User Pain Points & Feature Requests
 
-| Pain Point                                          | Frequency | Implication for WerOne                                               |
+| Pain Point                                          | Frequency | Implication for Faltu                                               |
 | --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
 | Late-night delivery failures (10PM+)                | High      | Dynamic rider shift scheduling for low-demand windows                |
 | Serviceability zone changes without notice          | Medium    | Transparent serviceability maps with planned-outage notifications    |
@@ -374,27 +374,27 @@ platforms.
 - Grok voice integration: "Snacks under 100 calories" → shoppable chat results
 - Visual TikTok-style shoppable feed with AI-generated scenes
 - 15-minute delivery from 400+ micro-fulfillment centers
-- **Implication:** WerOne needs an AI shopping assistant layer — predictive cart, voice ordering, visual feed.
+- **Implication:** Faltu needs an AI shopping assistant layer — predictive cart, voice ordering, visual feed.
 
 ### DoorDash CLI Tool for AI Agents (July 2026)
 
 - Programmatic ordering via CLI for autonomous AI agents
 - Search, select, customize, track delivery — all via API
 - Targeted at developers building agentic workflows
-- **Implication:** WerOne should expose an agent-facing API (MCP-style) for AI agent ordering.
+- **Implication:** Faltu should expose an agent-facing API (MCP-style) for AI agent ordering.
 
 ### Agentic Commerce Trend
 
 - OpenAI ChatGPT Shopping, Amazon Rufus, Alibaba's ShopX foundation model
 - Shift from recommendation → autonomous fulfillment
 - Gopuff: "Greatest friction is the thinking, deciding, remembering before purchase"
-- **Implication:** WerOne must invest in agentic commerce layer or risk disintermediation.
+- **Implication:** Faltu must invest in agentic commerce layer or risk disintermediation.
 
 ---
 
 ## 4. Hacker News — Architecture Debates
 
-| Topic                                 | Consensus                                               | WerOne Gap                                                |
+| Topic                                 | Consensus                                               | Faltu Gap                                                |
 | ------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------- |
 | Pick-from-store vs fulfillment center | FC wins at scale; stores win for density                | Only pick-from-store documented; no FC model              |
 | 10-min delivery regulatory risk       | Rider safety concerns → minimum delivery time mandates  | No rider safety compliance framework                      |
@@ -412,7 +412,7 @@ platforms.
 - **Delivery tracking dashboards** with live fleet maps, OTD rates, incident tracking
 - **Multi-app patterns**: separate UI kits for Customer App, Seller Dashboard, Delivery Man App
 - **Trend**: Component-based design systems with auto-layout, 200+ variables, dark/light themes
-- **Implication**: WerOne app docs should reference modern UI patterns; dark mode is table stakes for ops apps.
+- **Implication**: Faltu app docs should reference modern UI patterns; dark mode is table stakes for ops apps.
 
 ---
 
@@ -428,12 +428,12 @@ platforms.
 
 ### Parallels to Quick Commerce
 
-- **Routing**: Just as POD routes to nearest printer, WerOne routes to nearest dark store
-- **Customization**: POD design studio = WerOne substitution/customization UI
-- **Multi-tenant**: POD multi-storefront = WerOne multi-brand dark store management
-- **Instant pricing**: POD real-time pricing = WerOne dynamic delivery pricing
+- **Routing**: Just as POD routes to nearest printer, Faltu routes to nearest dark store
+- **Customization**: POD design studio = Faltu substitution/customization UI
+- **Multi-tenant**: POD multi-storefront = Faltu multi-brand dark store management
+- **Instant pricing**: POD real-time pricing = Faltu dynamic delivery pricing
 
-### Missing from WerOne
+### Missing from Faltu
 
 - No "design studio" equivalent for order customization (gift messages, special instructions)
 - No white-label storefront for partner brands (Kirana Nodes get branded QC storefronts)
@@ -466,7 +466,7 @@ platforms.
 
 ---
 
-## 8. Actionable Feature Recommendations for WerOne
+## 8. Actionable Feature Recommendations for Faltu
 
 ### Tier 1 — Must-Add (Competitive Necessity)
 
@@ -514,7 +514,7 @@ platforms.
 
 ---
 
-## 9. Critical Gaps in Current WerOne Docs
+## 9. Critical Gaps in Current Faltu Docs
 
 1. **No AI agent/shopping assistant** — Gopuff Go, DoorDash CLI set the standard
 2. **No ML delivery time prediction** — QuickMind showed R²=0.9658 is achievable
@@ -562,11 +562,11 @@ platforms.
 - 13 new AI experiences at GrabX 2026
 - Autonomous vehicle pilot with WeRide (Singapore, 40K+ km, paying public operations)
 
-### Key Implication for WerOne
+### Key Implication for Faltu
 
-- **Subscription model** ($3-5/mo) is proven for retention — not yet in WerOne docs
+- **Subscription model** ($3-5/mo) is proven for retention — not yet in Faltu docs
 - **Data monetization** (8% of revenue) — sell anonymized insights to FMCG brands
-- **Marketplace-embedded vs pure-play tradeoff** — WerOne must decide positioning
+- **Marketplace-embedded vs pure-play tradeoff** — Faltu must decide positioning
 - **Small basket fee** ($0.50-2.00) protects margins on low AOV orders
 
 ---
@@ -598,12 +598,12 @@ platforms.
 - $5-8M annual online sales threshold for viability (per Tim Steiner)
 - Direct competition with Alert Innovation (Walmart), Amazon micro-FC
 
-### Key Implications for WerOne
+### Key Implications for Faltu
 
-- **Automation tier strategy** — WerOne needs to define when to adopt vs stay manual
+- **Automation tier strategy** — Faltu needs to define when to adopt vs stay manual
 - **5M picks/wk scale** — Engineering for this level from day one in architecture
 - **Dynamic zoning** — Current picker-packer app doesn't have real-time zone reassignment
-- **Automated error resolution** — No equivalent in WerOne fulfillment docs
+- **Automated error resolution** — No equivalent in Faltu fulfillment docs
 
 ---
 
@@ -659,7 +659,7 @@ platforms.
 - **1,800+ dark stores**, 2,000 sq ft each, 6,000 SKUs per store, <60s pick-to-pack
 - **Human over robots**: Speed in micro-spaces, zero capex — but consistency trade-off
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Search architecture** needs complete redesign — no LLM query understanding, no hybrid semantic/lexical retrieval
 - **Enrichment service** may suffer same MongoDB denormalization problem at scale
@@ -710,7 +710,7 @@ platforms.
 - Social security contributions, sick pay, holiday pay implications
 - Platform liability for rider accidents during deliveries
 
-### Key Implications for WerOne
+### Key Implications for Faltu
 
 - **Rider safety compliance framework** is existential — must be documented before launch
 - **Insurance layers**: Motor TP, PA, WC, CGL with platform extension — all needed
@@ -726,7 +726,7 @@ platforms.
 
 ### 6-Layer Architecture (Industry Standard)
 
-| Layer             | Components                                    | WerOne Status                |
+| Layer             | Components                                    | Faltu Status                |
 | ----------------- | --------------------------------------------- | ---------------------------- |
 | 1. Customer       | App, search, checkout, payments, tracking     | Documented (buyer-app)       |
 | 2. Commerce/Order | Catalog, pricing, OMS, promotions             | Documented (API, PRD)        |
@@ -767,7 +767,7 @@ tooling
 - Third-party APIs: $15-50K/mo
 - Dark store: 1,500-3,000 SKUs, 2,000 sq ft, 6-10x inventory turns/day
 
-### Key Implications for WerOne
+### Key Implications for Faltu
 
 - **Data/AI layer** is entirely missing from current architecture docs
 - **Experimentation platform** (A/B testing) not documented
@@ -783,30 +783,30 @@ tooling
 ### Subscription Model for Retention
 
 - GrabUnlimited: $3-5/mo → free deliveries, exclusive deals → 10% of revenue
-- Not yet documented in WerOne subscription/pass offering
+- Not yet documented in Faltu subscription/pass offering
 - Key driver of frequency (grocery users 1.8x more frequent than food-only)
 
 ### Dynamic Small Basket Fee
 
 - $0.50-2.00 surcharge for carts below threshold
 - Protects margins on low-AOV orders without raising delivery fees
-- Not present in WerOne pricing/fee docs
+- Not present in Faltu pricing/fee docs
 
 ### Multi-Tenant Support Architecture
 
 - Zepto pattern: one platform serving consumer support, delivery partner support, merchant support, and pharmacy
-- WerOne docs only cover consumer and merchant support separately
+- Faltu docs only cover consumer and merchant support separately
 
 ### Data Monetization
 
 - Grab: 8% of revenue from data partnerships and FMCG brand deals
 - Anonymized purchase patterns, promotional analytics
-- Not documented as revenue stream in WerOne
+- Not documented as revenue stream in Faltu
 
 ### Autonomous Vehicle Readiness
 
 - Grab piloting WeRide AVs in Singapore (paying public operations)
-- Not yet relevant for WerOne but should be in long-term roadmap
+- Not yet relevant for Faltu but should be in long-term roadmap
 
 ---
 
@@ -865,7 +865,7 @@ tooling
    orders come from main Zepto app
 5. **Item complexity** — Fried/grilled items discontinued at Zepto Cafe due to operational complexity
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **10-min food model is not yet proven at scale** — only Blinkit Bistro shows cautious signals
 - **Hybrid model may win**: Owned micro-kitchens for high-volume items + aggregation for specialized cuisine
@@ -902,7 +902,7 @@ tooling
 - 160 local hubs meeting strict density + profitability criteria
 - Retail expert scepticism: "Germany is a discount country. Germans won't pay for fast delivery."
 
-### Key Lessons for WerOne
+### Key Lessons for Faltu
 
 1. **10-min delivery is economically unsustainable** at scale — 30 min with €45+ basket works
 2. **Partnership beats vertical integration** — Flink's REWE deal gave supply chain edge over building own
@@ -949,7 +949,7 @@ tooling
 | Economics      | Higher AOV, higher delivery cost | Lower AOV, lower delivery cost           |
 | Regulatory     | Light touch                      | Active (10-min ban, state welfare codes) |
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **US market is 5-7 years behind India** in QC maturity — but catching up fast
 - **Robotics-as-a-service** lowers barrier to automation for dark stores
@@ -994,11 +994,11 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
 - 750M residents across 2,800 counties — 70%+ white space
 - Meituan covers 2,800+ counties vs 300 for most competitors
 
-### Key Lessons for WerOne
+### Key Lessons for Faltu
 
-1. **Scale benchmark**: 30,000 dark stores is the target — WerOne currently describes <100
+1. **Scale benchmark**: 30,000 dark stores is the target — Faltu currently describes <100
 2. **Subsidy phase shift**: China proves QC transitions from subsidy→efficiency competition
-3. **Non-food expansion**: 40% growth in electronics/beauty/pharma — WerOne should expand beyond grocery
+3. **Non-food expansion**: 40% growth in electronics/beauty/pharma — Faltu should expand beyond grocery
 4. **County-level strategy**: Lower-tier markets (2,800 counties) are the real growth frontier
 5. **AI integration**: Taobao Flash using dedicated AI agent for natural language ordering
 6. **Subsidy regulations inevitable**: The "Ten Red Lines" will likely come to India/EU/US — design for compliance now
@@ -1044,9 +1044,9 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
 - LoweConex Conex OS: remote monitoring, automated alarm handling, standardised asset data
 - **£400K energy cost savings** over 18 months
 
-### Implications for WerOne
+### Implications for Faltu
 
-- **Dark store energy cost is a major P&L line** — not yet documented in WerOne ops docs
+- **Dark store energy cost is a major P&L line** — not yet documented in Faltu ops docs
 - **Sustainability as competitive differentiator** — "green dark store" brand value
 - **CO2 refrigeration** should be spec'd in new dark store builds
 - **PV + battery** on dark store roofs is economically viable at scale
@@ -1114,7 +1114,7 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
 3. **Manual review**: Human review for high-dollar/ high-risk flagged orders
 4. **Post-purchase**: Chargebacks911 / DisputeHelp — chargeback tracking and recovery
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Fraud detection must be 200ms-capable** — any slower breaks checkout UX
 - **Multi-agent ensemble** approach > single model — need LightGBM, XGBoost, Isolation Forest, Graph analysis
@@ -1131,7 +1131,7 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
 ## 23. Updated Critical Gaps (Post-Round 3, Total 30)
 
 21. **No food micro-kitchen operational model** — 10-min food delivery economics are unproven; 3 competing models
-    documented above but none in WerOne docs
+    documented above but none in Faltu docs
 22. **No dark store energy/sustainability plan** — Refrigeration = 40% of energy cost; 60% reduction achievable; not
     addressed in any ops doc
 23. **No fraud detection architecture** — 200ms SLA, multi-agent ensemble, continuous learning pipeline entirely absent
@@ -1140,13 +1140,13 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
     authentication not documented
 25. **No subsidy regulation compliance plan** — China's "Ten Red Lines" model foreshadows similar regulation in
     India/EU; no contingency documented
-26. **No county-level / Tier-3 expansion strategy** — China proves 70%+ growth comes from lower-tier markets; WerOne has
+26. **No county-level / Tier-3 expansion strategy** — China proves 70%+ growth comes from lower-tier markets; Faltu has
     no expansion tier model
-27. **No non-food category expansion roadmap** — Electronics, beauty, pharma growing 40% YoY in China; WerOne is
+27. **No non-food category expansion roadmap** — Electronics, beauty, pharma growing 40% YoY in China; Faltu is
     grocery-only in current docs
 28. **No European consolidation playbook** — Flink's turnaround (30-min, €45+ basket, REWE partnership) shows the
     survival formula; not referenced
-29. **No 15-min frontier strategy** — US/China both compressing from 30→15 min; WerOne locked at 10-min promise with no
+29. **No 15-min frontier strategy** — US/China both compressing from 30→15 min; Faltu locked at 10-min promise with no
     fallback
 30. **No dark store energy cost benchmark** — Break-even at 1,250-1,400 orders/day per store; not in any store economics
     doc
@@ -1196,12 +1196,12 @@ China's new compliance rules banning below-cost subsidies, fake coupons, limitin
 - Entirely digitized inventory for real-time accuracy
 - DC Solutions + MFC for back-of-store automation
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Automation path is clear**: in-store → manual dark store → automated MFC, with clear volume thresholds
-- **Fabric's Nano Express** is relevant reference for WerOne's compact urban dark store design
+- **Fabric's Nano Express** is relevant reference for Faltu's compact urban dark store design
 - **FEFO-FIFO** with CV expiry reading should be standard requirement (see Round 4 inventory section)
-- **$1.5M-$8M MFC cost** should factor into WerOne's capex planning
+- **$1.5M-$8M MFC cost** should factor into Faltu's capex planning
 - **Partner-first approach** recommended until 800+ daily orders per store
 
 ---
@@ -1252,10 +1252,10 @@ MCP Server (FastMCP / Node.js)
 - `authorize_payment` rejects calls without `buyer_consent_token='USER_CONFIRMED'`
 - Read/write separation enforced at tool level — mutation tools require explicit confirmation
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Agent-facing API must be MCP/UCP compliant** — DoorDash CLI, Gopuff Go, and ShopX all use similar patterns
-- **AP2 is the emerging payment standard** — WerOne's payment architecture should support mandate chain
+- **AP2 is the emerging payment standard** — Faltu's payment architecture should support mandate chain
 - **Two-process architecture** (MCP server + Agent) enables independent deployment
 - **Guardrails are essential** — AI hallucination guard for prices and inventory state
 - **commercetools Commerce MCP** is the most mature reference for enterprise deployment
@@ -1302,7 +1302,7 @@ MCP Server (FastMCP / Node.js)
 - Multi-modal: RFID for identity, CV for spatial context + damage detection, smart shelves for real-time movement
 - Predictive intelligence: AI analyzes merged data streams for trend identification
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Computer vision for expiry date reading** should be standard in picker workflow (OmniEye pattern)
 - **RFID for inventory truth** is the most cost-effective at scale — plan for item-level tagging
@@ -1363,7 +1363,7 @@ MCP Server (FastMCP / Node.js)
 - Top features: Distance_km, Delivery_Partner_Rating, Items_Count, Order_Value, Company
 - XGBoost comparable: R²=0.9666, MAE=0.955
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **SARIMA-XGBoost hybrid** is the recommended architecture — best accuracy-to-cost ratio
 - **45-50 features per category** is the engineering target
@@ -1412,13 +1412,13 @@ MCP Server (FastMCP / Node.js)
 - **Amazon investment**: $25M note in Rappi (Sept 2025)
 - **Consolidation**: smaller players squeezed; platform-platform alliances win
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Pharmacy delivery is high-growth but highly regulated** — Rappi Turbo Farma faces legal challenges
-- **Super-app model** (Rappi, iFood) combines delivery + fintech + advertising — WerOne's mult-app architecture should
+- **Super-app model** (Rappi, iFood) combines delivery + fintech + advertising — Faltu's mult-app architecture should
   plan for integration
 - **Mexican labour reform** foreshadows India's gig worker regulations
-- **iFood's fintech play** (iFood Pago) generates revenue without delivery volume — WerOne could replicate with merchant
+- **iFood's fintech play** (iFood Pago) generates revenue without delivery volume — Faltu could replicate with merchant
   lending
 - **Meituan entering LATAM** shows global QC platforms will compete everywhere
 - **R$17B investment by iFood** sets the scale bar for serious market defense
@@ -1465,14 +1465,14 @@ MCP Server (FastMCP / Node.js)
 - **Single-platform loyalty** — users will multi-home regardless of subscription
 - **Blanket offerings** — better to target specific segments
 
-### Implications for WerOne
+### Implications for Faltu
 
 - **Don't lead with subscription** — operational excellence (speed, availability) drives retention first
 - **If building a subscription**: combine cashback + priority fulfillment + cross-app benefits
 - **Price point**: ₹99-199/mo or $3-5/mo (aligns with GrabUnlimited, Zepto Club)
 - **Invite-only launch** creates exclusivity and controls burn
 - **Targeted promotions** for dormant/high-value users may outperform blanket subscriptions
-- **Cross-app benefits** (if WerOne has multiple apps) = strongest retention moat
+- **Cross-app benefits** (if Faltu has multiple apps) = strongest retention moat
 - **Subscription revenue**: 10% of revenue (Grab benchmark) — but only after operational density is proven
 
 ---
@@ -1599,7 +1599,7 @@ MCP Server (FastMCP / Node.js)
 - Drone delivery is real but currently narrow — profitable for medical, not yet for food/grocery
 - 2-5 years from QC scale for general merchandise
 - **Key pattern** : Regulations, not technology, are the bottleneck
-- **Key insight for WerOne** : Monitor drone readiness for medical/high-value QC but do not build in-house — partner or
+- **Key insight for Faltu** : Monitor drone readiness for medical/high-value QC but do not build in-house — partner or
   buy when regulatory path clears
 
 ---
@@ -1650,7 +1650,7 @@ MCP Server (FastMCP / Node.js)
 - **Workforce optimization is the #1 operational lever** — technology is secondary to people retention
 - 35% annual turnover means a 125-person dark store turns over ~44 people/year
 - Emotional wage > monetary wage for gig worker retention in dark store environments
-- **Key insight for WerOne** : Document workforce management in dark-store-app.md; prioritize retention-friendly
+- **Key insight for Faltu** : Document workforce management in dark-store-app.md; prioritize retention-friendly
   scheduling before automation investment
 
 ---
@@ -1697,7 +1697,7 @@ MCP Server (FastMCP / Node.js)
 - Retail media is the most profitable revenue stream per unit of effort
 - True ROAS (not platform ROAS) must be the metric for advertiser trust
 - QC ad conversion (3-8%) significantly outperforms Meta/Google (1.5-3%)
-- **Key insight for WerOne** : Design ad platform from day 0 (not after liquidity); capture FMCG budgets before
+- **Key insight for Faltu** : Design ad platform from day 0 (not after liquidity); capture FMCG budgets before
   competitors lock in ad tech moat
 
 ---
@@ -1729,7 +1729,7 @@ MCP Server (FastMCP / Node.js)
 
 - Site selection is a MILP problem, not a real estate problem
 - Modeling tools exist (UrbanLogistics AI, OpenGeoDemand) — adapt, don't build from scratch
-- **Key insight for WerOne** : Document a site selection playbook in dark-store-app.md; implement MILP (even
+- **Key insight for Faltu** : Document a site selection playbook in dark-store-app.md; implement MILP (even
   spreadsheet-level) before any lease is signed
 
 ---
@@ -1761,7 +1761,7 @@ MCP Server (FastMCP / Node.js)
 
 - **70% within 200 km** rule is replicable for any QC operator at scale
 - Payment within hours builds farmer loyalty; local teams build trust
-- **Key insight for WerOne** : Document produce sourcing in dark-store-app.md; cold chain plan and farmer partnership
+- **Key insight for Faltu** : Document produce sourcing in dark-store-app.md; cold chain plan and farmer partnership
   model are foundational, not optional
 
 ---
@@ -1818,7 +1818,7 @@ MCP Server (FastMCP / Node.js)
 - Retention requires infrastructure investment (ML models, orchestration engine, CDP)
 - Cart-contextual ML (+23.4% ATC) is the highest-ROI personalisation lever
 - 47% churn means half of acquired users leave each month — fixing retention > acquisition spend
-- **Key insight for WerOne** : Implement cart-contextual recommendations before app #2; personalisation is table stakes
+- **Key insight for Faltu** : Implement cart-contextual recommendations before app #2; personalisation is table stakes
   at scale
 
 ---
@@ -1877,7 +1877,7 @@ MCP Server (FastMCP / Node.js)
 - Densification is the only sustainable path to profitability: Zepto's fixed cost per order down 35% from peak
 - Marketing cost collapse (₹33.75→₹1.01) shows organic retention can replace paid acquisition
 - The last ~₹60 of variable cost (last mile) is the hardest to eliminate
-- **Key insight for WerOne** : Build pricing model around ₹400+ AOV target; design fee stack with regulatory scrutiny in
+- **Key insight for Faltu** : Build pricing model around ₹400+ AOV target; design fee stack with regulatory scrutiny in
   mind (no dark patterns); advertising revenue must be in the model from day 1
 
 ---
@@ -1934,7 +1934,7 @@ MCP Server (FastMCP / Node.js)
 - Layout optimisation can reduce picker time **20-30%** with <5 second solve time — should be standard tooling
 - Correlated storage + class-based assignment are table stakes; dynamic reassignment is the differentiator
 - Fishbone layout reduces travel vs grid — worth evaluating for new dark stores
-- **Key insight for WerOne** : Implement shelf-level MILP (VolRep) before building dark store #2; layout optimisation
+- **Key insight for Faltu** : Implement shelf-level MILP (VolRep) before building dark store #2; layout optimisation
   ROI is immediate
 
 ---
@@ -1990,10 +1990,10 @@ MCP Server (FastMCP / Node.js)
 ### Key Takeaways
 
 - SEA is not a single market: Indonesia (super-app), Thailand (duopoly), Vietnam (hypergrowth), Singapore (mature)
-- **Super-app bundling** (food+delivery+payments+grocery+pharmacy) is the dominant model — WerOne's separate apps
+- **Super-app bundling** (food+delivery+payments+grocery+pharmacy) is the dominant model — Faltu's separate apps
   approach is disadvantageous in SEA context
 - Store-led fulfilment (Alfamart/Indomaret) is cost-effective for lower-density markets
-- **Key insight for WerOne** : SEA expansion should be super-app partnership (Grab/GoTo) not standalone launch; new
+- **Key insight for Faltu** : SEA expansion should be super-app partnership (Grab/GoTo) not standalone launch; new
   markets require 5-7 year horizon given demand density constraints
 
 ---
@@ -2067,7 +2067,7 @@ MCP Server (FastMCP / Node.js)
 
 - B2B QC is not a side project — it's a parallel revenue track with fundamentally better economics
 - WhyQ, Fairdeal, GS25 all prove B2B QC works at different scales and markets
-- **Key insight for WerOne** : Add B2B dark store model to road map; corporate/office delivery uses same MFC
+- **Key insight for Faltu** : Add B2B dark store model to road map; corporate/office delivery uses same MFC
   infrastructure with higher per-order margins and predictable demand
 
 ---
@@ -2131,7 +2131,7 @@ MCP Server (FastMCP / Node.js)
 - Zepto built 3 parallel analytics systems: Lucid (product), StarRocks (brand), ClickHouse (ops)
 - StarRocks beat ClickHouse for join-heavy brand dashboards; ClickHouse won for immutable event streams
 - **Open-source contributions** to ClickHouse connector (PR #658, #676) underpin stack
-- **Key insight for WerOne** : Plan analytics architecture from day 0; separate OLAP for brand-facing from operational
+- **Key insight for Faltu** : Plan analytics architecture from day 0; separate OLAP for brand-facing from operational
   monitoring; build vs buy decision for analytics infrastructure
 
 ---
@@ -2169,7 +2169,7 @@ MCP Server (FastMCP / Node.js)
 - **10-min delivery is not viable** in lower-density markets — 30-min with $5 fee is the threshold
 - **Retailer-backed model wins** : existing stores as fulfilment hubs eliminate dark store rent/overhead
 - Australian consumers are price-sensitive — QC premium must be small
-- **Key insight for WerOne** : Australia/NZ expansion only viable through retailer partnership (Coles/Woolworths);
+- **Key insight for Faltu** : Australia/NZ expansion only viable through retailer partnership (Coles/Woolworths);
   standalone dark store model failed repeatedly
 
 ---
@@ -2223,7 +2223,7 @@ MCP Server (FastMCP / Node.js)
 - Low-AOV orders (₹300-500): auto-refund without return — cheaper than reverse logistics
 - Packaging designed for hyperlocal delivery: stronger cartons, heat-resistant wrapping
 - Return rate analysis by SKU → identify quality issues proactively
-- **Key insight for WerOne** : Design QA/returns system from day 1 — IVM/RQC pattern, 24-hr window, auto-refund below
+- **Key insight for Faltu** : Design QA/returns system from day 1 — IVM/RQC pattern, 24-hr window, auto-refund below
   threshold; FSSAI compliance is existential risk
 
 ---
@@ -2280,7 +2280,7 @@ MCP Server (FastMCP / Node.js)
 - **Mature off-the-shelf solutions exist** — Locus (enterprise), SuiteFleet (dark store), Fynd (JioMart-scale)
 - Build vs buy: Locus/SuiteFleet for most QC operations; only build if differentiation needed
 - EV fleet management and weather-aware routing are emerging requirements
-- **Key insight for WerOne** : Document fleet management integration in dispatch-engine.md; evaluate Locus/SuiteFleet
+- **Key insight for Faltu** : Document fleet management integration in dispatch-engine.md; evaluate Locus/SuiteFleet
   before building in-house; include monsoon-aware routing for Indian operations
 
 ---
@@ -2387,7 +2387,7 @@ MCP Server (FastMCP / Node.js)
 - Rent-to-revenue ratio is the single most important health metric
 - Tier-2 stores need 3-4x lower fixed cost to achieve same unit economics as Tier-1
 - Automated MFC only makes sense above 1,000 orders/day — most QC operators should stay manual
-- **Key insight for WerOne** : Build cost model around rent/revenue ratio <5%; plan Tier-1 density before Tier-2
+- **Key insight for Faltu** : Build cost model around rent/revenue ratio <5%; plan Tier-1 density before Tier-2
   expansion; include fit-out depreciation and rent deposit lock-up in store P&L
 
 ---
@@ -2410,14 +2410,14 @@ MCP Server (FastMCP / Node.js)
     no density-first deployment model
 48. **No autonomous vehicle/robot delivery path** — Meituan 900K+ drone orders, Zipline 2.5M+ deliveries at 0 safety
     incidents, Wing+Walmart 270 locations by 2027; no AV integration roadmap
-49. **No hyperlocal sourcing/farm-to-store model** — Amazon sources 70% within 200 km from 16,000 farmers; WerOne has no
+49. **No hyperlocal sourcing/farm-to-store model** — Amazon sources 70% within 200 km from 16,000 farmers; Faltu has no
     documented cold chain, farmer partnership, or local procurement strategy
 50. **No real-time personalisation ML** — Zepto's dual-sequence ranker (+23.4% ATC) and cart-contextual model are
     industry standard; no ML-driven personalisation in any app doc
 51. **No customer journey orchestration** — Voyager handles 5M concurrent journeys; no no-code engagement platform, CDP,
     or Temporal-based orchestration documented
 52. **No unit economics model** — Zepto's V-shaped EBITDA recovery from ₹(136)/order to ₹(59) is data-backed; no
-    per-order cost decomposition, AOV targeting, or densification strategy in WerOne docs
+    per-order cost decomposition, AOV targeting, or densification strategy in Faltu docs
 53. **No dark store layout optimisation** — VolRep-MILP raises shelf utilisation 62→85% in <5s; no slotting, pick path,
     or temperature zone optimisation documented
 54. **No SEA market strategy** — SEA QC $7.3B with fundamentally different structure (super-app/store-led vs dark-store
@@ -2427,7 +2427,7 @@ MCP Server (FastMCP / Node.js)
 56. **No pricing compliance framework** — CCPA investigating dark patterns (COD surcharges, hidden handling fees); no
     fee transparency audit or regulatory compliance documented
 57. **No analytics architecture plan** — Zepto built 3 parallel systems (Lucid/StarRocks/ClickHouse); no documented
-    analytics pipeline, warehouse, or BI tooling in WerOne docs
+    analytics pipeline, warehouse, or BI tooling in Faltu docs
 58. **No returns/QA visual AI system** — Swiggy Instamart processes 40K+ claims/day with IVM/RQC; no visual verification
     or automated QA claim processing documented
 59. **No FSSAI compliance framework** — 9 notices issued to Swiggy Instamart for expired/contaminated food; no food

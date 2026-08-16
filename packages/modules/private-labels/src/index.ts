@@ -47,10 +47,10 @@ export interface PrivateLabelsKv {
 export const TARGET_MARGIN_MIN_PCT = 25;
 export const TARGET_MARGIN_MAX_PCT = 40;
 
-const BRAND_KEY = (id: string) => `werone:pl:brand:${id}`;
-const PRODUCT_KEY = (productId: string) => `werone:pl:product:${productId}`;
-const BRANDS_INDEX = 'werone:pl:brands';
-const CATEGORY_INDEX = (category: string) => `werone:pl:cat:${category}`;
+const BRAND_KEY = (id: string) => `faltu:pl:brand:${id}`;
+const PRODUCT_KEY = (productId: string) => `faltu:pl:product:${productId}`;
+const BRANDS_INDEX = 'faltu:pl:brands';
+const CATEGORY_INDEX = (category: string) => `faltu:pl:cat:${category}`;
 
 /** Gross margin, paisa-exact: (list − cost) / list. */
 export function grossMarginPct(costPaisa: number, listPaisa: number): number {

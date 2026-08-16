@@ -76,7 +76,7 @@ describe('KitchenService', () => {
     // pause via direct mutation of stored record
     const k = await svc.getKitchen(kitchenId);
     k!.status = 'paused';
-    await kv.set(`werone:kitchen:${kitchenId}`, JSON.stringify(k));
+    await kv.set(`faltu:kitchen:${kitchenId}`, JSON.stringify(k));
     await expect(
       svc.routeOrder({ kitchenId, buyerOrderId: 'bo3', items: [{ menuItemId: m.id, quantity: 1 }], at }),
     ).rejects.toThrow('kitchen paused');

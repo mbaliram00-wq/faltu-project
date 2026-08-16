@@ -235,7 +235,7 @@ export async function deliverChannels(
 ): Promise<ChannelSendResult[]> {
   if (dedupe) {
     const claimed = await dedupe.kv.setNx(
-      `werone:notif:delivered:${dedupe.key}`,
+      `faltu:notif:delivered:${dedupe.key}`,
       '1',
       24 * 3600,
     );

@@ -7,7 +7,7 @@ export interface CartKv {
   del(key: string): Promise<void>;
 }
 
-const PREFIX = 'werone:cart:';
+const PREFIX = 'faltu:cart:';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 /** Stage 1 process-local fallback (always used when kv is null; also mirrors writes). */

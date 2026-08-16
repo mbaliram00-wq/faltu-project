@@ -110,12 +110,12 @@ export class GourmetService {
       pricePaisa: input.pricePaisa,
       updatedAt: new Date().toISOString(),
     };
-    await this.kv.set(`werone:gourmet:${input.productId}`, JSON.stringify(o));
+    await this.kv.set(`faltu:gourmet:${input.productId}`, JSON.stringify(o));
     return o;
   }
 
   async getOverlay(productId: string): Promise<GourmetOverlay | null> {
-    const raw = await this.kv.get(`werone:gourmet:${productId}`);
+    const raw = await this.kv.get(`faltu:gourmet:${productId}`);
     return raw ? (JSON.parse(raw) as GourmetOverlay) : null;
   }
 }

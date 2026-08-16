@@ -1,4 +1,4 @@
-# WerOne Admin Mobile (Expo)
+# Faltu Admin Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo ops shell using `@faltu/api-client`.
 

@@ -144,7 +144,7 @@ export interface DrKv {
   set(key: string, value: string): Promise<void>;
 }
 
-const STATUS_KEY = 'werone:dr:status';
+const STATUS_KEY = 'faltu:dr:status';
 
 /** In-memory KV for tests/dev. */
 export function memDrKv(): DrKv {

@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "WerOne Manager",
-    "slug": "werone-manager",
+    "name": "Faltu Manager",
+    "slug": "faltu-manager",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.werone.manager"
+      "bundleIdentifier": "app.faltu.manager"
     },
     "android": {
-      "package": "app.werone.manager"
+      "package": "app.faltu.manager"
     }
   }
 }

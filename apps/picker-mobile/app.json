@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "WerOne Picker",
-    "slug": "werone-picker",
+    "name": "Faltu Picker",
+    "slug": "faltu-picker",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.werone.picker"
+      "bundleIdentifier": "app.faltu.picker"
     },
     "android": {
-      "package": "app.werone.picker"
+      "package": "app.faltu.picker"
     }
   }
 }

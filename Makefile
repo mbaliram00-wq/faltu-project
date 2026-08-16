@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile support-mobile supplier-mobile admin-mobile
 
 help:
-	@echo "WerOne Development Commands"
+	@echo "Faltu Development Commands"
 	@echo "  make setup     — Full first-time setup (install, infra, seed, build packages)"
 	@echo "  make dev       — Build packages + start monolith + WS gateway"
 	@echo "  make buyer-web — Vite buyer UI on :5173 (API on :3000)"
@@ -27,9 +27,6 @@ help:
 	@echo "  make support-mobile — Expo support CS shell (pnpm --filter @faltu/support-mobile start)"
 	@echo "  make supplier-mobile — Expo supplier restock shell (pnpm --filter @faltu/supplier-mobile start)"
 	@echo "  make admin-mobile — Expo admin ops shell (pnpm --filter @faltu/admin-mobile start)"
-	@echo "  make gate      — Full verify (typecheck test lint build workspace api-contract docs)"
-	@echo "  make verify    — Same as make gate / pnpm verify"
-	@echo "  make polish    — Alias for verify"
 	@echo "  make health    — Curl monolith + ws-gateway /health"
 	@echo "  make check-docs — Docs Status labels, links, fences, API contract"
 	@echo "  make check-api-contract — OpenAPI ↔ routes ↔ matrix"
@@ -56,7 +53,7 @@ setup:
 	@echo "==> Starting infrastructure..."
 	@docker compose up -d
 	@echo "==> Waiting for PostgreSQL..."
-	@until docker compose exec postgres pg_isready -U werone -d weronedb 2>/dev/null; do sleep 2; done
+	@until docker compose exec postgres pg_isready -U faltu -d faltudb 2>/dev/null; do sleep 2; done
 	@echo "==> Pushing schema..."
 	@pnpm --filter @faltu/db db:push
 	@echo "==> Seeding data..."
@@ -132,15 +129,6 @@ supplier-mobile:
 
 admin-mobile:
 	pnpm --filter @faltu/admin-mobile start
-
-gate:
-	pnpm gate
-
-verify:
-	pnpm verify
-
-polish:
-	pnpm polish
 
 health:
 	pnpm eco health

@@ -1,4 +1,4 @@
-# WerOne — Hyperlocal 10-Minute Delivery Platform
+# Faltu — Hyperlocal 10-Minute Delivery Platform
 
 > Instant q-commerce constrained by one SLO: **10 minutes order-to-doorstep, p95** (product target).  
 > **Stage 1 (live spine):** modular monolith — order/payment/inventory/cart/catalog/dispatch/notification + WS.  
@@ -14,6 +14,7 @@
 | Forward stages (A–E) | [`docs/IMPLEMENTATION_STAGES.md`](docs/IMPLEMENTATION_STAGES.md) |
 | HTTP API | [`docs/API.md`](docs/API.md) · [`docs/openapi.yml`](docs/openapi.yml) |
 | Docs index | [`docs/README.md`](docs/README.md) |
+| **AI agent entry** | [`AGENTS.md`](AGENTS.md) |
 | Security disclosure | [`SECURITY.md`](SECURITY.md) · License: [`LICENSE`](LICENSE) |
 
 ---
@@ -63,7 +64,7 @@ Full walkthrough with JWT mint and seed IDs: [`docs/ONBOARDING.md`](docs/ONBOARD
 | `make demo-e2e` | API smoke (order + cart + dispatch + notifs) |
 | `make ws-smoke` | WS subscribe + Redis broadcast |
 | `make buyer-mobile` … | Expo role shells |
-| `pnpm verify` / `make gate` | Full quality gate (CI parity) |
+| `pnpm verify` / `pnpm verify` | Full quality gate (CI parity) |
 | `pnpm check:api-contract` | OpenAPI ↔ routes ↔ docs matrix |
 | `pnpm check:docs` | Documentation quality |
 | `pnpm test` | Unit tests |
@@ -80,7 +81,7 @@ apps/backend/monolith/     # Express HTTP edge
 apps/backend/ws-gateway/   # WebSocket fan-out
 apps/*-web/                # Vite role UIs (9)
 apps/*-mobile/             # Expo role shells (9)
-apps/*-app, ad-platform/   # TS domain shells
+apps/buyer-app, delivery-app/  # TS domain shells (others removed 2026-08)
 packages/modules/          # order, payment, inventory, notification,
                            # dispatch, catalog, cart
 packages/api-client/       # Stage 1 fetch client

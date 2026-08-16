@@ -59,14 +59,14 @@ If `killSwitch` is true, effective `enabled` is always false.
 | `WELCOME20` | fixed_discount | ₹20 off, min subtotal ₹50 |
 | `PCT10` | percent_discount | 10% off, min subtotal ₹50 (Stage 16) |
 
-Redis key `werone:promos` → map of code → partial promo. Admin PATCH merges overlay.
+Redis key `faltu:promos` → map of code → partial promo. Admin PATCH merges overlay.
 
 ## Redis overlay
 
 | Key | Value |
 | --- | --- |
-| `werone:city:{slug}` | JSON partial city object |
-| `werone:flags` | JSON map: `flagKey` → `boolean` or partial `{ enabled?, killSwitch?, description? }` |
+| `faltu:city:{slug}` | JSON partial city object |
+| `faltu:flags` | JSON map: `flagKey` → `boolean` or partial `{ enabled?, killSwitch?, description? }` |
 
 Fail-open if Redis missing/errors.
 

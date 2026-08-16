@@ -18,7 +18,7 @@ function isUuid(s: string): boolean {
  * Extract ids from:
  * - { paymentId, gatewayTxId }  (Stage 1)
  * - { payload: { payment: { entity: { id, notes: { paymentId } } } } } (Razorpay-ish)
- * - notes.weronePaymentId / notes.paymentId as our Payment UUID
+ * - notes.faltuPaymentId / notes.paymentId as our Payment UUID
  */
 export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
   if (!body || typeof body !== 'object') return null;
@@ -38,7 +38,7 @@ export function normalizeWebhookBody(body: unknown): NormalizedWebhook | null {
     const notes = entity['notes'] as Record<string, unknown> | undefined;
     const paymentId =
       (typeof notes?.['paymentId'] === 'string' && notes['paymentId']) ||
-      (typeof notes?.['weronePaymentId'] === 'string' && notes['weronePaymentId']) ||
+      (typeof notes?.['faltuPaymentId'] === 'string' && notes['faltuPaymentId']) ||
       (typeof entity['notes.paymentId'] === 'string' && entity['notes.paymentId']);
     if (typeof paymentId === 'string' && isUuid(paymentId) && gatewayTxId) {
       return { paymentId, gatewayTxId, event: b['event'] as string | undefined };

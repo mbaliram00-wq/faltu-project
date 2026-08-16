@@ -9,7 +9,7 @@
 Firebase Auth with phone OTP provides basic authentication but remains phishable, subject to SIM-swap attacks, and
 creates friction on every login. Industry has converged on WebAuthn passkeys as the 2026 default for consumer
 authentication (FIDO Alliance: 5B+ passkeys, CISA: phishing-resistant MFA mandate, NCSC: passkeys as first choice).
-WerOne's multi-app ecosystem is well-suited to a single cross-subdomain passkey.
+Faltu's multi-app ecosystem is well-suited to a single cross-subdomain passkey.
 
 ## Decision
 

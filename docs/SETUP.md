@@ -1,6 +1,6 @@
 # Local Development Setup
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-08-14
 **Status: Implemented (Stage 1)**
 
 > Clone to running system in a handful of commands.
@@ -30,7 +30,7 @@
 
 ## 1. Executive Summary
 
-This document covers the complete local development workflow for WerOne:
+This document covers the complete local development workflow for Faltu:
 
 | Step | Duration (first time) | Duration (subsequent) |
 |---|---|---|
@@ -121,8 +121,8 @@ npm install -g pnpm@10.33.0
 
 ```bash
 # 1. Clone the repository
-git clone <repo-url> werone
-cd werone
+git clone <repo-url> faltu
+cd faltu
 
 # 2. Full setup (tools check, infra start, schema push, seed)
 make setup
@@ -154,7 +154,7 @@ Services run natively on the host for hot-reload performance. Only data stores r
 flowchart LR
     subgraph Host["Your Machine"]
         direction LR
-        A[Docker Compose] --> B[PostgreSQL :5432]
+        A[Docker Compose] --> B[PostgreSQL :5434 host / 5432 container]
         A --> C[Redis :6379]
         D[make dev] --> E[Monolith :3000]
         D --> F[WS Gateway :3001]
@@ -167,9 +167,9 @@ flowchart LR
 ```mermaid
 graph TB
     subgraph Docker["Docker Containers"]
-        PG[PostgreSQL :5432]
+        PG[PostgreSQL :5434 host]
         RD[Redis :6379]
-        RP[Redpanda :9092]
+        RP[Redpanda :19092]
         TP[Temporal :7233]
     end
 
@@ -188,7 +188,7 @@ graph TB
     Expo -->|localhost| Host
 ```
 
-> **Key principle:** WerOne uses a modular monolith deployment model for Stage 1. All services run in separate processes during development but maintain strict module boundaries. See [ARCHITECTURE.md](ARCHITECTURE.md#32-modular-monolith--extract-on-threshold) for the extraction triggers.
+> **Key principle:** Faltu uses a modular monolith deployment model for Stage 1. All services run in separate processes during development but maintain strict module boundaries. See [ARCHITECTURE.md](ARCHITECTURE.md#32-modular-monolith--extract-on-threshold) for the extraction triggers.
 
 ---
 
@@ -197,8 +197,8 @@ graph TB
 ### 5.1 Clone & Install
 
 ```bash
-git clone <repo-url> werone
-cd werone
+git clone <repo-url> faltu
+cd faltu
 pnpm install
 ```
 
@@ -229,9 +229,9 @@ make setup  # starts docker compose up -d for all containers
 Expected output:
 ```
 [+] Running 3/3
- ✔ Network werone_default    Created
- ✔ Container werone-postgres  Started
- ✔ Container werone-redis     Started
+ ✔ Network faltu_default    Created
+ ✔ Container faltu-postgres  Started
+ ✔ Container faltu-redis     Started
 ```
 
 Verify:
@@ -241,8 +241,8 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 
 ```
 NAMES                STATUS              PORTS
-werone-postgres-1     Up 5 seconds        0.0.0.0:5432->5432/tcp
-werone-redis-1        Up 5 seconds        0.0.0.0:6379->6379/tcp
+faltu-postgres-1     Up 5 seconds        0.0.0.0:5434->5432/tcp
+faltu-redis-1        Up 5 seconds        0.0.0.0:6379->6379/tcp
 ```
 
 For full functionality (event bus, saga orchestration), start all infra:
@@ -334,9 +334,9 @@ pnpm --filter buyer-app start
 |---|---|---|---|---|---|
 | **Monolith** | 3000 | All traffic | No | Yes |
 | **WS Gateway** | 3001 | Real-time push | No | Yes |
-| **PostgreSQL** | 5432 | Data | Yes | — |
+| **PostgreSQL** | 5434 (host) | Data | Yes | — |
 | **Redis** | 6379 | Cache | Yes | — |
-| **Redpanda** | 9092 | Event Bus | Yes | — |
+| **Redpanda** | 19092 (Kafka API) | Event Bus | Yes | — |
 | **Temporal** | 7233 | Workflows | Yes | — |
 | **Expo (buyer-app)** | 8081 | Mobile | No | Yes |
 | **Expo (delivery-app)** | 8082 | Mobile | No | Yes |
@@ -388,7 +388,7 @@ Expected response:
 ### 7.3 Pre-Push Gate
 
 ```bash
-make gate
+pnpm verify
 ```
 
 Runs in order:
@@ -412,7 +412,7 @@ If any step fails, the gate exits immediately. Fix the failure before pushing.
 | Run tests | `pnpm test` |
 | Check types | `pnpm typecheck` |
 | Lint | `pnpm lint` |
-| Pre-push gate | `make gate` |
+| Pre-push gate | `pnpm verify` |
 | Reset database | `make db-reset` |
 | Build all | `pnpm build` |
 | Clean + rebuild | `make clean && make setup` |
@@ -494,8 +494,8 @@ kill -9 <PID>
 #### Docker containers fail to start
 
 ```bash
-docker logs werone-postgres-1
-lsof -i :5432
+docker logs faltu-postgres-1
+lsof -i :5434
 docker compose down -v && docker compose up -d
 ```
 
@@ -587,7 +587,7 @@ pnpm --filter @faltu/types build
 | Slow queries | Enable Prisma logging: `DATABASE_URL?debug=true` |
 | Cross-service timeout | `pnpm eco health` |
 | Mobile app not connecting | `curl http://localhost:3000/health` (gateway must be running) |
-| Event bus issues | `docker logs werone-redpanda-1 --tail 50` |
+| Event bus issues | `docker logs faltu-redpanda-1 --tail 50` |
 | Type error after pull | `pnpm typecheck` to identify the break |
 
 ---

@@ -1,6 +1,8 @@
 /** Stage 2 lite location helpers — no H3 / map-match. */
 
 import { AppError } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
+export { haversineKm };
 
 export interface LatLng { lat: number; lng: number }
 
@@ -30,7 +32,7 @@ export type LocationExtra = Pick<
 /** Fraud ceiling (LOCATION_INGESTION.md): above this a ping is GPS spoof/teleport. */
 export const MAX_RIDER_SPEED_KMH = 250;
 
-const LOC_KEY = (riderId: string) => `werone:rider:loc:${riderId}`;
+const LOC_KEY = (riderId: string) => `faltu:rider:loc:${riderId}`;
 // ponytail: TTL is the off-shift sweeper — rider app pings every 15s, so any
 // 60s with no ping means offline; drop them, never let a 23h-old fix rank "near"
 const LOC_TTL_SEC = 60;
@@ -42,7 +44,7 @@ const mem = new Map<string, RiderLocation>();
 export const LOCATION_PING_MIN_INTERVAL_SEC = 5;
 /** LOCATION_INGESTION.md: batch ingest 1 / 10s per rider (analytics replay). */
 export const LOCATION_BATCH_MIN_INTERVAL_SEC = 10;
-const RATE_KEY = (riderId: string) => `werone:loc:rate:${riderId}`;
+const RATE_KEY = (riderId: string) => `faltu:loc:rate:${riderId}`;
 
 /**
  * Throttle guard for GPS pings — 429 RATE_LIMITED + Retry-After when the last
@@ -68,20 +70,6 @@ export async function assertPingAllowed(
 export interface LocationKv {
   get: (key: string) => Promise<string | null>;
   set: (key: string, value: string, ttlSec: number) => Promise<void>;
-}
-
-/** Great-circle distance in km (WGS84 sphere). */
-export function haversineKm(a: LatLng, b: LatLng): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 /**

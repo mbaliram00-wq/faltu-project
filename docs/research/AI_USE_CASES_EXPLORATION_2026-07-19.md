@@ -1,4 +1,4 @@
-# AI Use Cases — Exploration for WerOne
+# AI Use Cases — Exploration for Faltu
 
 **Last updated:** 2026-07-19
 **Rounds:** R1 — project docs + industry research; R2 — deep-dive web + case studies (Cognitute, Shipsy, McKinsey, NIQ, Zepto IPO filings)
@@ -57,7 +57,7 @@
 ### Industry Context
 
 - **Zepto (FY26):** 47.97M annual transacting users, 64 Cr orders. User starts in 2-3 categories, reaches 18+ categories within 2 years. Data depth = personalization moat.
-- **McKinsey:** Agentic commerce has 6 levels of automation. Most q-commerce buyers at Level 1-2 today (rules-based convenience). WerOne's Shopping Assistant targets Level 3 (supervised execution).
+- **McKinsey:** Agentic commerce has 6 levels of automation. Most q-commerce buyers at Level 1-2 today (rules-based convenience). Faltu's Shopping Assistant targets Level 3 (supervised execution).
 
 ---
 
@@ -186,7 +186,7 @@
 
 ### Industry Context
 
-- **Pango.ai (YC S26):** "Agentic OS for e-commerce logistics" — automates delivery, tracking, returns, transport, customer support. YC-backed. Validates WerOne's AI integration scope.
+- **Pango.ai (YC S26):** "Agentic OS for e-commerce logistics" — automates delivery, tracking, returns, transport, customer support. YC-backed. Validates Faltu's AI integration scope.
 - **Design all APIs for machine-readability** from day one. Agentic commerce means AI agents query catalog, cart, checkout. Every API should return structured JSON-LD/schema.org.
 
 ---

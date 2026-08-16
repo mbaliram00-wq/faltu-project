@@ -1,10 +1,10 @@
 # Environment Variables
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-08-14
 **Status: Partial** — Stage 1 runtime vars are validated in `@faltu/utils/env`; the long table below includes many
 Planned / client / historical entries.
 
-> Reference for environment variables across the WerOne monorepo.
+> Reference for environment variables across the Faltu monorepo.
 >
 > **Security:** `.env.example` must never contain real credentials. Rotation and inventory:
 > [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md). Auth vars: [AUTHENTICATION.md](./AUTHENTICATION.md).
@@ -18,10 +18,9 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `NODE_ENV` | No | `development` | `development` \| `production` \| `test` |
 | `PORT` | No | `3000` | HTTP listen port |
 | `DATABASE_URL` | No* | local Postgres URL | Prisma connection (*required in real deploys) |
-| `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `werone:cart:*` (7d TTL) |
+| `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `faltu:cart:*` (7d TTL) |
 | `TYPESENSE_URL` | No | (unset) | Optional product search; omit → Postgres only |
 | `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
-| `REDIS_FALLBACK_URL` | No | `redis://localhost:6380` | Declared; not primary store path |
 | `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**) |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:9092` | Declared for future bus; not required for Stage 1 HTTP |
@@ -58,7 +57,7 @@ Runtime / Security, Service Ports & URLs
 | `BFF_SESSION_TTL_SECONDS` | No | .env.example | `86400` |
 | `BFF_IDLE_TIMEOUT_SECONDS` | No | .env.example | `1800` |
 | `CATALOG_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3001` |
-| `DATABASE_URL` | No | .env.example, apps/backend/payment/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `postgresql://faltu:<set-in-CI>@localhost:5432/faltudb?schema=public` |
+| `DATABASE_URL` | No | .env.example | `postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public` (host port 5434; `docker compose exec` inside container uses 5432) |
 | `DEV_PUSH_TOKENS` | Yes | .env.example | `...` |
 | `DISPATCH_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3007` |
 | `DPOP_ENABLED` | No | .env.example | `false` |
@@ -97,7 +96,6 @@ Runtime / Security, Service Ports & URLs
 | `RAZORPAY_KEY_ID` | No* | .env.example | Razorpay key id — wires real refunds (A3.5) + payout PSP; absent = mock PSP (dev) |
 | `RAZORPAY_KEY_SECRET` | No* | .env.example | Razorpay key secret (**set in production**) |
 | `RAZORPAY_WEBHOOK_SECRET` | No* | .env.example | Razorpay webhook secret for `x-razorpay-signature`; falls back to `PAYMENT_WEBHOOK_SECRET` |
-| `REDIS_FALLBACK_URL` | No | .env.example, apps/backend/logistics/.env.example | `redis://localhost:6380` |
 | `REDIS_URL` | No | .env.example, apps/backend/logistics/.env.example, apps/backend/catalog/.env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |
 | `SCHEMA_REGISTRY_URL` | No (Stage 2) | .env.example | `http://schema-registry.faltu.internal:8081` |
@@ -107,7 +105,7 @@ Runtime / Security, Service Ports & URLs
 | `SKIP_ENV_VALIDATION` | No | .env.example | `true` |
 | `SMS_API_KEY` | Yes | .env.example | `...` |
 | `SMS_PROVIDER_URL` | No | .env.example | `https://api.sms-provider.com/v1/send` |
-| `SMS_SENDER_ID` | No | .env.example | `WERONE` |
+| `SMS_SENDER_ID` | No | .env.example | `FALTU` |
 | `STORE_ACCEPT_SLA_SWEEP_MS` | No | .env.example | `15000` |
 | `SUPPORT_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3009` |
 | `SEARCH_SERVICE_URL` | No | .env.example | `http://localhost:3010` |

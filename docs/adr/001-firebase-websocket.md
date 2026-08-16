@@ -4,7 +4,7 @@
 
 ## Context
 
-WerOne requires real-time state propagation to 5 mobile apps simultaneously — order state, rider location, stock
+Faltu requires real-time state propagation to 5 mobile apps simultaneously — order state, rider location, stock
 updates. Building a custom WebSocket layer requires:
 
 - Connection management across unstable mobile networks

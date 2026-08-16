@@ -356,7 +356,7 @@ Standards-based user provisioning for enterprise partners and B2B customers.
 | Feature | Detail |
 |---------|--------|
 | **Standard** | SCIM 2.0 (RFC 7643/7644) — `/Users`, `/Groups`, `/Schemas` |
-| **Direction** | Inbound (IdP → WerOne) for employee/partner accounts |
+| **Direction** | Inbound (IdP → Faltu) for employee/partner accounts |
 | **IdP support** | Okta, Entra ID (Azure AD), Google Workspace, OneLogin |
 | **Provisioning** | Create, update, deactivate, group membership sync |
 | **JIT** | Just-in-time provisioning: auto-create account on first SAML login (no SCIM push needed) |
@@ -484,7 +484,7 @@ Already well-scoped in roadmap:
 
 | # | App/Service | Phase | Why |
 |---|-------------|-------|-----|
-| 1 | **`supplier-app`** | Phase 3 | B2B supply chain needs mobile supplier tools. Hyperpure is a $2B+ business — WerOne should match. |
+| 1 | **`supplier-app`** | Phase 3 | B2B supply chain needs mobile supplier tools. Hyperpure is a $2B+ business — Faltu should match. |
 | 2 | **`ad-platform`** | Phase 3 | Build seat at 100K+ orders/month. ₹4,900 Cr market. |
 | 3 | **`compliance-service`** | **Phase 2** | Regulatory risk is existential. Karnataka HC order (Jul 2026) and Central Rules (May 2026) make this Phase 2, not Phase 5. Build compliance counters from day 1; dedicated service in Phase 2. See [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md). |
 | 4 | **`pharmacy-service`** | Phase 4 | High-margin, high-frequency — but requires regulatory budget. |
@@ -516,11 +516,11 @@ Already well-scoped in roadmap:
 
 ### 5.0 Multi-App vs Super-App Strategy
 
-**WerOne's architecture: 11 separate apps (multi-app) vs Meituan/Grab/GoTo (super-app).**
+**Faltu's architecture: 11 separate apps (multi-app) vs Meituan/Grab/GoTo (super-app).**
 
 This is a deliberate choice based on stage and context:
 
-| Dimension | Multi-App (WerOne) | Super-App (Meituan/Grab) |
+| Dimension | Multi-App (Faltu) | Super-App (Meituan/Grab) |
 |-----------|-------------------|-------------------------|
 | **Stage** | Startup (zero code) | Mature (100M+ users) |
 | **Complexity** | Each app is simple, single-purpose | Monolithic codebase, complex routing |
@@ -528,7 +528,7 @@ This is a deliberate choice based on stage and context:
 | **Distribution** | 7 mobile apps → harder to discover | 1 app → max distribution |
 | **Cross-sell** | No — each app is its own surface | Yes — food → grocery → fintech → travel |
 | **India precedent** | Blinkit (1 app), Zepto (1 app) | — |
-| **Recommendation** | ✓ Correct for WerOne's stage | Future consideration at 1M+ MAU |
+| **Recommendation** | ✓ Correct for Faltu's stage | Future consideration at 1M+ MAU |
 
 **Key insight:** The multi-app architecture is correct for a startup. Don't converge into a super-app until you have:
 - 1M+ monthly active users across multiple services
@@ -571,7 +571,7 @@ The dispatch engine is the single most defensible piece of IP in q-commerce:
 | Blinkit | S2 geometry + polygon mesh + slot intelligence + "Arriving Soon" | 98.5% auto-allocation |
 | Zepto | ML surge detection + real-time rider rebalancing | Sub-60s assignment |
 | Shipy/AI | Agent-driven dispatch, SLA pricing as product | Used by enterprise |
-| **WerOne** | Needs to build this | Plan V1 simple, V2 scoring, V3 agentic |
+| **Faltu** | Needs to build this | Plan V1 simple, V2 scoring, V3 agentic |
 
 **Key principle:** Start with nearest-rider (Phase 1), add scoring (Phase 2), add continuous re-optimization (Phase 3),
 and aim for fully autonomous dispatch by Phase 4. At scale, human dispatch above 5K orders/hr/city is a scaling tax.

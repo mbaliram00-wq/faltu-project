@@ -34,5 +34,5 @@ Default `riderId` when omitted: seed rider `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
 | Interaction | Stage 2 lite |
 | --- | --- |
 | Order | Monolith injects `transitionOrder` → `ASSIGNED` |
-| Location | Redis `werone:rider:loc:{id}` or memory; store anchor injected |
+| Location | Redis `faltu:rider:loc:{id}` or memory; store anchor injected |
 | Matching | 6-factor weighted RiderScore (ETA-to-store/buyer via Haversine proxy, surge, rating, idle fairness, store familiarity) on `POST /dispatch/offers`; scores + factors persisted on `DispatchOffer`. Auto-assign stays greedy least-load. Batch: `solveBatchAssignment` (Hungarian O(n³), cost = 1−score, greedy fallback >100 riders, brute-force-verified) — window collector not built. Geo: coarse geohash buckets for wide scans (geo-index.ts), H3 res-9 hex membership for kRing nearest (h3-index.ts, `h3-js` v4) — same Redis HASH adapter. No Valhalla |

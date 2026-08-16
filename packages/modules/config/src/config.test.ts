@@ -76,7 +76,7 @@ describe('city config', () => {
   it('merges Redis overlay', async () => {
     const kv: CityConfigKv = {
       async get(key) {
-        if (key === 'werone:city:gurgaon') {
+        if (key === 'faltu:city:gurgaon') {
           return JSON.stringify({ deliveryFeePaisa: 1, slaMinutes: 8 });
         }
         return null;
@@ -101,7 +101,7 @@ describe('city config', () => {
     const c = await updateCity('gurgaon', { deliveryFeePaisa: 3499, slaMinutes: 14 }, { kv });
     expect(c.deliveryFeePaisa).toBe(3499);
     expect(c.slaMinutes).toBe(14);
-    const overlay = JSON.parse(written.get('werone:city:gurgaon')!) as Record<string, unknown>;
+    const overlay = JSON.parse(written.get('faltu:city:gurgaon')!) as Record<string, unknown>;
     expect(overlay).toMatchObject({ deliveryFeePaisa: 3499, slaMinutes: 14 });
     const again = await updateCity('gurgaon', { openLocal: '06:00' }, { kv });
     expect(again.deliveryFeePaisa).toBe(3499);
@@ -417,7 +417,7 @@ describe('promos', () => {
   it('Stage 66: includeDisabled returns disabled too', async () => {
     const store = new Map<string, string>();
     store.set(
-      'werone:promos',
+      'faltu:promos',
       JSON.stringify({ FREEDEL: { enabled: false } }),
     );
     const kv: CityConfigKv = {

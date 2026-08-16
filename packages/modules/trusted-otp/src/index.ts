@@ -32,9 +32,9 @@ export class OtpError extends Error {
   }
 }
 
-const keyFor = (userId: string, purpose: string) => `werone:otp:${purpose}:${userId}`;
+const keyFor = (userId: string, purpose: string) => `faltu:otp:${purpose}:${userId}`;
 
-const hash = (code: string) => createHmac('sha256', 'werone-otp').update(code).digest('hex');
+const hash = (code: string) => createHmac('sha256', 'faltu-otp').update(code).digest('hex');
 
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a, 'hex');

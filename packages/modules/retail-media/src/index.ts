@@ -54,9 +54,9 @@ export const CPC_MAX_PAISA = 22_00;
 export const CPM_MIN_PAISA = 120_00;
 export const CPM_MAX_PAISA = 850_00;
 
-const CAMPAIGN_KEY = (id: string) => `werone:ad:campaign:${id}`;
-const STATS_KEY = (id: string) => `werone:ad:stats:${id}`;
-const INDEX_KEY = (advertiserId: string) => `werone:ad:campaigns:${advertiserId}`;
+const CAMPAIGN_KEY = (id: string) => `faltu:ad:campaign:${id}`;
+const STATS_KEY = (id: string) => `faltu:ad:stats:${id}`;
+const INDEX_KEY = (advertiserId: string) => `faltu:ad:campaigns:${advertiserId}`;
 
 const ALLOWED_TRANSITIONS: Record<CampaignStatus, CampaignStatus[]> = {
   draft: ['active', 'ended'],

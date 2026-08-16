@@ -1,4 +1,4 @@
-# Module Documentation — WerOne
+# Module Documentation — Faltu
 
 **Last Updated:** 2026-07-25
 **Status: Implemented** (normative for this monorepo)
@@ -10,7 +10,7 @@
 
 ## What a “module” is here
 
-In WerOne **Stage 1**, a domain module is:
+In Faltu **Stage 1**, a domain module is:
 
 - A **pnpm workspace package** under `packages/modules/<name>` (`@faltu/modules/<name>`)
 - An Express **Router** exported from `src/index.ts` and **mounted** on `@faltu/monolith`
@@ -38,7 +38,7 @@ apps/backend/monolith  ──mounts──►  packages/modules/{order,payment,in
 
 ## Layering pattern (required for domain modules)
 
-| File | Role in WerOne |
+| File | Role in Faltu |
 | --- | --- |
 | `routes.ts` | Express router, `requireAuth`, `validate`, status codes |
 | `service.ts` | Business orchestration (no `req`/`res`) |
@@ -57,7 +57,7 @@ apps/backend/monolith  ──mounts──►  packages/modules/{order,payment,in
 | Package pointer | `packages/.../README.md` → module doc |
 | HTTP contract | `docs/API.md` + `docs/openapi.yml` |
 
-## Required outline for WerOne module docs
+## Required outline for Faltu module docs
 
 Use this order. **Skip sections that do not apply** (do not fill with “N/A” walls).
 

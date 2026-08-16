@@ -22,7 +22,7 @@ const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_support_token') ?? '';
+let token = localStorage.getItem('faltu_support_token') ?? '';
 let me: AuthUser | null = null;
 let orderIdInput = '';
 let order: Order | null = null;
@@ -185,7 +185,7 @@ async function lookup(id: string) {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Support</h1>
+      <h1>Faltu Support</h1>
       <p class="muted">CS tools · ${escapeHtml(API_BASE)} · <code>pnpm mint-token support</code></p>
 
       <section class="card">
@@ -452,7 +452,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_support_token', token);
+    localStorage.setItem('faltu_support_token', token);
     void client()
       .me()
       .then((u) => {

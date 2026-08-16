@@ -12,7 +12,7 @@
 
 ## Context
 
-WerOne needs an AI-native shopping assistant that converts free-text intent ("quick dinner for two under ₹500") into a
+Faltu needs an AI-native shopping assistant that converts free-text intent ("quick dinner for two under ₹500") into a
 purchasable cart in under 5 seconds. Traditional approaches fall into two camps, neither adequate:
 
 | Approach                                     | Problem                                                                             |

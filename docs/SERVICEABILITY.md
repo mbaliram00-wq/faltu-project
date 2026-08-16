@@ -15,7 +15,7 @@
 | Response | `{ serviceable, best, hits[] }` with ETA = city `slaMinutes` when open+in range |
 | Client / UI | `checkServiceability` · buyer-web pin check |
 | Checkout gate (Stage 8) | `POST /cart/checkout` enforces hours; optional pin range (`serviceability_enforcement` flag) |
-| GeoHash index | Redis HASH buckets `werone:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
+| GeoHash index | Redis HASH buckets `faltu:geo:store:{cell}` (res 7, fallback 6), coverage = city anchor + `radiusKm`, overridden per-store via `PATCH /config/stores/:storeId/geo`; `POST /config/serviceability/reload` (admin) rebuilds; index miss fails open to haversine scan |
 
 **Not yet:** CDC/Redpanda pipeline.
 

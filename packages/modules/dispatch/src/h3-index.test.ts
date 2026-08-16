@@ -24,7 +24,7 @@ describe('h3-index', () => {
   it('membership lives in the res-9 hex bucket of the point', async () => {
     await h3IndexUpsert(loc('r1', ANCHOR.lat, ANCHOR.lng), kv);
     const cell = latLngToCell(ANCHOR.lat, ANCHOR.lng, H3_DISPATCH_RESOLUTION);
-    expect(await kv.hgetall(`werone:h3:${cell}`)).toHaveProperty('r1');
+    expect(await kv.hgetall(`faltu:h3:${cell}`)).toHaveProperty('r1');
   });
 
   it('k_ring 0 finds only same-hex riders', async () => {
@@ -59,8 +59,8 @@ describe('h3-index', () => {
     const cellB = latLngToCell(spot.lat, spot.lng, H3_DISPATCH_RESOLUTION);
     await h3IndexUpsert(loc('r-drift', ANCHOR.lat, ANCHOR.lng), kv);
     await h3IndexUpsert(loc('r-drift', spot.lat, spot.lng), kv);
-    expect(await kv.hgetall(`werone:h3:${cellA}`)).not.toHaveProperty('r-drift');
-    expect(await kv.hgetall(`werone:h3:${cellB}`)).toHaveProperty('r-drift');
+    expect(await kv.hgetall(`faltu:h3:${cellA}`)).not.toHaveProperty('r-drift');
+    expect(await kv.hgetall(`faltu:h3:${cellB}`)).toHaveProperty('r-drift');
   });
 
   it('fallback widens kRing when the initial ring is empty', async () => {
@@ -86,7 +86,7 @@ describe('h3-index', () => {
   it('fallback reads locations directly when geo index is also empty', async () => {
     const locationKv = {
       get: async (key: string) =>
-        key === 'werone:rider:loc:r-last'
+        key === 'faltu:rider:loc:r-last'
           ? JSON.stringify(loc('r-last', 28.4615, 77.0278))
           : null,
       set: async () => {},

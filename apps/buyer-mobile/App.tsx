@@ -425,7 +425,7 @@ export default function App() {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
-      <Text style={styles.title}>WerOne Buyer</Text>
+      <Text style={styles.title}>Faltu Buyer</Text>
       <Text style={styles.muted}>Stage 1 Expo · {API_BASE}</Text>
 
       <Text style={styles.label}>JWT (pnpm mint-token)</Text>

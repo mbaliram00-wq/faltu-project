@@ -5,7 +5,7 @@
  * shape, see versioned-handlers.ts).
  *
  * Accept-Version: YYYY-MM-DD (omitted → oldest active version, per policy).
- * Responses carry WerOne-Version / WerOne-Latest-Version, plus RFC 9745
+ * Responses carry Faltu-Version / Faltu-Latest-Version, plus RFC 9745
  * Deprecation + RFC 8594 Sunset for deprecated versions.
  * Sunset (older than oldest) → 410 Gone; not-yet-released → 400 unknown.
  */
@@ -47,13 +47,13 @@ export type VersionOutcome =
 
 function deprecationHeaders(v: ApiVersion): Record<string, string> {
   const headers: Record<string, string> = {
-    'WerOne-Version': v.version,
-    'WerOne-Latest-Version': CURRENT_API_VERSION.version,
+    'Faltu-Version': v.version,
+    'Faltu-Latest-Version': CURRENT_API_VERSION.version,
   };
   if (new Date() >= new Date(v.deprecatedAt)) {
     headers['Deprecation'] = new Date(v.sunsetAt).toUTCString();
     headers['Sunset'] = new Date(v.sunsetAt).toUTCString();
-    headers['WerOne-Deprecation-At'] = v.deprecatedAt;
+    headers['Faltu-Deprecation-At'] = v.deprecatedAt;
   }
   return headers;
 }

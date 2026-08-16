@@ -12,7 +12,7 @@
 
 ## Core Question
 
-> Where should WerOne place its next dark store to maximize order density while minimizing delivery time?
+> Where should Faltu place its next dark store to maximize order density while minimizing delivery time?
 
 The answer determines whether the store reaches viability threshold (600-700 orders/day at ₹400+ AOV) within 3 months.
 
@@ -29,7 +29,7 @@ Use demand proxies to identify high-potential zones:
 | Census population density | Baseline demand per sq km | Open data |
 | Household income (per capita) | AOV prediction | Govt surveys + real estate data |
 | Competing store locations | Saturation detection | Manual audit |
-| Existing delivery order heatmap | Proof of demand | WerOne's own order data |
+| Existing delivery order heatmap | Proof of demand | Faltu's own order data |
 | Pincode-level e-commerce penetration | QC readiness | Industry reports |
 
 **Scoring:**

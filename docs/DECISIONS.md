@@ -56,7 +56,7 @@ What are the tradeoffs? What do we gain? What do we lose?
 
 ### Context
 
-WerOne requires real-time state propagation to 5 mobile apps simultaneously — order state, rider location, stock
+Faltu requires real-time state propagation to 5 mobile apps simultaneously — order state, rider location, stock
 updates. Building a custom WebSocket layer requires:
 
 - Connection management across unstable mobile networks
@@ -205,10 +205,10 @@ All logging through `@faltu/resilience` `StructuredLogger`. Required fields: `co
 
 ### Context
 
-WerOne's initial model was focused on 10-minute grocery delivery via company-owned dark stores. To expand selection and
+Faltu's initial model was focused on 10-minute grocery delivery via company-owned dark stores. To expand selection and
 GMV, we are pivoting to a hybrid model that includes third-party Partners. This introduces two major challenges:
 
-1. **Loss of Control:** Unlike dark stores, restaurant prep time is variable and not under WerOne's direct operational
+1. **Loss of Control:** Unlike dark stores, restaurant prep time is variable and not under Faltu's direct operational
    control.
 2. **State Machine Complexity:** The order flow must now accommodate "cooking" (PREPARING) as well as "picking"
    (PICKING).
@@ -542,7 +542,7 @@ Layer 5: Protocol Choice — WebSocket for GPS, SSE for status, gRPC for interna
 
 ### Context
 
-WerOne needs an AI-native shopping assistant that converts free-text intent ("quick dinner for two under ₹500") into a
+Faltu needs an AI-native shopping assistant that converts free-text intent ("quick dinner for two under ₹500") into a
 purchasable cart in under 5 seconds. Single-shot LLM calls hallucinate items and prices; rule-based bundles cannot
 handle novel queries.
 
@@ -569,7 +569,7 @@ substitution engine (60% semantic + 30% price + 10% brand).
 
 ### Context
 
-WerOne needs a time-series database for rider location (50M writes/day), analytics events (5M writes/day), and dispatch
+Faltu needs a time-series database for rider location (50M writes/day), analytics events (5M writes/day), and dispatch
 logs (1M writes/day). Cassandra was the incumbent choice, but JVM overhead, GC pauses, and tuning complexity are
 concerns for a 3-person SRE team.
 
@@ -593,31 +593,52 @@ storage to S3. Three-node cluster per city region, RF=3.
 New ADRs are filed as individual files in `docs/adr/`. This table maps between the legacy `DECISIONS.md` numbering and
 the file-based system:
 
-| DECISIONS.md | File | Title | | --- | ---|---|---| | ADR-001 | `docs/adr/001-firebase-websocket.md` | Firebase over Custom WebSocket Infrastructure | |
-ADR-002 | `docs/adr/002-order-state-machine.md` | Append-Only Order Events | | ADR-003 | `docs/adr/003-pnpm-turborepo-monorepo.md` | pnpm Monorepo with Turborepo | | ADR-004 | `docs/adr/004-rtk-query-data-fetching.md` | RTK Query as Sole Data Fetching Layer | | ADR-005 | `docs/adr/005-paisa-arithmetic.md` | Paisa Arithmetic for Financial Calculations | | ADR-006 | `docs/adr/006-razorpay-payments.md` | Razorpay over Stripe for Indian Market | | ADR-007 | `docs/adr/007-structured-logging.md` | Structured Logging over console.log | | ADR-008 | `docs/adr/008-restaurant-partners.md` | Inclusion of Restaurant Partners | | ADR-009 | `docs/adr/009-buyer-app-upgrade.md` | Buyer-App Upgrade Sprint | | ADR-010 | `docs/adr/010-order-status-codec.md` | Order Status Codec | | ADR-011 | `docs/adr/011-payment-webhook-idempotency.md` | Payment Webhook Idempotency | | ADR-012 | `docs/adr/012-delete-services-dual-home.md` | Delete root `services/` dual-home tree | | ADR-013 | `docs/adr/013-service-layering-pattern.md` | Service Layering Pattern | | ADR-014 | `docs/adr/014-deterministic-eta.md` | ETA Engine — Weighted Ensemble | | ADR-015 | `docs/adr/015-modular-monolith-first.md` | Modular Monolith First — Extract on Measured Thresholds | | ADR-016 | `docs/adr/016-redpanda-event-bus.md` | Redpanda over Apache Kafka for Event Bus | | ADR-017 | `docs/adr/017-typesense-search.md` | Typesense over Elasticsearch for Product Search | | ADR-018 | `docs/adr/018-app-layer-patterns-defer-service-mesh.md` | App-Layer Patterns First; Defer Service Mesh to Stage 3 | | ADR-019 | `docs/adr/019-llm-features-search-fraud-recs.md` | LLM-Powered Features Across Search, Fraud, and Recommendations | | ADR-020 | `docs/adr/020-5-layer-realtime-sync.md` | 5-Layer Real-Time Sync Stack over Firestore Listeners | | ADR-021 |
-`docs/adr/021-ai-shopping-assistant.md` | AI Shopping Assistant — Multi-Prompt State Graph | | ADR-022 |
-`docs/adr/022-scylladb-over-cassandra.md` | ScyllaDB over Apache Cassandra for Time-Series Data | | ADR-023 |
-`docs/adr/023-passkey-first-authentication.md` | Passkey-First Authentication | | ADR-024 |
-`docs/adr/024-bff-token-management.md` | BFF Pattern for Token Management | | ADR-025 |
-`docs/adr/025-dpop-sender-constrained-tokens.md` | DPoP for Sender-Constrained Tokens | | ADR-026 |
-`docs/adr/026-authorization-rbac-abac-rebac.md` | Three-Layer Authorization (RBAC + ABAC + ReBAC) | | ADR-027 |
-`docs/adr/027-session-manager.md` | Dedicated Session Manager Service | | ADR-028 |
-`docs/adr/028-scim-enterprise-provisioning.md` | SCIM 2.0 Enterprise Provisioning | | ADR-029 |
-`docs/adr/029-typesense-product-search.md` | Typesense for Product Search | | ADR-030 |
-`docs/adr/030-redpanda-event-bus.md` | Redpanda as Event Bus | | ADR-031 | `docs/adr/031-postgresql-primary-oltp.md` |
-PostgreSQL as Primary OLTP | | ADR-032 | `docs/adr/032-react-native-expo-mobile.md` | React Native / Expo as Mobile
-Framework | | ADR-033 | `docs/adr/033-pnpm-workspaces-monorepo.md` | pnpm Workspaces Monorepo | | ADR-034 |
-`docs/adr/034-microservice-decomposition.md` | 25-Service Microservice Decomposition | | ADR-035 |
-`docs/adr/035-temporal-saga-orchestration.md` | Temporal for Saga Orchestration | | ADR-036 |
-`docs/adr/036-api-gateway-architecture.md` | API Gateway Architecture | | ADR-037 |
-`docs/adr/037-redis-session-cache.md` | Redis as Session/Cache Layer | | ADR-038 |
-`docs/adr/038-firebase-auth-identity.md` | Firebase Auth as Identity Foundation | | ADR-039 |
-`docs/adr/039-geospatial-index-strategy.md` | H3 + GeoHash Geospatial Index Strategy | | ADR-040 |
-`docs/adr/040-map-matching-strategy.md` | Rider GPS Map Matching | | ADR-041 |
-`docs/adr/041-location-ingestion-pipeline.md` | Rider Location Ingestion Pipeline | | ADR-042 |
-`docs/adr/042-typescript-express-foundation.md` | TypeScript/Express as Foundational Runtime | | ADR-043 |
-`docs/adr/043-single-language-mvp.md` | Single-Language MVP (TypeScript) | | ADR-044 |
-`docs/adr/044-prisma-migrate-database-first.md` | Prisma Migrate with Database-First Strategy |
+| DECISIONS.md | File | Title |
+| --- | --- | --- |
+| ADR-001 | `docs/adr/001-firebase-websocket.md` | Firebase over Custom WebSocket Infrastructure |
+| ADR-002 | `docs/adr/002-order-state-machine.md` | Append-Only Order Events over Direct State Mutation |
+| ADR-003 | `docs/adr/003-pnpm-turborepo-monorepo.md` | pnpm Monorepo with Turborepo |
+| ADR-004 | `docs/adr/004-rtk-query-data-fetching.md` | RTK Query as Sole Data Fetching Layer |
+| ADR-005 | `docs/adr/005-paisa-arithmetic.md` | Paisa Arithmetic for Financial Calculations |
+| ADR-006 | `docs/adr/006-razorpay-payments.md` | Razorpay over Stripe for Indian Market |
+| ADR-007 | `docs/adr/007-structured-logging.md` | Structured Logging over console.log |
+| ADR-008 | `docs/adr/008-restaurant-partners.md` | Inclusion of Restaurant Partners (Aggregator Model) |
+| ADR-009 | `docs/adr/009-buyer-app-upgrade.md` | Buyer-App Upgrade Sprint — Performance, Security & Real-Time Improvements |
+| ADR-010 | `docs/adr/010-order-status-codec.md` | Order Status Codec (sole map across SM / Prisma / types) |
+| ADR-011 | `docs/adr/011-payment-webhook-idempotency.md` | Payment Webhook Idempotency (apps/backend/payment runtime) |
+| ADR-012 | `docs/adr/012-delete-services-dual-home.md` | Delete root `services/` dual-home tree |
+| ADR-013 | `docs/adr/013-service-layering-pattern.md` | Service Layering Pattern |
+| ADR-014 | `docs/adr/014-deterministic-eta.md` | ETA Engine — Weighted Ensemble |
+| ADR-015 | `docs/adr/015-modular-monolith-first.md` | Modular Monolith First — Extract on Measured Thresholds |
+| ADR-016 | `docs/adr/016-redpanda-event-bus.md` | Redpanda over Apache Kafka for Event Bus |
+| ADR-017 | `docs/adr/017-typesense-search.md` | Typesense over Elasticsearch for Product Search |
+| ADR-018 | `docs/adr/018-app-layer-patterns-defer-service-mesh.md` | App-Layer Patterns First; Defer Service Mesh to Stage 3 |
+| ADR-019 | `docs/adr/019-llm-features-search-fraud-recs.md` | LLM-Powered Features Across Search, Fraud, and Recommendations |
+| ADR-020 | `docs/adr/020-5-layer-realtime-sync.md` | 5-Layer Real-Time Sync Stack over Firestore Listeners |
+| ADR-021 | `docs/adr/021-ai-shopping-assistant.md` | AI Shopping Assistant — Multi-Prompt State Graph |
+| ADR-022 | `docs/adr/022-scylladb-over-cassandra.md` | ScyllaDB over Apache Cassandra for Time-Series Data |
+| ADR-023 | `docs/adr/023-passkey-first-authentication.md` | Passkey-First Authentication |
+| ADR-024 | `docs/adr/024-bff-token-management.md` | BFF Pattern for Token Management |
+| ADR-025 | `docs/adr/025-dpop-sender-constrained-tokens.md` | DPoP for Sender-Constrained Tokens |
+| ADR-026 | `docs/adr/026-authorization-rbac-abac-rebac.md` | Three-Layer Authorization (RBAC + ABAC + ReBAC) |
+| ADR-027 | `docs/adr/027-session-manager.md` | Dedicated Session Manager Service |
+| ADR-028 | `docs/adr/028-scim-enterprise-provisioning.md` | SCIM 2.0 Enterprise Provisioning |
+| ADR-029 | `docs/adr/029-typesense-product-search.md` | Typesense for Product Search |
+| ADR-030 | `docs/adr/030-redpanda-event-bus.md` | Redpanda as Event Bus |
+| ADR-031 | `docs/adr/031-postgresql-primary-oltp.md` | PostgreSQL as Primary OLTP |
+| ADR-032 | `docs/adr/032-react-native-expo-mobile.md` | Platform Split — Mobile (Expo/React Native) + Web (React) |
+| ADR-033 | `docs/adr/033-pnpm-workspaces-monorepo.md` | pnpm Workspaces Monorepo |
+| ADR-034 | `docs/adr/034-microservice-decomposition.md` | 25-Service Microservice Decomposition |
+| ADR-035 | `docs/adr/035-temporal-saga-orchestration.md` | Temporal for Saga Orchestration |
+| ADR-036 | `docs/adr/036-api-gateway-architecture.md` | API Gateway Architecture |
+| ADR-037 | `docs/adr/037-redis-session-cache.md` | Redis as Session/Cache Layer |
+| ADR-038 | `docs/adr/038-firebase-auth-identity.md` | Firebase Auth as Identity Foundation |
+| ADR-039 | `docs/adr/039-geospatial-index-strategy.md` | Geospatial Index Strategy — H3 + GeoHash |
+| ADR-040 | `docs/adr/040-map-matching-strategy.md` | Map Matching Strategy — Valhalla + OSRM Fallback |
+| ADR-041 | `docs/adr/041-location-ingestion-pipeline.md` | Location Ingestion Pipeline |
+| ADR-042 | `docs/adr/042-typescript-express-foundation.md` | TypeScript/Express as Foundational Runtime |
+| ADR-043 | `docs/adr/043-single-language-mvp.md` | Single-Language MVP (TypeScript) |
+| ADR-044 | `docs/adr/044-prisma-migrate-database-first.md` | Prisma Migrate with Database-First Strategy |
 
 **Note:** New ADRs are filed as individual files in `docs/adr/`. The `DECISIONS.md` file serves as the index and
 contains legacy ADRs that predate the file-based system.

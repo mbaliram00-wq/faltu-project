@@ -44,7 +44,7 @@ Retraining: weekly
 ## Fee Structure
 
 | Fee Component | Base | Surge-applied | Description | | --- | ---------------|------|---------------|-------------| |
-Delivery fee | ₹20 | `base × surge_multiplier` | Paid to rider | | Platform fee | ₹5 | `base` | WerOne revenue | | Surge
+Delivery fee | ₹20 | `base × surge_multiplier` | Paid to rider | | Platform fee | ₹5 | `base` | Faltu revenue | | Surge
 fee | ₹0 | `base × (surge_multiplier - 1)` | Additional rider incentive | | Peak time fee | ₹10 | Applied if surge > 1.5
 during known peak hours | Separate from surge for transparency |
 

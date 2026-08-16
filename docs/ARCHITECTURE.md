@@ -3,7 +3,7 @@
 **Last Updated:** 2026-07-24
 **Status: Partial**
 
-> **WerOne** — hyperlocal 10-minute delivery (q-commerce). This document mixes **Stage 1 (live)** modular-monolith
+> **Faltu** — hyperlocal 10-minute delivery (q-commerce). This document mixes **Stage 1 (live)** modular-monolith
 > design with **Stage 2+ (Planned)** multi-service topology. Sequence diagrams and port tables that use `/v1/*` or
 > per-service ports are **target** unless listed as live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 >
@@ -55,7 +55,7 @@
 
 ## 1. Executive Summary
 
-WerOne is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **order, payment, inventory** modules live; additional domains Planned) with target multi-app clients.
+Faltu is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **order, payment, inventory** modules live; additional domains Planned) with target multi-app clients.
 
 **Core architectural insight:** Prep Time runs in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This parallelisation makes 10-minute delivery feasible at scale — every major decision (H3 geospatial indexing, Redpanda tiered streaming, dedicated Delivery Matching service) exists to serve this equation.
 
@@ -69,7 +69,7 @@ WerOne is a hyperlocal quick-commerce platform that delivers groceries, essentia
 
 ### Problem
 
-Urban consumers in India want groceries and essentials delivered immediately — not in 2 hours or next day. Existing platforms deliver in 30–60 minutes. WerOne targets **10 minutes**, a threshold that changes the architecture fundamentally: preparation must happen in parallel with rider transit, not sequentially.
+Urban consumers in India want groceries and essentials delivered immediately — not in 2 hours or next day. Existing platforms deliver in 30–60 minutes. Faltu targets **10 minutes**, a threshold that changes the architecture fundamentally: preparation must happen in parallel with rider transit, not sequentially.
 
 ### Business Goals
 
@@ -1688,7 +1688,7 @@ terraform/
 | **Redis cache** | `docker-compose` local, LFU | Memorystore 1GB, LFU | Memorystore HA 8GB, LFU, cross-zone |
 | **Redpanda** | `docker-compose` single node | Redpanda 3 nodes (dev tier) | Redpanda cluster, per-city partitions |
 | **Secrets** | `.env` file | GCP Secret Manager | GCP Secret Manager + rotation |
-| **CI/CD** | `pnpm eco gate` | GitHub Actions → Cloud Deploy | GitHub Actions → Cloud Deploy + canary |
+| **CI/CD** | `pnpm verify` | GitHub Actions → Cloud Deploy | GitHub Actions → Cloud Deploy + canary |
 | **Monitoring** | — | Prometheus + Grafana (same cluster) | Prometheus + Grafana HA, Alertmanager, PagerDuty |
 
 ### 25.5 Container Strategy

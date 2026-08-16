@@ -65,7 +65,7 @@ beforeEach(() => {
 describe('escalation — no rider ≥ 0.5 after radius expansion', () => {
   const locKv = (locs: Record<string, { lat: number; lng: number }>) => ({
     get: async (k: string) => {
-      const riderId = k.replace('werone:rider:loc:', '');
+      const riderId = k.replace('faltu:rider:loc:', '');
       const l = locs[riderId];
       return l ? JSON.stringify({ ...l, updatedAt: new Date().toISOString() }) : null;
     },

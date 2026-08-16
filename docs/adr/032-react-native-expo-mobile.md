@@ -5,7 +5,7 @@
 
 ## Context
 
-WerOne has 8 applications serving different actor roles. These apps share UI components (`@faltu/ui`), design tokens,
+Faltu has 8 applications serving different actor roles. These apps share UI components (`@faltu/ui`), design tokens,
 API definitions (`@faltu/api`), and domain types (`@faltu/types`). However, each app has different platform requirements
 — some are on-the-go mobile tools, others are desktop workstation interfaces. The platform choice must match the usage
 context without fragmenting the shared code base.

@@ -11,8 +11,8 @@
 
 | Name | Meaning |
 | --- | --- |
-| **WerOne** | Product / platform name (docs, user-facing) |
-| **`werone`** | Root npm package name (`package.json` `"name"`) |
+| **Faltu** | Product / platform name (docs, user-facing) |
+| **`faltu`** | Root npm package name (`package.json` `"name"`) |
 | **`@faltu/*`** | Internal workspace package scope (historical codename retained for import stability) |
 
 Examples: `@faltu/monolith`, `@faltu/modules/order`, `@faltu/utils`, `@faltu/db`.

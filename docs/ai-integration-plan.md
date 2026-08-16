@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> Phased, pragmatic plan for adding AI to WerOne. Builds on the foundation first and defers complex multi-agent features
+> Phased, pragmatic plan for adding AI to Faltu. Builds on the foundation first and defers complex multi-agent features
 > until the platform has production data volume. Cross-reference: `ROADMAP.md`, `ADR-021`, `SEARCH_ARCHITECTURE.md`,
 > `docs/research/AI_USE_CASES_EXPLORATION_2026-07-19.md`.
 
@@ -172,7 +172,7 @@ User's last 10 orders: {{orders}}
 
 **What:** Two-surfaced voice shopping that reuses the AI Gateway + on-device Whisper + Plivo stack already planned.
 
-**Why now (Jul 2026):** Between Mar–Jul 2026, Meesho (Vaani, +22% conversion), Swiggy+Sarvam (phone-call ordering in 11 languages), Amazon (Alexa for Shopping), DoorDash (Ask DoorDash), Pick n Pay (Penny), and Glovo (ChatGPT/Claude integration) all shipped voice shopping. The window to establish voice as a WerOne differentiator is closing. See [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) for full analysis.
+**Why now (Jul 2026):** Between Mar–Jul 2026, Meesho (Vaani, +22% conversion), Swiggy+Sarvam (phone-call ordering in 11 languages), Amazon (Alexa for Shopping), DoorDash (Ask DoorDash), Pick n Pay (Penny), and Glovo (ChatGPT/Claude integration) all shipped voice shopping. The window to establish voice as a Faltu differentiator is closing. See [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) for full analysis.
 
 **Surface 1 — In-App Mic Button:**
 
@@ -430,9 +430,9 @@ OOS "Amul Butter 500g"
 
 ### C.4 — MCP Consumer Gateway (Accelerated from Phase 4, from R2)
 
-**What:** Public MCP server (JSON-RPC 2.0 over Streamable HTTP) enabling third-party AI agents to shop on WerOne. **MCP is now the commerce standard** — Shopify (4 servers), Salesforce MCP Shopper Service, WooCommerce all ship MCP.
+**What:** Public MCP server (JSON-RPC 2.0 over Streamable HTTP) enabling third-party AI agents to shop on Faltu. **MCP is now the commerce standard** — Shopify (4 servers), Salesforce MCP Shopper Service, WooCommerce all ship MCP.
 
-**Why accelerated:** MCP marketplaces are "the new storefronts for AI agents" (Vistoya 2026). 84% of commerce media leaders would invest in AI-generated answers (Koddi 2026). If competitors launch MCP-first shopping before WerOne, AI agents will prefer them.
+**Why accelerated:** MCP marketplaces are "the new storefronts for AI agents" (Vistoya 2026). 84% of commerce media leaders would invest in AI-generated answers (Koddi 2026). If competitors launch MCP-first shopping before Faltu, AI agents will prefer them.
 
 **Tools:** `search_products`, `create_cart`, `add_line_item`, `calculate_totals`, `authorize_payment`, `complete_checkout`.
 
@@ -580,7 +580,7 @@ Signal (analytics event, support trend, competitor move)
 
 ### D.4 — Touchmark-style Quality-Based LLM Pricing
 
-Monitor YC S26 company Touchmark — prices AI by output quality instead of tokens. If the model matures, it could reduce WerOne's LLM costs significantly.
+Monitor YC S26 company Touchmark — prices AI by output quality instead of tokens. If the model matures, it could reduce Faltu's LLM costs significantly.
 
 **Status:** Watch.
 

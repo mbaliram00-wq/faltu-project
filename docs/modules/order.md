@@ -10,7 +10,7 @@
 
 ## Fit in Stage 1
 
-Owns the **buyer order** as the commercial spine of WerOne’s 10‑minute delivery flow. Payment and dispatch hang off this record. Stock HARD-reserve is **injected** at the monolith composition root (`reserveLines` from inventory) — order never depends on `@faltu/modules/inventory`. Mounted by:
+Owns the **buyer order** as the commercial spine of Faltu’s 10‑minute delivery flow. Payment and dispatch hang off this record. Stock HARD-reserve is **injected** at the monolith composition root (`reserveLines` from inventory) — order never depends on `@faltu/modules/inventory`. Mounted by:
 
 ```ts
 // apps/backend/monolith/src/server.ts
@@ -84,9 +84,9 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 2d″. **Auto-refund return (Stage 9):** complete post-delivery return → ledger `markRefunded` when flag `auto_refund_on_return` on; response includes `refund` meta.
 2d‴. **Auto-refund cancel (Stage 10):** `POST /orders/:id/cancel` or CANCELLED transition → release stock + `markRefunded` when flag `auto_refund_on_cancel` on; order often advances to `REFUNDED`.
 2d⁗. **Auto-settle (Stage 11):** after ledger refund, flag `auto_settle_on_refund` advances `RETURNED`/`REFUNDED` → `SETTLEMENT_PENDING` → `SETTLED`. Manual: `POST /orders/:id/settle`.
-2d⁙. **Rating (Stage 17):** buyer may `POST /orders/:id/rating` once after delivery (Redis `werone:order:rating:{id}`); timeline exposes `rating` + `actions.canRate`.
+2d⁙. **Rating (Stage 17):** buyer may `POST /orders/:id/rating` once after delivery (Redis `faltu:order:rating:{id}`); timeline exposes `rating` + `actions.canRate`.
 2d₅b. **Edit rating (Stage 51):** `PATCH /orders/:id/rating` updates stars/comment; `canEditRating`; re-folds store aggregate.
-2d₆. **Store aggregate (Stage 18):** each successful rate bumps Redis `werone:store:rating:{storeId}`; catalog embeds on `GET /stores`.
+2d₆. **Store aggregate (Stage 18):** each successful rate bumps Redis `faltu:store:rating:{storeId}`; catalog embeds on `GET /stores`.
 2d₇. **Delivery note (Stage 20/38):** optional `deliveryNote` + `deliveryNoteCode` → Redis JSON meta; timeline display + code.
 2d₇b. **Edit note (Stage 33/38):** `PATCH /orders/:id/note` while CREATED…PACKED; optional `code`; empty clears; `actions.canEditNote`.
 2d₈. **Cancel reason (Stage 29–31):** optional `{ reason?, code? }` on cancel → Redis JSON; timeline `cancelReason` + `cancelCode`.
@@ -176,4 +176,4 @@ Notifications on transition, Temporal saga, multi-store carts — see ROADMAP / 
 | Date | Notes |
 | --- | --- |
 | 2026-08-10 | Return evidence (`evidence`, max 4 × 500, requires code or reason) on `requestReturn`; `REJECTED` terminal order state (`RETURN_REQUESTED → REJECTED`, ops admin/support only) driven via returns module `rejectOrder` dep; `canRejectReturn`/reject endpoint removed (single reject path via `/returns/:id/inspect` + `/returns/:id/resolve`) |
-| 2026-07-25 | Module doc; status PATCH owner-or-admin; refined for WerOne Stage 1 |
+| 2026-07-25 | Module doc; status PATCH owner-or-admin; refined for Faltu Stage 1 |

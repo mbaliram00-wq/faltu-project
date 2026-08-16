@@ -21,7 +21,7 @@
 **Not yet:** pickup scheduling, PSP refund, FSSAI pipeline.
 
 
-> Returns management, FSSAI claims processing, RTO handling, and quality assurance for WerOne's q-commerce platform.
+> Returns management, FSSAI claims processing, RTO handling, and quality assurance for Faltu's q-commerce platform.
 
 ---
 
@@ -35,7 +35,7 @@
 | Customer trust impact | Returns experience = 2nd highest churn driver | Industry surveys |
 | Regulatory risk | FSSAI 9 notices to Swiggy Instamart (Jul 2026) | Expired/rotten/contamination claims |
 
-WerOne's first-mile constraint (2-3 km delivery radius) actually reduces RTO risk vs general e-commerce — distance is short, so failed deliveries are less likely. However, the 10-minute promise increases perishable quality risk.
+Faltu's first-mile constraint (2-3 km delivery radius) actually reduces RTO risk vs general e-commerce — distance is short, so failed deliveries are less likely. However, the 10-minute promise increases perishable quality risk.
 
 ---
 

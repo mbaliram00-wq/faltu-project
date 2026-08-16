@@ -460,7 +460,7 @@ All screens conform to [UI_UX_SYSTEM.md](../UI_UX_SYSTEM.md#accessibility) WCAG 
 ### Notification Permissions
 
 1. First launch after sign-up: request alert + sound permissions
-2. Location background permission: requested with explanation ("WerOne needs location to show you nearby delivery
+2. Location background permission: requested with explanation ("Faltu needs location to show you nearby delivery
    offers")
 3. If denied: retry after 3 missed offers (contextual prompt)
 4. Battery optimisation: request to disable battery optimisation for foreground service (Android)

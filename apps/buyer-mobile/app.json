@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "WerOne Buyer",
-    "slug": "werone-buyer",
+    "name": "Faltu Buyer",
+    "slug": "faltu-buyer",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.werone.buyer"
+      "bundleIdentifier": "app.faltu.buyer"
     },
     "android": {
-      "package": "app.werone.buyer"
+      "package": "app.faltu.buyer"
     }
   }
 }

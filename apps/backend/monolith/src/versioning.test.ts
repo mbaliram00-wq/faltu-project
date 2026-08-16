@@ -56,8 +56,8 @@ describe('negotiateApiVersion (multi-version)', () => {
     expect(out.kind).toBe('ok');
     if (out.kind === 'ok') {
       expect(out.version).toBe('2026-07-01');
-      expect(out.headers['WerOne-Version']).toBe('2026-07-01');
-      expect(out.headers['WerOne-Latest-Version']).toBe('2026-08-01');
+      expect(out.headers['Faltu-Version']).toBe('2026-07-01');
+      expect(out.headers['Faltu-Latest-Version']).toBe('2026-08-01');
     }
   });
 
@@ -82,7 +82,7 @@ describe('negotiateApiVersion (multi-version)', () => {
     if (out.kind === 'ok') {
       expect(out.headers['Deprecation']).toBeTruthy();
       expect(out.headers['Sunset']).toBeTruthy();
-      expect(out.headers['WerOne-Deprecation-At']).toBe('2020-01-01');
+      expect(out.headers['Faltu-Deprecation-At']).toBe('2020-01-01');
     }
     const current = negotiateApiVersion('2026-08-01', deprecated);
     if (current.kind === 'ok') {
@@ -111,7 +111,7 @@ describe('apiVersionMiddleware', () => {
   it('passes through and stamps response headers for oldest (default)', () => {
     const { res, nexted } = run();
     expect(nexted).toBe(true);
-    expect(res.headers['WerOne-Version']).toBe('2026-07-01');
+    expect(res.headers['Faltu-Version']).toBe('2026-07-01');
   });
 
   it('stamps negotiated version for explicit current version', () => {

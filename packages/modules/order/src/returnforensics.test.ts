@@ -79,7 +79,7 @@ describe('saveReturnPhotoVerdict', () => {
     const verdict = { verdict: 'genuine' as const, confidence: 0.8, reason: 'ok' };
     await saveReturnPhotoVerdict('order-1', verdict, kv);
     expect(kv.set).toHaveBeenCalledWith(
-      'werone:returnphoto:order-1',
+      'faltu:returnphoto:order-1',
       JSON.stringify(verdict),
       30 * 24 * 60 * 60,
     );

@@ -198,8 +198,8 @@ export async function deliverWebhook(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-WerOne-Signature': signPartnerWebhook(webhook.secret, body),
-        'X-WerOne-Event': String(payload.event ?? ''),
+        'X-Faltu-Signature': signPartnerWebhook(webhook.secret, body),
+        'X-Faltu-Event': String(payload.event ?? ''),
       },
       body,
     });

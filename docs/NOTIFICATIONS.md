@@ -55,7 +55,7 @@ flow; the durable in-app inbox remains the source of truth. Wiring via env
 | SMS/Email | unset | console |
 
 **Idempotent fan-out:** every monolith delivery keys a Redis SETNX
-(`werone:notif:delivered:{notificationId}`, 24h TTL) before any send — a
+(`faltu:notif:delivered:{notificationId}`, 24h TTL) before any send — a
 duplicate ORDER_STATUS event cannot double-push. Fan-out failure never breaks
 the order flow; the durable in-app inbox remains the source of truth.
 

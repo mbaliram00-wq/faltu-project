@@ -5,12 +5,6 @@ import { argv, exit } from 'node:process'
 const [, , cmd, ...args] = argv
 
 const commands = {
-  gate() {
-    try {
-      execSync('pnpm verify', { stdio: 'inherit', shell: true })
-    } catch { exit(1) }
-  },
-
   'check:api-contract'() {
     execSync('pnpm check:api-contract', { stdio: 'inherit', shell: true })
   },
@@ -64,7 +58,7 @@ const commands = {
   logs() {
     const svc = args[0]
     if (!svc) { console.log('Usage: pnpm eco logs <filter>\n  e.g. pnpm eco logs monolith'); exit(1) }
-    execSync(`pnpm --filter @faltu/${svc} logs ${args.slice(1).join(' ')} 2>/dev/null || journalctl --user -u werone-${svc} --lines 50 -f`, { stdio: 'inherit', shell: true })
+    execSync(`pnpm --filter @faltu/${svc} logs ${args.slice(1).join(' ')} 2>/dev/null || journalctl --user -u faltu-${svc} --lines 50 -f`, { stdio: 'inherit', shell: true })
   },
 
   'db:push'() {
@@ -98,7 +92,6 @@ const commands = {
 Usage: pnpm eco <command> [args]
 
 Commands:
-  gate              Full verify (typecheck → test → lint → build → api-contract → docs)
   dev               Build packages + monolith (:3000) + WS gateway (:3001)
   status            Workspace integrity + package list
   workspace         Workspace package conventions only
@@ -119,7 +112,7 @@ See docs/MONOREPO.md and docs/STAGE1_READING_LIST.md
 }
 
 const builtin = [
-  'gate', 'dev', 'status', 'workspace', 'monorepo', 'e2e', 'health', 'logs',
+  'dev', 'status', 'workspace', 'monorepo', 'e2e', 'health', 'logs',
   'check:api-contract', 'check:docs', 'openapi:json',
   'db:push', 'db:seed', 'db:studio', 'db:migrate', 'db:status', 'help',
 ]

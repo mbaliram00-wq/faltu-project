@@ -16,8 +16,8 @@ export const H3_DISPATCH_RESOLUTION = 9;
 export const H3_MAX_K_RING = 4;
 const BUCKET_TTL_SEC = 86_400;
 
-const bucketKey = (cell: string) => `werone:h3:${cell}`;
-const trackKey = (riderId: string) => `werone:h3:idx:${riderId}`;
+const bucketKey = (cell: string) => `faltu:h3:${cell}`;
+const trackKey = (riderId: string) => `faltu:h3:idx:${riderId}`;
 
 /** Insert/refresh a rider's H3 hex membership (moves buckets on drift). */
 export async function h3IndexUpsert(loc: RiderLocation, kv: GeoBucketKv): Promise<void> {

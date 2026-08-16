@@ -56,12 +56,12 @@ export interface ScimProvisionDeps {
   onDeleted?: (record: ScimUserRecord) => Promise<void>;
 }
 
-const USER_KEY = (id: string) => `werone:scim:user:${id}`;
-const GROUP_KEY = (id: string) => `werone:scim:group:${id}`;
-const USER_IDS = 'werone:scim:userids';
-const GROUP_IDS = 'werone:scim:groupids';
-const EXT_IDX = (externalId: string) => `werone:scim:ext:${externalId}`;
-const UN_IDX = (userName: string) => `werone:scim:un:${userName.toLowerCase()}`;
+const USER_KEY = (id: string) => `faltu:scim:user:${id}`;
+const GROUP_KEY = (id: string) => `faltu:scim:group:${id}`;
+const USER_IDS = 'faltu:scim:userids';
+const GROUP_IDS = 'faltu:scim:groupids';
+const EXT_IDX = (externalId: string) => `faltu:scim:ext:${externalId}`;
+const UN_IDX = (userName: string) => `faltu:scim:un:${userName.toLowerCase()}`;
 
 export const CORE_USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
 export const CORE_GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';

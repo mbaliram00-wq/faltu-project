@@ -175,7 +175,7 @@ export default function App() {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
-      <Text style={styles.title}>WerOne Manager</Text>
+      <Text style={styles.title}>Faltu Manager</Text>
       <Text style={styles.muted}>Stage 1 Expo · control · {API_BASE}</Text>
 
       <Text style={styles.label}>JWT (pnpm mint-token manager)</Text>

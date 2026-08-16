@@ -28,7 +28,7 @@ const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://loca
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_token') ?? '';
+let token = localStorage.getItem('faltu_token') ?? '';
 /** From GET /health checks.prototypes — hide AI/passkey/B2B cards when off */
 let prototypesOn = false;
 /** Seed buyer from demo:e2e / db seed */
@@ -231,13 +231,13 @@ async function passkeyLogin(): Promise<string> {
     });
     if (!stepRes.ok) throw new Error(`step-up verify failed: ${stepRes.status}`);
     const { token: newToken } = (await stepRes.json()) as { token: string };
-    localStorage.setItem('werone_token', newToken);
+    localStorage.setItem('faltu_token', newToken);
     token = newToken;
     connectSocket(jwtSub(newToken));
     return 'Passkey login OK (OTP step-up)';
   }
   if (!body.token) throw new Error('login failed: no token returned');
-  localStorage.setItem('werone_token', body.token);
+  localStorage.setItem('faltu_token', body.token);
   token = body.token;
   connectSocket(jwtSub(body.token));
   return 'Passkey login OK';
@@ -406,7 +406,7 @@ async function addToCart(productId: string) {
     cart = await client().addCartItem(selectedStoreId, productId, 1);
     setStatus(`Cart · ${cart.items.length} line(s)`);
     // S1.4 — item-added-to-cart micro-interaction (UI_UX_SYSTEM catalog).
-    const statusEl = document.querySelector('.status');
+    const statusEl = document.querySelector<HTMLElement>('.status');
     if (statusEl) {
       const fx = cartAddFeedback({ reducedMotion: prefersReducedMotion() });
       if (fx.animationClass) {
@@ -468,7 +468,7 @@ function short(id: string) {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Buyer</h1>
+      <h1>Faltu Buyer</h1>
       <p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>${prototypesOn ? 'on' : 'off'}</strong></p>
 
       ${
@@ -1292,7 +1292,7 @@ on(document.querySelector('#passkeyLogin'), 'click', () => {
 on(document.querySelector('#saveToken'), 'click', () => {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();
-    localStorage.setItem('werone_token', token);
+    localStorage.setItem('faltu_token', token);
     connectSocket(jwtSub(token));
     setStatus('Token saved');
     void loadStores().catch((e) => setStatus(String(e)));
@@ -1309,7 +1309,7 @@ on(document.querySelector('#devLogin'), 'click', () => {
       })
       .then((body) => {
         token = body.token;
-        localStorage.setItem('werone_token', token);
+        localStorage.setItem('faltu_token', token);
         const el = document.querySelector('#token') as HTMLTextAreaElement | null;
         if (el) el.value = token;
         connectSocket(jwtSub(token));
@@ -1319,7 +1319,7 @@ on(document.querySelector('#devLogin'), 'click', () => {
       .catch((e) => setStatus(`Dev login failed: ${String(e)}`));
   });
 on(document.querySelector('#cookieLogin'), 'click', () => {
-    // ADR-024: `cookie: true` sets HttpOnly werone_session + werone_csrf
+    // ADR-024: `cookie: true` sets HttpOnly faltu_session + faltu_csrf
     // (SameSite=Strict). Token still returned+stored for demo simplicity —
     // api-client keeps the bearer path; cookies prove the mechanism.
     void fetch(`${API_BASE}/auth/dev-login`, {
@@ -1334,12 +1334,12 @@ on(document.querySelector('#cookieLogin'), 'click', () => {
       })
       .then((body) => {
         token = body.token;
-        localStorage.setItem('werone_token', token);
+        localStorage.setItem('faltu_token', token);
         const el = document.querySelector('#token') as HTMLTextAreaElement | null;
         if (el) el.value = token;
         connectSocket(jwtSub(token));
         setStatus(
-          `Cookie login OK · ${document.cookie.includes('werone_session') ? 'werone_session set (HttpOnly)' : 'cookies blocked — check CORS/port'}`,
+          `Cookie login OK · ${document.cookie.includes('faltu_session') ? 'faltu_session set (HttpOnly)' : 'cookies blocked — check CORS/port'}`,
         );
         return loadStores();
       })
@@ -1348,10 +1348,10 @@ on(document.querySelector('#cookieLogin'), 'click', () => {
 on(document.querySelector('#csrfTest'), 'click', () => {
     // Double-submit demo: cookie-only POST /orders must 403 without the
     // x-csrf-token echo, and pass with it. No Authorization header sent.
-    const csrf = readCookie('werone_csrf');
+    const csrf = readCookie('faltu_csrf');
     void (async () => {
       if (!csrf) {
-        setStatus('No werone_csrf cookie — click Cookie login first');
+        setStatus('No faltu_csrf cookie — click Cookie login first');
         return;
       }
       const attempt = (withToken: boolean) =>

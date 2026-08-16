@@ -179,8 +179,8 @@ describe('deliverWebhook', () => {
     expect(ok).toBe(true);
     expect(deps.posts).toHaveLength(1);
     expect(deps.posts[0]?.url).toBe(row.url);
-    expect(deps.posts[0]?.headers['X-WerOne-Event']).toBe('order.status.changed');
-    expect(deps.posts[0]?.headers['X-WerOne-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(deps.posts[0]?.headers['X-Faltu-Event']).toBe('order.status.changed');
+    expect(deps.posts[0]?.headers['X-Faltu-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
     expect(deps.rows.get('w1')).toMatchObject({ failureCount: 0, lastFailureAt: null });
     expect(deps.rows.get('w1')?.lastSuccessAt).toEqual(new Date('2026-01-03T00:00:00Z'));
   });

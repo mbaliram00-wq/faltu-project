@@ -155,7 +155,7 @@ Every backup is automatically verified after creation:
 
 # Manual verification (monthly)
 pg_restore --schema-only --clean \
-  gs://werone-backups/postgres/daily/werone_$(date -d yesterday +%Y-%m-%d).dump \
+  gs://faltu-backups/postgres/daily/faltu_$(date -d yesterday +%Y-%m-%d).dump \
   2>&1 | grep -E "ERROR|WARNING"
 ```
 

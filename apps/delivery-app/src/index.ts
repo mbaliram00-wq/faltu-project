@@ -1,4 +1,4 @@
-import { createApiClient, type WeroneApiClient, type Order } from '@faltu/api-client';
+import { createApiClient, type FaltuApiClient, type Order } from '@faltu/api-client';
 import { APP_CONFIG, type AppConfig } from './config.js';
 import type { ScreenId } from './screens.js';
 
@@ -19,11 +19,11 @@ export interface CreateAppOptions {
 
 export interface AppInstance {
   config: AppConfig;
-  api: WeroneApiClient;
+  api: FaltuApiClient;
   bootstrap: () => Promise<{ health: string; screenCount: number }>;
   /** Store-scoped when JWT role=rider + storeId. */
-  listOrders: () => ReturnType<WeroneApiClient['listOrders']>;
-  transitionOrder: (id: string, status: string) => ReturnType<WeroneApiClient['transitionOrderStatus']>;
+  listOrders: () => ReturnType<FaltuApiClient['listOrders']>;
+  transitionOrder: (id: string, status: string) => ReturnType<FaltuApiClient['transitionOrderStatus']>;
   pickUp: (orderId: string) => Promise<Order>;
   startTransit: (orderId: string) => Promise<Order>;
   markDelivered: (orderId: string) => Promise<Order>;

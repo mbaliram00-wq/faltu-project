@@ -25,8 +25,8 @@ Align with DR tiers: critical data RPO/RTO in [DISASTER_RECOVERY.md](./DISASTER_
 
 ```bash
 # Adjust URL to match environment (local compose host port 5434)
-export DATABASE_URL="${DATABASE_URL:-postgresql://werone:werpassword@localhost:5434/weronedb}"
-pg_dump "$DATABASE_URL" --format=custom --file="werone-$(date -u +%Y%m%dT%H%M%SZ).dump"
+export DATABASE_URL="${DATABASE_URL:-postgresql://faltu:werpassword@localhost:5434/faltudb}"
+pg_dump "$DATABASE_URL" --format=custom --file="faltu-$(date -u +%Y%m%dT%H%M%SZ).dump"
 ```
 
 Store dumps in encrypted object storage with access controls (production).
@@ -35,7 +35,7 @@ Store dumps in encrypted object storage with access controls (production).
 
 ```bash
 # Prefer restore into a fresh database name, verify, then cut over
-pg_restore --clean --if-exists --dbname="$DATABASE_URL" werone-YYYYMMDD.dump
+pg_restore --clean --if-exists --dbname="$DATABASE_URL" faltu-YYYYMMDD.dump
 pnpm --filter @faltu/db exec prisma migrate status
 curl -sS "$API_URL/health"
 ```

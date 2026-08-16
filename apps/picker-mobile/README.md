@@ -1,4 +1,4 @@
-# WerOne Picker Mobile (Expo)
+# Faltu Picker Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo shell for dark-store pickers using `@faltu/api-client`.
 

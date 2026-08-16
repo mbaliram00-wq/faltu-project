@@ -38,13 +38,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_DB: weronedb
-          POSTGRES_USER: werone
+          POSTGRES_DB: faltudb
+          POSTGRES_USER: faltu
           POSTGRES_PASSWORD: werpassword
         ports:
           - 5434:5432
         options: >-
-          --health-cmd pg_isready -U werone -d weronedb
+          --health-cmd pg_isready -U faltu -d faltudb
           --health-interval 5s
           --health-timeout 3s
           --health-retries 5
@@ -69,10 +69,10 @@ jobs:
       - run: pnpm install
       - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
         env:
-          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
       - run: pnpm --filter @faltu/db exec prisma db seed
         env:
-          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
       - name: Start server
         run: |
           pnpm --filter @faltu/monolith build
@@ -80,13 +80,13 @@ jobs:
           sleep 3
           for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && break; sleep 1; done
         env:
-          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent
       - run: pnpm vitest run --config vitest.integration.ts
         env:
-          DATABASE_URL: postgresql://werone:werpassword@localhost:5434/weronedb
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent

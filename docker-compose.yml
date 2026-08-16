@@ -2,15 +2,15 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_DB: weronedb
-      POSTGRES_USER: werone
+      POSTGRES_DB: faltudb
+      POSTGRES_USER: faltu
       POSTGRES_PASSWORD: werpassword
     ports:
       - "5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U werone -d weronedb"]
+      test: ["CMD-SHELL", "pg_isready -U faltu -d faltudb"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -38,24 +38,6 @@ services:
           cpus: '0.5'
           memory: 256M
 
-  redis-cache:
-    image: redis:7-alpine
-    ports:
-      - "6380:6379"
-    command: ["redis-server", "--maxmemory-policy", "allkeys-lfu", "--save", ""]
-    volumes:
-      - redis-cache:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-
   monolith:
     build:
       context: .
@@ -63,7 +45,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - DATABASE_URL=postgresql://werone:werpassword@postgres:5432/weronedb?pgbouncer=true&connection_limit=10
+      - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb?pgbouncer=true&connection_limit=10
       - REDIS_URL=redis://redis-state:6379
       - JWT_SECRET=development-docker-secret-at-least-32-chars!!
       - LOG_LEVEL=info
@@ -75,8 +57,6 @@ services:
       postgres:
         condition: service_healthy
       redis-state:
-        condition: service_healthy
-      redis-cache:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', r => {process.exit(r.statusCode===200?0:1)})"]
@@ -219,53 +199,6 @@ services:
           cpus: '2'
           memory: 1G
 
-  temporal:
-    profiles: ['platform']
-    image: temporalio/auto-setup:1.26.2
-    # auto-setup has no SQLite mode — reuse the repo's Postgres (auto-setup
-    # creates `temporal` + `temporal_visibility` DBs itself on first boot).
-    environment:
-      - DB=postgres12_pgx
-      - DB_PORT=5432
-      - POSTGRES_SEEDS=postgres
-      - POSTGRES_USER=werone
-      - POSTGRES_PWD=werpassword
-      - POSTGRES_TLS_ENABLED=false
-      - ENABLE_ES=false
-    ports:
-      - '7233:7233' # gRPC frontend
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ['CMD-SHELL', "tctl --address temporal:7233 workflow list >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 512M
-
-  temporal-ui:
-    profiles: ['platform']
-    image: temporalio/ui:2.31.2
-    ports:
-      - '7234:8080' # web UI (browser → localhost:7234)
-    environment:
-      - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CORS_ORIGINS=http://localhost:7234
-    depends_on:
-      temporal:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 128M
-
   prometheus:
     image: prom/prometheus:v3.1.0
     profiles: ['monitoring']
@@ -290,7 +223,6 @@ services:
 volumes:
   pgdata:
   redis-state:
-  redis-cache:
   typesense-data:
   prometheus-data:
   redpanda-data:

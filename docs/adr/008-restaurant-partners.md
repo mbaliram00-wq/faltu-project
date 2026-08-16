@@ -4,10 +4,10 @@
 
 ## Context
 
-WerOne's initial model was focused on 10-minute grocery delivery via company-owned dark stores. To expand selection and
+Faltu's initial model was focused on 10-minute grocery delivery via company-owned dark stores. To expand selection and
 GMV, we are pivoting to a hybrid model that includes third-party Partners. This introduces two major challenges:
 
-1. **Loss of Control:** Unlike dark stores, restaurant prep time is variable and not under WerOne's direct operational control.
+1. **Loss of Control:** Unlike dark stores, restaurant prep time is variable and not under Faltu's direct operational control.
 2. **State Machine Complexity:** The order flow must now accommodate "cooking" (PREPARING) as well as "picking" (PICKING).
 
 ## Decision

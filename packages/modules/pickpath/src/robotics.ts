@@ -79,9 +79,9 @@ export interface AmrKv {
   set(key: string, value: string): Promise<void>;
 }
 
-const ROBOT_KEY = (id: string) => `werone:amr:robot:${id}`;
-const LOG_KEY = (id: string) => `werone:amr:log:${id}`;
-const INDEX_KEY = 'werone:amr:robots';
+const ROBOT_KEY = (id: string) => `faltu:amr:robot:${id}`;
+const LOG_KEY = (id: string) => `faltu:amr:log:${id}`;
+const INDEX_KEY = 'faltu:amr:robots';
 
 /** Battery below this → robot docks (unavailable). */
 const CHARGE_THRESHOLD_PCT = 20;

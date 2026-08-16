@@ -16,8 +16,8 @@
 | HTTP | `GET /config/flags`, `GET /config/flags/:key` (JWT); `PATCH /config/flags/:key` (admin) |
 | Defaults | Code defaults in `@faltu/modules/config` (`reorder`, `add_items_after_checkout`, …) |
 | Source of truth | `FeatureFlag` table (Postgres): `enabled`, `killSwitch`, `rolloutPercentage`, `userIds`, `cohorts`, `devices`, `geoAreas`, `afterDate` |
-| Hot path | Redis key `werone:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` (legacy emergency layer — still wins) |
-| Local cache | In-process 60s TTL on DB rows; invalidated on admin write **and via Redis pub/sub** (`werone:flags:invalidate`) — cross-process coherence |
+| Hot path | Redis key `faltu:flags` → JSON map of key → `boolean` or `{ enabled, killSwitch? }` (legacy emergency layer — still wins) |
+| Local cache | In-process 60s TTL on DB rows; invalidated on admin write **and via Redis pub/sub** (`faltu:flags:invalidate`) — cross-process coherence |
 | Kill switch | `killSwitch: true` forces `enabled: false` |
 | Rollout | `rolloutPercentage` 0–100, bucketed by consistent hash (`key:userId` FNV-1a); no userId + partial rollout → off |
 | Targeting | `userIds` allowlist, `cohorts` allowlist, `devices` allowlist (`ctx.device`), `geoAreas` (haversine circles, `ctx.geo`), `afterDate` auto-enable — all bypass rollout |
@@ -143,22 +143,9 @@ See [AB_TESTING.md](AB_TESTING.md) for the full experimentation workflow. Featur
 
 ## Client SDK
 
-All apps consume flags via `@faltu/feature-flags`:
+**Removed 2026-08:** the `@faltu/feature-flags` package had zero consumers and was deleted. Flags are read server-side via the config module (`GET /config/flags`, `isFlagEnabled`) or admin CRUD through `@faltu/api-client`. The SDK design below is preserved as reference for a future app-facing client.
 
-```typescript
-import { useFeatureFlag } from '@faltu/feature-flags';
-
-function CheckoutButton() {
-  const { enabled, isLoading } = useFeatureFlag('new-checkout-flow');
-
-  if (isLoading) return <LoadingSkeleton />;
-  if (!enabled) return <LegacyCheckoutButton />;
-
-  return <NewCheckoutButton />;
-}
-```
-
-The SDK:
+The (former) SDK:
 - Reads from local cache (in-memory, refreshed every 60s)
 - Falls back to last-known-good if Redis is unavailable
 - Logs flag evaluation to analytics for experiment attribution

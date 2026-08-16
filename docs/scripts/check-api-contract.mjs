@@ -204,7 +204,7 @@ function collectRouteMarkers(sourcesText, serverText) {
 
 function main() {
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  console.log('  WerOne API Contract Sync Check');
+  console.log('  Faltu API Contract Sync Check');
   console.log('  Stage 1 modular monolith');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('');

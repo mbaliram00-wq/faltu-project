@@ -33,7 +33,7 @@ export interface PasskeyCredential {
 
 export interface PasskeyConfig {
   rpId: string; // e.g. faltu.app
-  rpName: string; // e.g. WerOne
+  rpName: string; // e.g. Faltu
   origin: string; // e.g. https://app.faltu.app
   /** registration only — never changes; challenge lifetime */
   challengeTtlSec?: number;
@@ -42,8 +42,8 @@ export interface PasskeyConfig {
 }
 
 const CHAL_TTL = 5 * 60; // 5min
-const CRED_KEY = (id: string) => `werone:passkey:cred:${id}`;
-const USER_IDX = (userId: string) => `werone:passkey:idx:${userId}`;
+const CRED_KEY = (id: string) => `faltu:passkey:cred:${id}`;
+const USER_IDX = (userId: string) => `faltu:passkey:idx:${userId}`;
 
 export class PasskeyService {
   private readonly kv: PasskeyKv;
@@ -198,12 +198,12 @@ export class PasskeyService {
   }
 
   private async _storeChallenge(challenge: string, userId: string): Promise<void> {
-    await this.kv.set(`werone:passkey:chal:${challenge}`, userId, this.config.challengeTtlSec ?? CHAL_TTL);
+    await this.kv.set(`faltu:passkey:chal:${challenge}`, userId, this.config.challengeTtlSec ?? CHAL_TTL);
   }
 
   /** One-shot challenge: read + delete atomically-enough (KV del after read). */
   private async _takeChallenge(challenge: string): Promise<string | null> {
-    const key = `werone:passkey:chal:${challenge}`;
+    const key = `faltu:passkey:chal:${challenge}`;
     const userId = await this.kv.get(key);
     if (!userId) return null;
     await this.kv.del(key);

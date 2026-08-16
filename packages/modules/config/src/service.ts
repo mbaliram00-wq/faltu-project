@@ -1,4 +1,6 @@
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
+export { haversineKm };
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
 import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
 import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
@@ -16,17 +18,17 @@ import type {
   UpdatePromoInput,
 } from './types.js';
 
-const REDIS_CITY_KEY = (slug: string) => `werone:city:${slug}`;
+const REDIS_CITY_KEY = (slug: string) => `faltu:city:${slug}`;
 /** Single JSON map of flag key → boolean | partial FeatureFlag. */
-export const REDIS_FLAGS_KEY = 'werone:flags';
+export const REDIS_FLAGS_KEY = 'faltu:flags';
 /** Stage 15: map of promo code → partial PromoCode. */
-export const REDIS_PROMOS_KEY = 'werone:promos';
+export const REDIS_PROMOS_KEY = 'faltu:promos';
 
 /** Redis channel used to invalidate the in-process flag cache across processes. */
-export const FLAG_INVALIDATE_CHANNEL = 'werone:flags:invalidate';
+export const FLAG_INVALIDATE_CHANNEL = 'faltu:flags:invalidate';
 
 export interface ConfigServiceDeps {
-  /** Optional Redis JSON overlay (city keys + werone:flags). */
+  /** Optional Redis JSON overlay (city keys + faltu:flags). */
   kv?: CityConfigKv;
   /** Optional publish hook — updateFlag notifies other processes to drop their flag cache. */
   pub?: {
@@ -919,7 +921,7 @@ export async function isFlagEnabled(
 }
 
 /**
- * Stage 5 admin: merge patch into Redis `werone:flags` overlay and return effective flag.
+ * Stage 5 admin: merge patch into Redis `faltu:flags` overlay and return effective flag.
  * Requires `kv.set`. Unknown keys 404. Empty patch 400.
  */
 export async function updateFlag(
@@ -1373,7 +1375,7 @@ export async function resolvePromo(
 }
 
 /**
- * Stage 16 admin: merge patch into Redis `werone:promos` for a known code.
+ * Stage 16 admin: merge patch into Redis `faltu:promos` for a known code.
  */
 export async function updatePromo(
   code: string,
@@ -1423,23 +1425,6 @@ export async function updatePromo(
   // getPromo hides disabled as 404 — for admin update, merge and return even if disabled
   const base = DEFAULT_PROMOS.find((p) => p.code === k)!;
   return mergePromo({ ...base }, overlay[k]);
-}
-
-/** Great-circle distance km (WGS84 sphere). */
-export function haversineKm(
-  a: { lat: number; lng: number },
-  b: { lat: number; lng: number },
-): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 /** Local HH:MM in city timezone (24h). */

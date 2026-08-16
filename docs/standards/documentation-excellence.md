@@ -154,7 +154,7 @@ Organize from high-level concepts to implementation detail. **Include only secti
 
 Each section must have a clear purpose and contribute to understanding.
 
-### Document taxonomy (WerOne)
+### Document taxonomy (Faltu)
 
 | Kind | Location | Authority |
 | --- | --- | --- |
@@ -324,7 +324,7 @@ If any criterion fails, continue refining until the document achieves documentat
 
 ---
 
-## WerOne enforcement
+## Faltu enforcement
 
 | Mechanism | Role |
 | --- | --- |
@@ -346,7 +346,7 @@ If any criterion fails, continue refining until the document achieves documentat
 
 ---
 
-## Continuous improvement loop (WerOne)
+## Continuous improvement loop (Faltu)
 
 Documentation excellence is operational, not aspirational. Run this loop whenever you touch code or docs:
 
@@ -383,7 +383,7 @@ Documentation excellence is operational, not aspirational. Run this loop wheneve
 
 ```bash
 pnpm verify
-# equivalent: pnpm eco gate / make gate
+# equivalent: pnpm verify
 ```
 
 CI runs `check:api-contract` and `check:docs` on every PR (see `.github/workflows/ci.yml`).

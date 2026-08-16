@@ -516,7 +516,7 @@ Dedicated vertical for imported, artisanal, and high-margin products (Blinkit Go
 - **Shared / Group Lists** — Roommates and family members collaboratively add items to a single cart in real time.
 - **Voice Ordering** *(Phase 2.5 — accelerated)* — Two surfaces:
   - **Surface 1 (in-app mic):** Floating mic button on home + search bar. "Add 500g onions, a dozen eggs, 1L milk" → on-device Whisper STT → AI Gateway intent classification → Cart Service batch add. Supports Hinglish and code-switched utterances.
-  - **Surface 2 (phone call):** Call WerOne number → "reorder my usual" or "I want milk and eggs" → AI identifies user by phone number → confirms → places order. Payment via UPI Reserve Pay (SMS link). No app or internet required.
+  - **Surface 2 (phone call):** Call Faltu number → "reorder my usual" or "I want milk and eggs" → AI identifies user by phone number → confirms → places order. Payment via UPI Reserve Pay (SMS link). No app or internet required.
   - Reuses the same AI Gateway + on-device Whisper + Plivo stack being built for the voice commerce foundation (`ai-integration-plan.md` §A.4).
   - See [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](../research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) for industry context and `ai-integration-plan.md` §A.4 for architecture.
 - **Screenshot Upload** — Upload photo of handwritten list → AI OCR extracts items and populates cart.

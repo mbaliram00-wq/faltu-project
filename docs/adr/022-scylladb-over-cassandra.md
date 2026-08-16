@@ -6,7 +6,7 @@
 
 ## Context
 
-WerOne needs a time-series database for three high-write workloads: rider location history (50M writes/day per city),
+Faltu needs a time-series database for three high-write workloads: rider location history (50M writes/day per city),
 analytics events (5M writes/day), and dispatch assignment logs (1M writes/day). Requirements:
 
 | Requirement              | Target                   | Why                                                  |
@@ -63,7 +63,7 @@ Key decision factors:
    Seastar framework eliminates this entirely — each core runs its own shard with no shared state.
 
 2. **Predictable performance under load.** ScyllaDB maintains sub-5ms p99 write latency at 80% utilization. Cassandra's
-   read repair and hinted handoff cause latency spikes under sustained write load. WerOne's location ingestion cannot
+   read repair and hinted handoff cause latency spikes under sustained write load. Faltu's location ingestion cannot
    tolerate jitter — rider location staleness means failed dispatch matches.
 
 3. **Linear scaling without tuning.** Adding a ScyllaDB node doubles throughput with no rebalancing tuning. Cassandra

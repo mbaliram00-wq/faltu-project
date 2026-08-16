@@ -3,9 +3,8 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3000),
-  DATABASE_URL: z.string().url().default('postgresql://werone:werpassword@localhost:5434/weronedb?schema=public'),
+  DATABASE_URL: z.string().url().default('postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
-  REDIS_FALLBACK_URL: z.string().default('redis://localhost:6380'),
   JWT_SECRET: z.string().min(32).default('development-secret-not-for-production'),
   /** Stage 1 payment webhook shared secret (header `x-webhook-secret`). */
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),

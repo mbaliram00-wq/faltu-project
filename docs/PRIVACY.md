@@ -29,7 +29,7 @@ Describe what personal data Stage 1 stores, how long it is kept, how logs are re
 ## 3. Principles
 
 1. **Minimize** — collect only fields required for the feature.
-2. **No card PAN/CVV** in WerOne systems — PSP only.
+2. **No card PAN/CVV** in Faltu systems — PSP only.
 3. **Redact** secrets and auth headers in logs.
 4. **Separate** demo seed data from production identities.
 

@@ -1,4 +1,4 @@
-# WerOne Manager Mobile (Expo)
+# Faltu Manager Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo store-control shell using `@faltu/api-client`.
 

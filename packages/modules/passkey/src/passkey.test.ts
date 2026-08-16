@@ -35,7 +35,7 @@ vi.mock('@simplewebauthn/server', () => ({
 }));
 
 describe('PasskeyService', () => {
-  const config = { rpId: 'localhost', rpName: 'WerOne', origin: 'http://localhost:3000' };
+  const config = { rpId: 'localhost', rpName: 'Faltu', origin: 'http://localhost:3000' };
   let kv: ReturnType<typeof memPasskeyKv>;
   let svc: PasskeyService;
 
@@ -81,7 +81,7 @@ describe('PasskeyService', () => {
 
   it('login options are scoped to registered credentials', async () => {
     // simulate the options step (stores challenge) → then verify
-    await kv.set('werone:passkey:chal:c1', 'u1', 300);
+    await kv.set('faltu:passkey:chal:c1', 'u1', 300);
     await svc.registrationVerify({ response: {} as never, expectedChallenge: 'c1', userId: 'u1', userName: 'alice' });
     const opts = (await svc.loginOptions({ userId: 'u1' })) as { allowCredentials: Array<{ id: string }> };
     expect(opts.allowCredentials).toHaveLength(1);
@@ -89,9 +89,9 @@ describe('PasskeyService', () => {
   });
 
   it('login verify bumps counter and returns user', async () => {
-    await kv.set('werone:passkey:chal:chalA', 'u1', 300);
+    await kv.set('faltu:passkey:chal:chalA', 'u1', 300);
     await svc.registrationVerify({ response: {} as never, expectedChallenge: 'chalA', userId: 'u1', userName: 'alice' });
-    await kv.set('werone:passkey:chal:chalB', 'u1', 300);
+    await kv.set('faltu:passkey:chal:chalB', 'u1', 300);
     const { userId } = await svc.loginVerify({
       response: { id: 'cred-1' } as never,
       expectedChallenge: 'chalB',
@@ -102,14 +102,14 @@ describe('PasskeyService', () => {
   });
 
   it('login rejects unknown credential', async () => {
-    await kv.set('werone:passkey:chal:x', 'u1', 300);
+    await kv.set('faltu:passkey:chal:x', 'u1', 300);
     await expect(
       svc.loginVerify({ response: { id: 'ghost' } as never, expectedChallenge: 'x' }),
     ).rejects.toMatchObject({ code: 'UNKNOWN_CREDENTIAL' });
   });
 
   it('deleteCredential removes credential + index', async () => {
-    await kv.set('werone:passkey:chal:c1', 'u1', 300);
+    await kv.set('faltu:passkey:chal:c1', 'u1', 300);
     await svc.registrationVerify({ response: {} as never, expectedChallenge: 'c1', userId: 'u1', userName: 'alice' });
     expect(await svc.deleteCredential('cred-1')).toBe(true);
     expect(await svc.listCredentials('u1')).toHaveLength(0);

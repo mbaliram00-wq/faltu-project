@@ -26,7 +26,7 @@
 **Original review metadata**
 
 - **Date:** 2026-07-22
-- **Repository:** werone — Hyperlocal 10-minute delivery platform
+- **Repository:** faltu — Hyperlocal 10-minute delivery platform
 - **Scope (then):** Full-stack monorepo
 - **Review Board:** Distinguished Engineer, Principal Engineer, Software Architect, SRE, Security Engineer, DevOps Engineer, Database Engineer, QA Engineer, Observability Engineer, Technical Writer
 
@@ -34,7 +34,7 @@
 
 ## Executive Summary (as of 2026-07-22 — Historical)
 
-The werone platform had a strong architectural foundation — TypeScript, pnpm workspaces, Express, Vitest, Prisma, Zod, ADRs — but the review judged the codebase **pre-alpha** relative to the 25-service design: stub modules, thin tests, and documentation that overstated runtime maturity.
+The faltu platform had a strong architectural foundation — TypeScript, pnpm workspaces, Express, Vitest, Prisma, Zod, ADRs — but the review judged the codebase **pre-alpha** relative to the 25-service design: stub modules, thin tests, and documentation that overstated runtime maturity.
 
 **The primary risk called out was architectural drift between documentation and implementation.** Recommended path: harden real modules → replace stubs → close the doc/code gap.
 

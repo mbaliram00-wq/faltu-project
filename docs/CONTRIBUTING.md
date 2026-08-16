@@ -1,4 +1,4 @@
-# Contributing to WerOne
+# Contributing to Faltu
 
 **Last Updated:** 2026-07-25
 **Status: Partial**
@@ -10,7 +10,7 @@
 
 ## Overview
 
-WerOne is a mission-critical q-commerce platform. Stage 1 changes primarily affect the modular monolith
+Faltu is a mission-critical q-commerce platform. Stage 1 changes primarily affect the modular monolith
 (`order` / `payment` / `inventory`), shared packages, and ops runbooks.
 
 **Documentation is a first-class engineering artifact.** Follow
@@ -27,7 +27,7 @@ WerOne is a mission-critical q-commerce platform. Stage 1 changes primarily affe
 
 **If you only remember four things:**
 
-1. **Always gate before push** — `pnpm verify` (or `make gate` / `pnpm eco gate` if available)
+1. **Always gate before push** — `pnpm verify`
 2. **Never use `any`, `console.log`, or empty catch blocks** — these fail CI
 3. **Same PR for code + docs when a behavior surface changes** — see [Code and documentation](#code-and-documentation-same-pr)
 4. **Never claim Planned features as live** — label `**Status:**` in the first 40 lines; keep API.md aligned with mounts
@@ -84,7 +84,7 @@ Gate: `pnpm verify` (includes `check:workspace`, `check:api-contract`, and `chec
 flowchart LR
     A[Create Branch] --> B[Implement]
     B --> C[Test Locally<br/>pnpm eco test]
-    C --> D[Gate<br/>make gate]
+    C --> D[Gate<br/>pnpm verify]
     D --> E{Pass?}
     E -->|Yes| F[Push & PR]
     E -->|No| B
@@ -223,7 +223,7 @@ check. Accepted because payment safety > speed.
 | **ESLint**          | Code quality, import order, no `any`                | `pnpm lint`      |
 | **Prettier**        | Formatting consistency                              | `pnpm format`    |
 | **TypeScript**      | Type safety, no implicit `any`                      | `pnpm typecheck` |
-| **AGENTS.md Audit** | Architecture invariants, env docs, service layering | `make gate` |
+| **AGENTS.md Audit** | Architecture invariants, env docs, service layering | `pnpm verify` |
 
 ### Hard Invariants (Fail CI)
 
@@ -261,7 +261,7 @@ npx husky install
 ```mermaid
 flowchart TD
     A[Make changes] --> B[pnpm test]
-    B --> C{make gate}
+    B --> C{pnpm verify}
     C -->|Pass| D[Push]
     C -->|Fail| A
     D -->|Pass| E[Self-review checklist]
@@ -273,7 +273,7 @@ flowchart TD
 #### Step 1: Run the Gate
 
 ```bash
-pnpm eco gate
+pnpm verify
 ```
 
 This runs: `test → typecheck → lint → build → audit`
@@ -346,7 +346,7 @@ template covers:
 
 All must be satisfied before merging:
 
-1. `pnpm eco gate` passes on CI (not just locally) — includes coverage thresholds (85% service.ts, 90% validators.ts, 80% repository.ts)
+1. `pnpm verify` passes on CI (not just locally) — includes coverage thresholds (85% service.ts, 90% validators.ts, 80% repository.ts)
 2. `pnpm eco audit --enforce-delta` passes (no new violations vs baseline)
 3. At least **1 approval** (2 for financial-path, infrastructure, or Prisma changes)
 4. All review comments resolved
@@ -375,7 +375,7 @@ flowchart LR
 3. Update **`docs/openapi.yml`** (paths, schemas, `operationId`, errors)
 4. Update **`docs/API.md`** (full endpoint section + examples) and **`docs/API_CONTRACT_MATRIX.md`**
 5. Add unit/integration tests
-6. Run `pnpm check:api-contract` (also runs in `pnpm eco gate`)
+6. Run `pnpm check:api-contract` (also runs in `pnpm verify`)
 
 Follow [standards/api-documentation.md](./standards/api-documentation.md). Do **not** document endpoints that are not mounted.
 
@@ -538,7 +538,7 @@ const order = buildOrder({ status: 'PAYMENT_CONFIRMED' });
 
 ## FAQ
 
-**Q: My PR was rejected because `pnpm eco gate` fails on an app I didn't touch. What do I do?**
+**Q: My PR was rejected because `pnpm verify` fails on an app I didn't touch. What do I do?**
 
 You own that regression. It means your change broke something downstream. Fix it before re-submitting. If the failure is
 pre-existing (not caused by your change), file a separate bug and rebase once it's fixed.

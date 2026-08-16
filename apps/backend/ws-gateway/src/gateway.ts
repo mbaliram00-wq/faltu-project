@@ -32,7 +32,7 @@ export interface WsGatewayOptions {
   redis: RedisLike;
   /** Subscriber surface — subscribes to `ws:broadcast`. ioredis: must be its own connection (see above). */
   subscriber: RedisLike;
-  /** Optional Kafka/Redpanda mirror consumer (roadmap 126): set brokers to consume `werone.events` in addition to Redis. */
+  /** Optional Kafka/Redpanda mirror consumer (roadmap 126): set brokers to consume `faltu.events` in addition to Redis. */
   kafkaBrokers?: string[];
 }
 
@@ -79,9 +79,9 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   });
 
   if (opts.kafkaBrokers?.length) {
-    // Kafka mirror (Redpanda): consume werone.events in addition to Redis.
+    // Kafka mirror (Redpanda): consume faltu.events in addition to Redis.
     void import('@faltu/modules/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
-      const testGroupId = process.env.KAFKA_CONSUMER_GROUP_ID ?? 'werone-ws-gateway';
+      const testGroupId = process.env.KAFKA_CONSUMER_GROUP_ID ?? 'faltu-ws-gateway';
       kafkaConsumers.add(
         createBusConsumer(opts.kafkaBrokers!, testGroupId, BUS_TOPIC, (value) => {
           const payload = value as EventPayload;

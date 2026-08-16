@@ -519,7 +519,7 @@ The platform uses two complementary geospatial indexing systems. **Do not confla
 | System | Used For | Resolution | Owner | Status |
 |---|---|---|---|---|
 | **H3** (Uber hexagonal grid) | Rider location storage, nearest-rider kRing queries | 9 (~170m) live | Dispatch module (`h3-index.ts`, `GET /dispatch/nearest`) | Implemented |
-| **GeoHash** | Store serviceability coverage index | 7 (~0.3km) | Serviceability | Implemented — Redis `werone:geo:store:{cell}` + `POST /config/serviceability/reload` (city-anchor coverage, per-store coords/radius live via `PATCH /config/stores/:storeId/geo`) |
+| **GeoHash** | Store serviceability coverage index | 7 (~0.3km) | Serviceability | Implemented — Redis `faltu:geo:store:{cell}` + `POST /config/serviceability/reload` (city-anchor coverage, per-store coords/radius live via `PATCH /config/stores/:storeId/geo`) |
 
 H3's hexagon shape means all neighbors are equidistant — critical for nearest-rider queries. The res-12 (~9m)
 position index and per-store coverage (CDC → Redis O(1) store-serviceability lookup, ADR-039) are target design;
@@ -740,3 +740,7 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `support-agent-app`        | Support Agent        | `support app`, `agent app`                   |
 | `supplier-app`             | Supplier             | —                                            |
 | `dark-store-app`           | (archived)           | Split into picker-packer-app + kitchen-app   |
+
+_Surface suffixes (2026-08):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
+ports 5173–5181) and a `*-mobile` Expo shell (9 total). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
+`delivery-app` remain; other shells + `ad-platform` removed 2026-08), `-web` = browser UI, `-mobile` = Expo.

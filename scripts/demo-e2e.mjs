@@ -720,7 +720,7 @@ async function main() {
   const deprecated = await fetch(`${API}/orders?limit=1`, {
     headers: { Authorization: `Bearer ${buyer}`, 'Accept-Version': '2026-07-01' },
   });
-  if (!deprecated.headers.get('Deprecation') || deprecated.headers.get('WerOne-Version') !== '2026-07-01') {
+  if (!deprecated.headers.get('Deprecation') || deprecated.headers.get('Faltu-Version') !== '2026-07-01') {
     throw new Error(`deprecation headers missing on 2026-07-01: ${deprecated.status}`);
   }
   console.log('✓ version fork GET /orders 2026-07-01 array vs 2026-08-01 {orders,meta} + Deprecation header');
@@ -5436,8 +5436,8 @@ async function main() {
         try {
           if (JSON.parse(body).to === 'PAYMENT_CONFIRMED') {
             resolve({
-              event: req.headers['x-werone-event'],
-              signature: req.headers['x-werone-signature'],
+              event: req.headers['x-faltu-event'],
+              signature: req.headers['x-faltu-signature'],
               body,
             });
           }

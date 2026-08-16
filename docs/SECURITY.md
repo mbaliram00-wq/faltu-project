@@ -726,12 +726,12 @@ Verification:
 
 | Aspect | Detail |
 |---|---|
-| Scope | SAQ A — Card-not-present, all card data handled by PSP (Razorpay). WerOne never stores, processes, or transmits PAN |
+| Scope | SAQ A — Card-not-present, all card data handled by PSP (Razorpay). Faltu never stores, processes, or transmits PAN |
 | SAQ Type | SAQ A (card-not-present merchants, fully outsourced to PCI-validated PSP) |
 | Validation | Annual SAQ A self-assessment |
 | ASV Scan | Quarterly external vulnerability scan by PCI-ASV (required for SAQ A) |
-| Responsibility matrix | WerOne: cardholder data environment scope documentation, ASV scan coordination, SAQ A completion. Razorpay: PCI DSS Level 1 certification, all card data processing |
-| Visitor | Card data never touches WerOne servers — payment page is PSP-hosted (Razorpay Checkout) or PSP SDK. No PAN, CVV, or track data in WerOne logs, databases, or caches |
+| Responsibility matrix | Faltu: cardholder data environment scope documentation, ASV scan coordination, SAQ A completion. Razorpay: PCI DSS Level 1 certification, all card data processing |
+| Visitor | Card data never touches Faltu servers — payment page is PSP-hosted (Razorpay Checkout) or PSP SDK. No PAN, CVV, or track data in Faltu logs, databases, or caches |
 | Tokenization | Razorpay returns `payment_method_id` token — stored as reference only. No raw card data |
 
 **PCI compliance checklist (CI gate):**
@@ -1077,7 +1077,7 @@ Current claims structure: 9 roles + per-store permissions + org context estimate
 
 ### 2026 Threat Patterns
 
-| Pattern | Relevance to WerOne | Mitigation |
+| Pattern | Relevance to Faltu | Mitigation |
 |---------|-------------------|------------|
 | **npm worm attacks** (Shai-Hulud: 180→800 packages) | High — monorepo with workspace packages and heavy npm tree | `ignore-scripts=true`, pinned lockfile, `minimumReleaseAge` (pnpm 11+) |
 | **AI coding tool credential theft** (Amazon Q CVE-2026-12957/8, Cursor, Mastra) | Medium — MCP ops-server and AI Shopping Assistant use similar patterns | Review all MCP server configs in `packages/ops-mcp-server`. No automatic execution of untrusted workspace configs. |

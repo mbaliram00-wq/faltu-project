@@ -1,4 +1,4 @@
-/** Stage 54 lite: multi-address pin book — Redis `werone:buyer:pins:{userId}`. */
+/** Stage 54 lite: multi-address pin book — Redis `faltu:buyer:pins:{userId}`. */
 
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import {
@@ -25,7 +25,7 @@ export interface AddressBook {
   updatedAt: string;
 }
 
-const PREFIX = 'werone:buyer:pins:';
+const PREFIX = 'faltu:buyer:pins:';
 const TTL_SECONDS = 90 * 24 * 60 * 60;
 
 const memory = new Map<string, AddressBook>();

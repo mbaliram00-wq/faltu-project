@@ -78,7 +78,7 @@ export default function App() {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
-      <Text style={styles.title}>WerOne Picker</Text>
+      <Text style={styles.title}>Faltu Picker</Text>
       <Text style={styles.muted}>Stage 1 Expo · floor · {API_BASE}</Text>
 
       <Text style={styles.label}>JWT (pnpm mint-token picker)</Text>

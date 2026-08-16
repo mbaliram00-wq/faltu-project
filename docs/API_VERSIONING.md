@@ -4,7 +4,7 @@
 **Status: Partial — multi-version live**
 
 > Multi-version policy. The modular monolith **enforces** header negotiation
-> (`Accept-Version`, `WerOne-Version`, `WerOne-Latest-Version`, RFC 9745 `Deprecation`, RFC 8594 `Sunset`;
+> (`Accept-Version`, `Faltu-Version`, `Faltu-Latest-Version`, RFC 9745 `Deprecation`, RFC 8594 `Sunset`;
 > 410 `version_sunset`, 400 `unknown_version`) via `apps/backend/monolith/src/versioning.ts`. Two versions
 > served: `2026-07-01` (oldest active, **deprecated** — Deprecation/Sunset headers live) and `2026-08-01`
 > (current). Omitted header → oldest active (2026-07-01). First per-version handler fork live:
@@ -12,7 +12,7 @@
 > `Accept-Version: 2026-08-01` returns `{ orders, meta }` instead of the legacy bare array. Public paths
 > remain unversioned. Live contract: [API.md](./API.md).
 
-Defines how WerOne **will** version APIs once header negotiation ships: what constitutes a breaking change, how
+Defines how Faltu **will** version APIs once header negotiation ships: what constitutes a breaking change, how
 deprecation is communicated, and how clients coordinate upgrades.
 
 ---
@@ -37,20 +37,20 @@ Request:
 Response:
   200 OK
   Content-Type: application/json
-  WerOne-Version: 2026-07-01
+  Faltu-Version: 2026-07-01
   Deprecation: Sat, 01 Jan 2027 00:00:00 GMT
   Sunset: Sat, 01 Jul 2027 00:00:00 GMT
-  WerOne-Deprecation-At: 2027-01-01
-  WerOne-Latest-Version: 2026-10-01
+  Faltu-Deprecation-At: 2027-01-01
+  Faltu-Latest-Version: 2026-10-01
 ```
 
 - Version is a **date** (`YYYY-MM-DD`) — not a semantic version number
 - The date is the **release date** of that API version
 - If `Accept-Version` is omitted, the **oldest active version** is served (backward compatibility for very old clients)
-- The response includes `WerOne-Version` so the client knows which version it hit
+- The response includes `Faltu-Version` so the client knows which version it hit
 - `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers are standard HTTP headers — CDNs, proxies, and SDKs can react without custom parsing
-- `WerOne-Deprecation-At` warns clients when their version enters deprecated phase (legacy dual-ship — prefer `Deprecation` header)
-- `WerOne-Latest-Version` tells clients what to upgrade to
+- `Faltu-Deprecation-At` warns clients when their version enters deprecated phase (legacy dual-ship — prefer `Deprecation` header)
+- `Faltu-Latest-Version` tells clients what to upgrade to
 
 ### Version Lifecycle
 
@@ -273,15 +273,15 @@ app.use('/v1/:service/*', async (req, res, next) => {
   req.apiVersion = requestedVersion;
 
   // Add version headers to response
-  res.set('WerOne-Version', requestedVersion);
-  res.set('WerOne-Latest-Version', serviceRegistry.getLatestVersion(req.params.service));
+  res.set('Faltu-Version', requestedVersion);
+  res.set('Faltu-Latest-Version', serviceRegistry.getLatestVersion(req.params.service));
 
   // Standard deprecation headers (RFC 9745, RFC 8594)
   if (serviceRegistry.isVersionDeprecated(req.params.service, requestedVersion)) {
     const sunsetDate = serviceRegistry.getSunsetDate(req.params.service, requestedVersion);
     res.set('Deprecation', sunsetDate.toUTCString());
     res.set('Sunset', sunsetDate.toUTCString());
-    res.set('WerOne-Deprecation-At', serviceRegistry.getDeprecationDate(req.params.service, requestedVersion));
+    res.set('Faltu-Deprecation-At', serviceRegistry.getDeprecationDate(req.params.service, requestedVersion));
   }
 
   next();

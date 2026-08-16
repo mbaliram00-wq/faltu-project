@@ -77,7 +77,7 @@ India has **950M internet users**, **450M UPI users** — but only **~200M trans
 | **Phone-call ordering** | Swiggy+Sarvam, Caller Digital (3 Indian q-com platforms) | Bharat users don't use apps; PSTN is universal |
 | **Substitution consent via voice** | Caller Digital: 71-82% answer rate vs 32-41% for push | Urgency + voice channel cuts through notification fatigue |
 | **Multimodal (voice + photo)** | Pick n Pay Penny, DoorDash Ask DoorDash | Voice for intent, photo for precision — synergistic |
-| **On-device STT** | Meesho Vaani (edge computing), WerOne stack plan | Sub-second latency, zero per-call cost, privacy |
+| **On-device STT** | Meesho Vaani (edge computing), Faltu stack plan | Sub-second latency, zero per-call cost, privacy |
 
 ### 1.4 What Fails (Proven)
 
@@ -125,7 +125,7 @@ India has **950M internet users**, **450M UPI users** — but only **~200M trans
 | **Classifier model** | Qwen3-8B via AI Gateway | Fine-tuned BERT, rule-based regex, GPT-4o-mini-only |
 
 **Rationale:**
-- Qwen3-8B runs on CPU (Ollama, no GPU needed) — consistent with WerOne's local LLM choice
+- Qwen3-8B runs on CPU (Ollama, no GPU needed) — consistent with Faltu's local LLM choice
 - Multi-intent utterances ("add milk and check my last order") need a model with context, not a classifier
 - Fine-tuned BERT would need separate training pipeline, eval set, and deployment — operational overhead for marginal latency gain
 - AI Gateway already routes LLM calls; adding Qwen3-8B as the intent classifier is a config change, not a new service
@@ -282,7 +282,7 @@ User: "reorder my last week's order"
 │                                                                             │
 │  Step 4: Payment (if placing order)                                          │
 │  ├─→ Generate Razorpay UPI Reserve Pay link                                 │
-│  ├─→ Send via SMS: "Pay ₹347 to confirm: link.werone.com/pay/abc123"       │
+│  ├─→ Send via SMS: "Pay ₹347 to confirm: link.faltu.com/pay/abc123"       │
 │  └─→ "Payment link sent. You have 5 minutes to complete."                   │
 │                                                                             │
 │  Step 5: Response Generation                                                 │
@@ -433,7 +433,7 @@ interface PhoneCallOrder {
   /** Phone number that placed the order */
   callerPhone: string;
 
-  /** WerOne user ID (if existing user) */
+  /** Faltu user ID (if existing user) */
   userId: string | null;
 
   /** Call session ID */
@@ -674,7 +674,7 @@ Escalate to human agent (phone-call) or text input (in-app)
 
 - **Phone-call payments never process cards via voice.**
 - Flow: Generate Razorpay UPI Reserve Pay link → send via SMS → user taps link → pays via UPI on phone → webhook confirms
-- No PCI scope: payment data never enters WerOne voice pipeline
+- No PCI scope: payment data never enters Faltu voice pipeline
 - Link TTL: 5 minutes. Post-expiry → new link must be generated (prevents replay)
 - Carrier-grade SMS (DLT-registered) — TRAI compliance mandatory for promotional + transactional SMS
 
@@ -901,7 +901,7 @@ export const voiceFlags = {
 
 ### 11.1 Per-Transaction Cost Breakdown
 
-Assumption: 500K voice sessions/month at scale (Meesho had 1.5M in month 1; WerOne's scale is smaller initially).
+Assumption: 500K voice sessions/month at scale (Meesho had 1.5M in month 1; Faltu's scale is smaller initially).
 
 | Component | Unit Cost | Per Session | Monthly (500K) | Notes |
 |-----------|-----------|-------------|----------------|-------|
@@ -1087,13 +1087,13 @@ daal do (add), hatao (remove), dikhao (show), lao (bring), chahiye (need)
 
 ## 14. Competitive Moat Analysis
 
-### 14.1 What Makes WerOne's Voice Approach Defensible
+### 14.1 What Makes Faltu's Voice Approach Defensible
 
 | Advantage | Duration | Source | Why Competitors Can't Easily Copy |
 |-----------|----------|--------|------------------------------------|
 | **Shared voice stack (shopping + support)** | 12-18 months | Same Plivo/Twilio → Deepgram → AI Gateway → ElevenLabs pipeline serves both surfaces | Architectural decision; requires org alignment between product + support teams |
 | **On-device Whisper for in-app** | 6-12 months | Whisper is open-source; Meesho also uses edge computing | Low barrier, but needs Android/iOS integration effort |
-| **Hinglish fine-tuning data** | 18-24 months | Custom LM boost + fine-tuned model on WerOne-specific utterances | Data moat: competitor would need similar volume of q-commerce Hinglish utterances |
+| **Hinglish fine-tuning data** | 18-24 months | Custom LM boost + fine-tuned model on Faltu-specific utterances | Data moat: competitor would need similar volume of q-commerce Hinglish utterances |
 | **Integration with ADR-021 state graph** | 12-18 months | Voice is an input modality on the existing 7-stage shopping assistant | Requires existing shopping assistant graph to integrate with |
 | **Phone-call + UPI Reserve Pay** | 6-12 months | Swiggy+Sarvam proved this works; Razorpay offers it to all | Low barrier; every platform can integrate Razorpay |
 | **Substitution consent via voice** | 12 months | Uses OOS detection → voice call → confirmation pipeline | Requires inventory + order + voice integration |
@@ -1143,7 +1143,7 @@ Build moat at the top, accept commodity at the bottom.
 | **Chatty AI personality** | Reddit confirmed: users hate this. "Add butter" should add butter in 3 seconds, not give a lecture. | Never. Keep voice transactional. Personality belongs in visual UI, not voice. |
 | **Real-time streaming voice (WebRTC)** | Vercel AI SDK v7 realtime voice is still experimental. On-device Whisper + single-shot classification is faster, cheaper, and more reliable for MVP. | When WebRTC voice latency < on-device Whisper + classification (est. late 2027) |
 | **In-app voice for checkout payment** | Payment confirmation via voice is risky (accidental orders, fraud). Use SMS payment link for phone; use existing checkout flow for in-app. | When voice biometrics + "confirm my order" intent have > 95% accuracy |
-| **Voice for partner/manager/admin apps** | Lower volume, higher complexity. WerOne should nail buyer voice first. | Phase C, after buyer voice is proven |
+| **Voice for partner/manager/admin apps** | Lower volume, higher complexity. Faltu should nail buyer voice first. | Phase C, after buyer voice is proven |
 
 ---
 
@@ -1361,7 +1361,7 @@ jobs:
 |--------|--------|----------|
 | **Push-to-talk** | MVP default | **Selected for MVP.** Mic button tap starts recording. Simplest, no battery impact, no false positives. |
 | **OS-level hotword** | Not viable | Android/iOS don't expose custom wake-word APIs to third-party apps |
-| **Porcupine (Picovoice)** | Evaluated | Viable for Phase C. On-device, 2MB model, supports custom wake-word "WerOne". Battery impact: ~1-2% per hour. |
+| **Porcupine (Picovoice)** | Evaluated | Viable for Phase C. On-device, 2MB model, supports custom wake-word "Faltu". Battery impact: ~1-2% per hour. |
 | **Snowboy** | Evaluated | Deprecated upstream. Do not use. |
 
 **Recommendation:** MVP uses push-to-talk (existing mic button). Phase C re-evaluates Porcupine for wake-word activation in kitchen-app (hands-free, staff wearing gloves) and picker-packer-app (chest-mount mode). The `WakeWordEngine` abstraction (start/stop/listen) should be defined in `useVoiceInput` hook now so that Porcupine can be swapped in without changing the callers.

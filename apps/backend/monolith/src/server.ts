@@ -148,7 +148,7 @@ const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 // Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
 // KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
 // pub/sub stays the source of truth for the WS gateway.
-const busProducer = env.KAFKA_BROKER ? createBusProducer([env.KAFKA_BROKER], 'werone-monolith') : null;
+const busProducer = env.KAFKA_BROKER ? createBusProducer([env.KAFKA_BROKER], 'faltu-monolith') : null;
 async function bcast(channel: string, event: string, data: unknown): Promise<void> {
   await redis.publish('ws:broadcast', JSON.stringify({ channel, event, data }));
   if (busProducer) {
@@ -168,16 +168,16 @@ function analyticsEvent(name: string, data: unknown): void {
     console.error(`[analytics] ${name} failed:`, err);
   });
 }
-// Bus monitor (roadmap Phase 3): own consumer group on werone.events so every
+// Bus monitor (roadmap Phase 3): own consumer group on faltu.events so every
 // produced event is observable in the monolith log without touching ws fanout.
 if (env.KAFKA_BROKER) {
-  createBusConsumer([env.KAFKA_BROKER], 'werone-monolith-monitor', BUS_TOPIC, (value) => {
+  createBusConsumer([env.KAFKA_BROKER], 'faltu-monolith-monitor', BUS_TOPIC, (value) => {
     if (value && typeof value === 'object' && 'event' in value) {
       const msg = value as { event: string; data?: unknown };
       logger.info({ event: msg.event, data: msg.data }, 'bus event');
     }
   });
-  createBusConsumer([env.KAFKA_BROKER], 'werone-analytics-monitor', ANALYTICS_TOPIC, (value) => {
+  createBusConsumer([env.KAFKA_BROKER], 'faltu-analytics-monitor', ANALYTICS_TOPIC, (value) => {
     if (value && typeof value === 'object' && 'event' in value) {
       const msg = value as { event: string; data?: unknown };
       logger.info({ event: msg.event, data: msg.data }, 'analytics event');
@@ -185,7 +185,7 @@ if (env.KAFKA_BROKER) {
   });
   // Map-match daemon (DELIVERY_MATCHING.md): consume location.ping fixes into
   // per-rider windows; match at 4 fixes and publish location.matched back.
-  createBusConsumer([env.KAFKA_BROKER], 'werone-map-match', BUS_TOPIC, (value) => {
+  createBusConsumer([env.KAFKA_BROKER], 'faltu-map-match', BUS_TOPIC, (value) => {
     if (value && typeof value === 'object' && 'event' in value) {
       const msg = value as { event: string; data?: { riderId?: string; lat?: number; lng?: number; accuracy?: number; updatedAt?: string } };
       if (msg.event !== 'location.ping' || !msg.data?.riderId) return;
@@ -260,14 +260,14 @@ const riskHistoryKv = enablePrototypes
         userId: string,
         entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number },
       ) => {
-        const key = `werone:risk:hist:${userId}`;
+        const key = `faltu:risk:hist:${userId}`;
         const raw = await redis.get(key);
         const list: unknown[] = raw ? ((JSON.parse(raw) as unknown[]) ?? []) : [];
         list.push(entry);
         await redis.set(key, JSON.stringify(list.slice(-20)), 'EX', 90 * 86_400);
       },
       recent: async (userId: string, limit = 10) => {
-        const raw = await redis.get(`werone:risk:hist:${userId}`);
+        const raw = await redis.get(`faltu:risk:hist:${userId}`);
         const list = raw
           ? ((JSON.parse(raw) as {
               deviceId: string;
@@ -364,7 +364,7 @@ const pharmacyService = enablePrototypes ? new PharmacyService(redisKv) : null;
 const passkeyService = enablePrototypes
   ? new PasskeyService(redisKv, {
       rpId: process.env['RP_ID'] ?? 'localhost',
-      rpName: process.env['RP_NAME'] ?? 'Werone',
+      rpName: process.env['RP_NAME'] ?? 'Faltu',
       origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
       requireResidentKey: true,
     })
@@ -424,7 +424,7 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 });
 
 // Header API versioning (API_VERSIONING.md): Accept-Version negotiation,
-// WerOne-Version* response headers, 410 for sunset versions.
+// Faltu-Version* response headers, 410 for sunset versions.
 app.use(apiVersionMiddleware());
 
 /** TTL counter KV for fraud velocity windows (Redis). */
@@ -447,7 +447,7 @@ async function deviceEventsFor(
 ): Promise<DeviceEvent[]> {
   if (!o.deviceId) return [];
   try {
-    const key = `werone:fraud:events:${o.deviceId}`;
+    const key = `faltu:fraud:events:${o.deviceId}`;
     const raw = await redis.get(key);
     const events: DeviceEvent[] = raw ? (JSON.parse(raw) as DeviceEvent[]) : [];
     events.push({ deviceId: o.deviceId, address: o.deliveryAddress, at: new Date().toISOString() });
@@ -722,7 +722,7 @@ app.get(
   }),
 );
 
-/** Shared Redis for city config + feature flags (`werone:city:*`, `werone:flags`). */
+/** Shared Redis for city config + feature flags (`faltu:city:*`, `faltu:flags`). */
 const configKv = {
   get: (k: string) => redis.get(k),
   set: async (k: string, v: string) => {
@@ -748,7 +748,7 @@ const storeGeoKv = {
   },
 };
 
-/** Stage 17 lite: order ratings (`werone:order:rating:{orderId}`). Stage 37: del. */
+/** Stage 17 lite: order ratings (`faltu:order:rating:{orderId}`). Stage 37: del. */
 const ratingKv = {
   get: (k: string) => redis.get(k),
   set: async (k: string, v: string, ttl: number) => {
@@ -763,10 +763,10 @@ const ratingKv = {
 const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
 
 const pairStatsKv = {
-  // werone:subst:{from} → hash {to: JSON {offered, accepted}}
+  // faltu:subst:{from} → hash {to: JSON {offered, accepted}}
   getPairStats: async (fromProductId: string) => {
     try {
-      const raw = await redis.hgetall(`werone:subst:${fromProductId}`);
+      const raw = await redis.hgetall(`faltu:subst:${fromProductId}`);
       const out: Record<string, { offered: number; accepted: number }> = {};
       for (const [to, v] of Object.entries(raw)) {
         try {
@@ -782,7 +782,7 @@ const pairStatsKv = {
   },
   bump: async (fromProductId: string, toProductId: string, stat: 'offered' | 'accepted') => {
     try {
-      const key = `werone:subst:${fromProductId}`;
+      const key = `faltu:subst:${fromProductId}`;
       const raw = await redis.hget(key, toProductId);
       const cur: { offered: number; accepted: number } = raw
         ? (JSON.parse(raw) as { offered: number; accepted: number })
@@ -1543,9 +1543,9 @@ app.use(
               const payload = await verifyToken(token);
               return payload?.cnf?.jkt ?? null;
             },
-            seenJti: async (jti) => (await redis.get(`werone:dpop:jti:${jti}`)) !== null,
+            seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
             rememberJti: async (jti) => {
-              await redis.set(`werone:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
+              await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
             },
           })(req, res, next);
         } else {
@@ -2156,7 +2156,7 @@ const cartDeps = {
 
 app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
 
-// Stage 19: buyer favorites (Redis `werone:favorites:{userId}`)
+// Stage 19: buyer favorites (Redis `faltu:favorites:{userId}`)
 // Stage 36: attach product names from catalog on list
 // Stage 48: stock-aware favorites→cart via cartDeps
 app.use(
@@ -2238,7 +2238,7 @@ function startStaleRiderSweep() {
   if (staleRiderSweepTimer) return;
   staleRiderSweepTimer = setInterval(async () => {
     try {
-      const pattern = 'werone:rider:loc:*';
+      const pattern = 'faltu:rider:loc:*';
       let cursor = '0';
       let swept = 0;
       do {
@@ -2247,16 +2247,16 @@ function startStaleRiderSweep() {
         for (const key of keys) {
           const ttl = await redis.ttl(key);
           if (ttl === -2) { // key doesn't exist (expired)
-            const riderId = key.replace('werone:rider:loc:', '');
+            const riderId = key.replace('faltu:rider:loc:', '');
             // Clean geo-index (geohash) - best effort
             try {
-              const gKey = `werone:geo:rider:${riderId}`;
+              const gKey = `faltu:geo:rider:${riderId}`;
               const cell = await redis.get(gKey);
               if (cell) await redis.del(gKey);
             } catch { /* ignore */ }
             // Clean H3 index - best effort
             try {
-              const h3Key = `werone:h3:rider:${riderId}`;
+              const h3Key = `faltu:h3:rider:${riderId}`;
               const cell = await redis.get(h3Key);
               if (cell) await redis.del(h3Key);
             } catch { /* ignore */ }
@@ -2290,7 +2290,7 @@ setImmediate(() => {
 });
 
 const server = app.listen(env.PORT, () => {
-  logger.info({ port: env.PORT }, 'werone monolith started');
+  logger.info({ port: env.PORT }, 'faltu monolith started');
   startSurgePrecompute();
   startStaleRiderSweep();
 });

@@ -128,4 +128,4 @@ Soft reservation TTL, FEFO picking, Redis hot path, HTTP reserve with idempotenc
 
 | Date | Notes |
 | --- | --- |
-| 2026-07-25 | Module doc; refined for WerOne Stage 1 GET-only reality |
+| 2026-07-25 | Module doc; refined for Faltu Stage 1 GET-only reality |

@@ -23,7 +23,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_admin_token') ?? '';
+let token = localStorage.getItem('faltu_admin_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 const lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
@@ -168,7 +168,7 @@ function currentQuarter(): string {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Admin Ops</h1>
+      <h1>Faltu Admin Ops</h1>
       <p class="muted">Stage 1 · ${escapeHtml(API_BASE)} · use <code>pnpm mint-token admin</code></p>
 
       <section class="card">
@@ -384,7 +384,7 @@ function render() {
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Feature flags (${featureFlags.length})</h2>
         <p class="muted" style="margin:0 0 .5rem">
-          <code>GET/PATCH /config/flags</code> · Redis <code>werone:flags</code> · admin write
+          <code>GET/PATCH /config/flags</code> · Redis <code>faltu:flags</code> · admin write
         </p>
         <table>
           <thead>
@@ -560,7 +560,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_admin_token', token);
+    localStorage.setItem('faltu_admin_token', token);
     setStatus('Loading…');
     void refresh()
       .then(() => setStatus('Loaded'))
@@ -789,7 +789,7 @@ async function advanceToDelivered(orderId: string) {
 // S2.23 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
-  darkModeDefault({ load: () => localStorage.getItem('werone_admin_theme') }) === 'dark',
+  darkModeDefault({ load: () => localStorage.getItem('faltu_admin_theme') }) === 'dark',
 );
 
 render();

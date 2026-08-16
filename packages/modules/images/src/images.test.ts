@@ -79,7 +79,7 @@ describe('storeImage', () => {
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(url).toBe(`https://cdn.faltu.app/images/${id}`);
     expect(await storage.get(id)).toEqual(input);
-    const record = await kv.get(`werone:img:${id}`);
+    const record = await kv.get(`faltu:img:${id}`);
     expect(JSON.parse(record!)).toMatchObject({ productId: 'p1', webp: false, contentType: 'image/png' });
   });
 

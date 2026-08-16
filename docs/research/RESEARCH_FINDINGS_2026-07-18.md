@@ -107,7 +107,7 @@ Modular tile-based layouts showing density without clutter. SaaS landing pages, 
 
 ---
 
-## Quick Wins for WerOne
+## Quick Wins for Faltu
 
 | Priority | Idea                                                                                          | Effort | Impact     |
 | -------- | --------------------------------------------------------------------------------------------- | ------ | ---------- |

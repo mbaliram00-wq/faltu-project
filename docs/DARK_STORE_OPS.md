@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> WerOne's delivery promise depends on picker efficiency. This document covers dark store layout, picker
+> Faltu's delivery promise depends on picker efficiency. This document covers dark store layout, picker
 > workflow, inventory accuracy, and slot contention.
 
 ## Picker Lifecycle

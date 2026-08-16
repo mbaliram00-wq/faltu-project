@@ -1,4 +1,4 @@
-# WerOne Supplier Mobile (Expo)
+# Faltu Supplier Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo restock shell using `@faltu/api-client`.
 

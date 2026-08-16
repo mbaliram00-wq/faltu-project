@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "WerOne Supplier",
-    "slug": "werone-supplier",
+    "name": "Faltu Supplier",
+    "slug": "faltu-supplier",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.werone.supplier"
+      "bundleIdentifier": "app.faltu.supplier"
     },
     "android": {
-      "package": "app.werone.supplier"
+      "package": "app.faltu.supplier"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-07-25
 
-This document is the **vulnerability disclosure** policy for the WerOne repository (GitHub security tab).
+This document is the **vulnerability disclosure** policy for the Faltu repository (GitHub security tab).
 
 Architecture and control details live in **[docs/SECURITY.md](docs/SECURITY.md)**.
 

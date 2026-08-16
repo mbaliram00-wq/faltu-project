@@ -6,7 +6,7 @@
 
 ## Context
 
-WerOne currently uses RBAC with 9 roles enforced at the API Gateway and service layer. This breaks down for multi-store
+Faltu currently uses RBAC with 9 roles enforced at the API Gateway and service layer. This breaks down for multi-store
 management (manager of stores A,B but not C), partner-delegated access (accountant with limited finance access), and B2B
 tenant isolation (B2B Supply Chain and Quick Commerce have org-specific roles). Pure RBAC cannot express per-resource
 permissions. Pure ABAC becomes unwieldy at scale.

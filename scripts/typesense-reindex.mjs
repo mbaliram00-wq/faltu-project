@@ -22,7 +22,7 @@ if (!process.env.TYPESENSE_API_KEY) {
 }
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL =
-    'postgresql://werone:werpassword@localhost:5434/weronedb?schema=public';
+    'postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public';
 }
 
 async function main() {

@@ -3,7 +3,7 @@
  * Monorepo workspace integrity check (Stage 1).
  *
  * Validates package.json conventions for every workspace package:
- * - @faltu/* naming (except root werone)
+ * - @faltu/* naming (except root faltu)
  * - private: true, type: module
  * - packages/* libraries have build + exports → dist
  * - client apps depend on @faltu/api-client
@@ -142,7 +142,7 @@ function exportsPointAtDist(exp) {
 
 function main() {
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  console.log('  WerOne Workspace Integrity Check');
+  console.log('  Faltu Workspace Integrity Check');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('');
 
@@ -180,8 +180,8 @@ function main() {
     }
 
     if (rel === '.') {
-      if (pkg.name !== 'werone') fail(`root name must be werone, got ${pkg.name}`);
-      else pass(`root package name werone`);
+      if (pkg.name !== 'faltu') fail(`root name must be faltu, got ${pkg.name}`);
+      else pass(`root package name faltu`);
       continue;
     }
 

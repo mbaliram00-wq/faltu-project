@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> India's gig worker regulatory landscape in 2026 is a multi-layered patchwork of central and state laws. This document defines WerOne's compliance architecture — registration, welfare contributions, grievance redressal, and reporting.
+> India's gig worker regulatory landscape in 2026 is a multi-layered patchwork of central and state laws. This document defines Faltu's compliance architecture — registration, welfare contributions, grievance redressal, and reporting.
 
 ---
 
@@ -52,7 +52,7 @@ Notified May 8, 2026. Came into force immediately.
 
 ### Key Legal Conflict
 
-The central vs state overlap is unresolved. Karnataka HC is hearing a constitutional challenge (IAMAI vs State of Karnataka). The central Code on Social Security, 2020 and state laws both claim jurisdiction. Article 254 (repugnancy) may ultimately decide. **WerOne must comply with both until the conflict is resolved.**
+The central vs state overlap is unresolved. Karnataka HC is hearing a constitutional challenge (IAMAI vs State of Karnataka). The central Code on Social Security, 2020 and state laws both claim jurisdiction. Article 254 (repugnancy) may ultimately decide. **Faltu must comply with both until the conflict is resolved.**
 
 ---
 
@@ -63,11 +63,11 @@ The central vs state overlap is unresolved. Karnataka HC is hearing a constituti
 ```typescript
 // Central: Shram Suvidha portal sync
 interface GigWorkerRegistration {
-  workerId: string;          // WerOne internal
+  workerId: string;          // Faltu internal
   shramSuvidhaId?: string;    // Central portal ID (returned after registration)
   aadhaarLinked: boolean;
   engagementDays: number;     // Running count for current FY
-  totalEarnings: Paisa;       // Current FY earnings from WerOne
+  totalEarnings: Paisa;       // Current FY earnings from Faltu
   status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'EXITED';
   lastEngagementDate: Date;
   onboardingDate: Date;
@@ -200,7 +200,7 @@ Compliance Service
 |------|--------|------------|
 | Central vs state overlap unresolved | Double contribution liability | Build both systems; provision for refund claims |
 | 90-day threshold excludes casual riders | Most riders don't qualify for benefits | Track engagement days; communicate threshold to riders |
-| Welfare fee passed to riders | Rider dissatisfaction, churn | WerOne absorbs fee as cost of operations |
+| Welfare fee passed to riders | Rider dissatisfaction, churn | Faltu absorbs fee as cost of operations |
 | Portal API not yet functional (govt) | Cannot comply with registration deadline | Build batch upload fallback; track govt API readiness |
 | New states passing gig worker laws | Fragmented compliance burden | Modular state config; add new state = add config entry |
 

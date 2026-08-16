@@ -1,5 +1,5 @@
 {
-  "name": "werone",
+  "name": "faltu",
   "version": "0.1.0",
   "private": true,
   "description": "Hyperlocal 10-minute delivery platform",
@@ -29,8 +29,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm typecheck && pnpm test && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
-    "polish": "pnpm verify",
+"verify": "pnpm typecheck && pnpm test && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
     "prepare": "husky",
     "lint-staged": "lint-staged"
   },

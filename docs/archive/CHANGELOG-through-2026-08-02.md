@@ -122,7 +122,7 @@
 - `recommendListPrice`: paisa-exact list price for a target margin (default 35%); `marginOn` round-trip verified.
 - `planPrivateLabelAssortment`: top-selling products in launch categories (staples, home-cleaning, dairy), cost factor 0.7 default, margin lift over current list price, target count.
 - `privateLabelMix`: share of assortment vs 25% Instamart benchmark.
-- KV overlay for brand/cost metadata (`werone:pl:meta:{productId}`) — no schema migration; contract manufacturing network deferred (data/ops).
+- KV overlay for brand/cost metadata (`faltu:pl:meta:{productId}`) — no schema migration; contract manufacturing network deferred (data/ops).
 - Tests: 465 → 473.
 
 ## 2026-08-02 — BNPL / Pay Later at checkout (Phase 4)
@@ -196,7 +196,7 @@
 - `geo-index.ts`: `geoIndexUpsert` (moves cells on drift, 24h TTL), `findNearbyRiders` (bucket scan + exact haversine filter, nearest-first).
 - `autoDispatch` hot path: geo-candidate ranking via index when `geoIndexKv` injected; per-rider KV fallback for pool members the index missed (no GPS / beyond 25km) — behavior identical to old path, just fewer reads.
 - `updateRiderLocation` upserts index (best-effort, index failure never fails the ping).
-- Monolith: Redis HASH `werone:geo:{cell}` + tracker `werone:geo:idx:{riderId}`, `expire` refresh per bucket.
+- Monolith: Redis HASH `faltu:geo:{cell}` + tracker `faltu:geo:idx:{riderId}`, `expire` refresh per bucket.
 - Tests: 395 → 399.
 
 ## 2026-08-02 — Substitution V2 (acceptance learning)
@@ -204,7 +204,7 @@
 - `packages/modules/order/src/acceptance.ts`: `rankCandidates` (price proximity 70% + cohort acceptance 30%), `memPairStatsKv` (test/memory KV).
 - `suggestSubstituteCandidates`: GET `/orders/:id/substitute-candidates?productId=` (picker role; PICKING only), bumps `offered`; optional `rerankCandidates` LLM seam.
 - `pairStatsKv` dep on `OrderServiceDeps`; `substituteOrderItem` bumps `accepted` on successful swap.
-- Monolith: Redis hash `werone:subst:{fromProductId}` → `{toProductId: {offered, accepted}}`, 90-day cohort window.
+- Monolith: Redis hash `faltu:subst:{fromProductId}` → `{toProductId: {offered, accepted}}`, 90-day cohort window.
 - picker-web swap select: ✓ suggested badge + `% accepted` on ranked candidates.
 - Tests: 391 → 395.
 
@@ -2763,7 +2763,7 @@
 ### Stage 54 lite — multi-address pin book — 2026-07-29
 
 - `GET/POST /cart/pins`, `DELETE /cart/pins/:id`, `POST /pins/:id/use` (cap 5).
-- Redis `werone:buyer:pins:{userId}`; use copies into primary pin.
+- Redis `faltu:buyer:pins:{userId}`; use copies into primary pin.
 - [`docs/STAGE54_CHECKLIST.md`](./STAGE54_CHECKLIST.md).
 
 ### Stage 53 lite — notification type filter — 2026-07-29
@@ -2916,7 +2916,7 @@
 ### Stage 29 lite — cancel reason — 2026-07-26
 
 - `POST /orders/:id/cancel` optional `{ reason }` (max 200).
-- Redis `werone:order:cancel-reason:{id}`; timeline + response `cancelReason`.
+- Redis `faltu:order:cancel-reason:{id}`; timeline + response `cancelReason`.
 - buyer-web cancel prompt; `demo:e2e` asserts reason.
 - [`docs/STAGE29_CHECKLIST.md`](./STAGE29_CHECKLIST.md).
 
@@ -2929,7 +2929,7 @@
 ### Stage 27 lite — saved delivery pin — 2026-07-26
 
 - `GET/PUT/DELETE /cart/pin` (lat/lng + optional citySlug).
-- Redis `werone:buyer:pin:{userId}`; buyer-web load + **Save pin**.
+- Redis `faltu:buyer:pin:{userId}`; buyer-web load + **Save pin**.
 - [`docs/STAGE27_CHECKLIST.md`](./STAGE27_CHECKLIST.md).
 
 ### Stage 26 lite — trim cart to available stock — 2026-07-26
@@ -2974,20 +2974,20 @@
 ### Stage 20 lite — delivery notes — 2026-07-26
 
 - Optional `deliveryNote` (max 200) on `POST /cart/checkout` and `POST /orders`.
-- Redis `werone:order:note:{orderId}`; timeline exposes `deliveryNote`.
+- Redis `faltu:order:note:{orderId}`; timeline exposes `deliveryNote`.
 - buyer-web cart Note field; Track shows note; `demo:e2e` asserts.
 - [`docs/STAGE20_CHECKLIST.md`](./STAGE20_CHECKLIST.md).
 
 ### Stage 19 lite — buyer favorites — 2026-07-26
 
 - `GET/POST /favorites`, `DELETE /favorites/:productId` (JWT buyer).
-- Redis `werone:favorites:{userId}` (cap 50, 90d TTL).
+- Redis `faltu:favorites:{userId}` (cap 50, 90d TTL).
 - buyer-web ☆ Save; `demo:e2e` add/list/remove.
 - [`docs/STAGE19_CHECKLIST.md`](./STAGE19_CHECKLIST.md).
 
 ### Stage 18 lite — store rating aggregates — 2026-07-26
 
-- On `POST /orders/:id/rating`, bump Redis `werone:store:rating:{storeId}` (`sum`/`count`/`average`).
+- On `POST /orders/:id/rating`, bump Redis `faltu:store:rating:{storeId}` (`sum`/`count`/`average`).
 - `GET /stores` + `GET /stores/:id` embed `rating: { average, count } | null`.
 - buyer-web store picker shows average when present; `demo:e2e` asserts aggregate after rate.
 - [`docs/STAGE18_CHECKLIST.md`](./STAGE18_CHECKLIST.md).
@@ -2996,14 +2996,14 @@
 
 - `POST /orders/:id/rating` (buyer, 1–5 stars + optional comment, once).
 - `GET /orders/:id/rating`; timeline includes `rating` + `actions.canRate`.
-- Redis `werone:order:rating:{orderId}` (+ memory fallback).
+- Redis `faltu:order:rating:{orderId}` (+ memory fallback).
 - buyer-web **Rate** + star chips on Track; `demo:e2e` rates delivered order.
 - [`docs/STAGE17_CHECKLIST.md`](./STAGE17_CHECKLIST.md).
 
 ### Stage 16 lite — percent promos + admin write — 2026-07-26
 
 - Promo kind `percent_discount`; built-in `PCT10` (10% off).
-- `PATCH /config/promos/:code` (admin) → Redis `werone:promos`.
+- `PATCH /config/promos/:code` (admin) → Redis `faltu:promos`.
 - buyer-web **PCT10** chip; `demo:e2e` admin promo patch.
 - [`docs/STAGE16_CHECKLIST.md`](./STAGE16_CHECKLIST.md).
 
@@ -3011,7 +3011,7 @@
 
 - `GET /config/promos`, `GET /config/promos/:code` (FREEDEL, SAVE50, WELCOME20).
 - `POST /cart/checkout` `{ promoCode }` — free delivery or fixed subtotal discount.
-- Flag `promos_enabled`; Redis `werone:promos` overlay.
+- Flag `promos_enabled`; Redis `faltu:promos` overlay.
 - buyer-web promo chips; `demo:e2e` FREEDEL + tip.
 - [`docs/STAGE15_CHECKLIST.md`](./STAGE15_CHECKLIST.md).
 
@@ -3086,7 +3086,7 @@
 ### Stage 5 lite — feature flags — 2026-07-25
 
 - `GET /config/flags`, `GET /config/flags/:key`: boolean flags + killSwitch (code defaults).
-- `PATCH /config/flags/:key` (admin): write Redis `werone:flags` overlay (`enabled` / `killSwitch`).
+- `PATCH /config/flags/:key` (admin): write Redis `faltu:flags` overlay (`enabled` / `killSwitch`).
 - Redis overlay; fail-open; killSwitch forces `enabled: false`.
 - `@faltu/api-client`: `listFlags` / `getFlag` / `updateFlag`.
 - admin-web: feature flags panel (On / Off / Kill / Unkill).
@@ -3148,7 +3148,7 @@
 
 ### cart module — 2026-07-25
 
-- `@faltu/modules/cart`: Redis-backed cart (`werone:cart:{userId}`, 7d TTL) + memory fallback.
+- `@faltu/modules/cart`: Redis-backed cart (`faltu:cart:{userId}`, 7d TTL) + memory fallback.
 - Checkout → order (stock reserve); buyer-web / buyer-mobile UI.
 - OpenAPI + api-client helpers.
 
@@ -3360,7 +3360,7 @@
 
 ### Module documentation excellence — 2026-07-25
 
-- **Standard:** `docs/standards/module-documentation.md` — **WerOne-specific** (modular monolith, paisa, no bus, no /v1, no cross-module imports).
+- **Standard:** `docs/standards/module-documentation.md` — **Faltu-specific** (modular monolith, paisa, no bus, no /v1, no cross-module imports).
 - **Module refs:** `docs/modules/{order,payment,inventory,utils,db,types}.md` + index with Stage 1 composition path.
 - Package READMEs point at module docs; BACKEND_CANONICAL / MONOREPO / docs hub linked.
 

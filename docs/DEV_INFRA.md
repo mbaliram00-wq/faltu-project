@@ -1,5 +1,7 @@
 # Local Platform Infra (Redpanda, Valhalla, Temporal)
 
+**Status: Partial** — Redpanda + Valhalla live in dev compose (`platform` profile); Temporal declared but unused (ADR-035 ❌)
+
 Runbook for the Phase 3 roadmap platform services, local dev mode only. No
 cloud, no Terraform — just the shared compose file (`docker-compose.yml`),
 profiles included.
@@ -30,7 +32,7 @@ Add to `.env` (monolith + ws-gateway read these at boot):
 
 | Variable | Value | Consumed by |
 | --- | --- | --- |
-| `REDPANDA_BROKERS` | `localhost:19092` | (future) monolith producer seam — see §4 |
+| `REDPANDA_BROKERS` | `localhost:19092` | `@faltu/modules/event-bus` bus sink (injected at monolith; ws:broadcast mirror + domain events) |
 | `KAFKA_BROKER` | `localhost:19092` | already declared in `docs/ENV.md` (Stage 1 table); Kafka-API compatible → Redpanda |
 | `VALHALLA_URL` | `http://localhost:8002` | monolith `server.ts` → `createEtaProvider` (`packages/modules/eta`) |
 | `TEMPORAL_URL` | `http://localhost:7233` | (future) saga orchestration client |
@@ -68,20 +70,11 @@ open http://localhost:7234
 Nothing in TS source was changed this pass — services are infra-only. The
 consumer code is already wired:
 
-- **Redpanda producer seam:** monolith publishes WS events with
-  `redis.publish('ws:broadcast', ...)` at `apps/backend/monolith/src/server.ts`
-  lines **877** (`order.substituted`), **928** (`order.status`), **1572**
-  (`dispatch.assigned`). `ws-gateway` subscribes to that channel
-  (`apps/backend/ws-gateway/src/gateway.ts:55`). A Redpanda producer plugs in
-  by adding a `kafkajs` client behind `REDPANDA_BROKERS` and emitting to
-  `order.*` topics alongside (or instead of) the Redis publish — same payload
-  envelope. No dependency added this pass; `kafkajs` is not in
-  `pnpm-lock.yaml`.
-- **Valhalla ETA seam:** already live. `server.ts:1634` wires
+- **Redpanda producer seam:** live via `@faltu/modules/event-bus` — bus sink injected at monolith composition root (`apps/backend/monolith/src/server.ts`); mirrors Redis `ws:broadcast` (`order.substituted`, `order.status`, `dispatch.assigned`) and emits domain events (`location.ping`, `notification.created`, `fraud.verdict`, `werone.analytics`). `ws-gateway` still consumes Redis pub/sub (`apps/backend/ws-gateway/src/gateway.ts:55`).
+- **Valhalla ETA seam:** live. `server.ts:1634` wires
   `createEtaProvider({ valhallaUrl: process.env['VALHALLA_URL'] })`; road ETA
   when set, haversine fail-open otherwise (`packages/modules/eta/src/index.ts`).
-  Nothing else needed — Valhalla server is the only missing piece, now in
-  compose. Map-match daemon (trace_route) remains out of scope.
+  Map-match daemon is also live (`@faltu/modules/map-match`, `GET /map-match/tracks/:riderId`) — Valhalla server in compose is the only external dependency.
 - **Temporal seam:** no client code yet. `temporalio/auto-setup` reuses the
   repo's `postgres` service (auto-setup creates `temporal` +
   `temporal_visibility` databases on first boot; `DB=postgres12_pgx`). A real

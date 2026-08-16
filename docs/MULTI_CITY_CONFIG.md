@@ -1,7 +1,7 @@
 # Multi-City Configuration Architecture
 
 **Last Updated:** 2026-07-24
-**Status: Implemented** — Redis overlay per city (`werone:city:{slug}`) merged over code defaults; admin `PATCH /config/cities/:slug` hot-updates delivery fee / free-delivery threshold / SLA / hours / radius, effective immediately. Fleet mix, surge thresholds, tax rates remain per-service reads of the same overlay; JSON-file hierarchy below superseded by Redis overlay + code defaults.
+**Status: Implemented** — Redis overlay per city (`faltu:city:{slug}`) merged over code defaults; admin `PATCH /config/cities/:slug` hot-updates delivery fee / free-delivery threshold / SLA / hours / radius, effective immediately. Fleet mix, surge thresholds, tax rates remain per-service reads of the same overlay; JSON-file hierarchy below superseded by Redis overlay + code defaults.
 
 > Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 

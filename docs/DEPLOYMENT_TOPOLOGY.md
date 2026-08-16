@@ -119,20 +119,20 @@ CMD ["node", "dist/server.js"]
 
 | Tag | Format | Example | Retention |
 |---|---|---|---|
-| Latest | `werone/{service}:latest` | `werone/order:latest` | 7 days |
-| Git SHA | `werone/{service}:{sha}` | `werone/order:a1b2c3d4` | 30 days |
-| Version | `werone/{service}:{version}` | `werone/order:1.2.3` | 90 days |
-| PR | `werone/{service}:pr-{number}` | `werone/order:pr-456` | PR lifetime |
+| Latest | `faltu/{service}:latest` | `faltu/order:latest` | 7 days |
+| Git SHA | `faltu/{service}:{sha}` | `faltu/order:a1b2c3d4` | 30 days |
+| Version | `faltu/{service}:{version}` | `faltu/order:1.2.3` | 90 days |
+| PR | `faltu/{service}:pr-{number}` | `faltu/order:pr-456` | PR lifetime |
 
 ## DNS & Certificate Strategy
 
 | Domain | Target | TLS |
 |---|---|---|
-| `api.werone.app` | API Gateway (prod) | Let's Encrypt (Auto) |
-| `sandbox.werone.app` | API Gateway (staging) | Let's Encrypt (Auto) |
-| `*.werone.app` | Wildcard (future subdomains) | Let's Encrypt (Auto) |
+| `api.faltu.app` | API Gateway (prod) | Let's Encrypt (Auto) |
+| `sandbox.faltu.app` | API Gateway (staging) | Let's Encrypt (Auto) |
+| `*.faltu.app` | Wildcard (future subdomains) | Let's Encrypt (Auto) |
 | `pact.faltu.internal` | PACT broker (VPC-internal) | Internal CA |
-| `grafana.werone.app` | Grafana (prod) | Google-managed |
+| `grafana.faltu.app` | Grafana (prod) | Google-managed |
 
 ## Service-Level Resilience (App-Layer, Stage 1-2)
 

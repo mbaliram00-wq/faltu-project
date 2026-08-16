@@ -1,4 +1,4 @@
-# WerOne Delivery Mobile (Expo)
+# Faltu Delivery Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo shell for riders using `@faltu/api-client` (not full product UI).
 

@@ -172,7 +172,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | Haversine + hours; geoKv tile path |
 | `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Rebuild GeoHash coverage index |
 | `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Per-store serviceability coords override |
-| `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `werone:flags` |
+| `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `faltu:flags` |
 | `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
 | `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields) |

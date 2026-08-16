@@ -15,7 +15,7 @@
 
 ## 1. Executive Summary
 
-The WerOne documentation repository contains **144 markdown files** across 6 directories totaling ~22,000 lines. The docs are consistently well-structured with clear Last Updated dates, status markers, and cross-references. 63 of 64 root-level documents have been updated in the last 48 hours.
+The Faltu documentation repository contains **144 markdown files** across 6 directories totaling ~22,000 lines. The docs are consistently well-structured with clear Last Updated dates, status markers, and cross-references. 63 of 64 root-level documents have been updated in the last 48 hours.
 
 **Strengths:**
 - ADR collection (44 records) is complete and well-maintained

@@ -6,7 +6,7 @@
 
 ## Context
 
-WerOne's API Gateway (`:3000`) currently proxies authenticated requests with JWTs flowing through mobile apps and
+Faltu's API Gateway (`:3000`) currently proxies authenticated requests with JWTs flowing through mobile apps and
 browsers. IETF draft-ietf-oauth-browser-based-apps ranks BFF as the #1 most secure architecture for browser-based
 applications. Storing tokens in browser localStorage or sessionStorage exposes them to XSS theft. Mobile apps with
 `expo-secure-store` are lower risk but the API Gateway should still terminate OAuth flows server-side where possible.

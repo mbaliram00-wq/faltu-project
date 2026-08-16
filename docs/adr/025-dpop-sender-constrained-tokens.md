@@ -5,7 +5,7 @@
 
 ## Context
 
-WerOne issues bearer access tokens (Firebase ID tokens / custom JWTs). A stolen bearer token can be replayed by any
+Faltu issues bearer access tokens (Firebase ID tokens / custom JWTs). A stolen bearer token can be replayed by any
 attacker until it expires. Industry has adopted DPoP (RFC 9449) as the standard mechanism for sender-constraining:
 Bluesky requires it, FAPI 2.0 mandates it, OAuth 2.1 recommends it, and Spring Security 6.5 / Keycloak 26.4 / Auth0 all
 ship production support.

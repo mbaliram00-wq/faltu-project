@@ -19,7 +19,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_rider_token') ?? '';
+let token = localStorage.getItem('faltu_rider_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -102,7 +102,7 @@ function render() {
   );
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Rider</h1>
+      <h1>Faltu Rider</h1>
       <p class="muted">Delivery · ${escapeHtml(API_BASE)} · <code>pnpm mint-token rider</code></p>
 
       <section class="card">
@@ -312,7 +312,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_rider_token', token);
+    localStorage.setItem('faltu_rider_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
@@ -421,7 +421,7 @@ on(document.querySelector('#ping-loc'), 'click', () => {
 // S1.10 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
-  darkModeDefault({ load: () => localStorage.getItem('werone_theme') }) === 'dark',
+  darkModeDefault({ load: () => localStorage.getItem('faltu_theme') }) === 'dark',
 );
 const styleEl = document.createElement('style');
 styleEl.textContent = thumbZoneCss();

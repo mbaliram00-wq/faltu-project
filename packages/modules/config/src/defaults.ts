@@ -39,7 +39,7 @@ export const DEFAULT_CITIES: CityConfig[] = [
 ];
 
 /**
- * Built-in feature flags — code defaults; Redis `werone:flags` may overlay.
+ * Built-in feature flags — code defaults; Redis `faltu:flags` may overlay.
  * Stage 5 lite: boolean + killSwitch only (no % rollout / targeting yet).
  */
 export const DEFAULT_FLAGS: FeatureFlag[] = [
@@ -148,7 +148,7 @@ export const DEFAULT_FLAGS: FeatureFlag[] = [
 ];
 
 /**
- * Built-in promo codes — Redis `werone:promos` may overlay by code key.
+ * Built-in promo codes — Redis `faltu:promos` may overlay by code key.
  * Stage 15–16: free delivery, fixed, or percent off subtotal.
  */
 export const DEFAULT_PROMOS: PromoCode[] = [

@@ -76,7 +76,7 @@ export async function returnsPhotoVerdict(
   }
 }
 
-const KEY = (orderId: string) => `werone:returnphoto:${orderId}`;
+const KEY = (orderId: string) => `faltu:returnphoto:${orderId}`;
 /** Keep verdicts for the returns window + disputes (~30 days, same as note.ts). */
 const TTL_SEC = 30 * 24 * 60 * 60;
 

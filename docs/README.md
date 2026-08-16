@@ -1,11 +1,11 @@
 # Documentation Index
 
-**Last Updated:** 2026-07-25 (ops/security docs + header/cross-link refinement)
+**Last Updated:** 2026-08-14 (fresh gap analysis + AI-implementer entry point [`../AGENTS.md`](../AGENTS.md))
 **Status: Implemented** (navigation hub)
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
-> **Gap analysis:** [audit/documentation-gap-analysis-2026-07-25.md](audit/documentation-gap-analysis-2026-07-25.md).
+> **Gap analysis:** [audit/documentation-gap-analysis-2026-08-14.md](audit/documentation-gap-analysis-2026-08-14.md) (latest) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
 ### Truth hierarchy (read this first)
 
@@ -59,7 +59,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`standards/documentation-quality.md`](standards/documentation-quality.md) | Author/reviewer checklist |
 | [`standards/api-documentation.md`](standards/api-documentation.md) | Public API documentation standard |
 | [`standards/module-documentation.md`](standards/module-documentation.md) | Module documentation excellence framework |
-| [`NAMING.md`](NAMING.md) | WerOne vs `@faltu/*` naming |
+| [`NAMING.md`](NAMING.md) | Faltu vs `@faltu/*` naming |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Decision rights, CoC, disclosure |
 
 ### Modules (Stage 1 packages)
@@ -67,7 +67,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | Document | Purpose |
 | --- | --- |
 | [`modules/README.md`](modules/README.md) | **Module map** + composition rules + how to add modules |
-| [`standards/module-documentation.md`](standards/module-documentation.md) | WerOne module doc standard (monolith-first) |
+| [`standards/module-documentation.md`](standards/module-documentation.md) | Faltu module doc standard (monolith-first) |
 | [`modules/order.md`](modules/order.md) | `@faltu/modules/order` → `/orders` |
 | [`modules/payment.md`](modules/payment.md) | `@faltu/modules/payment` → `/payments` |
 | [`modules/inventory.md`](modules/inventory.md) | `@faltu/modules/inventory` → `/inventory` |
@@ -121,6 +121,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | [`IMPLEMENTATION_STAGES.md`](IMPLEMENTATION_STAGES.md) | **Forward plan** — Stages A–E to production (HTTPS/PSP/push → H3 dispatch → settlement → AI → events) |
 | [`ONBOARDING.md`](ONBOARDING.md) | **Clone → first API call** with seed-aligned examples |
 | [`SETUP.md`](SETUP.md) | Local development environment details |
+| [`DEV_INFRA.md`](DEV_INFRA.md) | Local platform services (Redpanda, Valhalla, Temporal) — compose `platform` profile |
 | [`ENV.md`](ENV.md) | Environment variable reference (Stage 1 table + inventory) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | PR workflow, code standards, testing requirements |
 | [`MONOREPO.md`](MONOREPO.md) | Workspace packages, exports, `pnpm verify` |

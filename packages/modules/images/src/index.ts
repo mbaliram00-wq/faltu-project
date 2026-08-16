@@ -103,12 +103,12 @@ export class ImageService {
   /** Register dimensions + content version (from the codec pipeline seam). */
   async upsertMeta(input: { productId: string; url: string; width: number; height: number; version: string }): Promise<ImageMeta> {
     const meta: ImageMeta = { ...input, updatedAt: new Date().toISOString() };
-    await this.kv.set(`werone:img:${input.productId}`, JSON.stringify(meta));
+    await this.kv.set(`faltu:img:${input.productId}`, JSON.stringify(meta));
     return meta;
   }
 
   async getMeta(productId: string): Promise<ImageMeta | null> {
-    const raw = await this.kv.get(`werone:img:${productId}`);
+    const raw = await this.kv.get(`faltu:img:${productId}`);
     return raw ? (JSON.parse(raw) as ImageMeta) : null;
   }
 
@@ -121,7 +121,7 @@ export class ImageService {
 
   /** Upload record for a stored image id (not a product id). */
   async getRecord(id: string): Promise<StoredImageRecord | null> {
-    const raw = await this.kv.get(`werone:img:${id}`);
+    const raw = await this.kv.get(`faltu:img:${id}`);
     return raw ? (JSON.parse(raw) as StoredImageRecord) : null;
   }
 }
@@ -154,7 +154,7 @@ export interface StoreImageDeps {
 
 /**
  * Store one upload: deterministic id, optional codec pass (WebP), kv record
- * `werone:img:{id}`. URL is CDN-shaped (`{baseUrl}/images/{id}`) — the GET
+ * `faltu:img:{id}`. URL is CDN-shaped (`{baseUrl}/images/{id}`) — the GET
  * route behind it serves the stored bytes.
  */
 export async function storeImage(
@@ -170,7 +170,7 @@ export async function storeImage(
     createdAt: new Date().toISOString(),
     contentType: input.contentType ?? null,
   };
-  await deps.kv.set(`werone:img:${id}`, JSON.stringify(record));
+  await deps.kv.set(`faltu:img:${id}`, JSON.stringify(record));
   return { url: `${deps.baseUrl}/images/${id}`, id, webp: Boolean(deps.encoder) };
 }
 

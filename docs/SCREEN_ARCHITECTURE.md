@@ -168,7 +168,7 @@ No back-skip. Status is the terminal screen.
 
 ### Cross-App Transition
 
-After the terminal `Status` screen confirms approval, the rider transitions to the delivery-app via a deep link with an embedded onboarding token: `werone://onboard-complete?token={jwt}`. The delivery-app receives the token, validates it via the BFF, auto-authenticates the rider, and skips the login screen — a seamless handoff from onboarding to earning.
+After the terminal `Status` screen confirms approval, the rider transitions to the delivery-app via a deep link with an embedded onboarding token: `faltu://onboard-complete?token={jwt}`. The delivery-app receives the token, validates it via the BFF, auto-authenticates the rider, and skips the login screen — a seamless handoff from onboarding to earning.
 
 ### supplier-app
 
@@ -203,13 +203,13 @@ Deep links enable cross-app navigation (e.g. push notification from delivery-app
 
 | URI Scheme | Target App | Example |
 |------------|-----------|---------|
-| `werone://order/{orderId}` | buyer-app | `werone://order/ord_abc123` → Order Tracking |
-| `werone://store/{storeId}` | buyer-app | `werone://store/store_456` → Store Catalog |
-| `werone://offer/{orderId}` | delivery-app | `werone://offer/ord_abc123` → Dispatch Offer |
-| `werone://ticket/{ticketId}` | support-agent-app | `werone://ticket/tkt_789` → Ticket Detail |
-| `werone://dispatch/{orderId}` | admin-app | `werone://dispatch/ord_abc123` → Dispatch Control |
-| `werone://onboarding` | rider-onboarding-app | `werone://onboarding` → Welcome Screen |
-| `werone://onboard-complete?token={jwt}` | delivery-app | Onboarding handoff — validates token via BFF, skips login |
+| `faltu://order/{orderId}` | buyer-app | `faltu://order/ord_abc123` → Order Tracking |
+| `faltu://store/{storeId}` | buyer-app | `faltu://store/store_456` → Store Catalog |
+| `faltu://offer/{orderId}` | delivery-app | `faltu://offer/ord_abc123` → Dispatch Offer |
+| `faltu://ticket/{ticketId}` | support-agent-app | `faltu://ticket/tkt_789` → Ticket Detail |
+| `faltu://dispatch/{orderId}` | admin-app | `faltu://dispatch/ord_abc123` → Dispatch Control |
+| `faltu://onboarding` | rider-onboarding-app | `faltu://onboarding` → Welcome Screen |
+| `faltu://onboard-complete?token={jwt}` | delivery-app | Onboarding handoff — validates token via BFF, skips login |
 | N/A | partner-app | N/A — in-app-only experience, no deep links |
 | N/A | picker-packer-app | N/A — in-app-only experience, no deep links |
 | N/A | kitchen-app | N/A — in-app-only experience, no deep links |
@@ -220,9 +220,9 @@ Deep links enable cross-app navigation (e.g. push notification from delivery-app
 
 | Domain Pattern | Target |
 |----------------|--------|
-| `https://werone.app/o/{orderId}` | buyer-app order tracking |
-| `https://werone.app/s/{storeId}` | buyer-app store catalog |
-| `https://partner.werone.app/o/{orderId}` | partner-app order detail |
+| `https://faltu.app/o/{orderId}` | buyer-app order tracking |
+| `https://faltu.app/s/{storeId}` | buyer-app store catalog |
+| `https://partner.faltu.app/o/{orderId}` | partner-app order detail |
 
 ### Deep Link Resolution
 
@@ -257,9 +257,9 @@ Push received → OS notification tap → DeepLinkHandler → AuthGate check
 
 | Content | Source App | Deep Link |
 |---------|-----------|-----------|
-| Product | buyer-app | `werone://store/{storeId}?product={productId}` |
-| Order tracking | buyer-app | `werone://order/{orderId}` |
-| Store | partner-app | `werone://store/{storeId}` |
+| Product | buyer-app | `faltu://store/{storeId}?product={productId}` |
+| Order tracking | buyer-app | `faltu://order/{orderId}` |
+| Store | partner-app | `faltu://store/{storeId}` |
 
 ---
 

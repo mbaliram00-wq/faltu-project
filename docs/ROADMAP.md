@@ -19,14 +19,14 @@
 > - **Compliance Service moved from Phase 5 → Phase 2** (Karnataka HC order Jul 2026, Central Rules May 2026, FSSAI notices Jul 2026 — regulatory deadlines are immediate, not 18 months out)
 > - **Subscription stance updated** — Zepto Zepto Club (₹99/mo invite-only, Jul 2026) shows invite-only exclusivity may differ from blanket discounts. Keep Phase 5 but monitor.
 
-This document outlines the architectural milestones for the WerOne ecosystem, categorized by impact and implementation
+This document outlines the architectural milestones for the Faltu ecosystem, categorized by impact and implementation
 phase.
 
 ## Timeline Overview
 
 ```mermaid
 gantt
-    title WerOne Roadmap — 2026–2027 (Corrected)
+    title Faltu Roadmap — 2026–2027 (Corrected)
     dateFormat  YYYY-MM
     axisFormat  %Y Q%q
 
@@ -95,7 +95,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [x] **Add After Checkout** — `POST /orders/:id/items` within 5-min `PAYMENT_CONFIRMED` window (server-enforced),
       buyer-web "Add to order" button, window remaining surfaced, demo + unit coverage. Charge-back alignment noted for
       payments rollout.
-- [x] **Multi-City Config** — Redis-backed per-city overlay (`werone:city:{slug}`) merged over code defaults;
+- [x] **Multi-City Config** — Redis-backed per-city overlay (`faltu:city:{slug}`) merged over code defaults;
       admin `PATCH /config/cities/:slug` hot-updates delivery fee, free-delivery threshold, SLA, hours, radius
       (whitelist, effective immediately). See [MULTI_CITY_CONFIG.md](MULTI_CITY_CONFIG.md).
 
@@ -125,7 +125,7 @@ _Focus: Fault tolerance and automated recovery._
 
 - [x] **Redpanda Integration**: Event-driven communication on Redpanda (Kafka API-compatible, dev compose platform
       profile :19092) — `@faltu/modules/event-bus` (kafkajs producer/consumer wrappers, lazy + best-effort, single
-      `werone.events` topic). Live producers: **Order** ws-events mirror (`bcast()` — order.status, order.substituted,
+      `faltu.events` topic). Live producers: **Order** ws-events mirror (`bcast()` — order.status, order.substituted,
       dispatch.assigned) and **domain events from the production paths of Notification, Location, and Fraud Detection**
       (`notification.created`, `location.ping`, `fraud.verdict` via an injected bus sink — modules stay leaf packages
       behind a structural `BusEvents` contract). Live consumers: ws-gateway (fan-out mirror) + monolith bus monitor
@@ -223,7 +223,7 @@ leads without one — build only for cross-ecosystem bundling). Voice Commerce p
       `substitution_acceptance` table — boost candidates with high cohort-level acceptance rates.
 - [x] **Subscription & Loyalty Service** — Paid membership tier. **Note:** Zepto launched Zepto Club (Jul 2026, ₹99/mo,
       invite-only, 5% cashback Z-Coins, priority delivery) — their 3rd attempt after Pass and Daily. Invite-only model
-      may differ from blanket discounts. WerOne position: low priority, Phase 5. If built, use invite-only exclusivity
+      may differ from blanket discounts. Faltu position: low priority, Phase 5. If built, use invite-only exclusivity
       (Zepto Club pattern) > blanket offer, cross-ecosystem bundling (food + grocery + B2B) > single-app. See
       ECOSYSTEM_FUTURE_PROOF.md §3.6.5.
 
@@ -253,7 +253,7 @@ Social Listening deferred indefinitely (lowest ROI feature). ONDC Integration de
 
 _A new business line: restaurant-to-consumer food delivery (Swiggy/Zomato/DoorDash equivalent)._
 
-**Strategic context:** WerOne's current model is q-commerce (grocery/essentials from dark stores). Adding restaurant food
+**Strategic context:** Faltu's current model is q-commerce (grocery/essentials from dark stores). Adding restaurant food
 delivery opens a ₹1.3T addressable market (India food delivery, 20% CAGR). This is a separate business line requiring
 dedicated supply acquisition, a different rider fleet profile, and restaurant-specific SLAs.
 
@@ -268,7 +268,7 @@ dedicated supply acquisition, a different rider fleet profile, and restaurant-sp
 - **Restaurant catalog** — menu management, dish photos, dietary tags, availability toggles
 - **Food-specific dispatch** — food riders pool (different SLA expectations: 20-30 min vs 10 min q-commerce)
 - **Restaurant KDS integration** — already have kitchen-app, extend for restaurant kitchens
-- **Aggregator comparison** — show WerOne's commission vs Swiggy/Zomato to attract restaurants
+- **Aggregator comparison** — show Faltu's commission vs Swiggy/Zomato to attract restaurants
 - **Late-night food module** — 11 PM - 3 AM delivery from partner restaurants (high AOV, low competition)
 
 **Build order:**
@@ -290,7 +290,7 @@ network has 500+ dark stores, (c) late-night food demand validated via micro-kit
 ## Deferred / Do Not Build (2027+)
 
 Items explicitly removed from the active roadmap based on deep research — they are either unproven, premature, or
-low-ROI at WerOne's scale:
+low-ROI at Faltu's scale:
 
 | Item | Reason for Deferral | Reference |
 |------|---------------------|-----------|

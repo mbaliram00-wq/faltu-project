@@ -5,8 +5,8 @@ import { fcmPushProvider, webhookChannelProvider, createChannelProviders, delive
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
 const SA = {
-  project_id: 'werone-dev',
-  client_email: 'svc@werone-dev.iam.gserviceaccount.com',
+  project_id: 'faltu-dev',
+  client_email: 'svc@faltu-dev.iam.gserviceaccount.com',
   private_key: privateKey,
 };
 
@@ -28,7 +28,7 @@ describe('notification providers', () => {
       expect.any(Object),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
-      'https://fcm.googleapis.com/v1/projects/werone-dev/messages:send',
+      'https://fcm.googleapis.com/v1/projects/faltu-dev/messages:send',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer tok123' }),
         body: expect.stringContaining('"token":"devtok"'),
@@ -48,7 +48,7 @@ describe('notification providers', () => {
     });
     await p.send({ userId: 'u1', title: 'T', body: 'B', data: {}, priority: 'high' });
     expect(fetchImpl).toHaveBeenCalledWith(
-      'https://fcm.googleapis.com/v1/projects/werone-dev/messages:send',
+      'https://fcm.googleapis.com/v1/projects/faltu-dev/messages:send',
       expect.objectContaining({
         body: expect.stringContaining('"android":{"priority":"high"}'),
       }),

@@ -22,7 +22,7 @@ No service mesh; no mTLS between processes.
 ## 1b. Event bus (roadmap 126 + Phase 3) — Kafka mirror + domain events
 
 `ws:broadcast` events published by the monolith are mirrored to Redpanda topic
-`werone.events` (JSON envelope `{channel, event, data}`) when `KAFKA_BROKER` is
+`faltu.events` (JSON envelope `{channel, event, data}`) when `KAFKA_BROKER` is
 set. The ws-gateway consumes that topic in addition to Redis and fans out to
 subscribed WebSocket clients. **Best-effort:** Kafka failures are logged and
 swallowed — Redis pub/sub stays the source of truth.
@@ -32,8 +32,8 @@ events through an injected bus sink (`createBusEmitter`; envelope `{event, data}
 without a channel). Emitted only when a broker is configured; Redis/Postgres
 stay authoritative, the bus is projection/observability.
 
-- Producer: monolith, `createBusProducer` (`@faltu/modules/event-bus`), clientId `werone-monolith`
-- Consumers: ws-gateway `createBusConsumer` group `werone-ws-gateway` (override via `KAFKA_CONSUMER_GROUP_ID`; unique group per instance in multi-replica deployments); monolith bus monitor group `werone-monolith-monitor` (structured log of every event)
+- Producer: monolith, `createBusProducer` (`@faltu/modules/event-bus`), clientId `faltu-monolith`
+- Consumers: ws-gateway `createBusConsumer` group `faltu-ws-gateway` (override via `KAFKA_CONSUMER_GROUP_ID`; unique group per instance in multi-replica deployments); monolith bus monitor group `faltu-monolith-monitor` (structured log of every event)
 - Mirrored ws events: `order.substituted`, `order.status`, `dispatch.assigned`
 - Domain events: `location.ping` (per validated rider fix), `notification.created` (per persisted inbox row), `fraud.verdict` (per scored order)
 - Dev: `docker compose up --profile platform` (redpanda advertises `PLAIN://localhost:19092`); topic auto-create disabled — create with `pnpm tsx create-topic.mjs`

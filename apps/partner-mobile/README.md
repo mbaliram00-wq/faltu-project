@@ -1,4 +1,4 @@
-# WerOne Partner Mobile (Expo)
+# Faltu Partner Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo store-ops shell using `@faltu/api-client`.
 

@@ -1,5 +1,5 @@
-/** Stage 17 lite: buyer order ratings — Redis `werone:order:rating:{orderId}` + memory fallback. */
-/** Stage 18 lite: store aggregates — Redis `werone:store:rating:{storeId}`. */
+/** Stage 17 lite: buyer order ratings — Redis `faltu:order:rating:{orderId}` + memory fallback. */
+/** Stage 18 lite: store aggregates — Redis `faltu:store:rating:{storeId}`. */
 
 export interface OrderRating {
   orderId: string;
@@ -27,8 +27,8 @@ export interface RatingKv {
   del?(key: string): Promise<void>;
 }
 
-const KEY = (orderId: string) => `werone:order:rating:${orderId}`;
-const STORE_KEY = (storeId: string) => `werone:store:rating:${storeId}`;
+const KEY = (orderId: string) => `faltu:order:rating:${orderId}`;
+const STORE_KEY = (storeId: string) => `faltu:store:rating:${storeId}`;
 /** Keep ratings ~1 year. */
 const TTL_SEC = 365 * 24 * 60 * 60;
 

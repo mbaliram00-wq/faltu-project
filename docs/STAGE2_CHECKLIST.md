@@ -30,7 +30,7 @@ Without Typesense: Postgres search + facets still green — do not block Stage 1
 | B2 | Force rider | Body `{ riderId }` assigns all PACKED to that rider |
 | B3 | My jobs | `GET /dispatch/my-assignments` as rider (or support `?riderId=`) |
 | B4 | Loads | `GET /dispatch/loads` → `[{ riderId, active, distanceKm? }]` |
-| B5 | Location | `POST /dispatch/location` as rider; Redis `werone:rider:loc:*`; seed near/far GPS |
+| B5 | Location | `POST /dispatch/location` as rider; Redis `faltu:rider:loc:*`; seed near/far GPS |
 | B6 | Seed pool | `pnpm db:seed` → `riderId` + `rider2Id`; `pnpm mint-token rider2` |
 | B7 | UIs | partner/manager/admin auto-assign + loads (km); rider **Share location** + my jobs; support loads |
 | B8 | Smoke | `pnpm demo:e2e` (auto-assign, facets, loads, location ping) |

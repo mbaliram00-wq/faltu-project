@@ -5,7 +5,7 @@
 
 ## Context
 
-WerOne's B2B Supply Chain and Quick Commerce services target enterprise customers. Enterprise procurement now requires
+Faltu's B2B Supply Chain and Quick Commerce services target enterprise customers. Enterprise procurement now requires
 SCIM 2.0 provisioning (SOC 2 CC6.3, Okta/Entra ID/Google Workspace integration). Without SCIM, enterprise customers must
 manually provision users — a procurement blocker. SCIM is also required for automated deprovisioning (offboarding
 compliance).
@@ -58,7 +58,7 @@ Ships alongside SCIM in Phase 2:
 
 **Per-tenant configuration** (admin-app):
 - Upload SAML metadata XML
-- Map IdP attributes to WerOne roles (e.g., `saml_Attribute_AppRole` → `manager`)
+- Map IdP attributes to Faltu roles (e.g., `saml_Attribute_AppRole` → `manager`)
 - Test connection button
 - Enable/disable toggle
 

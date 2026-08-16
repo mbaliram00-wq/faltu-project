@@ -61,8 +61,8 @@ Partner notification URLs — one webhook endpoint per store (`PartnerWebhook`),
 Delivery contract:
 
 1. `POST` to configured URL, `Content-Type: application/json`.
-2. Signed with the per-webhook secret: `X-WerOne-Signature: sha256=<hmac-sha256-hex of raw body>` (same format the inbound verifier accepts — see `verifyPartnerWebhook` in `packages/modules/partners`).
-3. `X-WerOne-Event: order.status.changed`.
+2. Signed with the per-webhook secret: `X-Faltu-Signature: sha256=<hmac-sha256-hex of raw body>` (same format the inbound verifier accepts — see `verifyPartnerWebhook` in `packages/modules/partners`).
+3. `X-Faltu-Event: order.status.changed`.
 4. Payload: `{ "event": "order.status.changed", "orderId", "storeId", "from", "to", "timestamp" }`.
 
 Retry & disable policy:

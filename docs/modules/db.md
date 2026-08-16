@@ -87,4 +87,4 @@ Service extraction with per-service DB ownership (ADR-034) — not Stage 1.
 
 | Date | Notes |
 | --- | --- |
-| 2026-07-25 | Refined for WerOne Stage 1 usage map |
+| 2026-07-25 | Refined for Faltu Stage 1 usage map |

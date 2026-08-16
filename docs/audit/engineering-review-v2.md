@@ -1,4 +1,4 @@
-# WerOne Monorepo — Engineering Review v2
+# Faltu Monorepo — Engineering Review v2
 
 **Date:** 2026-07-22
 **Auditors:** Distinguished Engineer, Software Architect, Platform Engineer, SRE, Security Engineer, Database Engineer, QA Engineer

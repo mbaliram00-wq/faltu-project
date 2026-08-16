@@ -1,12 +1,12 @@
 # Design System & UI/UX
 
-**Last Updated:** 2026-08-13 (deduplicated token sections, reconciled shadow scale, fixed app counts)
+**Last Updated:** 2026-08-14 (deduplicated token sections, reconciled shadow scale, fixed app counts; `@faltu/ui` vs web-tokens live note)
 **Status: Design Reference — Stage 2+**
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-WerOne uses a unified design system across all ten apps (buyer, delivery, partner, admin, picker-packer, kitchen,
+Faltu uses a unified design system across all ten apps (buyer, delivery, partner, admin, picker-packer, kitchen,
 support-agent, manager, rider-onboarding, supplier) plus the ad-platform surface to ensure visual consistency and
 development speed.
 
@@ -221,7 +221,7 @@ Dark mode is not an inversion — each token is manually adjusted to maintain co
 
 ### 8. Single-Accent Rule
 
-WerOne follows a **single-accent color strategy** — `color/interactive/*` (teal) is the only chromatic accent for
+Faltu follows a **single-accent color strategy** — `color/interactive/*` (teal) is the only chromatic accent for
 actionable UI. All other chromatic tokens (`success`/`warning`/`error`/`info`) are reserved for semantic feedback and
 operational context.
 
@@ -241,7 +241,7 @@ operational context.
 When a partner brand requires a different accent color, the change is isolated to the semantic token layer only —
 primitives, neutral palette, motion, and spacing remain shared.
 
-| Token                        | WerOne (Teal)               | Example: ACME (Blue) | Example: Gourmet (Violet) |
+| Token                        | Faltu (Teal)               | Example: ACME (Blue) | Example: Gourmet (Violet) |
 | ---------------------------- | --------------------------- | -------------------- | ------------------------- |
 | `color/interactive/default`  | `primary/600`               | `blue/600`           | `violet/600`              |
 | `color/interactive/hover`    | `primary/700`               | `blue/700`           | `violet/700`              |
@@ -347,6 +347,10 @@ const WButton = ({ children, variant }) => {
 ---
 
 ## Component Philosophy
+
+> **Live note (2026-08):** `@faltu/ui` does not exist yet. Web UIs consume the shared design tokens directly via
+> `@faltu/modules/web-tokens` (`tokens.css` — slate neutrals + teal `#0f766e` accent, `html.dark` block) compiled into
+> each `*-web` app. The component library below is the target once a shared UI package lands.
 
 Shared components are exported from `@faltu/ui` and must follow these rules:
 
@@ -551,7 +555,7 @@ All pushes open the relevant screen on tap (deep link). Marketing pushes exclude
 
 ### Brand Essence
 
-WerOne is **fast, reliable, and human** — a platform that disappears into the background, enabling life to happen without
+Faltu is **fast, reliable, and human** — a platform that disappears into the background, enabling life to happen without
 thought. We are not flashy; we are competent. Our visual identity reflects this: clean, calm, and purposeful.
 
 | Attribute    | Expression                                                  |
@@ -687,7 +691,7 @@ Core (shared) → Brand (differentiation) → Product (contextual)
 | Layer       | What's Defined                                                                                   | Shared?    | Example                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------ | ---------- | -------------------------------------------------------- |
 | **Core**    | Neutral palette, spacing scale, motion, typography scale, accessibility rules, component anatomy | All brands | Zinc neutrals, 4pt grid, spring physics, 44x44px targets |
-| **Brand**   | Accent color, semantic token overrides, border radius preference, brand tone/voice               | Per brand  | WerOne = teal, ACME = blue, Gourmet = violet             |
+| **Brand**   | Accent color, semantic token overrides, border radius preference, brand tone/voice               | Per brand  | Faltu = teal, ACME = blue, Gourmet = violet             |
 | **Product** | App-specific component variations, contextual deviations                                         | Per app    | buyer-app card radius, picker-packer-app compact density  |
 
 ### Theme Switching Strategy

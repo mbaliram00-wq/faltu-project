@@ -1,4 +1,4 @@
-/** Stage 27 lite: saved buyer delivery pin — Redis `werone:buyer:pin:{userId}`. */
+/** Stage 27 lite: saved buyer delivery pin — Redis `faltu:buyer:pin:{userId}`. */
 
 import { badRequest } from '@faltu/utils/error';
 
@@ -20,7 +20,7 @@ export interface PinKv {
   del(key: string): Promise<void>;
 }
 
-const PREFIX = 'werone:buyer:pin:';
+const PREFIX = 'faltu:buyer:pin:';
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 
 const memory = new Map<string, DeliveryPin>();

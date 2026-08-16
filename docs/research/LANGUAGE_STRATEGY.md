@@ -1,4 +1,4 @@
-# Language Stack Strategy — Future-Proofing WerOne (2026–2029)
+# Language Stack Strategy — Future-Proofing Faltu (2026–2029)
 
 **Last Updated:** 2026-07-18 **Status:** Final
 
@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-WerOne's current stack (Node 20 + Express + TypeScript, Expo/React Native) is well-positioned for 2026 but must evolve
+Faltu's current stack (Node 20 + Express + TypeScript, Expo/React Native) is well-positioned for 2026 but must evolve
 across five axes over the next 3 years:
 
 | Axis                                                                       | Impact                                                             | Urgency   |
@@ -36,9 +36,9 @@ shipped stable on July 8, 2026 — a Go-native compiler delivering 10x faster ty
 | Editor startup (VS Code) | 9.6 s    | 1.2 s     | 8×        |
 | Memory usage (Typical)   | 68 MB    | 23 MB     | 2.9× less |
 
-### What This Means for WerOne
+### What This Means for Faltu
 
-- **CI costs drop dramatically**: `pnpm eco gate` (typecheck + lint + test + build) time reduced from ~3 min to ~30 s
+- **CI costs drop dramatically**: `pnpm verify` (typecheck + lint + test + build) time reduced from ~3 min to ~30 s
 - **No build step for development**: `node server.ts` directly, native `.ts` execution
 - **Keep `tsc`/`tsgo` for CI type-checking only** — not for transpilation
 - **Migration cost is near-zero**: TS 7 is a port, not a rewrite — 99.6% test suite parity, same semantics, same
@@ -101,7 +101,7 @@ stripper — no build step needed.
 
 ### `using` Declarations (Explicit Resource Management)
 
-Stabilized in TS 5.2, now supported natively in Node 24. Critical for WerOne's resource-heavy services:
+Stabilized in TS 5.2, now supported natively in Node 24. Critical for Faltu's resource-heavy services:
 
 ```typescript
 // Database connections — auto-release
@@ -131,7 +131,7 @@ npx tsgo --checkers 8   # 8 parallel type-checker goroutines
 npx tsgo --builders 4    # 4 parallel emit workers
 ```
 
-WerOne's 25-service monorepo benefits from configurable parallelism in CI.
+Faltu's 25-service monorepo benefits from configurable parallelism in CI.
 
 ---
 
@@ -288,7 +288,7 @@ Component Model. The Component Model enables language-agnostic module compositio
 | Instance density | ~100/core        | ~5,000/core              |
 | Isolation        | cgroups/seccomp  | Capability-based sandbox |
 
-### WerOne Use Cases
+### Faltu Use Cases
 
 | Use Case                                    | Language     | Why WASM                               |
 | ------------------------------------------- | ------------ | -------------------------------------- |
@@ -318,7 +318,7 @@ Component Model. The Component Model enables language-agnostic module compositio
 | Cursor         | $500M ARR             | AI-first IDE, multi-file refactoring, codebase-aware |
 | Claude Code    | Terminal-first        | Autonomous task execution, architectural changes     |
 
-### Impact on WerOne's Language Decisions
+### Impact on Faltu's Language Decisions
 
 - **TypeScript benefits most** from AI assistants — richer type annotations give AI more context for accurate generation
 - **Cursor's codebase-aware diff** reduces migration risk for TS 7 upgrade — can automate enum → `as const`
@@ -344,7 +344,7 @@ Component Model. The Component Model enables language-agnostic module compositio
 | Task                                           | Effort    | Impact                               | Verification                           |
 | ---------------------------------------------- | --------- | ------------------------------------ | -------------------------------------- |
 | Node 20 → Node 24 LTS                          | 1 sprint  | 0% (infrastructure)                  | All tests pass                         |
-| TS 7 RC → Stable for CI type-checking          | 2 days    | 10× faster typecheck                 | `pnpm eco gate` time                   |
+| TS 7 RC → Stable for CI type-checking          | 2 days    | 10× faster typecheck                 | `pnpm verify` time                   |
 | Enable `--experimental-strip-types`            | 1 sprint  | No build step for dev                | Dev startup time                       |
 | Migrate enum → `as const` unions               | 2 sprints | Runtime compatibility                | No `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` |
 | Subpath imports → replace tsconfig paths       | 1 sprint  | Decouple from bundler                | `node server.ts` works                 |
@@ -445,7 +445,7 @@ Updated with cross-referenced SLA tiers, throughput estimates, CPU-bound classif
 | Service           | Port | Data Stores            | Est. req/s  | SLA Tier | CPU-bound?         | Safety-critical? | Decision Path                                 | Language             | Stage   | Justification                                                                                                                                                |
 | ----------------- | ---- | ---------------------- | ----------- | -------- | ------------------ | ---------------- | --------------------------------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Catalog           | 3001 | PostgreSQL, Redis      | 500 (reads) | 2        | No                 | No               | Not hot → Not safety → Discovery/CRUD → TS    | TypeScript           | Current | Read-heavy, write-light CRUD. High change churn (Partner menu updates). Fast iteration matters more than raw throughput.                                     |
-| Search            | 3010 | Typesense (external)   | 2,500       | 2        | —                  | No               | External service (Typesense Rust binary)      | External (Typesense) | Current | No service code to write. Typesense single Rust binary delivers <50ms p95 natively. WerOne only writes search orchestration (thin TS layer).                 |
+| Search            | 3010 | Typesense (external)   | 2,500       | 2        | —                  | No               | External service (Typesense Rust binary)      | External (Typesense) | Current | No service code to write. Typesense single Rust binary delivers <50ms p95 natively. Faltu only writes search orchestration (thin TS layer).                 |
 | Serviceability    | 3018 | Redis (GeoHash)        | 100         | 1        | No                 | No               | Hot (on checkout path) → Not CPU/fan-out → TS | TypeScript           | Current | O(1) in-memory GeoHash lookup. Zero CPU per request. Hot reloaded on topology changes. Node's I/O is sufficient for this trivial operation.                  |
 | User              | 3014 | PostgreSQL, Redis      | 500         | 2        | No                 | No               | Not hot → Not safety → Discovery/CRUD → TS    | TypeScript           | Current | CRUD-heavy: profiles, addresses, preferences. OAuth 2.0 auth. High business logic churn. TS ecosystem has best auth library support.                         |
 | Cart              | 3019 | Redis, PostgreSQL      | 100         | 2        | No                 | No               | Not hot → Not safety → Discovery/CRUD → TS    | TypeScript           | Current | TTL-bound CRUD. Stock validation at checkout (I/O call to Inventory). No per-request computation.                                                            |
@@ -469,9 +469,9 @@ Updated with cross-referenced SLA tiers, throughput estimates, CPU-bound classif
 | Service                 | Language        | Note                                                                                                             |
 | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------- |
 | API Gateway (:3000)     | TypeScript      | Kong + custom middleware. Thin reverse proxy. Same-language as all downstream TS services simplifies middleware. |
-| Temporal Server (:7233) | Go (upstream)   | Runs as-is. WerOne writes workflow activities in service-native language per service.                            |
+| Temporal Server (:7233) | Go (upstream)   | Runs as-is. Faltu writes workflow activities in service-native language per service.                            |
 | Redpanda / Kafka        | —               | Infrastructure. No service code.                                                                                 |
-| Typesense (:8108)       | Rust (upstream) | Single Rust binary. No WerOne code.                                                                              |
+| Typesense (:8108)       | Rust (upstream) | Single Rust binary. No Faltu code.                                                                              |
 | OpenSearch (:9200)      | Java (upstream) | Runs as-is.                                                                                                      |
 
 ---

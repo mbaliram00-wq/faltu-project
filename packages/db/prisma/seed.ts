@@ -61,8 +61,8 @@ async function seedRiderLocationsRedis(redisUrl: string): Promise<void> {
     lng: 77.05,
     updatedAt: now,
   });
-  await redisSetEx(redisUrl, `werone:rider:loc:${SEED.riderId}`, near, ttl);
-  await redisSetEx(redisUrl, `werone:rider:loc:${SEED.rider2Id}`, far, ttl);
+  await redisSetEx(redisUrl, `faltu:rider:loc:${SEED.riderId}`, near, ttl);
+  await redisSetEx(redisUrl, `faltu:rider:loc:${SEED.rider2Id}`, far, ttl);
 }
 
 /** Seed KV-backed vertical modules (kitchen, pharmacy, supplier, gourmet, subs, ads, images, bnpl). */
@@ -73,7 +73,7 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
 
   // kitchen: account + menu (menu item ids must be UUIDs for zod uuid())
   const menuIds = ['aaaaaaaa-aaaa-4aaa-8aaa-0000000000c1', 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000c2'];
-  await set(`werone:kitchen:${SEED.kitchenId}`, {
+  await set(`faltu:kitchen:${SEED.kitchenId}`, {
     id: SEED.kitchenId,
     name: 'Biryani House',
     cuisine: 'north-indian',
@@ -83,72 +83,72 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
     hours: { open: '09:00', close: '23:00' },
     createdAt: now,
   });
-  await set(`werone:kitchen:menu:${menuIds[0]}`, {
+  await set(`faltu:kitchen:menu:${menuIds[0]}`, {
     id: menuIds[0], kitchenId: SEED.kitchenId, name: 'Chicken Biryani',
     pricePaisa: 24_000, veg: false, available: true, prepMinutes: 18,
   });
-  await set(`werone:kitchen:menu:${menuIds[1]}`, {
+  await set(`faltu:kitchen:menu:${menuIds[1]}`, {
     id: menuIds[1], kitchenId: SEED.kitchenId, name: 'Raita',
     pricePaisa: 4_000, veg: true, available: true, prepMinutes: 5,
   });
-  await set(`werone:kitchen:items:${SEED.kitchenId}`, menuIds);
+  await set(`faltu:kitchen:items:${SEED.kitchenId}`, menuIds);
 
   // pharmacy: account + Rx catalog
   const rxPharmId = 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000d1';
   const rxItemIds = ['bbbbbbbb-bbbb-4bbb-8bbb-0000000000e1', 'bbbbbbbb-bbbb-4bbb-8bbb-0000000000e2'];
-  await set(`werone:rx:pharm:${rxPharmId}`, {
+  await set(`faltu:rx:pharm:${rxPharmId}`, {
     id: rxPharmId, name: 'CarePlus Pharmacy', license: 'DL-2026-001',
     status: 'active', createdAt: now,
   });
-  await set(`werone:rx:item:${rxItemIds[0]}`, {
+  await set(`faltu:rx:item:${rxItemIds[0]}`, {
     id: rxItemIds[0], pharmacyId: rxPharmId, name: 'Amoxicillin 500mg',
     pricePaisa: 18_000, schedule: 'H', available: true,
   });
-  await set(`werone:rx:item:${rxItemIds[1]}`, {
+  await set(`faltu:rx:item:${rxItemIds[1]}`, {
     id: rxItemIds[1], pharmacyId: rxPharmId, name: 'Paracetamol 650mg',
     pricePaisa: 1_500, schedule: 'OTC', available: true,
   });
-  await set(`werone:rx:items:${rxPharmId}`, rxItemIds);
+  await set(`faltu:rx:items:${rxPharmId}`, rxItemIds);
 
   // supplier account
-  await set(`werone:sup:acct:${SEED.supplierId}`, {
+  await set(`faltu:sup:acct:${SEED.supplierId}`, {
     id: SEED.supplierId, name: 'Fresh Farms Produce',
     payoutCycle: 'weekly', commissionPct: 12, perOrderDeductionPaisa: 500,
     productIds: [SEED.productId, SEED.product2Id], createdAt: now,
   });
 
   // gourmet overlay on Amul Cheese
-  await set(`werone:gourmet:${SEED.product2Id}`, {
+  await set(`faltu:gourmet:${SEED.product2Id}`, {
     productId: SEED.product2Id, rank: 1, badge: 'gourmet',
     pricePaisa: SEED.product2PricePaisa * 1.25, updatedAt: now,
   });
 
   // subscription invite (uppercase key)
-  await set(`werone:sub:invite:DEMO100`, {
+  await set(`faltu:sub:invite:DEMO100`, {
     code: 'DEMO100', issuedBy: SEED.adminId, maxUses: 10, uses: 0,
   });
 
   // ads campaign promoting Amul Butter in dairy
   const campaignId = 'cccccccc-cccc-4ccc-8ccc-0000000000f1';
-  await set(`werone:ads:campaign:${campaignId}`, {
+  await set(`faltu:ads:campaign:${campaignId}`, {
     id: campaignId, brandId: 'brand-amul', brandName: 'Amul',
     status: 'active', budgetPaisa: 100_000, spendPaisa: 0,
     productIds: [SEED.productId],
     targeting: { category: 'dairy', keywords: ['butter', 'amul'] },
     bids: { cpcPaisa: 500, cpmPaisa: 30_000 }, createdAt: now,
   });
-  await set(`werone:ads:brand:brand-amul`, [campaignId]);
-  await set(`werone:ads:cat:dairy`, [campaignId]);
-  await set(`werone:ads:kw:butter`, [campaignId]);
+  await set(`faltu:ads:brand:brand-amul`, [campaignId]);
+  await set(`faltu:ads:cat:dairy`, [campaignId]);
+  await set(`faltu:ads:kw:butter`, [campaignId]);
 
   // image meta for CLS (product 800x600)
-  await set(`werone:img:${SEED.productId}`, {
+  await set(`faltu:img:${SEED.productId}`, {
     productId: SEED.productId, url: `/images/${SEED.productId}`,
     width: 800, height: 600, version: 'seed', updatedAt: now,
   });
 
   // BNPL account for demo buyer
-  await set(`werone:bnpl:acct:${SEED.buyerId}`, {
+  await set(`faltu:bnpl:acct:${SEED.buyerId}`, {
     userId: SEED.buyerId, limitPaisa: 500_000, usedPaisa: 0,
     delinquentCount: 0, createdAt: now,
   });
@@ -165,10 +165,10 @@ async function main() {
 
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
-    update: { name: 'WerOne Demo Store', location: 'Gurgaon Sector 29' },
+    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29' },
     create: {
       id: SEED.storeId,
-      name: 'WerOne Demo Store',
+      name: 'Faltu Demo Store',
       location: 'Gurgaon Sector 29',
     },
   });
@@ -220,120 +220,120 @@ async function main() {
 
   await prisma.user.upsert({
     where: { id: SEED.buyerId },
-    update: { role: 'buyer', phone: '+919876543210', email: 'buyer@demo.werone.local' },
+    update: { role: 'buyer', phone: '+919876543210', email: 'buyer@demo.faltu.local' },
     create: {
       id: SEED.buyerId,
       role: 'buyer',
       phone: '+919876543210',
-      email: 'buyer@demo.werone.local',
+      email: 'buyer@demo.faltu.local',
       accountAgeDays: 90,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.adminId },
-    update: { role: 'admin', email: 'admin@demo.werone.local' },
+    update: { role: 'admin', email: 'admin@demo.faltu.local' },
     create: {
       id: SEED.adminId,
       role: 'admin',
       phone: '+919999999999',
-      email: 'admin@demo.werone.local',
+      email: 'admin@demo.faltu.local',
       accountAgeDays: 365,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.partnerId },
-    update: { role: 'partner', email: 'partner@demo.werone.local' },
+    update: { role: 'partner', email: 'partner@demo.faltu.local' },
     create: {
       id: SEED.partnerId,
       role: 'partner',
       phone: '+918888888888',
-      email: 'partner@demo.werone.local',
+      email: 'partner@demo.faltu.local',
       accountAgeDays: 180,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.pickerId },
-    update: { role: 'picker', email: 'picker@demo.werone.local' },
+    update: { role: 'picker', email: 'picker@demo.faltu.local' },
     create: {
       id: SEED.pickerId,
       role: 'picker',
       phone: '+917777777777',
-      email: 'picker@demo.werone.local',
+      email: 'picker@demo.faltu.local',
       accountAgeDays: 60,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.riderId },
-    update: { role: 'rider', email: 'rider@demo.werone.local' },
+    update: { role: 'rider', email: 'rider@demo.faltu.local' },
     create: {
       id: SEED.riderId,
       role: 'rider',
       phone: '+916666666666',
-      email: 'rider@demo.werone.local',
+      email: 'rider@demo.faltu.local',
       accountAgeDays: 45,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.rider2Id },
-    update: { role: 'rider', email: 'rider2@demo.werone.local' },
+    update: { role: 'rider', email: 'rider2@demo.faltu.local' },
     create: {
       id: SEED.rider2Id,
       role: 'rider',
       phone: '+916666666667',
-      email: 'rider2@demo.werone.local',
+      email: 'rider2@demo.faltu.local',
       accountAgeDays: 30,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.kitchenId },
-    update: { role: 'kitchen', email: 'kitchen@demo.werone.local' },
+    update: { role: 'kitchen', email: 'kitchen@demo.faltu.local' },
     create: {
       id: SEED.kitchenId,
       role: 'kitchen',
       phone: '+915555555555',
-      email: 'kitchen@demo.werone.local',
+      email: 'kitchen@demo.faltu.local',
       accountAgeDays: 120,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.managerId },
-    update: { role: 'manager', email: 'manager@demo.werone.local' },
+    update: { role: 'manager', email: 'manager@demo.faltu.local' },
     create: {
       id: SEED.managerId,
       role: 'manager',
       phone: '+914444444444',
-      email: 'manager@demo.werone.local',
+      email: 'manager@demo.faltu.local',
       accountAgeDays: 200,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.supportId },
-    update: { role: 'support', email: 'support@demo.werone.local' },
+    update: { role: 'support', email: 'support@demo.faltu.local' },
     create: {
       id: SEED.supportId,
       role: 'support',
       phone: '+913333333333',
-      email: 'support@demo.werone.local',
+      email: 'support@demo.faltu.local',
       accountAgeDays: 300,
     },
   });
 
   await prisma.user.upsert({
     where: { id: SEED.supplierId },
-    update: { role: 'supplier', email: 'supplier@demo.werone.local' },
+    update: { role: 'supplier', email: 'supplier@demo.faltu.local' },
     create: {
       id: SEED.supplierId,
       role: 'supplier',
       phone: '+912222222222',
-      email: 'supplier@demo.werone.local',
+      email: 'supplier@demo.faltu.local',
       accountAgeDays: 400,
     },
   });

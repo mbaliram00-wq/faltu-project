@@ -40,8 +40,8 @@ Local stack: root `docker-compose.yml` for Postgres/Redis (and app services as c
 ## 5. Local build
 
 ```bash
-docker build -f apps/backend/monolith/Dockerfile -t werone-monolith:local .
-docker build -f apps/backend/ws-gateway/Dockerfile -t werone-ws:local .
+docker build -f apps/backend/monolith/Dockerfile -t faltu-monolith:local .
+docker build -f apps/backend/ws-gateway/Dockerfile -t faltu-ws:local .
 ```
 
 ## 6. References

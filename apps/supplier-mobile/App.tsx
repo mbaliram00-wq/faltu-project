@@ -393,7 +393,7 @@ export default function App() {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
-      <Text style={styles.title}>WerOne Supplier</Text>
+      <Text style={styles.title}>Faltu Supplier</Text>
       <Text style={styles.muted}>
         Stage 1 Expo · {API_BASE}
         {storeName ? ` · ${storeName}` : ''}

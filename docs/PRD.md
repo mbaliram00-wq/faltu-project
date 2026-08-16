@@ -3,14 +3,14 @@
 **Last Updated:** 2026-07-24
 **Status: Planned** (product intent — not a runtime contract)
 
-> WerOne — Hyperlocal q-commerce. Ultra-fast delivery. Dark-store & restaurant partners.
+> Faltu — Hyperlocal q-commerce. Ultra-fast delivery. Dark-store & restaurant partners.
 > Engineering live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 ## Product Thesis
 
 **The promise is 10 minutes.** Not "same-day." Not "within an hour." Ten minutes from order placement to doorstep.
 
-WerOne operates a hybrid model: small WerOne-owned dark stores for essentials and Partners for food. Both are served by
+Faltu operates a hybrid model: small Faltu-owned dark stores for essentials and Partners for food. Both are served by
 gig-economy riders with an ultra-fast target. The Buyer never enters the store/kitchen.
 
 **Target market:** Indian urban neighborhoods (2-3 km delivery radius per dark store). Initial launch: Gurgaon NCR.
@@ -185,7 +185,7 @@ supervisors), multi-store management, event-driven services, ML ETA engine, dema
 
 ## Design & User Experience
 
-The WerOne experience is defined by **Liquid Design**—a premium, high-speed interface that reflects the efficiency of
+The Faltu experience is defined by **Liquid Design**—a premium, high-speed interface that reflects the efficiency of
 our logistics.
 
 **Design Specification:** [UI_UX_SYSTEM.md](UI_UX_SYSTEM.md)

@@ -6,8 +6,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
 
-export const SESSION_COOKIE = 'werone_session';
-export const CSRF_COOKIE = 'werone_csrf';
+export const SESSION_COOKIE = 'faltu_session';
+export const CSRF_COOKIE = 'faltu_csrf';
 const COOKIE_MAX_AGE_SEC = 24 * 3600;
 const secure = process.env['NODE_ENV'] === 'production';
 

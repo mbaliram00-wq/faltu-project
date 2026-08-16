@@ -10,7 +10,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('werone_kitchen_token') ?? '';
+let token = localStorage.getItem('faltu_kitchen_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let filterPaidOnly = true;
@@ -74,7 +74,7 @@ async function refresh() {
 function render() {
   root!.innerHTML = `
     <main class="wrap">
-      <h1>WerOne Kitchen</h1>
+      <h1>Faltu Kitchen</h1>
       <p class="muted">Prep board · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen</code></p>
 
       <section class="card">
@@ -134,7 +134,7 @@ function render() {
 
 on(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('werone_kitchen_token', token);
+    localStorage.setItem('faltu_kitchen_token', token);
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));

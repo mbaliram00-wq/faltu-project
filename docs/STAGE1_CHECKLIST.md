@@ -19,7 +19,7 @@
 | A4 | Full API smoke | `pnpm demo:e2e` (deliver, fail→return, notifications, **cart checkout**, catalog search) |
 | A5 | WebSocket fanout | `pnpm ws:smoke` |
 | A6 | JWT mint | `pnpm mint-token buyer` (and ops roles) work against API |
-| A7 | Buyer cart | UI or curl: `POST /cart/items` → `POST /cart/checkout` (Redis key `werone:cart:*`) |
+| A7 | Buyer cart | UI or curl: `POST /cart/items` → `POST /cart/checkout` (Redis key `faltu:cart:*`) |
 
 ## B. Quality gate
 
@@ -29,7 +29,7 @@
 | B2 | Unit tests | `pnpm test` |
 | B3 | Workspace integrity | `pnpm check:workspace` |
 | B4 | API contract | `pnpm check:api-contract` |
-| B5 | Docs checks | `pnpm check:docs` (or full `pnpm verify` / `make gate`) |
+| B5 | Docs checks | `pnpm check:docs` (or full `pnpm verify`) |
 
 ## C. Surface inventory (must exist)
 
@@ -42,7 +42,7 @@
 | Stock lifecycle | HARD reserve on create; release cancel/return; consume deliver |
 | Dispatch | `POST /dispatch/assign` + queue UIs (partner/manager/rider) |
 | Catalog search | Postgres via `/catalog/search` + `?q=` on products (`backend: postgres`) |
-| Cart | Redis-backed (`werone:cart:*`, 7d) + buyer-web/mobile |
+| Cart | Redis-backed (`faltu:cart:*`, 7d) + buyer-web/mobile |
 | Notifications | Durable Prisma rows + buyer/admin/support UIs |
 | Realtime | order status → Redis `ws:broadcast` → ws-gateway |
 
@@ -72,5 +72,5 @@
 make setup   # once
 make dev     # terminal 1
 pnpm demo:e2e && pnpm ws:smoke
-pnpm verify  # or make gate
+pnpm verify
 ```

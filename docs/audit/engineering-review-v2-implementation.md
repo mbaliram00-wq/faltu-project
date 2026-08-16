@@ -1,6 +1,6 @@
 # Engineering Review v2 — Implementation Report
 
-**Project:** WerOne — Hyperlocal 10-minute delivery platform
+**Project:** Faltu — Hyperlocal 10-minute delivery platform
 **Last Updated:** 2026-07-25
 **Date:** 2026-07-22
 **Status: Historical** (implementation completed; snapshot of 2026-07-22 workstreams)
@@ -50,7 +50,7 @@ Remediate all findings from Engineering Review v2, upgrading the project's depen
 
 ### 1.3 Audience
 
-Engineering team maintaining the Werone platform. Readers should be familiar with TypeScript, Prisma ORM, pnpm workspaces, and Express.js.
+Engineering team maintaining the Faltu platform. Readers should be familiar with TypeScript, Prisma ORM, pnpm workspaces, and Express.js.
 
 ### 1.4 Prerequisites
 

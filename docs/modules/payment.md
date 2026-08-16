@@ -10,7 +10,7 @@
 
 ## Fit in Stage 1
 
-Records **payment attempts** for an order and **confirms** them idempotently by `gatewayTxId`. WerOne does not put card data in Postgres — amounts are paisa; PSP work is out of band. Mount:
+Records **payment attempts** for an order and **confirms** them idempotently by `gatewayTxId`. Faltu does not put card data in Postgres — amounts are paisa; PSP work is out of band. Mount:
 
 ```ts
 app.use('/payments', createPaymentRoutes({ getOrder, onConfirmed }));
@@ -145,5 +145,5 @@ Multi-PSP circuit breakers, settlement jobs schedule (cron), Razorpay payout fun
 
 | Date | Notes |
 | --- | --- |
-| 2026-07-25 | Module doc; refined for WerOne Stage 1 (no auto order update) |
+| 2026-07-25 | Module doc; refined for Faltu Stage 1 (no auto order update) |
 | 2026-08-08 | Razorpay provider + real refunds; settlement jobs live in `@faltu/modules/payout-settlement` |

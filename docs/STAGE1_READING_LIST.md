@@ -36,7 +36,7 @@ Freeze / sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md).
 | --- | --- | --- |
 | 5 | [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md) | Where HTTP and modules live |
 | 6 | [MONOREPO.md](./MONOREPO.md) | Packages, exports, verify |
-| 7 | [NAMING.md](./NAMING.md) | WerOne vs `@faltu/*` |
+| 7 | [NAMING.md](./NAMING.md) | Faltu vs `@faltu/*` |
 | 8 | [modules/order.md](./modules/order.md) · [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md) | Order module + transitions |
 | 9 | [modules/payment.md](./modules/payment.md) · [modules/inventory.md](./modules/inventory.md) · [modules/notification.md](./modules/notification.md) | Payment + inventory + inbox |
 
@@ -55,7 +55,7 @@ Freeze / sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md).
 | 14 | [TEST_CATALOG.md](./TEST_CATALOG.md) | Real tests vs aspirational pyramid |
 | 15 | [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) | How main ships |
 
-**Gate:** `pnpm verify` (or `make gate` / `pnpm eco gate`).
+**Gate:** `pnpm verify` (or `pnpm verify`).
 
 ---
 

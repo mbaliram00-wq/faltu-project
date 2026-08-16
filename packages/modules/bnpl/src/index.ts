@@ -35,9 +35,9 @@ export type BnplDecision =
   | { approved: true; installments: Installment[]; schedule: '3x' | '6x'; limitRemainingPaisa: number }
   | { approved: false; reason: 'age' | 'delinquent' | 'over-limit' | 'amount-too-small' };
 
-const ACCOUNT_KEY = (userId: string) => `werone:bnpl:acct:${userId}`;
-const INSTALLMENTS_KEY = (userId: string, orderId: string) => `werone:bnpl:inst:${userId}:${orderId}`;
-const DELINQUENT_KEY = (userId: string) => `werone:bnpl:delinq:${userId}`;
+const ACCOUNT_KEY = (userId: string) => `faltu:bnpl:acct:${userId}`;
+const INSTALLMENTS_KEY = (userId: string, orderId: string) => `faltu:bnpl:inst:${userId}:${orderId}`;
+const DELINQUENT_KEY = (userId: string) => `faltu:bnpl:delinq:${userId}`;
 
 /** Base line ₹5,000; +₹500 per account-year, cap ₹20,000. */
 export function creditLimitPaisa(accountAgeDays: number): number {

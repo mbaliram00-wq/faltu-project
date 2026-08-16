@@ -9,7 +9,7 @@
 
 ## Executive Summary
 
-**Verdict:** Vercel AI SDK as thin streaming layer + custom `packages/ai-gateway` remains the right call. The R2 finding: **MCP (Model Context Protocol) has become the commerce standard faster than expected** — Shopify (4 servers), Salesforce (MCP Shopper Service), WooCommerce all ship it. WerOne's MCP Consumer Gateway should be accelerated to Phase 3.
+**Verdict:** Vercel AI SDK as thin streaming layer + custom `packages/ai-gateway` remains the right call. The R2 finding: **MCP (Model Context Protocol) has become the commerce standard faster than expected** — Shopify (4 servers), Salesforce (MCP Shopper Service), WooCommerce all ship it. Faltu's MCP Consumer Gateway should be accelerated to Phase 3.
 
 **Three key recommendations:**
 1. Stick with AI SDK Core (not Gateway/Workflows) to avoid Vercel lock-in
@@ -22,7 +22,7 @@
 
 **Stats:** ~16M weekly npm | 25,583 GitHub stars | 7,595 commits | Node 22+, ESM-only
 
-### Why It's the Right Choice for WerOne
+### Why It's the Right Choice for Faltu
 
 | Need | How AI SDK v7 Fills It | Lock-in Risk |
 |------|------------------------|--------------|
@@ -55,11 +55,11 @@
 
 ## 2. MCP Commerce Protocol — The New Layer (R2 Finding)
 
-MCP has become the standard for AI agent→commerce platform connectivity faster than anticipated. This directly validates WerOne's planned MCP Consumer Gateway.
+MCP has become the standard for AI agent→commerce platform connectivity faster than anticipated. This directly validates Faltu's planned MCP Consumer Gateway.
 
 ### Who Ships MCP Servers Today
 
-| Platform | MCP Coverage | Relevance to WerOne |
+| Platform | MCP Coverage | Relevance to Faltu |
 |----------|-------------|---------------------|
 | **Shopify** | 4 servers: Storefront, Customer Account, Checkout (preview), Dev | Storefront MCP does semantic product search + cart ops — reference design |
 | **Salesforce B2C** | MCP Shopper Service. Supports Google A2A + MCP /tools + HTTP SSE | Full agentic shopping: search catalog → build cart → checkout link |
@@ -67,7 +67,7 @@ MCP has become the standard for AI agent→commerce platform connectivity faster
 | **Stripe** | Payment status, refunds, subscriptions | Payment operations |
 | **FastMoss** | TikTok Shop market data | Competitive intel |
 
-### What This Means for WerOne
+### What This Means for Faltu
 
 - **MCP Marketplaces** are "the new storefronts for AI agents" (Vistoya 2026). Brands without MCP-accessible catalogs become invisible to AI-mediated shopping.
 - **84% of commerce media leaders** would invest in AI-generated answers and recommendations (Koddi 2026) — creates new ad format opportunity.
@@ -119,7 +119,7 @@ MCP has become the standard for AI agent→commerce platform connectivity faster
 
 ---
 
-## 5. Recommendations for WerOne
+## 5. Recommendations for Faltu
 
 ### Stack
 
@@ -148,7 +148,7 @@ MCP has become the standard for AI agent→commerce platform connectivity faster
 
 1. **Accelerate MCP Consumer Gateway to Phase 3.** Shopify + Salesforce + WooCommerce all ship MCP. This is no longer speculative.
 2. **Design all APIs for machine-readability** from day one. JSON-LD + schema.org. AI agents will query catalog, cart, checkout.
-3. **Monitor agentic commerce measurement.** Koddi: 84% of commerce media leaders investing in AI-generated answer placement. New ad format opportunity for WerOne's retail media platform.
+3. **Monitor agentic commerce measurement.** Koddi: 84% of commerce media leaders investing in AI-generated answer placement. New ad format opportunity for Faltu's retail media platform.
 
 ---
 

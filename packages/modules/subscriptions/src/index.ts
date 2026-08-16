@@ -44,9 +44,9 @@ export interface SubscriptionConfig {
 
 export const DEFAULT_CONFIG: SubscriptionConfig = { pricePaisaPerMonth: 9_900, monthLengthMs: 30 * 86_400_000 };
 
-const MEMBERSHIP_KEY = (userId: string) => `werone:sub:mem:${userId}`;
-const INVITE_KEY = (code: string) => `werone:sub:invite:${code.toUpperCase()}`;
-const COINS_KEY = (userId: string) => `werone:sub:coins:${userId}`;
+const MEMBERSHIP_KEY = (userId: string) => `faltu:sub:mem:${userId}`;
+const INVITE_KEY = (code: string) => `faltu:sub:invite:${code.toUpperCase()}`;
+const COINS_KEY = (userId: string) => `faltu:sub:coins:${userId}`;
 
 export interface CoinLedger {
   balancePaisa: number;

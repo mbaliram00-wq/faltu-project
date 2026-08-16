@@ -117,7 +117,7 @@ INITIATED → PENDING → CAPTURED → SETTLED
 - **INITIATED:** Checkout session created with provider.
 - **PENDING:** User redirected to provider's payment page.
 - **CAPTURED:** Webhook received, payment confirmed by provider.
-- **SETTLED:** Funds transferred to WerOne's merchant account (async, tracked via reconciliation).
+- **SETTLED:** Funds transferred to Faltu's merchant account (async, tracked via reconciliation).
 - **FAILED:** Payment declined, expired, or errored.
 - **REFUNDED:** Full or partial refund processed.
 

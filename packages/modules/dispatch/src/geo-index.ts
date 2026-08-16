@@ -15,8 +15,8 @@ export const STALE_MS = 90_000;
 const BUCKET_TTL_SEC = 86_400; // 24h
 const TRACK_TTL_SEC = 86_400;
 
-const bucketKey = (cell: string) => `werone:geo:${cell}`;
-const trackKey = (riderId: string) => `werone:geo:idx:${riderId}`;
+const bucketKey = (cell: string) => `faltu:geo:${cell}`;
+const trackKey = (riderId: string) => `faltu:geo:idx:${riderId}`;
 
 /** Plain hash-KV surface (Redis HASH in monolith). `expire` optional TTL refresh. */
 export interface GeoBucketKv {

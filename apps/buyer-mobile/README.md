@@ -1,4 +1,4 @@
-# WerOne Buyer Mobile (Expo)
+# Faltu Buyer Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo shell using `@faltu/api-client` (not full product UI).
 

@@ -74,4 +74,4 @@ Passkeys / BFF / DPoP ADRs — not in this package until scheduled.
 
 | Date | Notes |
 | --- | --- |
-| 2026-07-25 | Refined for WerOne Stage 1 JWT + subpath exports |
+| 2026-07-25 | Refined for Faltu Stage 1 JWT + subpath exports |

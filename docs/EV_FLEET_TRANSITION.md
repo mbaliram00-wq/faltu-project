@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> Regulatory mandates, TCO analysis, and phased transition strategy for converting WerOne's delivery fleet to electric vehicles.
+> Regulatory mandates, TCO analysis, and phased transition strategy for converting Faltu's delivery fleet to electric vehicles.
 
 ---
 
@@ -20,7 +20,7 @@
 | Central Govt | FAME III subsidy expected | FY27 (anticipated) | Capex reduction for 2W EV purchases |
 | India EV policy | 30% EV penetration target for delivery fleets by 2030 | National target | Long-term compliance trajectory |
 
-**Initial scope:** Gurgaon NCR (WerOne's launch city, covered by Haryana mandate).
+**Initial scope:** Gurgaon NCR (Faltu's launch city, covered by Haryana mandate).
 
 ---
 
@@ -62,7 +62,7 @@
 | **Infrastructure** | Swap stations every 3-5 km | Charging points at dark stores + home |
 | **Partners** | SUN Mobility, Battery Smart, RACEnergy | Ather Grid, Tata Power, Statiq |
 | **Best for** | Delivery fleets with continuous operation | Fixed-shift riders with depot parking |
-| **WerOne recommendation** | **Primary model for riders** | **Secondary for dark store depot charging** |
+| **Faltu recommendation** | **Primary model for riders** | **Secondary for dark store depot charging** |
 
 **Rider economics:** Swap model reduces upfront cost (battery-as-a-service at ₹1.5-2.5/swap). Riders pay per swap, not per kWh — predictable cost.
 

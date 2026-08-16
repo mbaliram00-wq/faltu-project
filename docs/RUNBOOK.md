@@ -1,6 +1,6 @@
 # Runbook
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-08-14
 **Status: Partial**
 
 > When production breaks, start here — not a Slack thread.
@@ -136,7 +136,7 @@ curl -sS http://localhost:3001/health
 **Diagnosis:**
 
 ```bash
-docker compose exec postgres psql -U werone -d weronedb -c "SELECT count(*) FROM pg_stat_activity;"
+docker compose exec postgres psql -U faltu -d faltudb -c "SELECT count(*) FROM pg_stat_activity;"
 # Adjust user/db to match DATABASE_URL
 docker compose logs --tail=50 | grep -iE "pool|connection|timeout|prisma"
 ```
@@ -195,7 +195,7 @@ pnpm eco status
 | `pnpm eco status` | Workspace package list |
 | `pnpm eco health` | Curl monolith (and WS URL if configured) |
 | `pnpm check:api-contract` | Docs ↔ routes sync |
-| `pnpm eco gate` | typecheck → test → lint → build → api-contract |
+| `pnpm verify` | typecheck → test → lint → build → api-contract |
 | `docker compose ps` | Data-store containers |
 
 ## Post-Incident Process
@@ -220,18 +220,18 @@ pnpm eco status
 docker compose stop monolith
 
 # 3. Restore from latest pg_dump
-pg_restore -d werone --clean --if-exists \
-  gs://werone-backups/postgres/daily/werone_2026-07-19.dump
+pg_restore -d faltu --clean --if-exists \
+  gs://faltu-backups/postgres/daily/faltu_2026-07-19.dump
 
 # 4. Replay WAL to point-in-time (if pg_dump is older than target)
 #    Requires WAL archive available in GCS bucket.
 #    Recovery.conf:
-#      restore_command = 'gsutil cp gs://werone-backups/postgres/wal/%f %p'
+#      restore_command = 'gsutil cp gs://faltu-backups/postgres/wal/%f %p'
 #      recovery_target_time = '2026-07-19 14:30:00 UTC'
 pg_ctl start -D /var/lib/postgresql/data -w
 
 # 5. Verify data integrity
-psql -d werone -c "SELECT count(*) FROM orders WHERE created_at > now() - interval '24h'"
+psql -d faltu -c "SELECT count(*) FROM orders WHERE created_at > now() - interval '24h'"
 
 # 6. Restart services
 docker compose start monolith
@@ -316,7 +316,7 @@ docker compose exec scylla nodetool repair
 
 # 4. If all nodes lost, restore from SSTable snapshot
 #    Stop ScyllaDB, copy snapshot data directory, start ScyllaDB
-#    Snapshots stored at: gs://werone-backups/scylla/snapshots/
+#    Snapshots stored at: gs://faltu-backups/scylla/snapshots/
 ```
 
 **RTO:** < 10 min. **RPO:** 0 (RF=3, 1 node failure is transparent).
@@ -350,7 +350,7 @@ docker compose restart typesense
 
 | Service | Port | Health check |
 |---------|------|--------------|
-| postgres | 5432 | `docker compose exec postgres pg_isready -U faltu` |
+| postgres | 5434 (host) / 5432 (container) | `docker compose exec postgres pg_isready -U faltu` |
 | redis | 6379 | `docker compose exec redis redis-cli ping` |
 | Monolith | 3000 | `curl http://localhost:3000/health` |
 | WebSocket Gateway | 3001 | `curl http://localhost:3001/health` |
@@ -366,7 +366,7 @@ All modules run inside the monolith container. Individual service Dockerfiles ad
 | Command | When to use |
 |---------|-------------|
 | `pnpm eco status` | Show health of all workspaces |
-| `pnpm eco gate` | Full verification pipeline (typecheck → lint → test → build) |
+| `pnpm verify` | Full verification pipeline (typecheck → lint → test → build) |
 | `pnpm eco dev` | Start monolith + ws-gateway dev servers |
 | `pnpm eco health` | 0-100 health score |
 | `pnpm eco db:status` | Database connection health |

@@ -1,4 +1,4 @@
-# WerOne Support Mobile (Expo)
+# Faltu Support Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo CS shell using `@faltu/api-client`.
 

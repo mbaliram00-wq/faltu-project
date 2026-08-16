@@ -12,9 +12,9 @@
 
 ---
 
-## 1. What WerOne is (Stage 1)
+## 1. What Faltu is (Stage 1)
 
-WerOne is a hyperlocal delivery platform. **Stage 1** is a modular monolith:
+Faltu is a hyperlocal delivery platform. **Stage 1** is a modular monolith:
 
 | Process | Port | Responsibility |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ WerOne is a hyperlocal delivery platform. **Stage 1** is a modular monolith:
 ## 3. Setup (first time)
 
 ```bash
-git clone <repo-url> werone && cd werone
+git clone <repo-url> faltu && cd faltu
 make setup          # install, docker up, schema push, seed, build packages
 pnpm eco dev        # build libs + monolith + WS gateway
 ```

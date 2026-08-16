@@ -1,7 +1,7 @@
 # Documentation Standards
 
 **Last Updated:** 2026-07-25
-**Status: Implemented** — normative for all WerOne docs work
+**Status: Implemented** — normative for all Faltu docs work
 
 | Document | Role |
 | --- | --- |
@@ -9,6 +9,7 @@
 | [documentation-quality.md](./documentation-quality.md) | Short author/reviewer checklist |
 | [api-documentation.md](./api-documentation.md) | Public HTTP API documentation excellence (OpenAPI + API.md) |
 | [module-documentation.md](./module-documentation.md) | **Module documentation excellence** — domain/shared package references under `docs/modules/` |
+| [documentation-audit-report.md](./documentation-audit-report.md) | Historical audit report — superseded by `docs/audit/` gap analyses |
 
 ## Continuous loop
 

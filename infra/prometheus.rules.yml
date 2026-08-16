@@ -1,8 +1,8 @@
 groups:
-  - name: werone
+  - name: faltu
     rules:
       - alert: MonolithDown
-        expr: up{job="werone-monolith"} == 0
+        expr: up{job="faltu-monolith"} == 0
         for: 1m
         labels:
           severity: critical

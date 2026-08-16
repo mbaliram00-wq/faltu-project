@@ -68,7 +68,7 @@ describe('verifyOtp', () => {
 
   it('does not store the plaintext code', async () => {
     const { kv, code } = await issued();
-    const raw = kv.records.get('werone:otp:login-step-up:u1')?.value ?? '';
+    const raw = kv.records.get('faltu:otp:login-step-up:u1')?.value ?? '';
     expect(raw).not.toContain(code);
     expect(JSON.parse(raw).codeHash).toBeTruthy();
   });

@@ -42,7 +42,7 @@
 
 ## 3. PCI scope statement (Stage 1)
 
-WerOne Stage 1 **does not** store, process, or transmit raw cardholder data in the monolith. Payment rows store amounts (paisa), provider string, and gateway transaction ids. Card UI/SDK integration is Planned via PSP (e.g. Razorpay) — confirm SAQ-A/A-EP with QSA at production payment launch.
+Faltu Stage 1 **does not** store, process, or transmit raw cardholder data in the monolith. Payment rows store amounts (paisa), provider string, and gateway transaction ids. Card UI/SDK integration is Planned via PSP (e.g. Razorpay) — confirm SAQ-A/A-EP with QSA at production payment launch.
 
 ## 4. Gaps & remediation priority
 

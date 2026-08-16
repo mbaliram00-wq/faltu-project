@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: WerOne API
+  title: Faltu API
   version: 0.1.0-stage1
-  description: 'Stage 1 modular monolith HTTP API for the WerOne hyperlocal delivery platform.
+  description: 'Stage 1 modular monolith HTTP API for the Faltu hyperlocal delivery platform.
 
 
     **Source of truth (machine):** this file.
@@ -578,7 +578,7 @@ paths:
       summary: Rate delivered order (buyer)
       description: 'Stage 17 lite — buyer only, once per order. Order must be post-delivery
 
-        (DELIVERED / return path / SETTLED). Stored in Redis `werone:order:rating:{id}`.
+        (DELIVERED / return path / SETTLED). Stored in Redis `faltu:order:rating:{id}`.
 
         '
       operationId: rateOrder
@@ -741,7 +741,7 @@ paths:
       summary: Add post-delivery tip (buyer)
       description: 'Stage 40 lite — buyer only, once per order, after delivery (same statuses as rating).
 
-        Stores Redis `werone:order:tip-extra:{id}`. Does **not** change order.totalPaisa or
+        Stores Redis `faltu:order:tip-extra:{id}`. Does **not** change order.totalPaisa or
 
         recapture PSP (ops ledger / future rider payout only).
 
@@ -895,7 +895,7 @@ paths:
 
         (before rider ASSIGNED). Empty note + no code clears. Stored in Redis
 
-        `werone:order:note:{id}` (same as checkout deliveryNote).
+        `faltu:order:note:{id}` (same as checkout deliveryNote).
 
         Stage 38: optional structured `code` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).
 
@@ -3704,7 +3704,7 @@ paths:
       summary: Get saved delivery pin
       description: 'Stage 27 lite — last lat/lng (+ optional citySlug) for the JWT subject.
 
-        Redis `werone:buyer:pin:{userId}` (90d TTL). 404 when never saved.
+        Redis `faltu:buyer:pin:{userId}` (90d TTL). 404 when never saved.
 
         '
       operationId: getDeliveryPin
@@ -3807,7 +3807,7 @@ paths:
       summary: List saved addresses (pin book)
       description: 'Stage 54 lite — multi-address book for JWT subject.
 
-        Redis `werone:buyer:pins:{userId}` (cap 5, 90d TTL).
+        Redis `faltu:buyer:pins:{userId}` (cap 5, 90d TTL).
 
         '
       operationId: listDeliveryPins
@@ -4281,7 +4281,7 @@ paths:
       summary: List buyer favorites
       description: 'Stage 19 lite — saved products for the JWT subject.
 
-        Redis `werone:favorites:{userId}` (cap 50, 90d TTL).
+        Redis `faltu:favorites:{userId}` (cap 50, 90d TTL).
 
         Stage 36: each item may include `name` from catalog join (null if missing).
 
@@ -4645,7 +4645,7 @@ paths:
       tags:
       - Config
       summary: Update city config overlay (admin)
-      description: 'Admin-only hot-update of Redis `werone:city:{slug}` overlay. Whitelisted
+      description: 'Admin-only hot-update of Redis `faltu:city:{slug}` overlay. Whitelisted
         fields only (delivery fee, free-delivery threshold, SLA, hours, radius); anchors,
         timezone, currency stay code-bound. Effective immediately on next read.
 
@@ -4714,7 +4714,7 @@ paths:
       summary: List city configs
       description: 'Stage 3 lite multi-city defaults (Gurgaon, Bengaluru). Optional Redis overlay
 
-        `werone:city:{slug}` merges over code defaults.
+        `faltu:city:{slug}` merges over code defaults.
 
         Stage 67: optional `?q=` filters slug/name (case-insensitive contains).
 
@@ -5276,7 +5276,7 @@ paths:
       tags:
       - Config
       summary: List promo codes
-      description: 'Stage 15 lite enabled promos (FREEDEL, SAVE50, WELCOME20). Redis `werone:promos` overlay.
+      description: 'Stage 15 lite enabled promos (FREEDEL, SAVE50, WELCOME20). Redis `faltu:promos` overlay.
 
         Stage 66: `?includeDisabled=true` returns disabled promos too.
 
@@ -5513,7 +5513,7 @@ paths:
       tags:
       - Config
       summary: Update promo overlay (admin)
-      description: 'Stage 16 admin write to Redis `werone:promos`. Body fields optional:
+      description: 'Stage 16 admin write to Redis `faltu:promos`. Body fields optional:
 
         enabled, description, discountPaisa, discountPercent, minSubtotalPaisa, kind.
 
@@ -5581,7 +5581,7 @@ paths:
       summary: List feature flags
       description: 'Stage 5 lite boolean flags + killSwitch. Optional Redis overlay
 
-        `werone:flags` merges over code defaults (map of key → bool or partial).
+        `faltu:flags` merges over code defaults (map of key → bool or partial).
 
         Stage 70: optional `?enabled=true|false` filters by effective enabled state.
 
@@ -5796,7 +5796,7 @@ paths:
       tags:
       - Config
       summary: Update feature flag (admin)
-      description: 'Admin-only write to Postgres source-of-truth + Redis `werone:flags` hot path.
+      description: 'Admin-only write to Postgres source-of-truth + Redis `faltu:flags` hot path.
         Any subset of the fields below may be patched.
 
         Returns effective flag after killSwitch merge. Unknown keys 404.
@@ -6894,7 +6894,7 @@ paths:
       tags:
       - Dispatch
       summary: Update rider GPS (self)
-      description: 'Stage 2 lite — raw lat/lng, Redis key `werone:rider:loc:{id}` (24h) or memory.
+      description: 'Stage 2 lite — raw lat/lng, Redis key `faltu:rider:loc:{id}` (24h) or memory.
 
         Used by distance-aware auto-assign (haversine to store anchor). No H3/map-match.
 

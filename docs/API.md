@@ -1,4 +1,4 @@
-# WerOne API Reference
+# Faltu API Reference
 
 **Last Updated:** 2026-08-07
 **Status: Implemented (Stage 1)**
@@ -42,7 +42,7 @@
 
 ## 1. Overview
 
-WerOne is a hyperlocal delivery platform. In **Stage 1**, the public HTTP API is served by a single Express modular monolith (`apps/backend/monolith`). Domain logic lives in workspace modules under `packages/modules/*` and is mounted on the monolith process.
+Faltu is a hyperlocal delivery platform. In **Stage 1**, the public HTTP API is served by a single Express modular monolith (`apps/backend/monolith`). Domain logic lives in workspace modules under `packages/modules/*` and is mounted on the monolith process.
 
 This document is the human-readable source of truth for the **implemented** public API. The machine-readable contract is [openapi.yml](./openapi.yml). If this document and the code disagree, treat the running handlers and Zod validators as correct and update the docs.
 
@@ -54,7 +54,7 @@ Examples in this document use **fixed UUIDs** created by `pnpm eco db:seed` (`pa
 | --- | --- | --- |
 | Buyer user | `11111111-1111-4111-8111-111111111111` | JWT `sub` / `role: buyer` |
 | Admin user | `99999999-9999-4999-8999-999999999999` | JWT `role: admin` |
-| Store | `22222222-2222-4222-8222-222222222222` | WerOne Demo Store |
+| Store | `22222222-2222-4222-8222-222222222222` | Faltu Demo Store |
 | Product | `33333333-3333-4333-8333-333333333333` | Amul Butter 100g @ **4500** paisa |
 | Product 2 | `44444444-4444-4444-8444-444444444444` | Toned Milk 1L |
 | Inventory | same store + product | `available: 42`, `reserved: 3` |
@@ -160,7 +160,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 
 ## 7. Versioning Strategy
 
-**Current:** Date-based `Accept-Version` header negotiation enforced on the monolith (see [API_VERSIONING.md](./API_VERSIONING.md)). Two versions: `2026-07-01` (oldest active, deprecated — Deprecation/Sunset headers) and `2026-08-01` (current); omitted header → oldest active. Responses carry `WerOne-Version` / `WerOne-Latest-Version`, RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers, `410 version_sunset` / `400 unknown_version`. Per-version handler fork live on `GET /orders` — `Accept-Version: 2026-08-01` returns `{ orders, meta }` instead of the legacy bare array.
+**Current:** Date-based `Accept-Version` header negotiation enforced on the monolith (see [API_VERSIONING.md](./API_VERSIONING.md)). Two versions: `2026-07-01` (oldest active, deprecated — Deprecation/Sunset headers) and `2026-08-01` (current); omitted header → oldest active. Responses carry `Faltu-Version` / `Faltu-Latest-Version`, RFC 9745 `Deprecation` and RFC 8594 `Sunset` headers, `410 version_sunset` / `400 unknown_version`. Per-version handler fork live on `GET /orders` — `Accept-Version: 2026-08-01` returns `{ orders, meta }` instead of the legacy bare array.
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Status: Partial** — Stage 1 HTTP client (fetch). No React Query / Expo bindings yet.
 
-> Shared client for all WerOne apps against the modular monolith. Contract: [docs/API.md](../../docs/API.md).
+> Shared client for all Faltu apps against the modular monolith. Contract: [docs/API.md](../../docs/API.md).
 
 ## Usage
 

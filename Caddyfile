@@ -32,7 +32,7 @@ localhost:3000 {
 
 # Production - automatic HTTPS via Let's Encrypt
 # Replace with your actual domain(s)
-# werone.app, api.werone.app {
+# faltu.app, api.faltu.app {
 #   reverse_proxy monolith:3000 {
 #     header_up X-Forwarded-Proto {scheme}
 #     header_up X-Forwarded-For {remote_host}
@@ -53,7 +53,7 @@ localhost:3000 {
 # }
 
 # Alternative: Single domain with path-based routing
-# werone.app {
+# faltu.app {
 #   handle_path /ws/* {
 #     reverse_proxy ws-gateway:3001 {
 #       header_up X-Forwarded-Proto {scheme}

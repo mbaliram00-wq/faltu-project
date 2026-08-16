@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-Define how decisions are made, how contributions are accepted, and how security issues are handled for the WerOne monorepo.
+Define how decisions are made, how contributions are accepted, and how security issues are handled for the Faltu monorepo.
 
 ## 2. License & IP
 

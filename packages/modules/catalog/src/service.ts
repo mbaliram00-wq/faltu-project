@@ -27,7 +27,7 @@ export interface CatalogServiceDeps {
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /**
    * Stage 18 lite: store rating summary from order-rating aggregates.
-   * Injected at composition root (reads Redis `werone:store:rating:{id}`).
+   * Injected at composition root (reads Redis `faltu:store:rating:{id}`).
    */
   getStoreRating?: (storeId: string) => Promise<StoreRating | null>;
   /**

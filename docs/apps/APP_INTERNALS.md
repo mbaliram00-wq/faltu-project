@@ -11,7 +11,7 @@
 
 ## 1. Purpose
 
-Define shared client internals: server state, navigation, auth session, offline queue, realtime, and testing so all WerOne apps stay consistent.
+Define shared client internals: server state, navigation, auth session, offline queue, realtime, and testing so all Faltu apps stay consistent.
 
 ## 2. Target package layout
 

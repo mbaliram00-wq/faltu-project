@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "WerOne API",
+    "title": "Faltu API",
     "version": "0.1.0-stage1",
-    "description": "Stage 1 modular monolith HTTP API for the WerOne hyperlocal delivery platform.\n\n**Source of truth (machine):** this file.\n**Source of truth (human):** docs/API.md.\n**Runtime:** apps/backend/monolith + packages/modules/{order,payment,inventory}.\n\nPaths are unversioned. Success responses return resource objects (no data envelope).\nErrors use `{ \"error\": { \"code\", \"message\", \"details?\" } }`.\n",
+    "description": "Stage 1 modular monolith HTTP API for the Faltu hyperlocal delivery platform.\n\n**Source of truth (machine):** this file.\n**Source of truth (human):** docs/API.md.\n**Runtime:** apps/backend/monolith + packages/modules/{order,payment,inventory}.\n\nPaths are unversioned. Success responses return resource objects (no data envelope).\nErrors use `{ \"error\": { \"code\", \"message\", \"details?\" } }`.\n",
     "contact": {
       "name": "Platform Engineering"
     },
@@ -811,7 +811,7 @@
           "Orders"
         ],
         "summary": "Rate delivered order (buyer)",
-        "description": "Stage 17 lite \u2014 buyer only, once per order. Order must be post-delivery\n(DELIVERED / return path / SETTLED). Stored in Redis `werone:order:rating:{id}`.\n",
+        "description": "Stage 17 lite \u2014 buyer only, once per order. Order must be post-delivery\n(DELIVERED / return path / SETTLED). Stored in Redis `faltu:order:rating:{id}`.\n",
         "operationId": "rateOrder",
         "security": [
           {
@@ -1057,7 +1057,7 @@
           "Orders"
         ],
         "summary": "Add post-delivery tip (buyer)",
-        "description": "Stage 40 lite \u2014 buyer only, once per order, after delivery (same statuses as rating).\nStores Redis `werone:order:tip-extra:{id}`. Does **not** change order.totalPaisa or\nrecapture PSP (ops ledger / future rider payout only).\n",
+        "description": "Stage 40 lite \u2014 buyer only, once per order, after delivery (same statuses as rating).\nStores Redis `faltu:order:tip-extra:{id}`. Does **not** change order.totalPaisa or\nrecapture PSP (ops ledger / future rider payout only).\n",
         "operationId": "addOrderTipExtra",
         "security": [
           {
@@ -1279,7 +1279,7 @@
           "Orders"
         ],
         "summary": "Update delivery note (pre-dispatch)",
-        "description": "Stage 33 lite \u2014 buyer only. Allowed while status is CREATED \u2026 PACKED\n(before rider ASSIGNED). Empty note + no code clears. Stored in Redis\n`werone:order:note:{id}` (same as checkout deliveryNote).\nStage 38: optional structured `code` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\n",
+        "description": "Stage 33 lite \u2014 buyer only. Allowed while status is CREATED \u2026 PACKED\n(before rider ASSIGNED). Empty note + no code clears. Stored in Redis\n`faltu:order:note:{id}` (same as checkout deliveryNote).\nStage 38: optional structured `code` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\n",
         "operationId": "updateOrderNote",
         "security": [
           {
@@ -5311,7 +5311,7 @@
           "Cart"
         ],
         "summary": "Get saved delivery pin",
-        "description": "Stage 27 lite \u2014 last lat/lng (+ optional citySlug) for the JWT subject.\nRedis `werone:buyer:pin:{userId}` (90d TTL). 404 when never saved.\n",
+        "description": "Stage 27 lite \u2014 last lat/lng (+ optional citySlug) for the JWT subject.\nRedis `faltu:buyer:pin:{userId}` (90d TTL). 404 when never saved.\n",
         "operationId": "getDeliveryPin",
         "security": [
           {
@@ -5459,7 +5459,7 @@
           "Cart"
         ],
         "summary": "List saved addresses (pin book)",
-        "description": "Stage 54 lite \u2014 multi-address book for JWT subject.\nRedis `werone:buyer:pins:{userId}` (cap 5, 90d TTL).\n",
+        "description": "Stage 54 lite \u2014 multi-address book for JWT subject.\nRedis `faltu:buyer:pins:{userId}` (cap 5, 90d TTL).\n",
         "operationId": "listDeliveryPins",
         "security": [
           {
@@ -6153,7 +6153,7 @@
           "Cart"
         ],
         "summary": "List buyer favorites",
-        "description": "Stage 19 lite \u2014 saved products for the JWT subject.\nRedis `werone:favorites:{userId}` (cap 50, 90d TTL).\nStage 36: each item may include `name` from catalog join (null if missing).\nStage 47: optional `?storeId=` filters items to one store.\nStage 61: optional `?limit=` caps returned items (1\u2013200).\nStage 69: optional `?offset=` skip.\n",
+        "description": "Stage 19 lite \u2014 saved products for the JWT subject.\nRedis `faltu:favorites:{userId}` (cap 50, 90d TTL).\nStage 36: each item may include `name` from catalog join (null if missing).\nStage 47: optional `?storeId=` filters items to one store.\nStage 61: optional `?limit=` caps returned items (1\u2013200).\nStage 69: optional `?offset=` skip.\n",
         "operationId": "listFavorites",
         "security": [
           {
@@ -6703,7 +6703,7 @@
           "Config"
         ],
         "summary": "List city configs",
-        "description": "Stage 3 lite multi-city defaults (Gurgaon, Bengaluru). Optional Redis overlay\n`werone:city:{slug}` merges over code defaults.\nStage 67: optional `?q=` filters slug/name (case-insensitive contains).\n",
+        "description": "Stage 3 lite multi-city defaults (Gurgaon, Bengaluru). Optional Redis overlay\n`faltu:city:{slug}` merges over code defaults.\nStage 67: optional `?q=` filters slug/name (case-insensitive contains).\n",
         "operationId": "listCities",
         "security": [
           {
@@ -7460,7 +7460,7 @@
           "Config"
         ],
         "summary": "List promo codes",
-        "description": "Stage 15 lite enabled promos (FREEDEL, SAVE50, WELCOME20). Redis `werone:promos` overlay.\nStage 66: `?includeDisabled=true` returns disabled promos too.\nStage 73: optional `?q=` filters code/description.\n",
+        "description": "Stage 15 lite enabled promos (FREEDEL, SAVE50, WELCOME20). Redis `faltu:promos` overlay.\nStage 66: `?includeDisabled=true` returns disabled promos too.\nStage 73: optional `?q=` filters code/description.\n",
         "operationId": "listPromos",
         "security": [
           {
@@ -7798,7 +7798,7 @@
           "Config"
         ],
         "summary": "Update promo overlay (admin)",
-        "description": "Stage 16 admin write to Redis `werone:promos`. Body fields optional:\nenabled, description, discountPaisa, discountPercent, minSubtotalPaisa, kind.\n",
+        "description": "Stage 16 admin write to Redis `faltu:promos`. Body fields optional:\nenabled, description, discountPaisa, discountPercent, minSubtotalPaisa, kind.\n",
         "operationId": "updatePromo",
         "security": [
           {
@@ -7893,7 +7893,7 @@
           "Config"
         ],
         "summary": "List feature flags",
-        "description": "Stage 5 lite boolean flags + killSwitch. Optional Redis overlay\n`werone:flags` merges over code defaults (map of key \u2192 bool or partial).\nStage 70: optional `?enabled=true|false` filters by effective enabled state.\nStage 72: optional `?q=` filters key/description.\n",
+        "description": "Stage 5 lite boolean flags + killSwitch. Optional Redis overlay\n`faltu:flags` merges over code defaults (map of key \u2192 bool or partial).\nStage 70: optional `?enabled=true|false` filters by effective enabled state.\nStage 72: optional `?q=` filters key/description.\n",
         "operationId": "listFlags",
         "security": [
           {
@@ -8203,7 +8203,7 @@
           "Config"
         ],
         "summary": "Update feature flag (admin)",
-        "description": "Admin-only write to Postgres source-of-truth + Redis `werone:flags` hot path. Any subset of the fields below may be patched.\nReturns effective flag after killSwitch merge. Unknown keys 404.\n",
+        "description": "Admin-only write to Postgres source-of-truth + Redis `faltu:flags` hot path. Any subset of the fields below may be patched.\nReturns effective flag after killSwitch merge. Unknown keys 404.\n",
         "operationId": "updateFlag",
         "security": [
           {
@@ -9757,7 +9757,7 @@
           "Dispatch"
         ],
         "summary": "Update rider GPS (self)",
-        "description": "Stage 2 lite \u2014 raw lat/lng, Redis key `werone:rider:loc:{id}` (24h) or memory.\nUsed by distance-aware auto-assign (haversine to store anchor). No H3/map-match.\n",
+        "description": "Stage 2 lite \u2014 raw lat/lng, Redis key `faltu:rider:loc:{id}` (24h) or memory.\nUsed by distance-aware auto-assign (haversine to store anchor). No H3/map-match.\n",
         "operationId": "updateDispatchLocation",
         "security": [
           {

@@ -1,6 +1,6 @@
 # Production-Grade Documentation Audit — Round 2
 
-**Last Updated:** 2026-07-18 **Date:** 2026-07-18 **Scope:** Re-audit of all 40+ docs across the WerOne documentation tree **Method:** Manual deep
+**Last Updated:** 2026-07-18 **Date:** 2026-07-18 **Scope:** Re-audit of all 40+ docs across the Faltu documentation tree **Method:** Manual deep
 read of every document (architecture, apps, services/infra, meta/ADR/process) **Previous Status:** PRODUCTION-GRADE — 30
 critical issues resolved
 

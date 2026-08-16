@@ -20,7 +20,7 @@ describe('assertPingAllowed (LOCATION_INGESTION.md 1/5s throttle)', () => {
 
   it('first ping passes and stamps the rate key', async () => {
     await assertPingAllowed(kv, 'r1');
-    expect(kv.store.get(`werone:loc:rate:r1`)).toBe('1');
+    expect(kv.store.get(`faltu:loc:rate:r1`)).toBe('1');
   });
 
   it('second ping within window → 429 RATE_LIMITED with Retry-After', async () => {

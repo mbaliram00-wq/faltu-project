@@ -6,7 +6,7 @@
 
 ## Context
 
-WerOne has no centralized session management. Sessions are implicitly managed via Firebase ID token expiry (1h) and
+Faltu has no centralized session management. Sessions are implicitly managed via Firebase ID token expiry (1h) and
 `expo-secure-store` persistence. There is no server-side session state, no way to force-logout all devices, no idle
 timeout, and no device binding. For the BFF pattern (ADR-024), server-side sessions are required. For security, session
 revocation and device tracking are mandatory.

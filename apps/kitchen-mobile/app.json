@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "WerOne Kitchen",
-    "slug": "werone-kitchen",
+    "name": "Faltu Kitchen",
+    "slug": "faltu-kitchen",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.werone.kitchen"
+      "bundleIdentifier": "app.faltu.kitchen"
     },
     "android": {
-      "package": "app.werone.kitchen"
+      "package": "app.faltu.kitchen"
     }
   }
 }

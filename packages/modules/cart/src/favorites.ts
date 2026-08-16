@@ -1,4 +1,4 @@
-/** Stage 19 lite: buyer favorites — Redis `werone:favorites:{userId}` + memory fallback. */
+/** Stage 19 lite: buyer favorites — Redis `faltu:favorites:{userId}` + memory fallback. */
 
 export interface FavoriteLine {
   productId: string;
@@ -21,7 +21,7 @@ export interface FavoritesKv {
   del(key: string): Promise<void>;
 }
 
-const PREFIX = 'werone:favorites:';
+const PREFIX = 'faltu:favorites:';
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 export const MAX_FAVORITES = 50;
 

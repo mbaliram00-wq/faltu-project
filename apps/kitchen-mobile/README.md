@@ -1,4 +1,4 @@
-# WerOne Kitchen Mobile (Expo)
+# Faltu Kitchen Mobile (Expo)
 
 **Status: Partial** — Stage 1 Expo prep board using `@faltu/api-client`.
 

@@ -63,11 +63,11 @@ export interface SupplierKv {
   set(key: string, value: string): Promise<void>;
 }
 
-const ACCOUNT_KEY = (id: string) => `werone:sup:acct:${id}`;
-const ORDER_KEY = (id: string) => `werone:sup:order:${id}`;
-const SETTLEMENT_KEY = (id: string) => `werone:sup:settle:${id}`;
-const SUPPLIER_ORDERS = (supplierId: string) => `werone:sup:orders:${supplierId}`;
-const SUPPLIER_SETTLEMENTS = (supplierId: string) => `werone:sup:settlements:${supplierId}`;
+const ACCOUNT_KEY = (id: string) => `faltu:sup:acct:${id}`;
+const ORDER_KEY = (id: string) => `faltu:sup:order:${id}`;
+const SETTLEMENT_KEY = (id: string) => `faltu:sup:settle:${id}`;
+const SUPPLIER_ORDERS = (supplierId: string) => `faltu:sup:orders:${supplierId}`;
+const SUPPLIER_SETTLEMENTS = (supplierId: string) => `faltu:sup:settlements:${supplierId}`;
 
 /** Bulk pricing: unit price breaks by MOQ tier (ascending). */
 export function bulkUnitPricePaisa(basePaisa: number, qty: number, tiers: { moq: number; unitPaisa: number }[]): {

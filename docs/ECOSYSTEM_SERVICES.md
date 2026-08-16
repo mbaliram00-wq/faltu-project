@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-> WerOne's ecosystem services extend beyond food delivery into restaurant supply (Zomato Hyperpure / Swiggy Assure) and
+> Faltu's ecosystem services extend beyond food delivery into restaurant supply (Zomato Hyperpure / Swiggy Assure) and
 > quick commerce (Blinkit / Instamart). These services share the underlying delivery infrastructure while maintaining
 > independent operations.
 
@@ -15,12 +15,12 @@
 ### Problem
 
 Restaurants need reliable, traceable ingredient supply. The traditional Indian supply chain is fragmented, opaque, and
-unreliable. WerOne's B2B service (like Zomato Hyperpure or Swiggy Assure) provides a tech-enabled procurement platform.
+unreliable. Faltu's B2B service (like Zomato Hyperpure or Swiggy Assure) provides a tech-enabled procurement platform.
 
 ### Business Model
 
 - Restaurants order ingredients via B2B app or web portal.
-- WerOne sources from farmers/producers, warehouses in regional hubs, and delivers to restaurant doorsteps.
+- Faltu sources from farmers/producers, warehouses in regional hubs, and delivers to restaurant doorsteps.
 - Revenue: margin on ingredient cost (typically 15-25%).
 
 ### Architecture
@@ -60,7 +60,7 @@ confidence | PostgreSQL (ML output) |
 
 ### Problem
 
-Consumers want essentials delivered in 10 minutes, not 2 hours. WerOne Quick Commerce (like Blinkit or Instamart)
+Consumers want essentials delivered in 10 minutes, not 2 hours. Faltu Quick Commerce (like Blinkit or Instamart)
 operates a separate dark-store fleet optimized for high-velocity stock-keeping units (SKUs).
 
 ### Architecture

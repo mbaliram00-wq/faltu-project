@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-Centralized performance budgets and optimization strategy for all WerOne mobile apps.
+Centralized performance budgets and optimization strategy for all Faltu mobile apps.
 
 ## Performance Budgets
 

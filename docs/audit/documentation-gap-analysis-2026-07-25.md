@@ -1,4 +1,4 @@
-# WerOne Documentation Gap Analysis & Expansion Report
+# Faltu Documentation Gap Analysis & Expansion Report
 
 **Date:** 2026-07-25
 **Scope:** Full documentation repository (`docs/`, root `README.md`, package READMEs, CI doc gates)
@@ -15,7 +15,7 @@
 
 ## Snapshot
 
-WerOne has an **unusually rich documentation corpus** for a Stage 1 modular monolith: deep domain design, 44 ADRs, a strong truth hierarchy (`IMPLEMENTATION_STATUS` → `API.md` → `BACKEND_CANONICAL`), automated doc quality gates (`pnpm check:docs`, `pnpm check:api-contract`), and role-based navigation in `docs/README.md`.
+Faltu has an **unusually rich documentation corpus** for a Stage 1 modular monolith: deep domain design, 44 ADRs, a strong truth hierarchy (`IMPLEMENTATION_STATUS` → `API.md` → `BACKEND_CANONICAL`), automated doc quality gates (`pnpm check:docs`, `pnpm check:api-contract`), and role-based navigation in `docs/README.md`.
 
 The primary risk is **scale without hierarchy**: ~65 root-level design docs, many **Planned**, describe a 11-app / multi-service q-commerce platform while the live surface is **~9 HTTP routes + WebSocket health**. Without continuous truth-labeling and consolidation, onboarding and operations will suffer from **signal drowning** and **false confidence** (treating Planned docs as runtime contracts).
 
@@ -111,7 +111,7 @@ The primary risk is **scale without hierarchy**: ~65 root-level design docs, man
 | Meta-doc lag | `IMPLEMENTATION_STATUS` API accuracy row outdated vs current `API.md` |
 | Dual homes | `engineering-review-v2.md` at root **and** `audit/` |
 | Thin ADRs + fat DECISIONS | Early ADRs ~17–30 lines; same content expanded in `DECISIONS.md` |
-| Package naming brand split | Repo `werone` vs packages `@faltu/*` — not explained in one place |
+| Package naming brand split | Repo `faltu` vs packages `@faltu/*` — not explained in one place |
 | Filename case | `ai-integration-plan.md` vs `SCREAMING_SNAKE.md` majority |
 
 ## 1.6 Discipline coverage scorecard
@@ -209,7 +209,7 @@ See **§4**. Notable: ADR pairs; dispatch trio; engineering-review dual homes; D
 | `REALTIME_OPS_DASHBOARD.md` | Design proposal; not wired to OBSERVABILITY |
 | Early thin ADRs (016, 017) | Superseded in practice by 030, 029 without formal Superseded status |
 | `APP_ARCHITECTURE.md` | Cites RTK Query vs TanStack Query inconsistently vs ADR-004 |
-| Package brand | `@faltu/*` vs product name WerOne unexplained |
+| Package brand | `@faltu/*` vs product name Faltu unexplained |
 
 ### Overlapping documents
 
@@ -244,7 +244,7 @@ See **§4**. Notable: ADR pairs; dispatch trio; engineering-review dual homes; D
 
 - Planned domain docs often lack “Live alternative: N/A — Stage X” back-links to IMPLEMENTATION_STATUS
 - OBSERVABILITY not yet fully back-linked from FAILURE_MODES / CRASH_REPORTING / REALTIME_OPS
-- Brand `@faltu` vs WerOne not documented in CONTEXT or MONOREPO
+- Brand `@faltu` vs Faltu not documented in CONTEXT or MONOREPO
 - App docs lack “No package in monorepo yet” banner consistency check
 
 ### Missing diagrams
@@ -985,7 +985,7 @@ Mermaid in ~16 files. Priority diagram gaps:
 | **Document Name** | Brand & Package Naming |
 | **Suggested filename** | `docs/NAMING.md` |
 | **Category** | Project / Engineering Standards |
-| **Purpose** | Explain WerOne product name vs `@faltu/*` packages vs historical names. |
+| **Purpose** | Explain Faltu product name vs `@faltu/*` packages vs historical names. |
 | **Business Value** | Reduces onboarding confusion; consistent imports/docs. |
 | **Intended Audience** | All engineers |
 | **Priority** | **Medium** |
@@ -1080,7 +1080,7 @@ docs/
 For each moved file, leave a 10-line stub at old path:
 
 ```markdown
-> **Moved:** See [operations/on-call.md](operations/on-call.md).
+> **Moved:** See [ON_CALL.md](../ON_CALL.md).
 ```
 
 Keep stubs ≥1 major version / 90 days.

@@ -14,11 +14,11 @@
 | --- | --- | --- |
 | A1 | List flags | `GET /config/flags` → built-in keys (`reorder`, `add_items_after_checkout`, …) |
 | A2 | Get flag | `GET /config/flags/reorder` → `{ key, description, enabled, killSwitch }` |
-| A3 | Redis overlay | Optional `SET werone:flags '{"reorder":false}'` or `{"reorder":{"killSwitch":true}}` |
+| A3 | Redis overlay | Optional `SET faltu:flags '{"reorder":false}'` or `{"reorder":{"killSwitch":true}}` |
 | A4 | Kill switch | `killSwitch: true` forces `enabled: false` |
 | A5 | Fail-open | Bad/missing Redis → code defaults |
 | A6 | Client | `@faltu/api-client` `listFlags` / `getFlag` / `updateFlag` |
-| A7 | Admin write | `PATCH /config/flags/:key` admin only → Redis `werone:flags` |
+| A7 | Admin write | `PATCH /config/flags/:key` admin only → Redis `faltu:flags` |
 | A8 | Admin UI | admin-web feature flags panel (On / Off / Kill / Unkill) |
 | A9 | Smoke | `pnpm demo:e2e` flags list + admin PATCH typesense_search off→on |
 
@@ -46,7 +46,7 @@
 
 All 15 defaults in `packages/modules/config/src/defaults.ts` have live read sites (none dead).
 
-Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
+Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `faltu:flags`.
 
 ---
 
@@ -63,6 +63,6 @@ Monolith injects `isFeatureEnabled` from `isFlagEnabled` + Redis `werone:flags`.
 ## D. Deferred (full FEATURE_FLAGS.md)
 
 - Percentage / cohort / geo targeting on **other** flag surfaces — rollout/cohorts/geoAreas targeting is live on `FeatureFlag` (config module)
-- Analytics exposure for the `@faltu/feature-flags` SDK
+- App-facing flag SDK — `@faltu/feature-flags` client SDK removed 2026-08 (zero consumers; flags read server-side via config module or `@faltu/api-client`)
 
-Done since this checklist: PostgreSQL SoT (`FeatureFlag` model), Redis overlay pub/sub invalidation (`werone:flags:invalidate`), `@faltu/feature-flags` client SDK, targeting (rollout/cohorts/geoAreas).
+Done since this checklist: PostgreSQL SoT (`FeatureFlag` model), Redis overlay pub/sub invalidation (`faltu:flags:invalidate`), targeting (rollout/cohorts/geoAreas).

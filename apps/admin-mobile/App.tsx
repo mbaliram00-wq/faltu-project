@@ -183,7 +183,7 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
-        <Text style={styles.title}>WerOne Admin Ops</Text>
+        <Text style={styles.title}>Faltu Admin Ops</Text>
         <Text style={styles.muted}>Stage 1 Expo · {API_BASE}</Text>
 
         <Text style={styles.label}>JWT (pnpm mint-token admin)</Text>

@@ -49,11 +49,11 @@ export interface KitchenKv {
   set(key: string, value: string): Promise<void>;
 }
 
-const KITCHEN_KEY = (id: string) => `werone:kitchen:${id}`;
-const MENU_KEY = (id: string) => `werone:kitchen:menu:${id}`;
-const MENU_INDEX = (kitchenId: string) => `werone:kitchen:items:${kitchenId}`;
-const ORDER_KEY = (id: string) => `werone:kitchen:order:${id}`;
-const ORDER_INDEX = (kitchenId: string) => `werone:kitchen:orders:${kitchenId}`;
+const KITCHEN_KEY = (id: string) => `faltu:kitchen:${id}`;
+const MENU_KEY = (id: string) => `faltu:kitchen:menu:${id}`;
+const MENU_INDEX = (kitchenId: string) => `faltu:kitchen:items:${kitchenId}`;
+const ORDER_KEY = (id: string) => `faltu:kitchen:order:${id}`;
+const ORDER_INDEX = (kitchenId: string) => `faltu:kitchen:orders:${kitchenId}`;
 
 /** HH:MM in-window check (kitchen hours). */
 export function isOpen(hours: { open: string; close: string }, nowMin: number): boolean {

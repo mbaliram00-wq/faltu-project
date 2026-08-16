@@ -1,4 +1,4 @@
-import { createApiClient, type WeroneApiClient, type Order, type Payment } from '@faltu/api-client';
+import { createApiClient, type FaltuApiClient, type Order, type Payment } from '@faltu/api-client';
 import { APP_CONFIG, type AppConfig } from './config.js';
 import type { ScreenId } from './screens.js';
 
@@ -35,21 +35,21 @@ export interface PlaceAndPayResult {
 
 export interface AppInstance {
   config: AppConfig;
-  api: WeroneApiClient;
+  api: FaltuApiClient;
   /** Smoke path against Stage 1 surface for this role */
   bootstrap: () => Promise<{ health: string; screenCount: number }>;
-  listOrders: () => ReturnType<WeroneApiClient['listOrders']>;
-  placeOrder: (input: Parameters<WeroneApiClient['createOrder']>[0]) => ReturnType<WeroneApiClient['createOrder']>;
-  checkout: (orderId: string) => ReturnType<WeroneApiClient['createPaymentCheckout']>;
-  confirmPayment: (paymentId: string, gatewayTxId: string) => ReturnType<WeroneApiClient['confirmPayment']>;
-  getInventory: (storeId: string, productId: string) => ReturnType<WeroneApiClient['getInventory']>;
+  listOrders: () => ReturnType<FaltuApiClient['listOrders']>;
+  placeOrder: (input: Parameters<FaltuApiClient['createOrder']>[0]) => ReturnType<FaltuApiClient['createOrder']>;
+  checkout: (orderId: string) => ReturnType<FaltuApiClient['createPaymentCheckout']>;
+  confirmPayment: (paymentId: string, gatewayTxId: string) => ReturnType<FaltuApiClient['confirmPayment']>;
+  getInventory: (storeId: string, productId: string) => ReturnType<FaltuApiClient['getInventory']>;
   listProducts: (
     storeId: string,
     opts?: { q?: string; category?: string },
-  ) => ReturnType<WeroneApiClient['listStoreProducts']>;
-  listStores: () => ReturnType<WeroneApiClient['listStores']>;
-  getStore: (storeId: string) => ReturnType<WeroneApiClient['getStore']>;
-  me: () => ReturnType<WeroneApiClient['me']>;
+  ) => ReturnType<FaltuApiClient['listStoreProducts']>;
+  listStores: () => ReturnType<FaltuApiClient['listStores']>;
+  getStore: (storeId: string) => ReturnType<FaltuApiClient['getStore']>;
+  me: () => ReturnType<FaltuApiClient['me']>;
   /** Create order → checkout (amount from order) → confirm payment. */
   placeAndPay: (input: PlaceAndPayInput) => Promise<PlaceAndPayResult>;
 }

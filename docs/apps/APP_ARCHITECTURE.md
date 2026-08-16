@@ -13,7 +13,7 @@
 
 > **Stage 1 path mapping:** Live monolith uses **unversioned** routes (`GET /health`, `/orders`, `/payments`, `/inventory`, `/openapi.json`). Paths written as `/v1/...` in this app spec are the **target** public API shape and are **not all mounted** today. Integrate against [../API.md](../API.md) and [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
 
-WerOne targets **11 apps** across **mobile** (Expo/React Native) and **web** (React). A shared `@faltu/*` package layer
+Faltu targets **11 apps** across **mobile** (Expo/React Native) and **web** (React). A shared `@faltu/*` package layer
 is intended to provide consistent UI, API, types, and analytics across platforms.
 
 | Platform   | Apps                                                                                        | Framework           | Distribution                                  |
@@ -191,7 +191,7 @@ Migration complete when >95% of users are on WebSocket with no regressions for 2
 
 ### Auth Flow (Stage 2+)
 
-WerOne uses passkey-first authentication with Firebase Auth as the registration/fallback path. Passkeys are bound to the
+Faltu uses passkey-first authentication with Firebase Auth as the registration/fallback path. Passkeys are bound to the
 parent domain (`faltu.app`) so a single registration works across all subdomains (buyer, partner, delivery, admin,
 etc.).
 

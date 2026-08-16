@@ -1,14 +1,14 @@
-/** Stage 20 lite: delivery notes — Redis `werone:order:note:{orderId}` + memory fallback. */
+/** Stage 20 lite: delivery notes — Redis `faltu:order:note:{orderId}` + memory fallback. */
 
 export interface NoteKv {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
 }
 
-const KEY = (orderId: string) => `werone:order:note:${orderId}`;
-const CANCEL_KEY = (orderId: string) => `werone:order:cancel-reason:${orderId}`;
-const RETURN_KEY = (orderId: string) => `werone:order:return-reason:${orderId}`;
-const TIP_EXTRA_KEY = (orderId: string) => `werone:order:tip-extra:${orderId}`;
+const KEY = (orderId: string) => `faltu:order:note:${orderId}`;
+const CANCEL_KEY = (orderId: string) => `faltu:order:cancel-reason:${orderId}`;
+const RETURN_KEY = (orderId: string) => `faltu:order:return-reason:${orderId}`;
+const TIP_EXTRA_KEY = (orderId: string) => `faltu:order:tip-extra:${orderId}`;
 /** Keep notes for ~30 days (long enough for returns window + disputes). */
 const TTL_SEC = 30 * 24 * 60 * 60;
 

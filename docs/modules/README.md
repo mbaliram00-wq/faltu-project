@@ -1,4 +1,4 @@
-# WerOne Modules
+# Faltu Modules
 
 **Last Updated:** 2026-07-25
 **Status: Implemented**
@@ -53,7 +53,8 @@ flowchart TB
 | Notification | `@faltu/modules/notification` | `/notifications` | [notification.md](./notification.md) | Durable inbox; order status writes |
 | Dispatch | `@faltu/modules/dispatch` | `/dispatch` | [dispatch.md](./dispatch.md) | Manual assign + PACKED queue |
 | Catalog | `@faltu/modules/catalog` | `/stores`, `/catalog/search` | [catalog.md](./catalog.md) | Stores + Postgres product search |
-| Cart | `@faltu/modules/cart` | `/cart` | [cart.md](./cart.md) | In-memory cart + checkout |
+| Cart | `@faltu/modules/cart` | `/cart` | [cart.md](./cart.md) | Redis cart + checkout |
+| Config | `@faltu/modules/config` | `/config` | [config.md](./config.md) | Feature flags, cities, serviceability, promos |
 
 ## Shared packages (no mount)
 
@@ -76,9 +77,16 @@ flowchart TB
 
 Or: `pnpm demo:e2e` / `pnpm ws:smoke`. Demo IDs: [../ONBOARDING.md](../ONBOARDING.md) · [../API.md](../API.md).
 
-## Not in the workspace (do not invent paths)
+## Beyond the spine (no dedicated doc page — prototypes)
 
-Catalog, dispatch, notification, picker, user, search, fraud — **Planned** only. See IMPLEMENTATION_STATUS.
+40 packages live under `packages/modules/*`; only the 8 above have full doc pages (Stage 1 spine + config). The rest are
+🧪 prototypes (in-memory `mem*Kv`, heuristic seams) — mounted only with `ENABLE_PROTOTYPES=true`, documented per-row in
+[../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md): `returns`, `compliance`, `payout-settlement`, `eta`,
+`event-bus`, `map-match`, `moderation`, `darkstore`, `trusted-otp`, `webhooks`, `passkey`,
+`risk-engine`, `scim`, `policy`, `shopping-assistant`, `experiments`, `dr`, `pickpath`, `images`,
+`supplier`, `kitchen`, `pharmacy`, `subscriptions`, `gourmet`, `bnpl`, `retail-media`, `private-labels`
+(removed 2026-08: `ads`, `partners`, `private-label`, `web-tokens`, `feature-flags`, `mcp-gateway` — zero consumers).
+Do not invent paths for picker / user / search / fraud services — none exist.
 
 ## Adding a domain module (this repo)
 
@@ -87,5 +95,5 @@ Catalog, dispatch, notification, picker, user, search, fraud — **Planned** onl
 3. Export `*Routes` from `index.ts`.
 4. `app.use('/<path>', *Routes)` in monolith `server.ts`.
 5. OpenAPI + API.md + matrix + `pnpm check:api-contract`.
-6. Write `docs/modules/<name>.md` using the WerOne outline.
+6. Write `docs/modules/<name>.md` using the Faltu outline.
 7. List in this index + IMPLEMENTATION_STATUS + MONOREPO.

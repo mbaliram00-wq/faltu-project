@@ -1,7 +1,7 @@
 # Cart Module
 
 **Last Updated:** 2026-07-25  
-**Status: Partial** — Redis-backed cart (key `werone:cart:{userId}`, TTL 7d) with in-process fallback  
+**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback  
 **Package:** `@faltu/modules/cart` · **Mount:** `/cart`
 
 ## HTTP
@@ -46,5 +46,5 @@ Reorder uses injected `getOrderLinesForReorder` (monolith → order module).
 | Redis (`REDIS_URL`) | Primary; configured at monolith via `configureCartKv` / `configureFavoritesKv` |
 | In-process Map | Fallback if Redis errors; always used in unit tests |
 
-Cart key: `werone:cart:{userId}` (7d). Favorites: `werone:favorites:{userId}` (90d).  
-Pin: `werone:buyer:pin:{userId}` (90d). Not durable across Redis flush / TTL expiry.
+Cart key: `faltu:cart:{userId}` (7d). Favorites: `faltu:favorites:{userId}` (90d).  
+Pin: `faltu:buyer:pin:{userId}` (90d). Not durable across Redis flush / TTL expiry.

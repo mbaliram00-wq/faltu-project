@@ -48,11 +48,11 @@ export interface BusDeps {
   };
 }
 
-export const BUS_TOPIC = 'werone.events';
+export const BUS_TOPIC = 'faltu.events';
 /** Analytics events leg: separate topic so `domain:action` telemetry never
  * crosses the ws mirror or domain-event streams. No consumer yet beyond the
  * monolith analytics monitor — ScyllaDB/warehouse projection is deferred. */
-export const ANALYTICS_TOPIC = 'werone.analytics';
+export const ANALYTICS_TOPIC = 'faltu.analytics';
 
 /**
  * Producer-backed BusEvents for analytics telemetry (`domain:action`
