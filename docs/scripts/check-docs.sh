@@ -233,6 +233,15 @@ else
   check "TEST_CATALOG.md" "Stale — run: node scripts/sync-test-catalog.mjs" "fail"
 fi
 
+# ── 13. Order state machine ↔ CONTEXT.md sync ────────────────
+echo ""
+echo "▸ Checking order state machine vs CONTEXT.md allowed transitions..."
+if node "$DOCS_DIR/scripts/check-order-contract.mjs" >/dev/null 2>&1; then
+  check "order-contract" "State machine mirrors CONTEXT.md" "pass"
+else
+  check "order-contract" "State machine drifted from CONTEXT.md" "fail"
+fi
+
 # ── Summary ─────────────────────────────────────────────────
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
