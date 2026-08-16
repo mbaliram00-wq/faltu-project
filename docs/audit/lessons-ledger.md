@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-08-16 — UI/UX status audit: doc overclaimed 40% of S1/S2 inventory after shell removal
+
+- **Symptom:** IMPLEMENTATION_STATUS.md UX Stage 1/2 rows claimed 36 headless modules "TDD'd per app package"; audit (Senior Developer subagent, grep-verified) found 8 modules (bento-grid, leaderboard, fleet-map, kyc-steps, schedule-shift, ai-reply, short-pick, scan-confirm) have zero code — their host `*-app` shells were removed 2026-08 (commit 93cb085, documented in the same file), and 4 utils/ui helpers (isFall/crashCountdown, settlementTimeline, button loading, skeleton pill) never landed — 12 of 36 claimed items (~33%) absent.
+- **Root cause:** doc rows edited to include the removed-shell modules after the shell purge — the removal commit updated the shells row but not the UX rows. No test failed because check:docs only verifies structure, not claim-vs-code truth.
+- **Fix:** trimmed both rows to real symbols; removed items marked "removed with `*-app` shells (93cb085)" vs "never landed". Web-UI floors ratcheted 10 → 15 (measured 18–37%).
+- **Prevention rule:** every symbol named in a docs row needs a repo-wide grep to survive; doc audits must cover cross-row references (a removal commit must update all rows naming the removed packages).
+- **Promoted:** audit round documented; add "status-doc claim grep" to doc-check ambitions (not yet tooled — check:docs remains structural only).
+
 ### 2026-08-16 — backend ratchet: all monolith pure modules 100%, server.ts alone remains
 
 - **What:** extracted placeholder-SVG/image-ETag logic (server.ts → placeholder-image.ts), tested policy.ts and versioned-handlers.ts directly (mock @faltu/modules/order). Monolith 17.4 → 20.5%, floor 17 → 20. Every standalone monolith module now 100% covered: ai-costs, cookies, metrics, placeholder-image, policy, rate-limit-keys, versioned-handlers, versioning.
