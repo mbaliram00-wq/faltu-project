@@ -5,7 +5,7 @@ import {
   classifyQueryType,
   hybridSearch,
   type RankedItem,
-} from './index.js';
+} from './rrf.js';
 
 describe('reciprocalRankFusion', () => {
   it('scores docs by 1/(k+rank)', () => {

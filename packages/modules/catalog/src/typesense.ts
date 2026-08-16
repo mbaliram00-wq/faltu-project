@@ -1,6 +1,6 @@
 import type { StoreProduct } from './types.js';
 import { embedText } from './embeddings.js';
-import { hybridSearch } from '@faltu/modules/search-rrf';
+import { hybridSearch } from './rrf.js';
 
 const COLLECTION = 'products';
 
