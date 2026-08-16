@@ -549,33 +549,8 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
   });
 }
 
-// Key generators
-const ipKey = (req: Request) => req.ip ?? 'unknown';
-const userIdKey = (req: Request) => {
-  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
-  return auth?.sub ?? req.ip ?? 'unknown';
-};
-const riderIdKey = (req: Request) => {
-  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
-  return auth?.sub ?? req.ip ?? 'unknown';
-};
-const adminKey = (req: Request) => {
-  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
-  return auth?.role === 'admin' ? `admin:${auth.sub}` : req.ip ?? 'unknown';
-};
-const supportKey = (req: Request) => {
-  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
-  return (auth?.role === 'support' || auth?.role === 'admin') ? `support:${auth.sub}` : req.ip ?? 'unknown';
-};
-const webhookKey = (req: Request) => {
-  const provider = req.headers['x-webhook-provider'] ?? req.headers['user-agent'] ?? 'unknown';
-  return `webhook:${provider}`;
-};
-const deviceKey = (req: Request) => {
-  const deviceId = req.headers['x-device-id'] ?? req.ip ?? 'unknown';
-  const auth = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;
-  return `device:${auth?.sub ?? 'anon'}:${deviceId}`;
-};
+// Key generators (pure — unit-tested in rate-limit-keys.test.ts)
+import { ipKey, userIdKey, riderIdKey, adminKey, supportKey, webhookKey, deviceKey } from './rate-limit-keys.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP

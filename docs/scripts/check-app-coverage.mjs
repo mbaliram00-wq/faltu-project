@@ -20,7 +20,7 @@ const FLOORS = {
   'buyer-app': 85,
   'delivery-app': 90,
   'ws-gateway': 65,
-  monolith: 15,
+  monolith: 17,
   'admin-web': 10,
   'buyer-web': 10,
   'kitchen-web': 10,
