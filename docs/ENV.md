@@ -21,7 +21,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `faltu:cart:*` (7d TTL) |
 | `TYPESENSE_URL` | No | (unset) | Optional product search; omit → Postgres only |
 | `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
-| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**) |
+| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**). Production boot **refuses** the `development-secret-not-for-production` default (process.exit — audit H2) |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | `localhost:19092` | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Monolith wires it (`event-bus` mirror, best-effort); a dead broker fails fast (retries 0, 1s timeout) — no hot-path stall |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
@@ -35,8 +35,10 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
-| `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**) |
+| `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**; production boot refuses the dev default — audit H2) |
 | `ENABLE_PROTOTYPES` | No | `false` | `true`/`1` mounts B2B/AI/DR/passkey routes; default **off** (spine only). Health reports `checks.prototypes` |
+| `AUTH_DEV_LOGIN` | No | `0` | `1` enables `POST /auth/dev-login` JWT mint (any userId; role allowlisted). Always dead in production; outside production it defaults **off** — explicit opt-in only (audit H1) |
+| `TRUST_PROXY` | No | `0` | `1` sets express `trust proxy 1` (one XFF hop). Set ONLY behind a verified reverse proxy, else clients spoof X-Forwarded-For and bypass per-IP rate limits (audit M2) |
 | `UPLOAD_DIR` | No | `./uploads` | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed |
 | `OPENAPI_SPEC_DIR` | No | — | Optional directory containing `openapi.json` / `openapi.yml` |
 

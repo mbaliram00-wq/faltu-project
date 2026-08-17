@@ -654,7 +654,7 @@ describe('substituteOrderItem', () => {
     const releaseLines = vi.fn().mockResolvedValue(true);
     const onSubstituted = vi.fn().mockResolvedValue(undefined);
 
-    const r = await substituteOrderItem(orderId, fromProductId, toProductId, {
+    const r = await substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {
       reserveLines,
       releaseLines,
       onSubstituted,
@@ -687,15 +687,29 @@ describe('substituteOrderItem', () => {
       status: 'PACKED',
     } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
   });
 
   it('rejects unknown item', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
     await expect(
-      substituteOrderItem(orderId, crypto.randomUUID(), toProductId, {}),
+      substituteOrderItem(orderId, crypto.randomUUID(), toProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('rejects picker from another store (audit M1)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId: 'other-store' }, {}),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('rejects claim-less picker (audit M1)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    await expect(
+      substituteOrderItem(orderId, fromProductId, toProductId, {}, {}),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it('rejects re-substitution', async () => {
@@ -711,7 +725,7 @@ describe('substituteOrderItem', () => {
       ],
     } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'ALREADY_SUBSTITUTED' } });
   });
 
@@ -721,7 +735,7 @@ describe('substituteOrderItem', () => {
       .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
       .mockResolvedValueOnce({ pricePaisa: 900, category: 'Snacks' } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'CATEGORY_MISMATCH' } });
   });
 
@@ -734,7 +748,7 @@ describe('substituteOrderItem', () => {
         category: 'Dairy',
       } as never);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, {}),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_TOO_EXPENSIVE' } });
   });
 
@@ -745,7 +759,7 @@ describe('substituteOrderItem', () => {
       .mockResolvedValueOnce({ pricePaisa: 800, category: 'Dairy' } as never);
     const reserveLines = vi.fn().mockResolvedValue(false);
     await expect(
-      substituteOrderItem(orderId, fromProductId, toProductId, { reserveLines }),
+      substituteOrderItem(orderId, fromProductId, toProductId, { storeId }, { reserveLines }),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'SUBSTITUTE_OUT_OF_STOCK' } });
   });
 });
@@ -1755,7 +1769,7 @@ describe('suggestSubstituteCandidates', () => {
 
   it('ranks candidates and records offered', async () => {
     const kv = memPairStatsKv();
-    const ranked = await suggestSubstituteCandidates(orderId, fromProductId, {
+    const ranked = await suggestSubstituteCandidates(orderId, fromProductId, { storeId }, {
       pairStatsKv: kv,
       isFeatureEnabled: async () => true,
       ratingKv: undefined,
@@ -1777,8 +1791,14 @@ describe('suggestSubstituteCandidates', () => {
       items: [{ productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }],
     } as never);
     await expect(
-      suggestSubstituteCandidates(orderId, fromProductId, {}),
+      suggestSubstituteCandidates(orderId, fromProductId, { storeId }, {}),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'NOT_PICKING' } });
+  });
+
+  it('rejects picker from another store (audit M1)', async () => {
+    await expect(
+      suggestSubstituteCandidates(orderId, fromProductId, { storeId: 'other-store' }, {}),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });
 

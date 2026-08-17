@@ -25,7 +25,7 @@ Applied as route-level middleware in `server.ts`. Limits below are for `NODE_ENV
 | Search | — | — | (Typesense not mounted; catalog limiter covers search path when added) |
 | Admin (`/payouts`, `/config`, `/webhooks`, `/moderation`, …) | 30 req/min | 1 min sliding | `admin:{sub}` when role=admin, else IP |
 | Support | 20 req/min | 1 min sliding | `support:{sub}` when role support/admin, else IP |
-| Webhook endpoints (`/payments/webhook`) | 100 req/min | 1 min sliding | `x-webhook-provider` header, fallback `user-agent`, fallback IP |
+| Webhook endpoints (`/payments/webhook`) | 100 req/min | 1 min sliding | Shared bucket (static key) — providers share the limit |
 | Public endpoints | 60 req/min | 1 min sliding | IP |
 | Device (`X-Device-Id`) | 120 req/min | 1 min sliding | `x-device-id` header — 2× base for cold-start burst |
 

@@ -8,7 +8,11 @@ import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
 
-export type PaymentRouteDeps = PaymentServiceDeps;
+export type PaymentRouteDeps = PaymentServiceDeps & {
+  /** Audit C2: disable the client-callable POST /:id/confirm when a real PSP
+   * is configured — only the HMAC-verified webhook path may confirm. */
+  disableClientConfirm?: boolean;
+};
 
 export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `paymentRoutes.*` for docs/scripts/check-api-contract.mjs markers.
@@ -628,6 +632,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
   }));
 
   paymentRoutes.post('/:id/confirm', requireAuth, validate(confirmSchema), asyncHandler(async (req, res) => {
+    if (deps.disableClientConfirm) {
+      throw forbidden('Client-side confirm is disabled — payments are confirmed via the verified PSP webhook');
+    }
     const user = (req as unknown as Record<string, unknown>).user as { sub: string; role: string };
     const id = req.params['id'] as string;
     const payment = await service.getPayment(id);

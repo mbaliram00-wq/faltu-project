@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
+import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { cxReply } from './cx.js';
@@ -21,7 +22,6 @@ import {
   returnPhotoSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
-import type { AuthPayload } from '@faltu/utils/auth';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
@@ -456,7 +456,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       const productId = req.query['productId'] ? String(req.query['productId']) : undefined;
       if (!productId) throw badRequest('productId query required');
-      res.json(await service.suggestSubstituteCandidates(id, productId, deps));
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      res.json(await service.suggestSubstituteCandidates(id, productId, user, deps));
     }),
   );
 
@@ -469,8 +470,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     asyncHandler(async (req, res) => {
       const id = req.params['id'] as string;
       const body = substituteSchema.parse(req.body);
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       res.json(
-        await service.substituteOrderItem(id, body.productId, body.substituteProductId, deps),
+        await service.substituteOrderItem(id, body.productId, body.substituteProductId, user, deps),
       );
     }),
   );

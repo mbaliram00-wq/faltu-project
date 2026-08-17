@@ -144,7 +144,10 @@ const isProd = env.NODE_ENV === 'production';
 
 const app = express();
 // ponytail: one-hop trust for real client IP behind Caddy; required for rate-limit fairness
-if (isProd) app.set('trust proxy', 1);
+// Trust XFF only when explicitly configured behind a verified reverse proxy
+// (audit M2 — `trust proxy 1` on a direct-facing app lets clients spoof XFF
+// and bypass per-IP rate limits).
+if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 // Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
 // KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
@@ -330,9 +333,7 @@ const mapMatchService = new MapMatchService({
     : undefined,
 });
 const mapMatchWindow = new MatchWindow(redisKv);
-const imageService = enablePrototypes
-  ? new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' })
-  : null;
+const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
 
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
 let webpEncoderPromise: Promise<ImageEncoder | undefined> | undefined;
@@ -550,7 +551,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 }
 
 // Key generators (pure — unit-tested in rate-limit-keys.test.ts)
-import { ipKey, userIdKey, riderIdKey, adminKey, supportKey, webhookKey, deviceKey } from './rate-limit-keys.js';
+import { ipKey, userIdKey, riderIdKey, adminKey, supportKey, deviceKey } from './rate-limit-keys.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
@@ -559,7 +560,7 @@ const cartLimiter = makeLimiter(100, 60_000, userIdKey);          // 100 req/min
 const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey); // 60 req/min per rider
 const adminLimiter = makeLimiter(30, 60_000, adminKey);           // 30 req/min per admin
 const supportLimiter = makeLimiter(20, 60_000, supportKey);       // 20 req/min per agent
-const webhookLimiter = makeLimiter(100, 60_000, webhookKey);      // 100 req/min per provider
+const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
 const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
 const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
 const deviceLimiter = makeLimiter(120, 60_000, deviceKey);        // 120 req/min per device (2x base for cold start)
@@ -690,6 +691,30 @@ app.get(
       return;
     }
     res.type('image/svg+xml').send(svg);
+  }),
+);
+
+// Uploaded-image serving (spine: catalog cards + buyer-web render product
+// images). uuid ids fall through from the placeholder route above; missing
+// files fall back to the deterministic placeholder instead of 404.
+app.use(
+  '/images',
+  imageRoutes({
+    service: imageService,
+    storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+    baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
+    encoder: loadWebpEncoder(),
+    placeholder: async (productId) => {
+      const product = await prisma.product.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, category: true },
+      });
+      if (!product) return undefined;
+      return {
+        svg: placeholderSvg(product.name, product.category),
+        etag: placeholderEtag(product.id, product.name, product.category),
+      };
+    },
   }),
 );
 
@@ -1109,7 +1134,6 @@ if (
   privateLabelService &&
   retailMediaService &&
   bnplService &&
-  imageService &&
   drController &&
   passkeyService &&
   riskEngine &&
@@ -1187,15 +1211,6 @@ if (
           available: 5,
         }));
       },
-    }),
-  );
-  app.use(
-    '/images',
-    imageRoutes({
-      service: imageService,
-      storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
-      baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
-      encoder: loadWebpEncoder(),
     }),
   );
   if (process.env.SCIM_TOKEN) {
@@ -1537,6 +1552,10 @@ app.use(
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
+    // Audit C2: with a real PSP configured, payments are confirmed only via
+    // the HMAC-verified webhook — client-side POST /payments/:id/confirm
+    // would be free goods (no PSP order is ever created in the mock flow).
+    disableClientConfirm: !!razorpayProvider,
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
@@ -1585,14 +1604,16 @@ app.post(
 );
 
 /**
- * Dev/local JWT mint without CLI. Disabled in production.
+ * Dev/local JWT mint without CLI. Dead in production; elsewhere dead unless
+ * AUTH_DEV_LOGIN=1 (explicit opt-in — audit H1: NODE_ENV defaulted to
+ * development, so any unconfigured deploy could mint admin tokens).
  * Body: { userId, role?, storeId? } — userId must exist in User table (or seed UUID).
  */
 app.post(
   '/auth/dev-login',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    if (env.NODE_ENV === 'production') {
+    if (env.NODE_ENV === 'production' || env.AUTH_DEV_LOGIN !== '1') {
       throw new AppError(404, 'NOT_FOUND', 'Not found');
     }
     const body = req.body as { userId?: string; role?: string; storeId?: string; cookie?: boolean };
@@ -1605,6 +1626,9 @@ app.post(
       throw new AppError(404, 'NOT_FOUND', 'User not found — seed DB or register first');
     }
     const role = (body.role?.trim() || user.role || 'buyer').slice(0, 32);
+    if (!ALLOW_ROLES[role]) {
+      throw new AppError(400, 'BAD_REQUEST', `role must be one of: ${Object.keys(ALLOW_ROLES).join(', ')}`);
+    }
     const storeId = body.storeId?.trim() || undefined;
     const token = await signToken({ sub: user.id, role, storeId });
     // ADR-024: always set session+csrf cookies; `cookie: true` also proves the
@@ -1948,6 +1972,9 @@ app.use(
   adminLimiter,
   createWebhookRoutes({
     prisma,
+    // audit H3: loopback/private webhook URLs (dev + demo smoke receivers)
+    // are rejected in production; dev/test allows them.
+    allowPrivateHosts: env.NODE_ENV !== 'production',
   }),
 );
 
@@ -2259,7 +2286,10 @@ function startWebhookWorker() {
   if (webhookWorkerTimer) return;
   webhookWorkerTimer = setInterval(async () => {
     try {
-      const handled = await processWebhookDeliveries({ prisma });
+      const handled = await processWebhookDeliveries({
+        prisma,
+        allowPrivateHosts: env.NODE_ENV !== 'production',
+      });
       if (handled > 0) logger.debug({ handled }, 'Webhook outbox worker processed rows');
     } catch (err) {
       logger.warn({ err }, 'Webhook outbox worker failed');

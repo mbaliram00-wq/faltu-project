@@ -5,6 +5,13 @@ export function hmacSha256Hex(rawBody: string, secret: string): string {
   return createHmac('sha256', secret).update(rawBody).digest('hex');
 }
 
+/** Constant-time string equality (secret comparisons must not leak timing). */
+export function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
 /** Constant-time compare of hex signature to expected HMAC. */
 export function verifyHmacSignature(rawBody: string, signature: string, secret: string): boolean {
   if (!rawBody || !signature || !secret) return false;
@@ -38,7 +45,7 @@ export interface WebhookAuthInput {
 export function authorizeWebhook(webhookSecret: string | undefined, auth: WebhookAuthInput): boolean {
   if (auth.preVerified) return true;
   if (!webhookSecret) return false;
-  if (auth.sharedSecret && auth.sharedSecret === webhookSecret) return true;
+  if (auth.sharedSecret && safeEqual(auth.sharedSecret, webhookSecret)) return true;
   if (auth.razorpaySignature && auth.rawBody) {
     return verifyHmacSignature(auth.rawBody, auth.razorpaySignature, webhookSecret);
   }

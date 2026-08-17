@@ -42,6 +42,36 @@ const envSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   /** Comma-separated known-bad IPs/prefixes for the adaptive risk engine. */
   RISK_BAD_IPS: z.string().default(''),
+  /**
+   * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for any userId).
+   * The endpoint is always dead in production; outside production it is
+   * dead unless this is '1'. Security audit H1 — NODE_ENV alone was not a
+   * safe gate (defaults to development).
+   */
+  AUTH_DEV_LOGIN: z.enum(['1', '0']).default('0'),
+  /**
+   * Trust one X-Forwarded-For hop (express `trust proxy 1`). Set '1' ONLY
+   * when a verified reverse proxy always fronts the monolith — otherwise
+   * clients can spoof XFF and bypass per-IP rate limits. Security audit M2.
+   */
+  TRUST_PROXY: z.enum(['1', '0']).default('0'),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production') {
+    if (env.JWT_SECRET === 'development-secret-not-for-production') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_SECRET'],
+        message: 'JWT_SECRET must be a real secret in production (the dev default is not acceptable)',
+      });
+    }
+    if (env.PAYMENT_WEBHOOK_SECRET === 'dev-webhook-secret-change-me') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PAYMENT_WEBHOOK_SECRET'],
+        message: 'PAYMENT_WEBHOOK_SECRET must be a real secret in production (the dev default is not acceptable)',
+      });
+    }
+  }
 });
 
 
@@ -62,6 +92,11 @@ export function getEnv(): Env {
     _env = result.data;
   }
   return _env;
+}
+
+/** Test hook: drop the cached parse so a changed process.env re-parses. */
+export function resetEnvCache(): void {
+  _env = null;
 }
 
 /** CORS allowlist: API_URL + CORS_ORIGINS (comma-separated). */

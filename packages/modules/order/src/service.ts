@@ -414,10 +414,16 @@ export async function substituteOrderItem(
   orderId: string,
   fromProductId: string,
   toProductId: string,
+  actor: { storeId?: string },
   deps: OrderServiceDeps = {},
 ): Promise<SubstituteResult> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
+  // Audit M1: picker must belong to the order's store — otherwise any picker
+  // can substitute items on any store's orders.
+  if (!actor.storeId || actor.storeId !== order.storeId) {
+    throw forbidden('Picker must belong to the order store');
+  }
   if (order.status !== 'PICKING') {
     throw conflict('Substitution allowed only while PICKING', {
       code: 'NOT_PICKING',
@@ -513,10 +519,15 @@ export async function substituteOrderItem(
 export async function suggestSubstituteCandidates(
   orderId: string,
   fromProductId: string,
+  actor: { storeId?: string },
   deps: OrderServiceDeps = {},
 ): Promise<(SubstitutionCandidate & { acceptanceRate: number; score: number })[]> {
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
+  // Audit M1: same store guard as substitute — candidates leak store pricing.
+  if (!actor.storeId || actor.storeId !== order.storeId) {
+    throw forbidden('Picker must belong to the order store');
+  }
   if (order.status !== 'PICKING') {
     throw conflict('Substitution allowed only while PICKING', {
       code: 'NOT_PICKING',

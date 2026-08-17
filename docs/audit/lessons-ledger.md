@@ -122,3 +122,42 @@
 - **Fix:** gate job now runs `pnpm verify` verbatim; integration job additionally runs `demo:e2e` + `ws:smoke` against the live monolith/ws-gateway.
 - **Prevention rule:** CI must run the same command chain as the local gate — if `package.json` `verify` changes, CI must not need a parallel edit.
 - **Promoted:** yes — enforced structurally (single `verify` entry point), 2026-08-16.
+### 2026-08-17 — demo:e2e flaked on stale DB state, not on code
+
+- **Symptom:** `pnpm demo:e2e` failed late at two payout steps ("reconciliation should MATCH MISMATCH_UNDER -9000", "weekly calc found no payees for 2026-W34") on a DB polluted by prior aborted runs.
+- **Root cause:** (1) integration tests seed `sim_int_*`/`sim_c23_*` simulated payments dated the previous day; the demo's reconcile step sums `updatedSince=<today>T00:00:00Z` via the API list while the settlement module sums `createdAt >= local-midnight` — payments created yesterday-but-updated-today (refund/update paths) fall in one window only, yielding phantom variance; (2) weekly calc skips payees that already have settlements, so reruns on a dirty DB legitimately return `count: 0`.
+- **Fix:** run demo against a freshly force-reset + seeded DB (`prisma db push --force-reset` with `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION` set); green 495/495. Code untouched.
+- **Prevention rule:** `demo:e2e` is not idempotent — treat it as fresh-DB-only. CI's integration job already resets before demo (2026-08-16 promotion); local runs must do the same. Do NOT run `pnpm test:integration` between a DB reset and a demo run.
+- **Promoted:** not yet.
+
+### 2026-08-17 — `/images` route was gated behind ENABLE_PROTOTYPES
+
+- **Symptom:** `pnpm demo:e2e` (prototypes off) 404'd on `/images/<uuid>` for seeded products; product search returned imageUrl pointing at files that did not exist.
+- **Root cause:** `ImageService` creation and the `/images` mount sat inside the `if (enablePrototypes && ...)` block, so with prototypes disabled the route was never registered; seeded uuid imageUrls also had no uploaded bytes, so even a registered route would 404.
+- **Fix:** moved `imageService` + `/images` mount to the spine (unconditional), added an `ImageRouteDeps.placeholder` fallback: when storage has no bytes, render a deterministic SVG product placeholder with ETag/304 so cached images stay correct.
+- **Prevention rule:** prototype gates must never wrap routes the seed data references — grep seed URLs against mount gates when adding/removing `ENABLE_PROTOTYPES` blocks.
+- **Promoted:** not yet.
+
+### 2026-08-17 — webhook SSRF guard broke the demo's loopback receiver
+
+- **Symptom:** webhook registration returned 400 (SSRF blocklist) for `http://127.0.0.1:<port>/hook` — the demo's own receiver.
+- **Root cause:** H3 added a host blocklist at registration AND delivery time; the monolith wired the flag only at registration, so delivery-time re-resolution blocked loopback POSTs (attempts incremented, receiver never hit).
+- **Fix:** `allowPrivateHosts` dep threaded through routes + service + the outbox worker (`processWebhookDeliveries`); monolith passes `env.NODE_ENV !== 'production'` — prod always blocks, dev/test may target local receivers.
+- **Prevention rule:** when a security guard takes deps, every call site of the guarded path (including background workers, not just HTTP handlers) must pass them — grep the service's callers before wiring once.
+- **Promoted:** not yet.
+
+### 2026-08-17 — Prisma 7 requires explicit AI consent for destructive pushes
+
+- **Symptom:** `prisma db push --accept-data-loss` exited 1 with a consent wall; `--skip-generate` is also no longer a valid flag.
+- **Root cause:** Prisma 7 asks for explicit user consent (`PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION`) before destructive operations, and dropped `--skip-generate`.
+- **Fix:** set `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION='proceed'` (user-approved) for the dev DB reset; drop `--skip-generate`.
+- **Prevention rule:** local DB resets on Prisma 7 need the consent env var; `db push` without `--force-reset` is a no-op on a schema-synced DB — use `--force-reset` when a true wipe is intended.
+- **Promoted:** not yet.
+
+### 2026-08-17 — monolith local runs need KAFKA_BROKER=localhost:19092
+
+- **Symptom:** locally spawned monolith crashed with KafkaJSNumberOfRetriesExceeded at boot.
+- **Root cause:** env.ts defaults `KAFKA_BROKER` to `localhost:9092` but the compose stack exposes Redpanda on `19092`; consumers start whenever the env var is truthy.
+- **Fix:** spawn monolith with `KAFKA_BROKER=localhost:19092` injected; ws-gateway and webhook worker unaffected.
+- **Prevention rule:** any env var whose default is a dead endpoint must be injected explicitly in local spawns — record the working value in the runbook, not the code default.
+- **Promoted:** not yet.

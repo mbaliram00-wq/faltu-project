@@ -22,9 +22,6 @@ export const supportKey: RateLimitKey = (req) => {
   return auth?.role === 'support' || auth?.role === 'admin' ? `support:${auth.sub}` : req.ip ?? 'unknown';
 };
 
-export const webhookKey: RateLimitKey = (req) =>
-  `webhook:${req.headers['x-webhook-provider'] ?? req.headers['user-agent'] ?? 'unknown'}`;
-
 export const deviceKey: RateLimitKey = (req) => {
   const deviceId = req.headers['x-device-id'] ?? req.ip ?? 'unknown';
   return `device:${authOf(req)?.sub ?? 'anon'}:${deviceId}`;

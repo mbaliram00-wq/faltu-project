@@ -6,7 +6,6 @@ import {
   riderIdKey,
   adminKey,
   supportKey,
-  webhookKey,
   deviceKey,
 } from './rate-limit-keys.js';
 
@@ -37,12 +36,6 @@ describe('rate-limit keys', () => {
     expect(supportKey(req({ user: { sub: 's1', role: 'support' } }))).toBe('support:s1');
     expect(supportKey(req({ user: { sub: 'a1', role: 'admin' } }))).toBe('support:a1');
     expect(supportKey(req({ user: { sub: 'u1', role: 'buyer' } }))).toBe('1.2.3.4');
-  });
-
-  it('webhookKey keys on provider header, then user-agent, then unknown', () => {
-    expect(webhookKey(req({ headers: { 'x-webhook-provider': 'razorpay' } }))).toBe('webhook:razorpay');
-    expect(webhookKey(req({ headers: { 'user-agent': 'curl/8' } }))).toBe('webhook:curl/8');
-    expect(webhookKey(req())).toBe('webhook:unknown');
   });
 
   it('deviceKey scopes device id by user or anon', () => {

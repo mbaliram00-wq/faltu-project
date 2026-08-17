@@ -89,7 +89,7 @@ Mount prefix: `/payments`
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
 | `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment (not idempotent) |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
-| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order |
+| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
 | `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund |
@@ -177,8 +177,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
 | `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields) |
 | `webhooks-list` | GET | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `listWebhooks` | Partner endpoints; `?storeId=` filter; secrets omitted |
-| `webhooks-create` | POST | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `createWebhook` | Secret returned once |
-| `webhooks-update` | PATCH | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `updateWebhook` | Re-enable resets failure streak |
+| `webhooks-create` | POST | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `createWebhook` | Secret returned once; URL host must be public (SSRF guard) |
+| `webhooks-update` | PATCH | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `updateWebhook` | Re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `webhooks-delete` | DELETE | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `deleteWebhook` | Remove endpoint |
 | `moderation-moderate` | POST | `/moderation/moderate` | `packages/modules/moderation/src/routes.ts` | admin | `moderateContent` | Stage 1 pre-filter + policy; BLOCK/FLAG → review queue |
 | `moderation-blocklist-list` | GET | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `listBlocklist` | Enabled zero-ML rules |

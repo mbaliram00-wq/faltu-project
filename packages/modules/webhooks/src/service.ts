@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { notFound } from '@faltu/utils/error';
+import { assertPublicResolvedHost } from './url-guard.js';
 
 /** Consecutive failures before a webhook is auto-disabled (1 initial + 4 retries). */
 export const WEBHOOK_MAX_FAILURES = 5;
@@ -60,6 +61,10 @@ export interface WebhookServiceDeps {
     ok: boolean;
     status?: number;
   }>;
+  /** DNS resolver for the delivery-time SSRF re-check (mock in tests). */
+  lookupHost?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
+  /** SSRF guard bypass — monolith enables only in non-production. */
+  allowPrivateHosts?: boolean;
   now?: () => Date;
 }
 
@@ -260,8 +265,12 @@ export async function processWebhookDeliveries(
     }
 
     const body = JSON.stringify(row.payload);
+    // Audit H3: DNS-rebinding guard — re-resolve at delivery and refuse
+    // addresses in private/link-local ranges, even if the hostname looked
+    // public at registration time.
     let ok: boolean;
     try {
+      await assertPublicResolvedHost(new URL(webhook.url).hostname, deps.lookupHost, deps.allowPrivateHosts);
       const res = await post(webhook.url, {
         method: 'POST',
         headers: {

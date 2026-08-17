@@ -2072,6 +2072,8 @@ paths:
 
         Owner, admin, or support only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.
 
+        Returns 403 FORBIDDEN when client-side confirm is disabled (real PSP provider configured — confirmation arrives via the verified webhook only).
+
         Invalid body → 400 VALIDATION_ERROR.
 
         '
@@ -2099,6 +2101,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -5913,6 +5917,10 @@ paths:
 
         **exactly once** — it is never readable again.
 
+        URL host must be a public address (localhost/private/link-local ranges rejected — SSRF guard);
+
+        non-production environments may allow private hosts for local testing.
+
         '
       operationId: createWebhook
       security:
@@ -5965,6 +5973,10 @@ paths:
       description: 'Admin-only. Patch `url`, `secret`, or `enabled`. Re-enabling resets
 
         the failure streak and clears the auto-disable.
+
+        URL host must be a public address (localhost/private/link-local ranges rejected — SSRF guard);
+
+        non-production environments may allow private hosts for local testing.
 
         '
       operationId: updateWebhook

@@ -498,14 +498,14 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
-| `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id |
+| `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
 | `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
-| `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once |
-| `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak |
+| `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
+| `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
 | `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |

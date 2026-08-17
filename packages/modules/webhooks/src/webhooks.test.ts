@@ -112,6 +112,8 @@ function makeDeps(overrides: Partial<WebhookServiceDeps> = {}): WebhookServiceDe
       posts.push({ url, headers: init.headers, body: init.body });
       return { ok: true, status: 200 };
     },
+    // audit H3: stub DNS so delivery re-check passes (host resolves public)
+    lookupHost: async () => [{ address: '93.184.216.34', family: 4 }],
     now: () => new Date('2026-01-03T00:00:00Z'),
     ...overrides,
   };
@@ -247,6 +249,18 @@ describe('webhook outbox', () => {
     expect(deps.deliveries.get('d1')?.deliveredAt).toEqual(new Date('2026-01-03T00:00:00Z'));
     expect(deps.rows.get('w1')).toMatchObject({ failureCount: 0, lastFailureAt: null });
     expect(deps.rows.get('w1')?.lastSuccessAt).toEqual(new Date('2026-01-03T00:00:00Z'));
+  });
+
+  it('refuses delivery when the host resolves into private space (audit H3, DNS rebinding)', async () => {
+    const deps = makeDeps({
+      lookupHost: async () => [{ address: '10.0.0.5', family: 4 }],
+    });
+    deps.rows.set('w1', baseRow('w1'));
+    deps.deliveries.set('d1', baseDelivery('d1', 'w1'));
+    await processWebhookDeliveries(deps);
+    expect(deps.posts).toHaveLength(0);
+    expect(deps.deliveries.get('d1')?.deliveredAt).toBeNull();
+    expect(deps.deliveries.get('d1')?.attempts).toBe(1);
   });
 
   it('failed attempt schedules a backoff retry, incrementing attempts', async () => {

@@ -20,6 +20,9 @@ export interface ImageRouteDeps {
   baseUrl: string;
   /** May be unresolved (lazy sharp import at mount) — resolved per request. */
   encoder?: ImageEncoder | Promise<ImageEncoder | undefined>;
+  /** SVG placeholder for products without an uploaded image (audit H3-adjacent
+   * UX: /images/<productId> must never 404 for a seeded product). */
+  placeholder?: (productId: string) => Promise<{ svg: string; etag: string } | undefined> | { svg: string; etag: string } | undefined;
 }
 
 export function imageRoutes(deps: ImageRouteDeps): Router {
@@ -67,6 +70,17 @@ export function imageRoutes(deps: ImageRouteDeps): Router {
     }
     const [bytes, record] = await Promise.all([deps.storage.get(id), deps.service.getRecord(id)]);
     if (!bytes) {
+      const fallback = await deps.placeholder?.(id);
+      if (fallback) {
+        res.setHeader('ETag', fallback.etag);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        if (String(req.headers['if-none-match'] ?? '') === fallback.etag) {
+          res.status(304).end();
+          return;
+        }
+        res.type('image/svg+xml').send(fallback.svg);
+        return;
+      }
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'image not found' } });
       return;
     }
