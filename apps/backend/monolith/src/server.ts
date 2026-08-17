@@ -1476,7 +1476,9 @@ if (
 
 // Versioned handler fork for GET /orders (2026-08-01 meta shape); legacy
 // versions fall through to the module router below (API_VERSIONING.md).
-app.get('/orders', ordersListFork);
+// requireAuth: the fork itself never re-checks the caller (C1 audit fix —
+// anonymous requests resolved buyerId=null → repository listed ALL orders).
+app.get('/orders', requireAuth, ordersListFork);
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({ ...orderStock, enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }) }));
 let razorpayProvider: RazorpayProvider | undefined;
