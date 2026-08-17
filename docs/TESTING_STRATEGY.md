@@ -219,6 +219,23 @@ describe('createOrderSchema', () => {
 - Firestore read/write patterns (isolated Firebase emulator)
 - API endpoint → service → repository → database round-trip
 
+### Coverage (measured 2026-08-17)
+
+The integration suites hit the monolith over HTTP (`:3000`), so the server is a
+child process — vitest's in-process v8 coverage cannot see it. The server is
+started with `NODE_V8_COVERAGE` (locally by `scripts/setup-integration.ts` when
+:3000 is unreachable, in CI on the Start-server step) and raw V8 files are
+merged with `c8` by `scripts/integration-coverage.mjs`:
+
+```bash
+NODE_V8_COVERAGE=coverage/integration-v8 pnpm test:integration
+node scripts/integration-coverage.mjs   # → coverage/integration/ + monolith %
+```
+
+Measured (2026-08-17): monolith **45.6% lines / 45.6% stmts / 58.6% funcs /
+60.8% branches** (2921 executable lines incl. server.ts). Report-only so far —
+ratchet a floor in CI after 1–2 stable green runs.
+
 ### Infrastructure Setup (Current Implementation)
 
 Integration tests use a separate Vitest config (`vitest.integration.ts`) with longer timeouts

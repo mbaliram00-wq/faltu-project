@@ -36,6 +36,15 @@
 
 ## Entries
 
+### 2026-08-17 — integration coverage now measured: monolith 45.6% lines over HTTP (was invisible)
+
+- **Symptom:** integration tests exercise server.ts (851 executable lines) over HTTP, but the server runs as a child process — vitest's v8 coverage saw only auth.ts. Monolith's true coverage was unknown; unit-only number (20.5% of a smaller file set) understated it.
+- **Root cause:** no process-level capture. NODE_V8_COVERAGE (Node's raw V8 coverage) was never set on the server process.
+- **Fix:** (1) `scripts/integration-coverage.mjs` — merges raw V8 files via `c8 report` (new root devDep) into `coverage/integration/` and prints monolith %. (2) CI: `NODE_V8_COVERAGE` on the Start-server step + report step + artifact upload. (3) `setup-integration.ts` now starts the monolith itself when :3000 is unreachable (same only-if-started teardown pattern as compose), inheriting NODE_V8_COVERAGE — local one-command runs now capture coverage too. Result: **monolith 45.6% lines / 45.6% stmts / 58.6% funcs / 60.8% branches** (2921 executable lines).
+- **Also found:** `@faltu/utils/auth` `getSecretKey()` reads raw `process.env.JWT_SECRET` and rejects unset AND the `.env` placeholder `<your-jwt-secret>` — env.ts's zod default does NOT apply at sign/verify time. Spawning the server with the .env placeholder failed validation; omitting it broke all 401s. Integration tests mint tokens with `development-secret-not-for-production`, so the spawned server must use the same dev default.
+- **Prevention rule:** process-level coverage for any child-process server = NODE_V8_COVERAGE + c8 merge; keep it report-only until CI shows stability, then ratchet a floor.
+- **Promoted:** yes — CI report step + local capture live (2026-08-17). Next: gate integration coverage in CI after 1–2 green runs.
+
 ### 2026-08-16 — UI/UX status audit: doc overclaimed 40% of S1/S2 inventory after shell removal
 
 - **Symptom:** IMPLEMENTATION_STATUS.md UX Stage 1/2 rows claimed 36 headless modules "TDD'd per app package"; audit (Senior Developer subagent, grep-verified) found 8 modules (bento-grid, leaderboard, fleet-map, kyc-steps, schedule-shift, ai-reply, short-pick, scan-confirm) have zero code — their host `*-app` shells were removed 2026-08 (commit 93cb085, documented in the same file), and 4 utils/ui helpers (isFall/crashCountdown, settlementTimeline, button loading, skeleton pill) never landed — 12 of 36 claimed items (~33%) absent.

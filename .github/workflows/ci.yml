@@ -87,12 +87,20 @@ jobs:
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           RATE_LIMIT_MAX: "100000"
           LOG_LEVEL: silent
+          NODE_V8_COVERAGE: coverage/integration-v8
       - run: pnpm vitest run --config vitest.integration.ts
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           LOG_LEVEL: silent
+      - name: Integration coverage report (monolith over HTTP)
+        run: node scripts/integration-coverage.mjs
+      - name: Upload integration coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-coverage
+          path: coverage/integration
       - name: Start ws-gateway
         run: |
           pnpm --filter @faltu/ws-gateway build
