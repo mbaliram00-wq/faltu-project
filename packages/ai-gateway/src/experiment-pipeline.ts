@@ -123,3 +123,35 @@ export async function runExperimentPipeline(input: PipelineInput): Promise<Pipel
 
   return { stage: 'deployed', variants: screened };
 }
+/** D.3 — stage 7 monitoring decision: significant → winner; otherwise extend
+ *  (max 3 extensions), then default to control. */
+export const MAX_EXTENSIONS = 3;
+
+export interface MonitorInput {
+  control: { conversions: number; total: number };
+  variant: { conversions: number; total: number };
+  extensionsUsed: number;
+}
+
+export interface MonitorOutput {
+  winner: 'control' | 'variant' | null;
+  extend: boolean;
+  extensionsLeft: number;
+  z: number;
+}
+
+export function evaluateExperiment(input: MonitorInput): MonitorOutput {
+  const res = significanceTest(input.control.conversions, input.control.total, input.variant.conversions, input.variant.total);
+  if (res.significant) {
+    return {
+      winner: input.variant.conversions > input.control.conversions ? 'variant' : 'control',
+      extend: false,
+      extensionsLeft: 0,
+      z: res.z,
+    };
+  }
+  if (input.extensionsUsed >= MAX_EXTENSIONS) {
+    return { winner: 'control', extend: false, extensionsLeft: 0, z: res.z };
+  }
+  return { winner: null, extend: true, extensionsLeft: MAX_EXTENSIONS - input.extensionsUsed, z: res.z };
+}

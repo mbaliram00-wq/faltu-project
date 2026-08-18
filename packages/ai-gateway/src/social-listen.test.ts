@@ -32,7 +32,7 @@ describe('D.2 — compliance-first social listening monitor', () => {
     const mon = createSocialMonitor({});
     const m = mon.handleMention({ threadId: 't1', subreddit: 'r/bangalore', text: 'x' });
     expect(m.posted).toBe(false);
-    mon.approvePost(m.draftId);
+    mon.approvePost(m.draftId!);
     expect(mon.state.postedCount['r/bangalore']).toBe(1);
     mon.handleRemoval('r/bangalore', 'removed by mod');
     const next = mon.handleMention({ threadId: 't2', subreddit: 'r/bangalore', text: 'y' });
@@ -45,9 +45,9 @@ describe('D.2 — 24h window edges', () => {
     let t = 1_000_000;
     const mon = createSocialMonitor({ now: () => t });
     mon.handleMention({ threadId: 'a', subreddit: 'r/bangalore', text: 'x' });
-    mon.approvePost(mon.state.pending.keys().next().value);
+    mon.approvePost(mon.state.pending.keys().next().value as string);
     mon.handleMention({ threadId: 'b', subreddit: 'r/bangalore', text: 'y' });
-    mon.approvePost(mon.state.pending.keys().next().value);
+    mon.approvePost(mon.state.pending.keys().next().value as string);
     t += 24 * 60 * 60 * 1000 + 1;
     const fresh = mon.handleMention({ threadId: 'c', subreddit: 'r/bangalore', text: 'z' });
     expect(fresh.blocked).toBe(false);

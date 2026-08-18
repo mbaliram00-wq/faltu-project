@@ -112,6 +112,7 @@ import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, typ
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
+import { createAiRoutes } from './ai-routes.js';
 import { SessionManager } from '@faltu/session-manager';
 import {
   createCartRoutes,
@@ -1276,6 +1277,10 @@ if (
       // demographics source (e.g. census tiles, competitor census) is wired.
       meta: async () => ({}),
     }),
+  );
+  app.use(
+    '/ai',
+    createAiRoutes({ requireAdmin: false }),
   );
   app.use(
     '/experiments',

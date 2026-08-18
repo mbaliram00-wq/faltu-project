@@ -24,7 +24,7 @@ export interface McpResponse {
 
 export interface McpSession {
   tier: AgentTier;
-  call: (req: McpRequest) => Promise<McpResponse>;
+  call: (req: McpRequest) => Promise<McpResponse | undefined>;
   auditLog: () => unknown[];
 }
 
@@ -87,6 +87,6 @@ export function createMcpSession(opts: { tier: AgentTier; impls: AgentImpls }): 
   };
 }
 
-export async function handleJsonRpc(session: McpSession, req: McpRequest): Promise<McpResponse> {
+export async function handleJsonRpc(session: McpSession, req: McpRequest): Promise<McpResponse | undefined> {
   return session.call(req);
 }

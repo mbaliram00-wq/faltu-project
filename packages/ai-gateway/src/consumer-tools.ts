@@ -123,7 +123,7 @@ export function createConsumerAgent(opts: { tier: AgentTier; impls: AgentImpls; 
     auditLog: () => [...audit],
     async call({ tool, params }) {
       const started = now();
-      const stamp = (entry: Omit<AuditEntry, 'at' | 'durationMs' | 'paramsHash'> & { paramsHash?: string }) => {
+      const stamp = (entry: { success: boolean; errorCode?: string; paramsHash?: string }) => {
         audit.push({
           at: started,
           agentTier: tier,

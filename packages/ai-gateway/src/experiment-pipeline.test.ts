@@ -10,7 +10,7 @@ describe('D.3 — agentic experiment pipeline (deterministic gates)', () => {
   it('gate 1: signal confidence < 0.6 → discarded', async () => {
     const out = await runExperimentPipeline({
       signal: { text: 'noise', confidence: 0.3 },
-      agents: { analyze: async () => ({ confidence: 0.3 }), generate: async () => [], safety: async () => [] },
+      agents: { analyze: async () => ({ hypothesis: 'h', confidence: 0.3 }), generate: async () => [], safety: async () => [] },
     });
     expect(out.stage).toBe('discarded');
     expect(out.reason).toContain('confidence');
@@ -83,7 +83,7 @@ describe('D.3 — agentic experiment pipeline (deterministic gates)', () => {
   });
 
   it('assignVariant buckets deterministically across 3 variants', () => {
-    const buckets = new Set<string>();
+    const buckets = new Set<number>();
     for (let i = 0; i < 300; i++) buckets.add(assignVariant('exp-1', `u${i}`));
     expect(buckets.size).toBe(3);
     expect(assignVariant('exp-1', 'u42')).toBe(assignVariant('exp-1', 'u42'));
