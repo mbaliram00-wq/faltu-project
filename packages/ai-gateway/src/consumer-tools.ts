@@ -16,7 +16,9 @@ export type ToolName =
   | 'add_line_item'
   | 'calculate_totals'
   | 'authorize_payment'
-  | 'complete_checkout';
+  | 'complete_checkout'
+  | 'reorder_from_history'
+  | 'voice_order';
 
 interface FieldRule {
   max?: number;
@@ -31,6 +33,8 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, FieldRule>> = {
   calculate_totals: { cartId: { max: 64, required: true } },
   authorize_payment: { cartId: { max: 64, required: true } },
   complete_checkout: { cartId: { max: 64, required: true }, paymentId: { max: 64, required: true } },
+  reorder_from_history: { limit: { min: 1, max: 50 } },
+  voice_order: { text: { max: 500, required: true } },
 };
 
 const TIER_RATE_PER_MIN: Record<AgentTier, number> = { anonymous: 10, authenticated: 100, premium: 1_000 };
@@ -78,6 +82,11 @@ export interface AgentImpls {
   addLineItem: (cartId: string, productId: string, quantity: number) => Promise<{ cartId: string; productId: string; quantity: number }>;
   calculateTotals: (cartId: string) => Promise<{ cartId: string; totalPaisa: number }>;
   authorizePayment: (cartId: string) => Promise<{ paymentId: string; cartId: string; authorized: boolean }>;
+  /** A.3 — pick the best order to reorder (deterministic fallback: recency
+   *  + stock coverage + typical hour) */
+  reorderFromHistory: (limit: number) => Promise<{ orderId: string; reason: string }>;
+  /** A.4 — parse a voice utterance into intent + items (human escalation on fallback) */
+  parseVoice: (text: string) => Promise<{ intent: string; items: string[] }>;
   completeCheckout: (cartId: string, paymentId: string) => Promise<{ orderId: string; cartId: string; paymentId: string }>;
 }
 
@@ -104,6 +113,8 @@ const ERROR_TOOL: Record<ToolName, AgentCallResult['code']> = {
   calculate_totals: 'CART_DEGRADED',
   authorize_payment: 'PAYMENT_DEGRADED',
   complete_checkout: 'PAYMENT_DEGRADED',
+  reorder_from_history: 'ENGINE_DEGRADED',
+  voice_order: 'ENGINE_DEGRADED',
 };
 
 export interface ConsumerAgent {
@@ -165,6 +176,10 @@ export function createConsumerAgent(opts: { tier: AgentTier; impls: AgentImpls; 
               return impls.authorizePayment(str('cartId'));
             case 'complete_checkout':
               return impls.completeCheckout(str('cartId'), str('paymentId'));
+            case 'reorder_from_history':
+              return impls.reorderFromHistory(Number(params.limit ?? 10));
+            case 'voice_order':
+              return impls.parseVoice(str('text'));
           }
         })();
         stamp({ success: true });

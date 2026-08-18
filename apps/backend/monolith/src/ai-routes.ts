@@ -65,6 +65,8 @@ const agentImpls: AgentImpls = {
     return { paymentId: `pay-${nextPayment++}`, cartId, authorized: true };
   },
   completeCheckout: async (cartId, paymentId) => ({ cartId, paymentId, orderId: `ord-${Date.now()}` }),
+  reorderFromHistory: async (limit) => ({ orderId: 'ord-100', reason: `most recent successful order (of last ${limit})` }),
+  parseVoice: async (text) => ({ intent: /reorder|usual|again/i.test(text) ? 'reorder' : 'fallback', items: [] }),
 };
 
 // C.3 V3 analytics seed rows (across pins, products, days)

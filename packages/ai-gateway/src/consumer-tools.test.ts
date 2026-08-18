@@ -14,6 +14,8 @@ const impls: AgentImpls = {
   calculateTotals: async (cartId) => ({ cartId, totalPaisa: 575 }),
   authorizePayment: async (cartId) => ({ paymentId: 'pay-1', cartId, authorized: true }),
   completeCheckout: async (cartId, paymentId) => ({ orderId: 'ord-1', cartId, paymentId }),
+  reorderFromHistory: async (limit) => ({ orderId: 'ord-9', reason: 'most recent successful order' }),
+  parseVoice: async (text) => ({ intent: text.includes('reorder') ? 'reorder' : 'fallback', items: [] }),
 };
 
 describe('C.4 — consumer agent gateway (MCP-style tools, headless)', () => {
@@ -66,9 +68,34 @@ describe('C.4 — tier resolution + schema surface', () => {
   it('unknown key → anonymous tier', () => {
     expect(resolveTier('garbage-key')).toBe('anonymous');
   });
-  it('schema covers the six commerce tools', () => {
+  it('schema covers all eight tools', () => {
     expect(Object.keys(TOOL_SCHEMAS).sort()).toEqual([
-      'add_line_item', 'authorize_payment', 'calculate_totals', 'complete_checkout', 'create_cart', 'search_products',
+      'add_line_item', 'authorize_payment', 'calculate_totals', 'complete_checkout', 'create_cart',
+      'reorder_from_history', 'search_products', 'voice_order',
     ]);
+  });
+});
+describe('C.4 — reorder + voice tools (A.3/A.4 live consumers)', () => {
+  it('reorder_from_history dispatches to the impl', async () => {
+    const agent = createConsumerAgent({ tier: 'authenticated', impls });
+    const out = await agent.call({ tool: 'reorder_from_history', params: { limit: 5 } });
+    expect(out.ok).toBe(true);
+    expect((out.data as { orderId: string }).orderId).toBe('ord-9');
+  });
+
+  it('voice_order dispatches and validates text', async () => {
+    const agent = createConsumerAgent({ tier: 'authenticated', impls });
+    const out = await agent.call({ tool: 'voice_order', params: { text: 'reorder my usual' } });
+    expect(out.ok).toBe(true);
+    expect((out.data as { intent: string }).intent).toBe('reorder');
+    const missing = await agent.call({ tool: 'voice_order', params: {} });
+    expect(missing.ok).toBe(false);
+    expect(missing.code).toBe('PARAMETER_INVALID');
+  });
+
+  it('anonymous tier cannot reorder or voice-order', async () => {
+    const agent = createConsumerAgent({ tier: 'anonymous', impls });
+    expect((await agent.call({ tool: 'reorder_from_history', params: {} })).code).toBe('FORBIDDEN');
+    expect((await agent.call({ tool: 'voice_order', params: { text: 'x' } })).code).toBe('FORBIDDEN');
   });
 });

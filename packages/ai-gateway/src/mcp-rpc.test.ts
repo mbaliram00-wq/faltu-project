@@ -9,6 +9,8 @@ const impls: AgentImpls = {
   calculateTotals: async (cartId) => ({ cartId, totalPaisa: 575 }),
   authorizePayment: async (cartId) => ({ paymentId: 'pay-1', cartId, authorized: true }),
   completeCheckout: async (cartId, paymentId) => ({ orderId: 'ord-1', cartId, paymentId }),
+  reorderFromHistory: async () => ({ orderId: 'ord-9', reason: 'most recent successful order' }),
+  parseVoice: async () => ({ intent: 'reorder', items: ['milk'] }),
 };
 
 const session = () => createMcpSession({ tier: 'authenticated', impls });
@@ -23,7 +25,8 @@ describe('C.4 — MCP JSON-RPC surface (Streamable-HTTP envelope, headless)', ()
   it('tools/list exposes the six commerce tools', async () => {
     const res = await handleJsonRpc(session(), { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     expect((res!.result as { tools: { name: string }[] }).tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'add_line_item', 'authorize_payment', 'calculate_totals', 'complete_checkout', 'create_cart', 'search_products',
+      'add_line_item', 'authorize_payment', 'calculate_totals', 'complete_checkout', 'create_cart',
+      'reorder_from_history', 'search_products', 'voice_order',
     ]);
   });
 

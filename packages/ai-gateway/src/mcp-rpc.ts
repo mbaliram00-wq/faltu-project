@@ -35,6 +35,8 @@ const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   calculate_totals: 'Compute cart totals in paisa.',
   authorize_payment: 'Authorize payment for a cart.',
   complete_checkout: 'Complete checkout, producing an order.',
+  reorder_from_history: 'Pick the best past order to reorder (recency + stock + typical hour).',
+  voice_order: 'Parse a voice utterance into intent + item list; fallback escalates to human.',
 };
 
 export function createMcpSession(opts: { tier: AgentTier; impls: AgentImpls }): McpSession {
