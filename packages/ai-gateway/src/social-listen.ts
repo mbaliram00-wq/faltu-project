@@ -16,7 +16,7 @@ export interface DraftReply {
   disclosure: boolean;
 }
 
-export function draftReply(text: string, subreddit: string): DraftReply {
+export function draftReply(_text: string, _subreddit: string): DraftReply {
   return {
     body: `We're sorry you had a rough experience with Faltu. We'd like to look into this — could you DM us the order id? (Disclosure: this is an official Faltu account.)`,
     disclosure: true,
