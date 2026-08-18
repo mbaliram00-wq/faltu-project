@@ -114,7 +114,7 @@
 | `packages/modules/payment/src/refund-engine.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 5 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 3 tests |
-| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 31 tests |
+| `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 32 tests |
 | `packages/modules/pharmacy/src/pharmacy.test.ts` | pharmacy | 6 tests |
 | `packages/modules/pickpath/src/pickpath.test.ts` | pickpath | 15 tests |
 | `packages/modules/pickpath/src/robotics.test.ts` | pickpath | 8 tests |

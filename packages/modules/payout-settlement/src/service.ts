@@ -412,8 +412,11 @@ export async function ingestFinancialSettlement(
   const year = Number(parts[0]);
   const month = Number(parts[1] ?? '1');
   const day = Number(parts[2] ?? '1');
-  const start = new Date(year, month - 1, day);
-  const end = new Date(year, month - 1, day + 1);
+  // reportDate is a UTC calendar day; Payment.createdAt is stored as
+  // timestamptz (UTC), so boundaries must be UTC — local-midnight bounds
+  // drift with the server timezone and miss payments near midnight.
+  const start = new Date(Date.UTC(year, month - 1, day));
+  const end = new Date(Date.UTC(year, month - 1, day + 1));
 
   const internal = await prisma.payment.aggregate({
     where: {

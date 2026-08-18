@@ -485,3 +485,17 @@ describe('getMismatches', () => {
     expect(out[0]).toMatchObject({ status: 'MISMATCH_OVER', variancePaisa: 20_000 });
   });
 });
+
+describe('ingestFinancialSettlement date window', () => {
+  it('aggregates CONFIRMED payments over the UTC day of reportDate', async () => {
+    vi.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amountPaisa: 100_000 } } as never);
+    vi.mocked(prisma.financialSettlement.upsert).mockImplementation((() => Promise.resolve({})) as never);
+    await ingestFinancialSettlement('2026-08-01', 'razorpay', 'batch-1', 100_000, 0, 100_000, { rows: 1 });
+    const where = vi.mocked(prisma.payment.aggregate).mock.calls[0]![0]!.where;
+    expect(where).toMatchObject({
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      createdAt: { gte: new Date(Date.UTC(2026, 7, 1)), lt: new Date(Date.UTC(2026, 7, 2)) },
+    });
+  });
+});
