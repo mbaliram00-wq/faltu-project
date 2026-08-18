@@ -393,3 +393,16 @@ export { scoreSite, SITE_TIERS } from './site-selection.js';
 export type { SiteSignals, SiteScore } from './site-selection.js';
 export { createMcpSession, handleJsonRpc, MCP_VERSION } from './mcp-rpc.js';
 export type { McpRequest, McpResponse, McpSession } from './mcp-rpc.js';
+export { createSocialMonitor, draftReply, SUBS_PER_DAY_CAP } from './social-listen.js';
+export type { Mention, DraftReply, MentionOutcome, MonitorState, SocialMonitor } from './social-listen.js';
+export {
+  runExperimentPipeline,
+  assignVariant,
+  significanceTest,
+  VARIANT_BUCKETS,
+  MIN_CONFIDENCE,
+  MAX_REGEN,
+  MAX_DEPLOY_RETRIES,
+  SIGNIFICANCE_Z,
+} from './experiment-pipeline.js';
+export type { Signal, Hypothesis, Variant, PipelineAgents, PipelineInput, PipelineOutput, PipelineStage } from './experiment-pipeline.js';

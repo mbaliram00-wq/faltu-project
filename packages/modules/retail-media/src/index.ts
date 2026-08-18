@@ -300,3 +300,5 @@ export function pinLevelStats(deliveries: PinDeliverySample[]): PinStats[] {
 export function topPins(stats: PinStats[], n: number): PinStats[] {
   return stats.slice(0, Math.max(0, n));
 }
+export { parseAnalyticsQuery, runAnalyticsQuery, METRICS } from './nlp-analytics.js';
+export type { AnalyticsQuery, AnalyticsMetric, AnalyticsDimension, AnalyticsTimeRange } from './nlp-analytics.js';
