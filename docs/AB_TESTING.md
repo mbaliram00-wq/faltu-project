@@ -1,9 +1,9 @@
 # A/B Testing & Experimentation
 
-**Last Updated:** 2026-07-24
-**Status: Planned**
+**Last Updated:** 2026-08-19
+**Status: Partial**
 
-> Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+> Statistical core live in `@faltu/modules/experiments` (z-score signal, sample-size design, CUPED, z-test, SPRT, SRM, promote/hold gate, bucketing) + `/ai/experiments` routes. Experiment Service (assignment flow, :3030, PostgreSQL/Redis persistence) not built. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
 Experimentation platform for product, growth, and operations teams to run controlled experiments across all 11 apps.
