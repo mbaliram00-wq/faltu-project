@@ -139,3 +139,5 @@ export type {
 
 export { returnFraudGuard, AUTO_APPROVE_PAISA, BLACKLIST_FRAUD_COUNT } from './return-fraud-guard.js';
 export type { ReturnGuardAction, ReturnGuardInput, ReturnGuardOutput } from './return-fraud-guard.js';
+export { createFraudTracker } from './fraud-tracker.js';
+export type { FraudTracker, FraudTrackerKv } from './fraud-tracker.js';

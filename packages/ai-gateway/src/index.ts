@@ -406,3 +406,5 @@ export {
   SIGNIFICANCE_Z,
 } from './experiment-pipeline.js';
 export type { Signal, Hypothesis, Variant, PipelineAgents, PipelineInput, PipelineOutput, PipelineStage } from './experiment-pipeline.js';
+export { evaluateExperiment, MAX_EXTENSIONS } from './experiment-pipeline.js';
+export type { MonitorInput, MonitorOutput } from './experiment-pipeline.js';
