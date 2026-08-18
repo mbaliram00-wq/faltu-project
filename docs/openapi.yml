@@ -8438,6 +8438,106 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /moderation/classify:
+    post:
+      tags:
+      - Moderation
+      summary: Classify text for the review queue (admin)
+      description: 'Advisory classifier for review-queue triage — deterministic
+        keyword classes + optional LLM classification + support-ticket routing
+        intent (refund/order_status/delivery/payment/account/product/other).
+        Deterministic fallback whenever the LLM seam is absent or fails.
+
+        '
+      operationId: classifyForReview
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+                  maxLength: 10000
+      responses:
+        '200':
+          description: Classification output
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - classes
+                - ticket
+                properties:
+                  classes:
+                    type: object
+                    required:
+                    - abuse
+                    - spam
+                    - harassment
+                    - sexual
+                    properties:
+                      abuse:
+                        type: number
+                      spam:
+                        type: number
+                      harassment:
+                        type: number
+                      sexual:
+                        type: number
+                  llm:
+                    type: object
+                    nullable: true
+                    properties:
+                      intent:
+                        type: string
+                        enum:
+                        - spam
+                        - abuse
+                        - harassment
+                        - sexual
+                        - other
+                      severity:
+                        type: string
+                        enum:
+                        - none
+                        - low
+                        - medium
+                        - high
+                      summary:
+                        type: string
+                  ticket:
+                    type: object
+                    required:
+                    - intent
+                    - summary
+                    properties:
+                      intent:
+                        type: string
+                        enum:
+                        - refund
+                        - order_status
+                        - delivery
+                        - payment
+                        - account
+                        - product
+                        - other
+                      summary:
+                        type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /moderation/moderate:
     post:
       tags:

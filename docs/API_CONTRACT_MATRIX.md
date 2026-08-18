@@ -181,6 +181,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `webhooks-update` | PATCH | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `updateWebhook` | Re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `webhooks-delete` | DELETE | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `deleteWebhook` | Remove endpoint |
 | `moderation-moderate` | POST | `/moderation/moderate` | `packages/modules/moderation/src/routes.ts` | admin | `moderateContent` | Stage 1 pre-filter + policy; BLOCK/FLAG → review queue |
+| `moderation-classify` | POST | `/moderation/classify` | `packages/modules/moderation/src/routes.ts` | admin | `classifyForReview` | Advisory classes + optional `llm` + `ticket` routing intent |
 | `moderation-blocklist-list` | GET | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `listBlocklist` | Enabled zero-ML rules |
 | `moderation-blocklist-create` | POST | `/moderation/blocklist` | `packages/modules/moderation/src/routes.ts` | admin | `createBlocklistEntry` | exact/regex, BLOCK/FLAG |
 | `moderation-blocklist-delete` | DELETE | `/moderation/blocklist/:id` | `packages/modules/moderation/src/routes.ts` | admin | `deleteBlocklistEntry` | Remove rule |

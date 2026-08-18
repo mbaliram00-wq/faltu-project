@@ -8,9 +8,13 @@ import { badRequest, notFound } from '@faltu/utils/error';
 import {
   classifyText,
   llmClassify,
-  type LlmClassification,
   type TextClasses,
+  type LlmClassification,
 } from './classifier.js';
+import {
+  llmClassifyTicket,
+  type TicketClassification,
+} from './ticket-classifier.js';
 import {
   CONTENT_TYPES,
   blocklistPrefilter,
@@ -620,6 +624,7 @@ export async function suggestReplyDrafts(
 export interface ClassifyReviewOutput {
   classes: TextClasses;
   llm?: LlmClassification;
+  ticket: TicketClassification;
 }
 
 /** Classifier for review queue (deterministic + LLM seam when wired). */
@@ -629,5 +634,6 @@ export async function classifyForReview(
 ): Promise<ClassifyReviewOutput> {
   const classes = classifyText(text);
   const llm = deps.llm ? await llmClassify(text, deps) : undefined;
-  return { classes, llm };
+  const ticket = await llmClassifyTicket(text, deps);
+  return { classes, llm, ticket };
 }

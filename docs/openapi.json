@@ -122,6 +122,77 @@
         }
       }
     },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness probe",
+        "description": "Pure liveness \u2014 returns 200 if the process is alive. No dependency check. No authentication required.\n",
+        "operationId": "healthzCheck",
+        "responses": {
+          "200": {
+            "description": "Process alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                },
+                "example": {
+                  "status": "ok"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness probe",
+        "description": "Readiness \u2014 same database and Redis dependency gate as /health. Returns 503 when any check fails. No authentication required.\n",
+        "operationId": "readyzCheck",
+        "responses": {
+          "200": {
+            "description": "All dependencies reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                },
+                "example": {
+                  "status": "ok",
+                  "checks": {
+                    "database": "ok",
+                    "redis": "ok"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "One or more dependencies unhealthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                },
+                "example": {
+                  "status": "degraded",
+                  "checks": {
+                    "database": "error",
+                    "redis": "ok"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/openapi.json": {
       "get": {
         "tags": [
@@ -242,6 +313,18 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional idempotency key (8\u2013128 chars of [A-Za-z0-9._:-]). A retry with the same key and same buyer returns the already-created order (200) instead of creating a duplicate. Key \u2192 orderId mapping held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. ",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
           }
         ],
         "requestBody": {
@@ -2974,7 +3057,7 @@
           "Payments"
         ],
         "summary": "Confirm payment",
-        "description": "Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).\nOwner, admin, or support only. Advances order CREATED\u2192PENDING_PAYMENT\u2192PAYMENT_CONFIRMED via monolith inject.\nInvalid body \u2192 400 VALIDATION_ERROR.\n",
+        "description": "Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).\nOwner, admin, or support only. Advances order CREATED\u2192PENDING_PAYMENT\u2192PAYMENT_CONFIRMED via monolith inject.\nReturns 403 FORBIDDEN when client-side confirm is disabled (real PSP provider configured \u2014 confirmation arrives via the verified webhook only).\nInvalid body \u2192 400 VALIDATION_ERROR.\n",
         "operationId": "confirmPayment",
         "security": [
           {
@@ -3015,6 +3098,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -8360,7 +8446,7 @@
           "Webhooks"
         ],
         "summary": "Register a partner webhook (admin)",
-        "description": "Admin-only. Creates an outbound endpoint for a store. The signing\nsecret is auto-generated (or caller-supplied, min 16 chars) and returned\n**exactly once** \u2014 it is never readable again.\n",
+        "description": "Admin-only. Creates an outbound endpoint for a store. The signing\nsecret is auto-generated (or caller-supplied, min 16 chars) and returned\n**exactly once** \u2014 it is never readable again.\nURL host must be a public address (localhost/private/link-local ranges rejected \u2014 SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
         "operationId": "createWebhook",
         "security": [
           {
@@ -8436,7 +8522,7 @@
           "Webhooks"
         ],
         "summary": "Update a partner webhook (admin)",
-        "description": "Admin-only. Patch `url`, `secret`, or `enabled`. Re-enabling resets\nthe failure streak and clears the auto-disable.\n",
+        "description": "Admin-only. Patch `url`, `secret`, or `enabled`. Re-enabling resets\nthe failure streak and clears the auto-disable.\nURL host must be a public address (localhost/private/link-local ranges rejected \u2014 SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
         "operationId": "updateWebhook",
         "security": [
           {
@@ -12024,6 +12110,145 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/WelfareAccrual"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/moderation/classify": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Classify text for the review queue (admin)",
+        "description": "Advisory classifier for review-queue triage \u2014 deterministic keyword classes + optional LLM classification + support-ticket routing intent (refund/order_status/delivery/payment/account/product/other). Deterministic fallback whenever the LLM seam is absent or fails.\n",
+        "operationId": "classifyForReview",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Classification output",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "classes",
+                    "ticket"
+                  ],
+                  "properties": {
+                    "classes": {
+                      "type": "object",
+                      "required": [
+                        "abuse",
+                        "spam",
+                        "harassment",
+                        "sexual"
+                      ],
+                      "properties": {
+                        "abuse": {
+                          "type": "number"
+                        },
+                        "spam": {
+                          "type": "number"
+                        },
+                        "harassment": {
+                          "type": "number"
+                        },
+                        "sexual": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "llm": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "intent": {
+                          "type": "string",
+                          "enum": [
+                            "spam",
+                            "abuse",
+                            "harassment",
+                            "sexual",
+                            "other"
+                          ]
+                        },
+                        "severity": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "low",
+                            "medium",
+                            "high"
+                          ]
+                        },
+                        "summary": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "ticket": {
+                      "type": "object",
+                      "required": [
+                        "intent",
+                        "summary"
+                      ],
+                      "properties": {
+                        "intent": {
+                          "type": "string",
+                          "enum": [
+                            "refund",
+                            "order_status",
+                            "delivery",
+                            "payment",
+                            "account",
+                            "product",
+                            "other"
+                          ]
+                        },
+                        "summary": {
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }

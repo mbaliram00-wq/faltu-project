@@ -12,6 +12,7 @@ import {
   escalateOverdueReviews,
   suggestReplyDrafts,
   parseReplySuggestions,
+  classifyForReview,
 } from './service.js';
 import type { ModerationServiceDeps } from './service.js';
 import {
@@ -501,5 +502,30 @@ describe('reply suggestion drafts', () => {
       err = e;
     }
     expect(err).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' });
+  });
+});
+
+describe('classifyForReview (ticket routing wired)', () => {
+  it('returns deterministic classes + ticket routing without a seam', async () => {
+    const out = await classifyForReview('I want a refund for my order');
+    expect(out.classes.spam).toBe(0);
+    expect(out.ticket?.intent).toBe('refund');
+    expect(out.llm).toBeUndefined();
+  });
+
+  it('surfaces LLM ticket intent through the seam', async () => {
+    const out = await classifyForReview('my wallet was charged twice', {
+      llm: async () => '{"intent": "payment", "summary": "double charge"}',
+    });
+    expect(out.ticket).toEqual({ intent: 'payment', summary: 'double charge' });
+  });
+
+  it('falls back to deterministic ticket routing when the seam fails', async () => {
+    const out = await classifyForReview('never got my delivery', {
+      llm: async () => {
+        throw new Error('llm down');
+      },
+    });
+    expect(out.ticket?.intent).toBe('delivery');
   });
 });

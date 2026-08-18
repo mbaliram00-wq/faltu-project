@@ -508,6 +508,7 @@ There is no `Idempotency-Key` header support in Stage 1.
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
 | `DELETE` | `/webhooks/:id` | admin | Delete webhook |
 | `POST` | `/moderation/moderate` | admin | Moderate `{ contentId, contentType, text, category? }` → ALLOW/FLAG/BLOCK |
+| `POST` | `/moderation/classify` | admin | Advisory review-queue classify `{ text }` → `classes` + optional `llm` + `ticket` routing intent |
 | `GET` | `/moderation/blocklist` | admin | Enabled zero-ML blocklist rules |
 | `POST` | `/moderation/blocklist` | admin | Add rule `{ pattern, type, reason?, action? }` |
 | `DELETE` | `/moderation/blocklist/:id` | admin | Delete rule |
