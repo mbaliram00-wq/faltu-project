@@ -204,7 +204,6 @@ pnpm eco status
 2. **Communicate** — Notify affected users if customer-facing.
 3. **Document** — Add entry to `docs/DECISIONS.md` if architectural change needed.
 4. **Prevent** — Add test, monitoring, or runbook entry to prevent recurrence.
-5. **Re-baseline** — If audit checks were added: `pnpm eco audit --baseline`
 
 ## Per-Data-Store Recovery
 
@@ -358,6 +357,14 @@ docker compose restart typesense
 <!-- AUTO-GENERATED:END health-endpoints -->
 
 All modules run inside the monolith container. Individual service Dockerfiles added on extraction (Stage 2+).
+
+> **Known issue (2026-08-19):** `docker compose up monolith` does **not** work — the image crashes on boot.
+> Root cause: pnpm-10 isolated `node_modules` + node v24 bare-specifier resolution cannot handle the
+> `@faltu/modules/*` nested-scope package layout (`'@faltu/modules/order'` parses as package
+> `@faltu/modules` + subpath → `ERR_UNSUPPORTED_DIR_IMPORT`; reproduced minimally on host + container).
+> tsx-based local dev (`pnpm eco dev` / `make dev`) is the supported runtime. Docker infra (postgres,
+> redis-state, redpanda, valhalla, temporal) is unaffected. Fix options tracked: rename packages to flat
+> `@faltu/*` names, or run the container through tsx with a symlink-preserving copy (unresolved).
 
 <!-- AUTO-GENERATED:BEGIN eco-commands -->
 
