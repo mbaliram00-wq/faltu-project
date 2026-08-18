@@ -385,3 +385,9 @@ export class AiGateway {
 export { MockProvider, OllamaProvider, OpenAiCompatibleProvider } from './providers.js';
 export { DEGRADED_OUTPUTS } from './degraded.js';
 export type { FeatureName } from './degraded.js';
+export { runAssistantGraph, sanitizeInput, STAGES, PIPELINE_BUDGET_MS } from './assistant-graph.js';
+export type { GraphDeps, GraphResult, GraphProduct, GraphLineItem, StageName } from './assistant-graph.js';
+export { createConsumerAgent, resolveTier, validateParams, TOOL_SCHEMAS } from './consumer-tools.js';
+export type { AgentTier, ToolName, AgentImpls, AgentCallResult, AuditEntry, ConsumerAgent } from './consumer-tools.js';
+export { scoreSite, SITE_TIERS } from './site-selection.js';
+export type { SiteSignals, SiteScore } from './site-selection.js';

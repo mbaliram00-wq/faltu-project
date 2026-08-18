@@ -226,3 +226,30 @@ export function memRetailMediaKv(): RetailMediaKv {
 export { retailMediaRoutes } from './routes.js';
 export type { RetailMediaRouteDeps } from './routes.js';
 export { defaultProjectedDelivery } from './routes.js';
+
+/** C.3 — Sponsored listing ranking V1 (Zepto-Atom-style): active campaigns
+ *  ranked by relevance × bid share. Relevance caps bid dominance so a
+ *  barely-relevant high bidder cannot outrank a highly-relevant one. */
+export interface SponsoredCampaign {
+  productId: string;
+  name: string;
+  bidCpcPaisa: number;
+  relevance: number; // 0..1 (search/category relevance of the ad)
+  status: CampaignStatus;
+}
+
+export interface SponsoredRank {
+  productId: string;
+  score: number; // 0..1
+}
+
+export function sponsoredRanking(campaigns: SponsoredCampaign[]): SponsoredRank[] {
+  return campaigns
+    .filter((c) => c.status === 'active')
+    .map((c) => {
+      const bidRatio = Math.min(1, Math.max(0, c.bidCpcPaisa / CPC_MAX_PAISA));
+      const relevance = Math.min(1, Math.max(0, c.relevance));
+      return { productId: c.productId, score: relevance * (0.3 + 0.7 * bidRatio) };
+    })
+    .sort((a, b) => b.score - a.score);
+}
