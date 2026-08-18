@@ -161,3 +161,11 @@
 - **Fix:** spawn monolith with `KAFKA_BROKER=localhost:19092` injected; ws-gateway and webhook worker unaffected.
 - **Prevention rule:** any env var whose default is a dead endpoint must be injected explicitly in local spawns — record the working value in the runbook, not the code default.
 - **Promoted:** not yet.
+
+### 2026-08-19 — docker monolith image cannot boot: node cannot resolve @faltu/modules/* nested-scope packages
+
+- **Symptom:** `docker compose up monolith` crash-loops. First `ERR_MODULE_NOT_FOUND 'compression'`, then `ERR_UNSUPPORTED_DIR_IMPORT` on `@faltu/modules/order` from `dist/versioned-handlers.js`.
+- **Root cause:** two layers. (1) pnpm 10 isolated layout puts per-app deps in app node_modules with symlink farms into the root `.pnpm` store; docker COPY preserves the symlinks, and node v24 bare-specifier resolution breaks on the `@faltu/modules/*` nested-scope layout — `'@faltu/modules/order'` parses as package `@faltu/modules` + subpath `/order`, and the pnpm container dir has no package.json → directory-import error. Reproduced minimally (host node 24.18 AND container 24.19, plain node AND tsx 4.23.1): `@faltu/ztest` (2-segment) resolves, `@faltu/modules/zt` (3-segment) fails. (2) local dev works only because tsx's resolver delegates some symlinked-package lookups to node internals; a copied container loses that path.
+- **Fix:** none (reverted 5 Dockerfile attempts: mirror layout, inlined real dirs, hoisted linker, tsx CMD, symlink-preserving copy). Accepted: docker = unsupported for app containers; `pnpm eco dev` / `make dev` (tsx) = supported runtime. Documented in RUNBOOK.md.
+- **Prevention rule:** repo-wide naming constraint — do NOT add new `@faltu/modules/<name>` packages; flat 2-segment scoped names (`@faltu/<name>`) resolve everywhere. Fix options tracked: rename `@faltu/modules/*` → flat `@faltu/*`, or find tsx delegation trigger. When debugging container resolution, verify against a MINIMAL repro first (image state is easily corrupted by aborted builds).
+- **Promoted:** not yet.
