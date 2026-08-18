@@ -27,3 +27,31 @@ export const DEFAULT_THEME: Theme = 'dark';
 export function darkModeDefault(storage: { load: () => string | null }): Theme {
   return storage.load() === 'light' ? 'light' : DEFAULT_THEME;
 }
+/** S2.20 — Settlement timeline bar: pending → processing → settled. Mirrors
+ * `@faltu/modules/payout-settlement` PayoutStatus (SUCCESS = settled). */
+export type SettlementStepKey = 'pending' | 'processing' | 'settled';
+
+export interface SettlementStep {
+  key: SettlementStepKey;
+  done: boolean;
+  current: boolean;
+}
+
+const STATUS_TO_STEP: Record<string, SettlementStepKey> = {
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  SUCCESS: 'settled',
+};
+
+const STEP_ORDER: SettlementStepKey[] = ['pending', 'processing', 'settled'];
+
+/** Timeline state for a payout status; unknown statuses render all-empty. */
+export function settlementTimeline(status: string): SettlementStep[] {
+  const current = STATUS_TO_STEP[status.toUpperCase()];
+  const currentIdx = current === undefined ? -1 : STEP_ORDER.indexOf(current);
+  return STEP_ORDER.map((key, i) => ({
+    key,
+    done: currentIdx >= 0 && i < currentIdx,
+    current: i === currentIdx,
+  }));
+}

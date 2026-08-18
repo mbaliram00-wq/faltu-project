@@ -5,6 +5,7 @@ import { suggestionFor } from './break-suggest.js';
 import { earningsBreakdown } from './earnings-breakdown.js';
 import { nearHomeBanner } from './near-home.js';
 import { fatigueWarning } from './fatigue.js';
+import { isFall, crashCountdown, CRASH_COUNTDOWN_S, FALL_G_FORCE } from './crash-safety.js';
 
 describe('S2.10 — voice-first TTS navigation', () => {
   it('turns an instruction into a spoken phrase', () => {
@@ -97,5 +98,49 @@ describe('S2.16 — fatigue management', () => {
 
   it('does not warn under 10 hours', () => {
     expect(fatigueWarning(8).warn).toBe(false);
+  });
+});
+
+describe('S2.13 — crash detection + auto-emergency countdown', () => {
+  const G = 9.80665;
+  it('flags a fall from accelerometer magnitude spike (m/s²)', () => {
+    expect(isFall(0, 0, 4 * G)).toBe(true);
+    expect(isFall(0, 0, 1 * G)).toBe(false);
+  });
+
+  it('accepts exactly the threshold as a fall', () => {
+    expect(isFall(FALL_G_FORCE * G, 0, 0)).toBe(true);
+  });
+
+  it('gives the full countdown right after the fall', () => {
+    const s = crashCountdown(1_000_000, 1_000_000);
+    expect(s.secondsLeft).toBe(CRASH_COUNTDOWN_S);
+    expect(s.acknowledged).toBe(false);
+    expect(s.escalated).toBe(false);
+  });
+
+  it('counts down to zero and escalates at 15s without acknowledgement', () => {
+    const s = crashCountdown(1_000_000 + CRASH_COUNTDOWN_S * 1000, 1_000_000);
+    expect(s.secondsLeft).toBe(0);
+    expect(s.escalated).toBe(true);
+  });
+
+  it('never escalates after an in-window acknowledgement', () => {
+    const s = crashCountdown(1_000_000 + 60_000, 1_000_000, 1_000_000 + 3_000);
+    expect(s.acknowledged).toBe(true);
+    expect(s.escalated).toBe(false);
+    expect(s.secondsLeft).toBe(0);
+  });
+
+  it('a late acknowledgement does not erase an escalation that already fired', () => {
+    const s = crashCountdown(1_000_000 + 60_000, 1_000_000, 1_000_000 + 20_000);
+    expect(s.escalated).toBe(true);
+    expect(s.acknowledged).toBe(false);
+  });
+
+  it('clamps the countdown for skewed clocks (now before fallAt)', () => {
+    const s = crashCountdown(1_000_000 - 5_000, 1_000_000);
+    expect(s.secondsLeft).toBe(CRASH_COUNTDOWN_S);
+    expect(s.escalated).toBe(false);
   });
 });
