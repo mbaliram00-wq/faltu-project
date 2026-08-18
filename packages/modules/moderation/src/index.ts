@@ -26,6 +26,13 @@ export {
   type ClassifierSeverity,
 } from './classifier.js';
 export {
+  classifyTicket,
+  llmClassifyTicket,
+  type TicketClasses,
+  type TicketClassification,
+  type TicketIntent,
+} from './ticket-classifier.js';
+export {
   builtinPrefilter,
   blocklistPrefilter,
   policyPrefilter,

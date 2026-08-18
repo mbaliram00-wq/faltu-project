@@ -46,7 +46,7 @@ const SPAM_RE = SPAM_WORDS.map(re);
 const HARASSMENT_RE = HARASSMENT_WORDS.map(re);
 const SEXUAL_RE = SEXUAL_WORDS.map(re);
 
-function scoreFor(lower: string, patterns: RegExp[]): number {
+export function scoreFor(lower: string, patterns: RegExp[]): number {
   let hits = 0;
   for (const p of patterns) if (p.test(lower)) hits++;
   return Math.min(1, hits / 2);
