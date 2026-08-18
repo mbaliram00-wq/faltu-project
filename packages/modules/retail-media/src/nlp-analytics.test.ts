@@ -38,3 +38,26 @@ describe('C.3 V3 — NL B2B analytics (Zepto-GPT-style)', () => {
     expect(METRICS).toEqual(['revenue', 'orders', 'spend', 'clicks', 'impressions']);
   });
 });
+describe('C.3 V3 — timeRange row filtering', () => {
+  const rows = [
+    { pin: '560001', day: '2026-08-01', revenuePaisa: 100_000 },
+    { pin: '700001', day: '2026-08-17', revenuePaisa: 50_000 },
+  ];
+  it('week range keeps only the last 7 days (injected clock)', () => {
+    const now = Date.parse('2026-08-18T00:00:00Z');
+    const out = runAnalyticsQuery(rows, { metric: 'revenue', dimension: 'pin', timeRange: 'week' }, { now });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.revenuePaisa).toBe(50_000);
+  });
+  it('all range keeps everything', () => {
+    const out = runAnalyticsQuery(rows, { metric: 'revenue', dimension: 'pin', timeRange: 'all' });
+    expect(out).toHaveLength(2);
+  });
+  it('rows without a day column are never dropped by a date range', () => {
+    const out = runAnalyticsQuery(
+      [{ pin: '560001', revenuePaisa: 30_000 }],
+      { metric: 'revenue', dimension: 'pin', timeRange: 'week' },
+    );
+    expect(out).toHaveLength(1);
+  });
+});

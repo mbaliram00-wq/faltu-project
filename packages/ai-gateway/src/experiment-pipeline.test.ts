@@ -107,3 +107,49 @@ describe('D.3 — pipeline gate edges', () => {
     expect(significanceTest(0, 0, 5, 100)).toEqual({ significant: false, z: 0 });
   });
 });
+
+describe('D.3 — gate 5 HITL approval (human seam)', () => {
+  it('approver rejection regenerates once, then queues', async () => {
+    let calls = 0;
+    const out = await runExperimentPipeline({
+      signal: { text: 's', confidence: 0.9 },
+      agents: {
+        analyze: async () => ({ hypothesis: 'h', confidence: 0.9 }),
+        generate: async () => {
+          calls++;
+          return calls === 1 ? [{ id: 'v', copy: 'COMPETITOR NAME deal' }] : [{ id: 'v2', copy: 'Faltu deal' }];
+        },
+        safety: async (v) => v,
+      },
+      approver: async () => false,
+    });
+    expect(calls).toBe(3); // gate-2 loop (fail + clean) then one human-reject regeneration
+    expect(out.stage).toBe('queued_review');
+    expect(out.reason).toContain('human');
+  });
+
+  it('approver approval proceeds to deploy', async () => {
+    const out = await runExperimentPipeline({
+      signal: { text: 's', confidence: 0.9 },
+      agents: {
+        analyze: async () => ({ hypothesis: 'h', confidence: 0.9 }),
+        generate: async () => [{ id: 'v', copy: 'COMPETITOR NAME deal' }],
+        safety: async (v) => v,
+      },
+      approver: async () => true,
+    });
+    expect(out.stage).toBe('deployed');
+  });
+
+  it('no approver seam → auto-approve (headless default)', async () => {
+    const out = await runExperimentPipeline({
+      signal: { text: 's', confidence: 0.9 },
+      agents: {
+        analyze: async () => ({ hypothesis: 'h', confidence: 0.9 }),
+        generate: async () => [{ id: 'v', copy: 'Faltu deal' }],
+        safety: async (v) => v,
+      },
+    });
+    expect(out.stage).toBe('deployed');
+  });
+});

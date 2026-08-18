@@ -44,6 +44,9 @@ export interface PipelineInput {
   agents: PipelineAgents;
   activeExperiments?: { id: string; surface: string }[];
   surface?: string;
+  /** gate 5: human approval seam. Absent → headless auto-approve.
+   *  Rejection feeds back to Agent 2 (one regeneration), then queues. */
+  approver?: (variants: Variant[], reason: string) => Promise<boolean>;
 }
 
 export interface PipelineOutput {
@@ -77,7 +80,7 @@ export function significanceTest(
 const BRAND_FAIL = /competitor|zepto|blinkit|instamart|dunzo|bigbasket/i;
 
 export async function runExperimentPipeline(input: PipelineInput): Promise<PipelineOutput> {
-  const { signal, agents, activeExperiments = [], surface } = input;
+  const { signal, agents, activeExperiments = [], surface, approver } = input;
 
   // Agent 1 + gate 1
   const hypothesis = await agents.analyze(signal);
@@ -91,20 +94,48 @@ export async function runExperimentPipeline(input: PipelineInput): Promise<Pipel
     variants = await agents.generate(hypothesis);
     if (variants.every((v) => !BRAND_FAIL.test(v.copy))) break;
   }
+
+  // Agent 5 (HITL) — consulted only when a human seam exists; absent, the
+  // gates below keep their headless defaults (brand/safety → queue, no auto-ship).
+  const gate5 = async (vs: Variant[], reason: string): Promise<Variant[] | 'rejected'> => {
+    if (!approver) return vs;
+    if (await approver(vs, reason)) return vs;
+    const regen = await agents.generate(hypothesis); // feedback loop to Agent 2
+    if (await approver(regen, `${reason} (regenerated)`)) return regen;
+    return 'rejected';
+  };
+
+  // human-approved (or regenerated) content proceeds; no human seam → auto-queue
+  const headlessOrApproved = (r: Variant[] | 'rejected'): r is Variant[] => r !== 'rejected';
+
   if (variants.some((v) => BRAND_FAIL.test(v.copy))) {
-    return { stage: 'hitl_queue', reason: 'brand check failed after regeneration', variants };
+    const r = await gate5(variants, 'brand check failed');
+    if (r === 'rejected') return { stage: 'queued_review', reason: 'rejected by human after regeneration', variants };
+    if (!approver) return { stage: 'hitl_queue', reason: 'brand check failed after regeneration', variants };
+    variants = r; // human overrode the brand check
   }
 
   // Agent 3 + gate 3
-  const screened = await agents.safety(variants);
+  let screened = await agents.safety(variants);
   if (screened.some((v) => v.flagged)) {
-    return { stage: 'hitl_queue', reason: 'safety filter flagged a variant', variants: screened };
+    const r = await gate5(screened, 'safety flag');
+    if (r === 'rejected') return { stage: 'queued_review', reason: 'rejected by human after safety flag', variants: screened };
+    if (!approver) return { stage: 'hitl_queue', reason: 'safety filter flagged a variant', variants: screened };
+    if (headlessOrApproved(r)) screened = r;
   }
 
   // Agent 4 (deterministic stat gate) + gate 4
   if (surface && activeExperiments.some((e) => e.surface === surface)) {
-    return { stage: 'queued_review', reason: 'overlaps an active experiment', variants: screened };
+    const r = await gate5(screened, 'overlaps an active experiment');
+    if (r === 'rejected') return { stage: 'queued_review', reason: 'rejected by human after overlap review', variants: screened };
+    if (!approver) return { stage: 'queued_review', reason: 'overlaps an active experiment', variants: screened };
+    if (headlessOrApproved(r)) screened = r;
   }
+
+  // Agent 5 on the success path (human reviews content/safety/stat before deploy)
+  const final = await gate5(screened, 'final review');
+  if (final === 'rejected') return { stage: 'queued_review', reason: 'rejected by human at final review', variants: screened };
+  screened = final;
 
   // Agent 6 (deterministic deploy) + gate 6
   if (agents.deploy) {

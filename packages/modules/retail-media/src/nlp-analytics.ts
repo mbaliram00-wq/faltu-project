@@ -45,13 +45,28 @@ export function parseAnalyticsQuery(text: string): AnalyticsQuery | null {
   return { metric, dimension, timeRange };
 }
 
+/** rows are kept when they carry no day column — date ranges never drop them */
+function inRange(row: AnalyticsRow, timeRange: AnalyticsTimeRange, now: number): boolean {
+  const day = row.day;
+  if (day === undefined) return true;
+  const dayStr = String(day);
+  const iso = (offsetDays: number) => new Date(now - offsetDays * 86_400_000).toISOString().slice(0, 10);
+  if (timeRange === 'today') return dayStr === iso(0);
+  if (timeRange === 'week') return dayStr >= iso(7);
+  if (timeRange === 'month') return dayStr >= iso(30);
+  return true;
+}
+
 export function runAnalyticsQuery(
   rows: AnalyticsRow[],
   query: AnalyticsQuery,
+  opts: { now?: number } = {},
 ): Record<string, number | string>[] {
+  const now = opts.now ?? Date.now();
   const column = METRIC_COLUMN[query.metric];
   const groups = new Map<string, AnalyticsRow>();
   for (const row of rows) {
+    if (!inRange(row, query.timeRange, now)) continue;
     const key = query.dimension ? String(row[query.dimension] ?? 'unknown') : '__none__';
     const acc = groups.get(key) ?? { ...row, [query.metric]: 0 };
     acc[query.metric] = Number(acc[query.metric] ?? 0) + Number(row[column] ?? 0);
