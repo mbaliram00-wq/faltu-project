@@ -391,3 +391,5 @@ export { createConsumerAgent, resolveTier, validateParams, TOOL_SCHEMAS } from '
 export type { AgentTier, ToolName, AgentImpls, AgentCallResult, AuditEntry, ConsumerAgent } from './consumer-tools.js';
 export { scoreSite, SITE_TIERS } from './site-selection.js';
 export type { SiteSignals, SiteScore } from './site-selection.js';
+export { createMcpSession, handleJsonRpc, MCP_VERSION } from './mcp-rpc.js';
+export type { McpRequest, McpResponse, McpSession } from './mcp-rpc.js';

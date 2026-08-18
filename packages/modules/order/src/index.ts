@@ -136,3 +136,6 @@ export type {
   DeliveryNoteCode,
   DeliveryNoteMeta,
 } from './note.js';
+
+export { returnFraudGuard, AUTO_APPROVE_PAISA, BLACKLIST_FRAUD_COUNT } from './return-fraud-guard.js';
+export type { ReturnGuardAction, ReturnGuardInput, ReturnGuardOutput } from './return-fraud-guard.js';

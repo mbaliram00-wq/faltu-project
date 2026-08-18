@@ -253,3 +253,50 @@ export function sponsoredRanking(campaigns: SponsoredCampaign[]): SponsoredRank[
     })
     .sort((a, b) => b.score - a.score);
 }
+
+/** C.3 V2 — PIN-code-level analytics for brand partners (Zepto Atom
+ *  pattern): delivery samples roll up per PIN code. */
+export interface PinDeliverySample {
+  pin: string;
+  impressions: number;
+  clicks: number;
+  spendPaisa: number;
+  netRevenuePaisa: number;
+}
+
+export interface PinStats {
+  pin: string;
+  impressions: number;
+  clicks: number;
+  spendPaisa: number;
+  netRevenuePaisa: number;
+  ctrPct: number;
+  roas: number;
+}
+
+export function pinLevelStats(deliveries: PinDeliverySample[]): PinStats[] {
+  const byPin = new Map<string, PinDeliverySample>();
+  for (const d of deliveries) {
+    const acc = byPin.get(d.pin) ?? { pin: d.pin, impressions: 0, clicks: 0, spendPaisa: 0, netRevenuePaisa: 0 };
+    acc.impressions += d.impressions;
+    acc.clicks += d.clicks;
+    acc.spendPaisa += d.spendPaisa;
+    acc.netRevenuePaisa += d.netRevenuePaisa;
+    byPin.set(d.pin, acc);
+  }
+  return [...byPin.values()]
+    .map((a) => ({
+      pin: a.pin,
+      impressions: a.impressions,
+      clicks: a.clicks,
+      spendPaisa: a.spendPaisa,
+      netRevenuePaisa: a.netRevenuePaisa,
+      ctrPct: a.impressions === 0 ? 0 : Math.round((a.clicks / a.impressions) * 1000) / 10,
+      roas: a.spendPaisa === 0 ? 0 : Math.round((a.netRevenuePaisa / a.spendPaisa) * 10) / 10,
+    }))
+    .sort((a, b) => b.spendPaisa - a.spendPaisa);
+}
+
+export function topPins(stats: PinStats[], n: number): PinStats[] {
+  return stats.slice(0, Math.max(0, n));
+}
