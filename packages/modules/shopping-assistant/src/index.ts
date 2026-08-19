@@ -188,7 +188,10 @@ export class ShoppingAssistantGraph {
       while (totalPaisa > ctx.budgetPaisa && lines.length > 0) {
         const last = lines[lines.length - 1]!;
         const price = prodById.get(last.productId)?.pricePaisa ?? 0;
-        if (price <= 0) break;
+        if (price <= 0) {
+          lines.pop();
+          continue;
+        }
         const reduceBy = Math.min(last.quantity, Math.ceil((totalPaisa - ctx.budgetPaisa) / price));
         last.quantity -= reduceBy;
         totalPaisa -= reduceBy * price;

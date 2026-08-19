@@ -157,6 +157,26 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(turn2.totalPaisa).toBe(30_000);
   });
 
+  it('keeps trimming past unpriced prior lines instead of returning over budget', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const result = await graph.run({
+      ...ctx,
+      query: 'milk',
+      budgetPaisa: 20_000,
+      priorQuery: 'milk',
+      // ghost is absent from this turn's candidates → priced 0, trails the list
+      priorLines: [
+        { productId: 'ghost', quantity: 10 },
+        { productId: 'p1', quantity: 5 },
+      ],
+    });
+    // p1 3+5=8 → stock cap 5 → 30_000 > 20_000; ghost priced 0 must be
+    // dropped, then p1 reduced 5 → 3 × 6_000 = 18_000 ≤ 20_000
+    expect(result.lines).toEqual([{ productId: 'p1', quantity: 3 }]);
+    expect(result.totalPaisa).toBe(18_000);
+    expect(result.totalPaisa).toBeLessThanOrEqual(20_000);
+  });
+
   it('budgeted graph stays under 5s total', async () => {
     const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
     const result = await graph.run(ctx);

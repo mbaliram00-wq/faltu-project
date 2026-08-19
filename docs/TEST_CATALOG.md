@@ -128,7 +128,7 @@
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 32 tests |
 | `packages/modules/risk-engine/src/risk-engine.test.ts` | risk-engine | 8 tests |
 | `packages/modules/scim/src/scim.test.ts` | scim | 7 tests |
-| `packages/modules/shopping-assistant/src/assistant.test.ts` | shopping-assistant | 11 tests |
+| `packages/modules/shopping-assistant/src/assistant.test.ts` | shopping-assistant | 12 tests |
 | `packages/modules/subscriptions/src/subscriptions.test.ts` | subscriptions | 6 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 8 tests |
 | `packages/modules/trusted-otp/src/trusted-otp.test.ts` | trusted-otp | 7 tests |
