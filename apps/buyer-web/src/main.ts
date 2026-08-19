@@ -475,6 +475,14 @@ function short(id: string) {
   return id.slice(0, 8);
 }
 
+/** Plan total from client catalog join — ghosts (absent this turn) price from the catalog, not 0. */
+function planTotalPaisa(plan: { lines: { productId: string; quantity: number }[] }): number {
+  return plan.lines.reduce((acc, l) => {
+    const lp = products.find((pr) => pr.id === l.productId);
+    return acc + (lp?.pricePaisa ?? 0) * l.quantity;
+  }, 0);
+}
+
 function render() {
   root!.innerHTML = `
     <main class="wrap">
@@ -488,7 +496,7 @@ function render() {
         <label>Smart (AI + loyalty)</label>
         <input id="askQuery" placeholder="e.g. milk, eggs and paneer for the week" />
         <div class="row">
-          <input id="askBudget" type="number" value="50000" style="max-width:7rem" aria-label="budget paisa" />
+          <input id="askBudget" type="number" value="500" min="1" step="0.01" style="max-width:7rem" aria-label="budget rupees" title="Budget in ₹" />
           <label style="display:flex;align-items:center;gap:.3rem;margin:0">
             <input id="askVeg" type="checkbox" /> veg only
           </label>
@@ -500,10 +508,7 @@ function render() {
             ? `<div style="margin-top:.6rem">
                 <p class="muted" style="margin:0 0 .35rem">
                   turn ${planTurn} · AI plan · ₹${(
-                (aiPlan.lines.reduce((acc, l) => {
-                  const lp = products.find((pr) => pr.id === l.productId);
-                  return acc + (lp?.pricePaisa ?? 0) * l.quantity;
-                }, 0) /
+                (planTotalPaisa(aiPlan) /
                   100)).toFixed(2)} · ${aiPlan.lines.length} lines
                   ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
                 </p>
@@ -1197,7 +1202,7 @@ function render() {
 
 on(document.querySelector('#askAssistant'), 'click', () => {
     const query = (document.querySelector('#askQuery') as HTMLInputElement).value.trim();
-    const budget = Number((document.querySelector('#askBudget') as HTMLInputElement).value || 0);
+    const budget = Math.round(Number((document.querySelector('#askBudget') as HTMLInputElement).value || 0) * 100);
     const vegOnly = (document.querySelector('#askVeg') as HTMLInputElement).checked;
     if (!query || budget <= 0) {
       setStatus('Enter a query and budget');
@@ -1224,8 +1229,8 @@ on(document.querySelector('#askAssistant'), 'click', () => {
         planTurn += 1;
         setStatus(
           plan.lines.length > 0
-            ? `AI plan ready: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} — review, then Apply (replaces current cart)${planTurn > 1 ? ' · merged with previous plan' : ''}${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
-            : 'AI plan empty',
+            ? `AI plan ready: ${plan.lines.length} lines · ₹${(planTotalPaisa(plan) / 100).toFixed(2)} — review, then Apply (replaces current cart)${planTurn > 1 ? ' · merged with previous plan' : ''}${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
+            : 'AI plan empty — try a broader query, raise the budget, or check stock',
         );
       })
       .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
@@ -1251,7 +1256,7 @@ on(document.querySelector('#applyPlan'), 'click', () => {
       .then(() => loadCart())
       .then(() =>
         setStatus(
-          `AI plan applied: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} (replaced cart)`,
+          `AI plan applied: ${plan.lines.length} lines · ₹${(planTotalPaisa(plan) / 100).toFixed(2)} (replaced cart)`,
         ),
       )
       .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
