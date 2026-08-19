@@ -48,9 +48,9 @@ const VARS = [
 
 const lum = (hex: string): number => {
   const c = hex.replace('#', '');
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
-  const f = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  const v = (i: number) => parseInt(c.slice(i, i + 2), 16) / 255;
+  const f = (x: number) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(v(0)) + 0.7152 * f(v(2)) + 0.0722 * f(v(4));
 };
 
 const contrast = (a: string, b: string): number => {
@@ -134,12 +134,13 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
     expect(css).toMatch(/--color-status-warning:\s*#b45309/);
     expect(css).toMatch(/--color-status-error:\s*#dc2626/);
     expect(css).toMatch(/--color-status-info:\s*#475569/);
-    for (const [fg, bg] of [
+    const pairs: Array<[string, string]> = [
       ['#047857', '#f8fafc'],
       ['#b45309', '#f8fafc'],
       ['#dc2626', '#f8fafc'],
       ['#475569', '#f8fafc'],
-    ]) {
+    ];
+    for (const [fg, bg] of pairs) {
       expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
     }
     expect(css).not.toMatch(/--color-status-(success|warning|error):\s*#(10b981|f59e0b|ef4444)/);
