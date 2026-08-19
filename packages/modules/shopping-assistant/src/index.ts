@@ -84,10 +84,12 @@ export class ShoppingAssistantGraph {
 
     const timed = async (name: string, kind: 'llm' | 'deterministic', budgetMs: number, fn: () => Promise<unknown>): Promise<unknown> => {
       const s = Date.now();
+      // total-budget ceiling: stages past the graph's total deadline abort
+      const effBudget = Math.max(0, Math.min(budgetMs, this.budgets.totalMs - (Date.now() - started)));
       try {
         const result = await Promise.race([
           fn(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error(`${name} timeout`)), budgetMs)),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`${name} timeout`)), effBudget)),
         ]);
         stages.push({ name, kind, ms: Date.now() - s });
         return result;
@@ -153,7 +155,7 @@ export class ShoppingAssistantGraph {
       let totalPaisa = 0;
       for (const p of guarded ?? []) {
         const maxByBudget = totalPaisa > 0 ? Math.floor((ctx.budgetPaisa - totalPaisa) / p.pricePaisa) : Math.floor(ctx.budgetPaisa / p.pricePaisa);
-        const maxByStock = ctx.stock[p.id] ?? p.available;
+        const maxByStock = ctx.stock[p.id] ?? p.available ?? 0;
         const qty = Math.max(0, Math.min(maxByBudget, maxByStock, 10));
         if (qty <= 0) continue;
         lines.push({ productId: p.id, quantity: qty });
@@ -181,7 +183,7 @@ export class ShoppingAssistantGraph {
         // quantity (no stock info); priced 0 so budget trim still applies.
         // Unpriced trailing lines are popped during trim (see below) — they
         // are dropped from the returned plan, never kept over budget.
-        const stockCap = prod != null ? (ctx.stock[id] ?? prod.available) : Number.POSITIVE_INFINITY;
+        const stockCap = prod != null ? (ctx.stock[id] ?? prod.available ?? 0) : Number.POSITIVE_INFINITY;
         const qty = Math.min(qtyById.get(id)!, stockCap);
         if (qty <= 0) continue;
         lines.push({ productId: id, quantity: qty });

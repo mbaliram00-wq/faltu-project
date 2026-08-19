@@ -202,4 +202,15 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(total).toBeLessThan(5_000);
     void total;
   });
+
+  it('aborts stages once the total budget deadline is exhausted', async () => {
+    const graph = new ShoppingAssistantGraph(
+      { planGeneration: async () => { await new Promise((r) => setTimeout(r, 400)); return []; } },
+      { planMs: 1_000, retrieveMs: 500, judgeMs: 2_000, totalMs: 20 },
+    );
+    const result = await graph.run(ctx);
+    expect(result.abortedStage).toBe('plan');
+    expect(result.stages.reduce((a, s) => a + s.ms, 0)).toBeLessThan(100);
+    expect(result.stages.every((s) => s.ms < 100)).toBe(true);
+  });
 });

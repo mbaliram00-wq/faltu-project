@@ -19,8 +19,14 @@ export function assistantRoutes(deps: AssistantRouteDeps): Router {
       priorQuery?: string;
       priorLines?: unknown;
     };
-    if (!b.query || typeof b.budgetPaisa !== 'number') {
-      res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'query and budgetPaisa required' } });
+    if (
+      !b.query ||
+      typeof b.budgetPaisa !== 'number' ||
+      !Number.isFinite(b.budgetPaisa) ||
+      !Number.isInteger(b.budgetPaisa) ||
+      b.budgetPaisa < 0
+    ) {
+      res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'query and non-negative integer budgetPaisa (paisa) required' } });
       return;
     }
     const products = await deps.searchProducts(b.query);
@@ -28,13 +34,12 @@ export function assistantRoutes(deps: AssistantRouteDeps): Router {
     for (const p of products) stock[p.id] = p.available;
     const priorLines = Array.isArray(b.priorLines)
       ? b.priorLines
-          .filter(
-            (l): l is { productId: string; quantity: number } =>
-              typeof l === 'object' &&
-              l != null &&
-              typeof (l as { productId?: unknown }).productId === 'string' &&
-              typeof (l as { quantity?: unknown }).quantity === 'number',
-          )
+          .filter((l): l is { productId: string; quantity: number } => {
+            if (typeof l !== 'object' || l == null) return false;
+            const pid = (l as { productId?: unknown }).productId;
+            const q = (l as { quantity?: unknown }).quantity;
+            return typeof pid === 'string' && pid.length > 0 && typeof q === 'number' && Number.isInteger(q) && q > 0;
+          })
           .map((l) => ({ productId: l.productId, quantity: l.quantity }))
       : undefined;
     const result = await deps.graph.run({
