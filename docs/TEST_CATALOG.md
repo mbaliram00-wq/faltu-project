@@ -128,11 +128,11 @@
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 32 tests |
 | `packages/modules/risk-engine/src/risk-engine.test.ts` | risk-engine | 8 tests |
 | `packages/modules/scim/src/scim.test.ts` | scim | 7 tests |
-| `packages/modules/shopping-assistant/src/assistant.test.ts` | shopping-assistant | 6 tests |
+| `packages/modules/shopping-assistant/src/assistant.test.ts` | shopping-assistant | 7 tests |
 | `packages/modules/subscriptions/src/subscriptions.test.ts` | subscriptions | 6 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 8 tests |
 | `packages/modules/trusted-otp/src/trusted-otp.test.ts` | trusted-otp | 7 tests |
-| `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 15 tests |
+| `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 16 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
 | `packages/session-manager/src/session.test.ts` | session-manager | 13 tests |
