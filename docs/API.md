@@ -98,7 +98,9 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 
 | Mount path | Module | Endpoints |
 | --- | --- | --- |
-| `GET /health` | Monolith | Health check |
+| `GET /health` | Monolith | Health check (DB + Redis aggregate) |
+| `GET /healthz` | Monolith | Liveness probe (process alive, no dependency check) |
+| `GET /readyz` | Monolith | Readiness probe (same DB + Redis gate as `/health`) |
 | `GET /openapi.json` | Monolith | OpenAPI 3.1 (JSON) |
 | `GET /openapi.yaml` | Monolith | OpenAPI 3.1 (YAML) |
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
@@ -219,6 +221,8 @@ token = jwt.encode(
 | Endpoint | Auth |
 | --- | --- |
 | `GET /health` | Not required |
+| `GET /healthz` | Not required |
+| `GET /readyz` | Not required |
 
 ### Protected endpoints
 
@@ -327,7 +331,8 @@ Error middleware (AppError → status + error body; else 500)
 | --- | --- | --- |
 | `Authorization` | Yes on protected routes | `Bearer <JWT>` |
 | `Content-Type` | Yes on JSON bodies | `application/json` |
-| `X-Request-Id` | No | If omitted, the server generates a UUID and stores it on the request for logs |
+| `X-Correlation-ID` | No | Canonical trace header. If omitted (and no `X-Request-Id`), the server generates a UUID, stores it on the request for logs, and echoes it back on the response |
+| `X-Request-Id` | No | Legacy alias of `X-Correlation-ID` — accepted, same value propagated and echoed |
 
 ### Response headers
 
@@ -336,7 +341,7 @@ Error middleware (AppError → status + error body; else 500)
 | Rate limit headers from `express-rate-limit` | All rate-limited routes | Standard rate limit headers (`RateLimit-*` / draft standard headers enabled; legacy `X-RateLimit-*` disabled) |
 | `Content-Type` | JSON responses | `application/json; charset=utf-8` (Express default) |
 
-There is no required `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1.
+There is no *required* `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1. All three have **optional** support: `X-Correlation-ID`/`X-Request-Id` are accepted and echoed for tracing; `Accept-Version` negotiates the API version; `Idempotency-Key` (alias `X-Idempotency-Key`) makes `POST /orders` retry-safe (see [§16](#16-idempotency)).
 
 ---
 
@@ -455,13 +460,13 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 
 | Operation | Behavior |
 | --- | --- |
-| `POST /orders` | **Not idempotent.** Each call creates a new order. |
+| `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same buyer → returns the already-created order (200) instead of a duplicate; mapping held in Redis 24h. Without the header, each call creates a new order. |
 | `POST /payments/checkout` | **Not idempotent.** Each call creates a new payment row (`PENDING`). |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
 | `PATCH /orders/:id/status` | Not key-based idempotent. Repeating a transition already applied fails the state machine (currently surfaces as 404). |
 
-There is no `Idempotency-Key` header support in Stage 1.
+There is no `Idempotency-Key` header support on other Stage 1 mutations.
 
 ---
 
@@ -472,6 +477,8 @@ There is no `Idempotency-Key` header support in Stage 1.
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/health` | No | Liveness/readiness of DB and Redis |
+| `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
+| `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
 | `GET` | `/openapi.yaml` | No | OpenAPI 3.1 document (YAML) |
@@ -662,6 +669,16 @@ There is no `Idempotency-Key` header support in Stage 1.
 ```
 
 Returned when database or Redis check fails. Use for orchestration readiness probes.
+
+#### Probe variants
+
+| Endpoint | Purpose | Behavior |
+| --- | --- | --- |
+| `GET /health` | Aggregate health (DB + Redis + uptime + prototypes) | `200 ok` / `503 degraded` |
+| `GET /healthz` | Liveness — process alive | Always `200 { "status": "ok" }`, no dependency check |
+| `GET /readyz` | Readiness — can serve traffic | Same DB + Redis gate as `/health`; `503 degraded` on failure |
+
+Kubernetes-style lifecycle: `healthz` = liveness, `readyz` = readiness, `health` = operator aggregate.
 
 #### Examples
 
@@ -1523,6 +1540,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Date | Change |
 | --- | --- |
+| 2026-08-18 | Added `GET /healthz` (liveness) and `GET /readyz` (readiness) probes; `X-Correlation-ID` accepted as canonical trace header (alias of `X-Request-Id`); `POST /orders` idempotent via optional `Idempotency-Key` header (Redis 24h) |
 | 2026-07-24 | Added `GET /openapi.json` and `GET /openapi.yaml`; payment confirm invalid body returns `400 VALIDATION_ERROR` |
 | 2026-07-24 | Documentation realigned to Stage 1 modular monolith: unversioned paths `/orders`, `/payments`, `/inventory`, `/health`; error envelope `{ error: { code, message, details? } }`; removed non-implemented endpoint catalogue from this reference |
 | Prior | Draft multi-service `/v1/*` catalogue existed in older revisions; not reflective of Stage 1 mounts |

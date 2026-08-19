@@ -90,6 +90,58 @@ paths:
                   database: error
                   redis: ok
                   uptime: '123.45'
+  /healthz:
+    get:
+      tags:
+      - Health
+      summary: Liveness probe
+      description: 'Pure liveness — returns 200 if the process is alive. No
+        dependency check. No authentication required.
+
+        '
+      operationId: healthzCheck
+      responses:
+        '200':
+          description: Process alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ok
+  /readyz:
+    get:
+      tags:
+      - Health
+      summary: Readiness probe
+      description: 'Readiness — same database and Redis dependency gate as
+        /health. Returns 503 when any check fails. No authentication required.
+
+        '
+      operationId: readyzCheck
+      responses:
+        '200':
+          description: All dependencies reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ok
+                checks:
+                  database: ok
+                  redis: ok
+        '503':
+          description: One or more dependencies unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: degraded
+                checks:
+                  database: error
+                  redis: ok
   /openapi.json:
     get:
       tags:
@@ -182,6 +234,18 @@ paths:
       operationId: createOrder
       security:
       - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: 'Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A
+          retry with the same key and same buyer returns the already-created order
+          (200) instead of creating a duplicate. Key → orderId mapping held in Redis
+          for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics.
+          '
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{8,128}$'
       requestBody:
         required: true
         content:

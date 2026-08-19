@@ -36,6 +36,8 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `health` | GET | `/health` | `apps/backend/monolith/src/server.ts` | None | `healthCheck` | Prisma `SELECT 1` + Redis `PING`; `200 ok` or `503 degraded` |
+| `healthz` | GET | `/healthz` | `apps/backend/monolith/src/server.ts` | None | `healthzCheck` | Liveness — `200 ok` if process alive; no dependency check |
+| `readyz` | GET | `/readyz` | `apps/backend/monolith/src/server.ts` | None | `readyzCheck` | Readiness — same Prisma + Redis gate as `/health`; `503 degraded` on failure |
 | `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal |
 | `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
 | `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |
@@ -48,7 +50,7 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED` |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
@@ -310,7 +312,11 @@ WebSocket gateway (`apps/backend/ws-gateway`): clients connect with `?token=` (J
 | `UNAUTHORIZED` | 401 |
 | `FORBIDDEN` | 403 |
 | `NOT_FOUND` | 404 |
+| `CONFLICT` | 409 |
+| `RATE_LIMITED` | 429 |
 | `INTERNAL_ERROR` | 500 |
+
+Domain codes (`NOT_SERVICEABLE`, `STORE_CLOSED`, `INSUFFICIENT_STOCK`, `REFUND_FAILED`, `SPEED_ANOMALY`, `OUT_OF_BOUNDS`, …) are documented per route in [API.md](./API.md).
 
 Full recovery tables: [API.md § Error Handling](./API.md#14-error-handling).
 
