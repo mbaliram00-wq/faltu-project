@@ -29,8 +29,38 @@
   --color-accent-deep: #042f2e;
   --color-accent-pale: #ccfbf1;
 
-  /* destructive */
-  --color-danger: #f43f5e;
+  /* destructive (error scale — AA ≥4.5:1 white text; UI_UX_SYSTEM.md §7) */
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+
+  /* status (text-safe 600/700 shades; pair with *-surface for badges/banners) */
+  --color-status-success: #047857;
+  --color-status-warning: #b45309;
+  --color-status-error: #dc2626;
+  --color-status-info: #475569;
+  --color-status-success-surface: #ecfdf5;
+  --color-status-warning-surface: #fffbeb;
+  --color-status-error-surface: #fef2f2;
+  --color-status-info-surface: #f1f5f9;
+
+  /* skeleton shimmer (LEE states) */
+  --color-skeleton-base: #e2e8f0;
+  --color-skeleton-glow: #cbd5e1;
+
+  /* focus (WCAG 2.4.7 — 2px ring, 2px offset) */
+  --color-focus-ring: #0f766e;
+
+  /* overlay backdrop (modals, sheets, drawers) */
+  --color-scrim: rgba(9, 9, 11, 0.4);
+
+  /* z-index scale (UI_UX_SYSTEM.md §5a — no more 9999 wars) */
+  --z-sticky: 100;
+  --z-header: 200;
+  --z-overlay: 300;
+  --z-sheet: 400;
+  --z-modal: 500;
+  --z-toast: 600;
+  --z-dev: 900;
 }
 
 /* Dark theme — ops apps default to dark (UX_ACTION_PLAN S1.10). */
@@ -45,11 +75,34 @@ html.dark {
   --color-text-muted: #cbd5e1;
   --color-border: #334155;
   --color-border-strong: #475569;
-  --color-danger: #fb7185;
+
+  /* destructive — error/400 shades; on-accent text is neutral/950 (§7 critical fix) */
+  --color-danger: #f87171;
+  --color-danger-hover: #fca5a5;
+
+  /* status — 400 shades, ≥4.5:1 on dark page */
+  --color-status-success: #34d399;
+  --color-status-warning: #fbbf24;
+  --color-status-error: #f87171;
+  --color-status-info: #94a3b8;
+  --color-status-success-surface: #022c22;
+  --color-status-warning-surface: #451a03;
+  --color-status-error-surface: #450a0a;
+  --color-status-info-surface: #1e293b;
+
+  /* skeleton shimmer */
+  --color-skeleton-base: #1e293b;
+  --color-skeleton-glow: #334155;
+
+  /* focus — brighter on dark surfaces */
+  --color-focus-ring: #2dd4bf;
+
+  /* deeper scrim — dark surfaces need more separation */
+  --color-scrim: rgba(0, 0, 0, 0.6);
 }
 
 /* Keyboard accessibility: visible focus everywhere, accent ring. */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }

@@ -24,7 +24,41 @@ const VARS = [
   '--color-accent-deep',
   '--color-accent-pale',
   '--color-danger',
+  '--color-danger-hover',
+  '--color-focus-ring',
+  '--color-scrim',
+  '--color-status-success',
+  '--color-status-warning',
+  '--color-status-error',
+  '--color-status-info',
+  '--color-status-success-surface',
+  '--color-status-warning-surface',
+  '--color-status-error-surface',
+  '--color-status-info-surface',
+  '--color-skeleton-base',
+  '--color-skeleton-glow',
+  '--z-sticky',
+  '--z-header',
+  '--z-overlay',
+  '--z-sheet',
+  '--z-modal',
+  '--z-toast',
+  '--z-dev',
 ];
+
+const lum = (hex: string): number => {
+  const c = hex.replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+  const f = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+
+const contrast = (a: string, b: string): number => {
+  const [la, lb] = [lum(a), lum(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+
+const cssOf = (): string => readFileSync(tokensCss, 'utf8');
 
 /** Every palette hex that must never be hardcoded in an app's style.css. */
 const BANNED_HEX = [
@@ -44,12 +78,102 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
   it('muted text meets WCAG AA (#64748b, not #94a3b8)', () => {
     const css = readFileSync(tokensCss, 'utf8');
     expect(css).toMatch(/--color-text-muted:\s*#64748b/);
-    expect(css).not.toContain('#94a3b8');
+    expect(css).not.toMatch(/--color-text-muted:\s*#94a3b8/);
   });
 
   it('tokens.css ships a global :focus-visible rule', () => {
-    const css = readFileSync(tokensCss, 'utf8');
+    const css = cssOf();
     expect(css).toMatch(/:focus-visible\s*\{/);
+  });
+
+  it('focus ring: light = primary/700, dark = primary/400 (WCAG 2.4.7)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-focus-ring:\s*#0f766e/);
+    expect(css).toMatch(/--color-focus-ring:\s*#2dd4bf/);
+  });
+
+  it('focus-visible rule consumes var(--color-focus-ring)', () => {
+    expect(cssOf()).toMatch(/:focus-visible\s*\{[^}]*var\(--color-focus-ring\)/);
+  });
+
+  it('scrim: light = neutral/950 @ 40%, dark = black @ 60%', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-scrim:\s*rgba\(9, 9, 11, 0\.4\)/);
+    expect(css).toMatch(/--color-scrim:\s*rgba\(0, 0, 0, 0\.6\)/);
+  });
+
+  it('z-index scale fixed per UI_UX_SYSTEM.md §5a', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--z-sticky:\s*100/);
+    expect(css).toMatch(/--z-header:\s*200/);
+    expect(css).toMatch(/--z-overlay:\s*300/);
+    expect(css).toMatch(/--z-sheet:\s*400/);
+    expect(css).toMatch(/--z-modal:\s*500/);
+    expect(css).toMatch(/--z-toast:\s*600/);
+    expect(css).toMatch(/--z-dev:\s*900/);
+  });
+
+  it('destructive meets AA: light error/600, hover error/700', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-danger:\s*#dc2626/);
+    expect(css).toMatch(/--color-danger-hover:\s*#b91c1c/);
+    expect(contrast('#dc2626', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#b91c1c', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('dark destructive: error/400 + hover error/300 (on-accent is neutral/950)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-danger:\s*#f87171/);
+    expect(css).toMatch(/--color-danger-hover:\s*#fca5a5/);
+    expect(contrast('#f87171', '#0f172a')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('status tokens: light 600/700 text-safe shades, never 500', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-status-success:\s*#047857/);
+    expect(css).toMatch(/--color-status-warning:\s*#b45309/);
+    expect(css).toMatch(/--color-status-error:\s*#dc2626/);
+    expect(css).toMatch(/--color-status-info:\s*#475569/);
+    for (const [fg, bg] of [
+      ['#047857', '#f8fafc'],
+      ['#b45309', '#f8fafc'],
+      ['#dc2626', '#f8fafc'],
+      ['#475569', '#f8fafc'],
+    ]) {
+      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(css).not.toMatch(/--color-status-(success|warning|error):\s*#(10b981|f59e0b|ef4444)/);
+  });
+
+  it('status tokens: dark 400 shades, 4.5:1 on dark page', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-status-success:\s*#34d399/);
+    expect(css).toMatch(/--color-status-warning:\s*#fbbf24/);
+    expect(css).toMatch(/--color-status-error:\s*#f87171/);
+    expect(css).toMatch(/--color-status-info:\s*#94a3b8/);
+    for (const fg of ['#34d399', '#fbbf24', '#f87171', '#94a3b8']) {
+      expect(contrast(fg, '#0f172a')).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('status surfaces ship per mode (50 shades light, 950 dark)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-status-success-surface:\s*#ecfdf5/);
+    expect(css).toMatch(/--color-status-warning-surface:\s*#fffbeb/);
+    expect(css).toMatch(/--color-status-error-surface:\s*#fef2f2/);
+    expect(css).toMatch(/--color-status-info-surface:\s*#f1f5f9/);
+    expect(css).toMatch(/--color-status-success-surface:\s*#022c22/);
+    expect(css).toMatch(/--color-status-warning-surface:\s*#451a03/);
+    expect(css).toMatch(/--color-status-error-surface:\s*#450a0a/);
+    expect(css).toMatch(/--color-status-info-surface:\s*#1e293b/);
+  });
+
+  it('skeleton tokens ship (shimmer fill + glow, both modes)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--color-skeleton-base:\s*#e2e8f0/);
+    expect(css).toMatch(/--color-skeleton-glow:\s*#cbd5e1/);
+    expect(css).toMatch(/--color-skeleton-base:\s*#1e293b/);
+    expect(css).toMatch(/--color-skeleton-glow:\s*#334155/);
   });
 
   for (const app of webApps) {
