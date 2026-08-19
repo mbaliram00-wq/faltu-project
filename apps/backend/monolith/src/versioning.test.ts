@@ -125,7 +125,7 @@ describe('apiVersionMiddleware', () => {
     expect(nexted).toBe(false);
     expect(res.statusCode).toBe(410);
     expect(res.body).toMatchObject({
-      error: { code: 'version_sunset', details: { latestVersion: '2026-08-01' } },
+      error: { code: 'VERSION_SUNSET', details: { latestVersion: '2026-08-01' } },
     });
   });
 
@@ -133,6 +133,6 @@ describe('apiVersionMiddleware', () => {
     const { res, nexted } = run('2099-01-01');
     expect(nexted).toBe(false);
     expect(res.statusCode).toBe(400);
-    expect(res.body).toMatchObject({ error: { code: 'unknown_version' } });
+    expect(res.body).toMatchObject({ error: { code: 'UNKNOWN_VERSION' } });
   });
 });

@@ -53,7 +53,7 @@ export function supplierRoutes(deps: SupplierRouteDeps): Router {
           }),
         );
       } catch (e) {
-        res.status(500).json({ error: { code: 'INTERNAL', message: String(e) } });
+        res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal error' } });
       }
     },
   );
@@ -72,7 +72,7 @@ export function supplierRoutes(deps: SupplierRouteDeps): Router {
         };
         res.status(201).json(await deps.service.createSupplyOrder(b));
       } catch (e) {
-        res.status(500).json({ error: { code: 'INTERNAL', message: String(e) } });
+        res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal error' } });
       }
     },
   );

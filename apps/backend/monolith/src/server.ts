@@ -170,7 +170,7 @@ const analyticsBus = busProducer ? createAnalyticsEmitter(busProducer) : undefin
 /** Best-effort analytics emission — never breaks the order hot path. */
 function analyticsEvent(name: string, data: unknown): void {
   analyticsBus?.emit(name, data).catch((err: unknown) => {
-    console.error(`[analytics] ${name} failed:`, err);
+    logger.error({ err }, `[analytics] ${name} failed`);
   });
 }
 // Bus monitor (roadmap Phase 3): own consumer group on faltu.events so every
@@ -224,7 +224,7 @@ if (env.KAFKA_BROKER) {
         })
         .catch((err: unknown) => {
           // daemon is best-effort — never crash the consumer
-          console.error('[map-match] window/match failed:', err);
+          logger.error({ err }, '[map-match] window/match failed');
         });
     }
   });
@@ -238,7 +238,7 @@ if (env.KAFKA_BROKER) {
     resetFlagCache();
   });
   redisSub.subscribe(FLAG_INVALIDATE_CHANNEL).catch((err: unknown) => {
-    console.error('flag invalidation subscribe failed', err);
+    logger.error({ err }, 'flag invalidation subscribe failed');
   });
   // ponytail: subscriber connection only ever subscribes; never put commands on it
 }
@@ -420,9 +420,16 @@ app.use(
   }),
 );
 
-app.use((req: Request, _res: Response, next: NextFunction) => {
-  const id = (req.headers['x-request-id'] as string) ?? crypto.randomUUID();
+app.use((req: Request, res: Response, next: NextFunction) => {
+  // X-Correlation-ID is the canonical trace header (architecture doc §3.4/§19.1);
+  // X-Request-Id kept as a legacy alias — accept either, echo both downstream.
+  const id =
+    (req.headers['x-correlation-id'] as string) ??
+    (req.headers['x-request-id'] as string) ??
+    crypto.randomUUID();
+  req.headers['x-correlation-id'] = id;
   req.headers['x-request-id'] = id;
+  res.setHeader('X-Correlation-ID', id);
   next();
 });
 
@@ -552,7 +559,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 }
 
 // Key generators (pure — unit-tested in rate-limit-keys.test.ts)
-import { ipKey, userIdKey, riderIdKey, adminKey, supportKey, deviceKey } from './rate-limit-keys.js';
+import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
@@ -560,11 +567,9 @@ const ordersPostLimiter = makeLimiter(30, 60_000, userIdKey);     // 30 req/min 
 const cartLimiter = makeLimiter(100, 60_000, userIdKey);          // 100 req/min per user
 const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey); // 60 req/min per rider
 const adminLimiter = makeLimiter(30, 60_000, adminKey);           // 30 req/min per admin
-const supportLimiter = makeLimiter(20, 60_000, supportKey);       // 20 req/min per agent
 const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
 const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
 const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
-const deviceLimiter = makeLimiter(120, 60_000, deviceKey);        // 120 req/min per device (2x base for cold start)
 
 const STUCK_ORDER_STATUSES: string[] = [
   'STORE_ACCEPTED',
@@ -611,7 +616,8 @@ app.get(
   }),
 );
 
-app.get('/health', async (_req: Request, res: Response) => {
+/** Dependency gate shared by /health and /readyz (architecture §12.3). */
+async function dependencyChecks(): Promise<{ checks: Record<string, string>; healthy: boolean }> {
   const checks: Record<string, string> = {};
   let healthy = true;
 
@@ -631,6 +637,27 @@ app.get('/health', async (_req: Request, res: Response) => {
     healthy = false;
   }
 
+  return { checks, healthy };
+}
+
+// K8s-style probes (architecture §12.3): liveness = process alive (no dependency
+// check); readiness = same dependency gate as /health; /health stays the
+// aggregate used by the ws-gateway smoke + demo e2e.
+app.get('/healthz', (_req: Request, res: Response) => {
+  res.json({ status: 'ok' });
+});
+
+app.get('/readyz', async (_req: Request, res: Response) => {
+  const { checks, healthy } = await dependencyChecks();
+  if (!healthy) {
+    res.status(503).json({ status: 'degraded', checks });
+    return;
+  }
+  res.json({ status: 'ok', checks });
+});
+
+app.get('/health', async (_req: Request, res: Response) => {
+  const { checks, healthy } = await dependencyChecks();
   checks['uptime'] = String(process.uptime());
   checks['prototypes'] = enablePrototypes ? 'on' : 'off';
 
@@ -1500,7 +1527,16 @@ if (
 // anonymous requests resolved buyerId=null → repository listed ALL orders).
 app.get('/orders', requireAuth, ordersListFork);
 
-app.use('/orders', ordersPostLimiter, createOrderRoutes({ ...orderStock, enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }) }));
+app.use('/orders', ordersPostLimiter, createOrderRoutes({
+  ...orderStock,
+  enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
+  // Order-create idempotency (architecture §9.2): Idempotency-Key → orderId, 24h TTL.
+  idempotencyKv: {
+    get: (key: string) => redis.get(`faltu:idem:orders:${key}`),
+    setNx: async (key: string, orderId: string, ttlSec: number) =>
+      (await redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec, 'NX')) === 'OK',
+  },
+}));
 let razorpayProvider: RazorpayProvider | undefined;
 if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   razorpayProvider = createRazorpayProvider({

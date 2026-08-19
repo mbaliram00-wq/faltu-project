@@ -92,7 +92,7 @@ export function apiVersionMiddleware(
     if (outcome.kind === 'sunset') {
       res.status(410).json({
         error: {
-          code: 'version_sunset',
+          code: 'VERSION_SUNSET',
           message: `API version ${req.headers['accept-version']} is no longer supported.`,
           details: {
             latestVersion: outcome.latestVersion,
@@ -104,7 +104,7 @@ export function apiVersionMiddleware(
     }
     res.status(400).json({
       error: {
-        code: 'unknown_version',
+        code: 'UNKNOWN_VERSION',
         message: `API version ${outcome.requested} is not a released version.`,
         details: { latestVersion: CURRENT_API_VERSION.version },
       },

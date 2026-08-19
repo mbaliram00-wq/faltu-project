@@ -92,5 +92,5 @@ function handleError(e: unknown, res: Response): void {
     res.status(401).json({ error: { code: e.code, message: e.message } });
     return;
   }
-  res.status(500).json({ error: { code: 'INTERNAL', message: 'internal error' } });
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'internal error' } });
 }
