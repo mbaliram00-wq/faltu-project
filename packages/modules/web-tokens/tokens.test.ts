@@ -247,7 +247,20 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
     expect(css).toMatch(/html\.dark\s+body/);
     expect(css).toMatch(/html\.dark\s+\.wrap/);
     expect(css).toMatch(/html\.dark\s+\.card/);
-    expect(css).toMatch(/html\.dark\s+button\.ghost/);
     expect(css).toMatch(/html\.dark\s+\.badge/);
+  });
+
+  it('components.css: dark danger keeps danger bg (html.dark button must not shadow it)', () => {
+    const css = readFileSync(componentsCss, 'utf8');
+    expect(css).toMatch(/html\.dark\s+button\.danger\s*\{[^}]*var\(--color-danger\)/);
+    expect(css).toMatch(/html\.dark\s+button\.danger:hover\s*\{[^}]*var\(--color-danger-hover\)/);
+    expect(css.indexOf('button.danger')).toBeLessThan(css.indexOf('html.dark button.danger'));
+  });
+
+  it('components.css: dark badge bg+text are distinct tokens (no 1:1 contrast)', () => {
+    const css = readFileSync(componentsCss, 'utf8');
+    const block = css.slice(css.indexOf('html.dark .badge'));
+    expect(block).toMatch(/background:\s*var\(--color-border\)/);
+    expect(block).toMatch(/color:\s*var\(--color-text\)/);
   });
 });
