@@ -1,8 +1,11 @@
 /**
- * AI Shopping Assistant (Roadmap Phase 4, ADR-021): 7-stage multi-prompt
- * state graph. Deterministic stages run here; LLM stages are injectable
- * (ai-gateway seam) with deterministic fallbacks so the graph always works.
- * Per-stage timeout budgets: Plan <1s, Retrieve <500ms, Judge <2s, sum <5s.
+ * AI Shopping Assistant (Roadmap Phase 4, ADR-021): 8-stage multi-prompt
+ * state graph. Stage order: plan (LLM), retrieve (LLM), judge (LLM),
+ * enforce (deterministic), guardrail (deterministic), select (deterministic),
+ * merge (deterministic), refine (LLM). Deterministic stages run here; LLM
+ * stages are injectable (ai-gateway seam) with deterministic fallbacks so
+ * the graph always works. Per-stage timeout budgets: Plan <1s, Retrieve
+ * <500ms, Judge <2s, sum <5s.
  */
 
 export interface AssistantProduct {
@@ -23,6 +26,10 @@ export interface AssistantContext {
   stock: Record<string, number>;
   /** user veg preference (guardrail) */
   vegOnly?: boolean;
+  /** lines from the previous turn — merge base */
+  priorLines?: CartLine[];
+  /** previous turn's query — echo-only, not used in computation */
+  priorQuery?: string;
 }
 
 export interface CartLine {
@@ -99,8 +106,8 @@ export class ShoppingAssistantGraph {
       return null; // fallback path below
     })) as { category?: string; keywords?: string[] }[] | null | undefined;
 
-    // 2. Candidate Retrieval (deterministic, <500ms)
-    const candidates = (await timed('retrieve', 'deterministic', this.budgets.retrieveMs, async () => {
+    // 2. Candidate Retrieval (<500ms)
+    const candidates = (await timed('retrieve', 'llm', this.budgets.retrieveMs, async () => {
       const catalog = this.seams.retrieveCandidates
         ? await this.seams.retrieveCandidates(ctx.query, ctx)
         : [];
@@ -130,21 +137,65 @@ export class ShoppingAssistantGraph {
       return candidates ?? [];
     })) as AssistantProduct[] | undefined;
 
-    // 4-6. Price/Deal Enforcement + Quantity Selection + Guardrails (deterministic)
-    const enforced = (judged ?? []).filter((p) => p.pricePaisa > 0);
-    const lines: CartLine[] = [];
-    let totalPaisa = 0;
-    for (const p of enforced) {
-      if (ctx.vegOnly && p.veg === false) continue; // veg guardrail
-      const maxByBudget = totalPaisa > 0 ? Math.floor((ctx.budgetPaisa - totalPaisa) / p.pricePaisa) : Math.floor(ctx.budgetPaisa / p.pricePaisa);
-      const maxByStock = ctx.stock[p.id] ?? p.available;
-      const qty = Math.max(0, Math.min(maxByBudget, maxByStock, 10));
-      if (qty <= 0) continue;
-      lines.push({ productId: p.id, quantity: qty });
-      totalPaisa += qty * p.pricePaisa;
-    }
+    // 4. Price Enforcement (deterministic): candidates must carry a price
+    const enforced = (await timed('enforce', 'deterministic', 500, async () =>
+      (judged ?? []).filter((p) => p.pricePaisa > 0),
+    )) as AssistantProduct[] | undefined;
 
-    // 7. Content Refinement (LLM, no strict budget — cosmetic)
+    // 5. Veg Guardrail (deterministic): drop non-veg when user is veg-only
+    const guarded = (await timed('guardrail', 'deterministic', 500, async () =>
+      ctx.vegOnly ? (enforced ?? []).filter((p) => p.veg !== false) : (enforced ?? []),
+    )) as AssistantProduct[] | undefined;
+
+    // 6. Quantity Selection (deterministic): budget cap, stock cap, max 10
+    const selectOut = (await timed('select', 'deterministic', 500, async () => {
+      const lines: CartLine[] = [];
+      let totalPaisa = 0;
+      for (const p of guarded ?? []) {
+        const maxByBudget = totalPaisa > 0 ? Math.floor((ctx.budgetPaisa - totalPaisa) / p.pricePaisa) : Math.floor(ctx.budgetPaisa / p.pricePaisa);
+        const maxByStock = ctx.stock[p.id] ?? p.available;
+        const qty = Math.max(0, Math.min(maxByBudget, maxByStock, 10));
+        if (qty <= 0) continue;
+        lines.push({ productId: p.id, quantity: qty });
+        totalPaisa += qty * p.pricePaisa;
+      }
+      return { lines, totalPaisa };
+    })) as { lines: CartLine[]; totalPaisa: number } | undefined;
+
+    // 7. Multi-turn Merge (deterministic): new lines first, prior appended;
+    // dedupe by productId (sum quantities), stock-cap, then trim from the
+    // end until within budget.
+    const mergeOut = (await timed('merge', 'deterministic', 500, async () => {
+      const qtyById = new Map<string, number>();
+      const order: string[] = [];
+      for (const l of [...(selectOut?.lines ?? []), ...(ctx.priorLines ?? [])]) {
+        if (!qtyById.has(l.productId)) order.push(l.productId);
+        qtyById.set(l.productId, (qtyById.get(l.productId) ?? 0) + l.quantity);
+      }
+      const prodById = new Map((judged ?? []).map((p) => [p.id, p]));
+      const lines: CartLine[] = [];
+      let totalPaisa = 0;
+      for (const id of order) {
+        const prod = prodById.get(id);
+        // ponytail: prior lines for products absent this turn keep their
+        // quantity (no stock info); priced 0 so budget trim still applies.
+        const stockCap = prod != null ? (ctx.stock[id] ?? prod.available) : Number.POSITIVE_INFINITY;
+        const qty = Math.min(qtyById.get(id)!, stockCap);
+        if (qty <= 0) continue;
+        lines.push({ productId: id, quantity: qty });
+        totalPaisa += qty * (prod?.pricePaisa ?? 0);
+      }
+      while (totalPaisa > ctx.budgetPaisa && lines.length > 0) {
+        const last = lines.pop()!;
+        totalPaisa -= last.quantity * (prodById.get(last.productId)?.pricePaisa ?? 0);
+      }
+      return { lines, totalPaisa };
+    })) as { lines: CartLine[]; totalPaisa: number } | undefined;
+
+    const lines = mergeOut?.lines ?? selectOut?.lines ?? [];
+    const totalPaisa = mergeOut?.totalPaisa ?? selectOut?.totalPaisa ?? 0;
+
+    // 8. Content Refinement (LLM, no strict budget — cosmetic)
     await timed('refine', 'llm', 1_000, async () => {
       if (this.seams.contentRefinement) {
         await this.seams.contentRefinement({ lines }, ctx);

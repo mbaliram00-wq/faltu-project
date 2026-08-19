@@ -81,6 +81,64 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(result.lines.length).toBeGreaterThan(0);
   });
 
+  it('emits all 8 stages in order with correct kinds', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const result = await graph.run({ ...ctx, query: 'milk and eggs for the week', budgetPaisa: 100_000 });
+    expect(result.stages.map((s) => s.name)).toEqual([
+      'plan',
+      'retrieve',
+      'judge',
+      'enforce',
+      'guardrail',
+      'select',
+      'merge',
+      'refine',
+    ]);
+    const llmKinds = new Set(['plan', 'retrieve', 'judge', 'refine']);
+    for (const s of result.stages) {
+      expect(s.kind, `${s.name} kind`).toBe(llmKinds.has(s.name) ? 'llm' : 'deterministic');
+    }
+    expect(result.abortedStage).toBeUndefined();
+  });
+
+  it('merges prior-turn lines into the current cart with dedupe', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const turn1Ctx = { ...ctx, query: 'milk and eggs for the week', budgetPaisa: 100_000 };
+    const turn1 = await graph.run(turn1Ctx);
+    expect(turn1.lines.map((l) => l.productId)).toEqual(['p1', 'p2']);
+
+    const turn2 = await graph.run({
+      ...turn1Ctx,
+      query: 'milk eggs and paneer',
+      priorLines: turn1.lines,
+      priorQuery: 'milk and eggs for the week',
+      budgetPaisa: 200_000,
+    });
+    // new lines first (p1, p2, p4), prior lines appended and deduped:
+    // p1 5+5=10 → stock cap 5; p2 2+2=4 → stock cap 2; p4 8+0=8
+    expect(turn2.lines.map((l) => l.productId)).toEqual(['p1', 'p2', 'p4']);
+    expect(turn2.lines.find((l) => l.productId === 'p1')!.quantity).toBe(5);
+    expect(turn2.lines.find((l) => l.productId === 'p2')!.quantity).toBe(2);
+    expect(turn2.lines.find((l) => l.productId === 'p4')!.quantity).toBe(8);
+    expect(turn2.totalPaisa).toBe(30_000 + 16_000 + 80_000);
+  });
+
+  it('trims merged lines from the end when over budget', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const result = await graph.run({
+      ...ctx,
+      query: 'milk and paneer',
+      budgetPaisa: 30_000,
+      priorLines: [
+        { productId: 'p4', quantity: 2 },
+        { productId: 'p1', quantity: 5 },
+      ],
+      priorQuery: 'milk and paneer',
+    });
+    expect(result.totalPaisa).toBeLessThanOrEqual(30_000);
+    expect(result.lines).toEqual([{ productId: 'p1', quantity: 5 }]);
+  });
+
   it('budgeted graph stays under 5s total', async () => {
     const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
     const result = await graph.run(ctx);
