@@ -61,6 +61,7 @@ export default function App() {
   const [timeline, setTimeline] = useState<{ orderId: string; events: OrderTimeline['events'] } | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
+  const [lastPlan, setLastPlan] = useState<{ query: string; lines: { productId: string; quantity: number }[] } | null>(null);
   const [deliveryNote, setDeliveryNote] = useState('');
   const [favorites, setFavorites] = useState<FavoriteLine[]>([]);
   const [promoCode, setPromoCode] = useState('');
@@ -478,15 +479,21 @@ export default function App() {
               return;
             }
             void api
-              .assistantPlan(planQuery, budget)
+              .assistantPlan(
+                planQuery,
+                budget,
+                undefined,
+                lastPlan ? { query: lastPlan.query, lines: lastPlan.lines } : undefined,
+              )
               .then(async (plan) => {
-                for (const line of plan.lines) {
-                  await api.setCartItemQuantity(line.productId, line.quantity);
+                if (plan.lines.length > 0 && storeId) {
+                  await api.replaceCart(storeId, plan.lines);
                 }
+                setLastPlan({ query: planQuery, lines: plan.lines });
                 await loadCart();
                 setStatus(
                   plan.lines.length > 0
-                    ? `AI plan: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (${plan.abortedStage} timed out)` : ''}`
+                    ? `AI plan: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} (replaced cart)${plan.abortedStage ? ` (${plan.abortedStage} timed out)` : ''}`
                     : 'AI plan empty',
                 );
               })
