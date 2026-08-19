@@ -403,7 +403,7 @@ app.use(
       }
       cb(null, false);
     },
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'],
     // ADR-024: buyer-web cookie mode needs credentials on cross-origin (same-site) fetch
     credentials: true,
   }),
@@ -565,8 +565,6 @@ const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min
 const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
 const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
 const deviceLimiter = makeLimiter(120, 60_000, deviceKey);        // 120 req/min per device (2x base for cold start)
-
-app.use(limiter);
 
 const STUCK_ORDER_STATUSES: string[] = [
   'STORE_ACCEPTED',
