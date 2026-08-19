@@ -59,7 +59,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Session manager                                      | `packages/session-manager`                                | Redis-capable; still early                                                                                                                                                                                                                                                        |
 | Risk engine                                          | `packages/modules/risk-engine`                            | Rule scores; no real IP feed                                                                                                                                                                                                                                                      |
 | SCIM                                                 | `packages/modules/scim`                                   | RFC-shaped CRUD on KV                                                                                                                                                                                                                                                             |
-| Policy ABAC/ReBAC                                    | `packages/modules/policy`                                 | Static matrix seam, not OpenFGA/OPA                                                                                                                                                                                                                                               |
+| Policy ABAC/ReBAC                                    | `packages/modules/policy`                                 | Static matrix seam, not OpenFGA/OPA. **Mounted unconditionally** — `policyEnforcer` is the live internal ACL seam wired into order access control (`enforce` on order routes) + admin-only probe `GET /policy/decide` (ROADMAP 150); matrix is static-code, no OpenFGA/OPA backend |
 | BFF / DPoP utils                                     | `packages/utils`                                          | Code present; not production cookie domain story                                                                                                                                                                                                                                  |
 | Supplier / kitchen / pharmacy                        | `packages/modules/{supplier,kitchen,pharmacy}`            | `mem*Kv` domain toys                                                                                                                                                                                                                                                              |
 | Subscriptions / BNPL / gourmet                      | same pattern                                              | KV + math, no finance/PSP/ledger depth                                                                                                                                                                                                                                            |
@@ -139,10 +139,10 @@ Anything not backed here is KV/prototype until a migration lands.
 
 ## HTTP surface
 
-**Spine (use these):** `/health` `/me` `/orders*` `/payments*` `/payouts*` `/webhooks*` `/moderation*` `/inventory*` `/stores*` `/catalog/search` `/cart*`
-`/favorites*` `/config*` `/notifications*` `/dispatch*` `/returns*` `/compliance*`
+**Spine (use these):** `/health` `/healthz` `/readyz` `/metrics` `/openapi.json` `/openapi.yaml` `/me` `/auth/register` `/auth/me` `/ai/costs` `/images*` `/orders*` `/payments*` `/payouts*` `/webhooks*` `/moderation*` `/inventory*` `/stores*` `/catalog/search` `/cart*`
+`/favorites*` `/config*` `/notifications*` `/dispatch*` `/returns*` `/compliance*` `/policy/decide`
 
-**Prototype mounts (exist, not product):** `/auth/*` passkey/sessions, `/supplier*` `/kitchen*` `/pharmacy*`
+**Prototype mounts (exist, not product):** `/auth/*` (passkey/sessions only — register/me are spine) `/ai*` (except `/ai/costs`, unconditional admin) `/supplier*` `/kitchen*` `/pharmacy*`
 `/subscriptions*` `/gourmet*` `/assistant*` `/pickpath*` `/dr*` `/experiments*` `/private-labels*`
 `/retail-media*` `/robotics*` `/bnpl*` `/map-match*` `/darkstore*` (+ SCIM if mounted)
 
