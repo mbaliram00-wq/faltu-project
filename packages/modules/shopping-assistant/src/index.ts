@@ -186,8 +186,13 @@ export class ShoppingAssistantGraph {
         totalPaisa += qty * (prod?.pricePaisa ?? 0);
       }
       while (totalPaisa > ctx.budgetPaisa && lines.length > 0) {
-        const last = lines.pop()!;
-        totalPaisa -= last.quantity * (prodById.get(last.productId)?.pricePaisa ?? 0);
+        const last = lines[lines.length - 1]!;
+        const price = prodById.get(last.productId)?.pricePaisa ?? 0;
+        if (price <= 0) break;
+        const reduceBy = Math.min(last.quantity, Math.ceil((totalPaisa - ctx.budgetPaisa) / price));
+        last.quantity -= reduceBy;
+        totalPaisa -= reduceBy * price;
+        if (last.quantity <= 0) lines.pop();
       }
       return { lines, totalPaisa };
     })) as { lines: CartLine[]; totalPaisa: number } | undefined;

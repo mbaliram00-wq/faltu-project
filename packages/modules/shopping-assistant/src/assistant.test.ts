@@ -139,6 +139,24 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(result.lines).toEqual([{ productId: 'p1', quantity: 5 }]);
   });
 
+  it('reduces a deduped line to fit budget instead of dropping it entirely', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const turn1 = await graph.run({ ...ctx, query: 'milk', budgetPaisa: 30_000 });
+    expect(turn1.lines).toEqual([{ productId: 'p1', quantity: 5 }]);
+    // generous stock so the dedupe sum (prior 5 + new 5 = 10) is not stock-clamped
+    const turn2 = await graph.run({
+      ...ctx,
+      query: 'milk',
+      budgetPaisa: 30_000,
+      stock: { p1: 100, p2: 100, p3: 100 },
+      priorQuery: 'milk',
+      priorLines: turn1.lines,
+    });
+    // prior bug popped the whole line → []; must reduce 10 → 5 × 6_000 = 30_000
+    expect(turn2.lines).toEqual([{ productId: 'p1', quantity: 5 }]);
+    expect(turn2.totalPaisa).toBe(30_000);
+  });
+
   it('budgeted graph stays under 5s total', async () => {
     const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
     const result = await graph.run(ctx);
