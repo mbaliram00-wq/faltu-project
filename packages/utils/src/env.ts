@@ -9,7 +9,7 @@ const envSchema = z.object({
   /** Stage 1 payment webhook shared secret (header `x-webhook-secret`). */
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  KAFKA_BROKER: z.string().default('localhost:9092'),
+  KAFKA_BROKER: z.string().default(''), // empty = bus off; set to Redpanda Kafka API (compose platform profile :19092) to enable
   /** Tier-3 fraud advisory (FRAUD_DETECTION.md): local Ollama when enabled. */
   LLM_ENABLED: z.enum(['1', '0']).default('0'),
   /** Local Ollama for embeddings/LLM (hybrid search seam). */

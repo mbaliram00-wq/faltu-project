@@ -23,7 +23,7 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
 | `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**). Production boot **refuses** the `development-secret-not-for-production` default (process.exit — audit H2) |
 | `LOG_LEVEL` | No | `info` | Pino level |
-| `KAFKA_BROKER` | No | `localhost:19092` | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Monolith wires it (`event-bus` mirror, best-effort); a dead broker fails fast (retries 0, 1s timeout) — no hot-path stall |
+| `KAFKA_BROKER` | No | unset = bus off | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Unset ⇒ event-bus consumers skipped at boot (fast, quiet). Set to `localhost:19092` (Redpanda) to enable — best-effort mirror; a dead broker fails fast (retries 0, 1s timeout), non-fatal |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
 | `OLLAMA_URL` | No | `http://localhost:11434` | Local Ollama endpoint (@faltu/ai-gateway `OllamaProvider`) |
 | `OLLAMA_MODEL` | No | `qwen3:8b` | Ollama model name |

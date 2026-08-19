@@ -2,7 +2,7 @@ import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import { calculateJwkThumbprint } from 'jose';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
@@ -534,7 +534,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
     max: max * scale,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: keyGenerator ?? ((req) => req.ip ?? 'unknown'),
+    keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
     store:
       redis.status === 'ready'
         ? new RedisStore({
@@ -1621,7 +1621,7 @@ app.post(
     if (env.NODE_ENV === 'production' || env.AUTH_DEV_LOGIN !== '1') {
       throw new AppError(404, 'NOT_FOUND', 'Not found');
     }
-    const body = req.body as { userId?: string; role?: string; storeId?: string; cookie?: boolean };
+    const body = (req.body ?? {}) as { userId?: string; role?: string; storeId?: string; cookie?: boolean };
     const userId = body.userId?.trim();
     if (!userId) {
       throw new AppError(400, 'BAD_REQUEST', 'userId required');
