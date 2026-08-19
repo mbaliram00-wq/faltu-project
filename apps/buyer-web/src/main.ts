@@ -499,7 +499,12 @@ function render() {
           aiPlan
             ? `<div style="margin-top:.6rem">
                 <p class="muted" style="margin:0 0 .35rem">
-                  turn ${planTurn} · AI plan · ₹${(aiPlan.totalPaisa / 100).toFixed(2)} · ${aiPlan.lines.length} lines
+                  turn ${planTurn} · AI plan · ₹${(
+                (aiPlan.lines.reduce((acc, l) => {
+                  const lp = products.find((pr) => pr.id === l.productId);
+                  return acc + (lp?.pricePaisa ?? 0) * l.quantity;
+                }, 0) /
+                  100).toFixed(2)} · ${aiPlan.lines.length} lines
                   ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
                 </p>
                 <ul class="plain">
