@@ -1,7 +1,7 @@
 # AI Plan Panel — UI Spec (Smart card, buyer-web)
 
 **Last Updated:** 2026-08-19
-**Status:** Planned
+**Status:** Implemented
 
 Target: "Smart (AI + loyalty)" card in `apps/buyer-web/src/main.ts` (~L487–536), `ENABLE_PROTOTYPES` path. Redesign of the plan block only — composer stays. Data shapes from `packages/modules/shopping-assistant/src/index.ts` (`AssistantResult`: `lines`, `totalPaisa`, `stages[{name, kind: 'llm'|'deterministic', ms, timedOut?}]`, `abortedStage?`).
 
