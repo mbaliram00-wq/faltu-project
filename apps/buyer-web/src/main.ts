@@ -1208,7 +1208,9 @@ on(document.querySelector('#askAssistant'), 'click', () => {
       return;
     }
     const btn = document.querySelector('#askAssistant') as HTMLButtonElement;
+    const applyBtn = document.querySelector('#applyPlan') as HTMLButtonElement | null;
     btn.disabled = true;
+    if (applyBtn) applyBtn.disabled = true;
     void client()
       .assistantPlan(
         query,
@@ -1222,13 +1224,14 @@ on(document.querySelector('#askAssistant'), 'click', () => {
         planTurn += 1;
         setStatus(
           plan.lines.length > 0
-            ? `AI plan ready: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} — review, then Apply (replaces current cart)${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
+            ? `AI plan ready: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} — review, then Apply (replaces current cart)${planTurn > 1 ? ' · merged with previous plan' : ''}${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
             : 'AI plan empty',
         );
       })
       .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
       .finally(() => {
         btn.disabled = false;
+        if (applyBtn) applyBtn.disabled = false;
       });
   });
 on(document.querySelector('#applyPlan'), 'click', () => {
@@ -1240,14 +1243,15 @@ on(document.querySelector('#applyPlan'), 'click', () => {
       setStatus('Pick a store first');
       return;
     }
+    const plan = aiPlan;
     const btn = document.querySelector('#applyPlan') as HTMLButtonElement;
     btn.disabled = true;
     void client()
-      .replaceCart(selectedStoreId, aiPlan.lines)
+      .replaceCart(selectedStoreId, plan.lines)
       .then(() => loadCart())
       .then(() =>
         setStatus(
-          `AI plan applied: ${aiPlan!.lines.length} lines · ₹${(aiPlan!.totalPaisa / 100).toFixed(2)} (replaced cart)`,
+          `AI plan applied: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} (replaced cart)`,
         ),
       )
       .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))

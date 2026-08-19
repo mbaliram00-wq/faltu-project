@@ -179,6 +179,8 @@ export class ShoppingAssistantGraph {
         const prod = prodById.get(id);
         // ponytail: prior lines for products absent this turn keep their
         // quantity (no stock info); priced 0 so budget trim still applies.
+        // Unpriced trailing lines are popped during trim (see below) — they
+        // are dropped from the returned plan, never kept over budget.
         const stockCap = prod != null ? (ctx.stock[id] ?? prod.available) : Number.POSITIVE_INFINITY;
         const qty = Math.min(qtyById.get(id)!, stockCap);
         if (qty <= 0) continue;

@@ -177,6 +177,24 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(result.totalPaisa).toBeLessThanOrEqual(20_000);
   });
 
+  it('pops a consumed line then partially reduces the previous one', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    const result = await graph.run({
+      ...ctx,
+      query: 'milk and paneer',
+      budgetPaisa: 25_000,
+      priorQuery: 'milk and paneer',
+      priorLines: [
+        { productId: 'p1', quantity: 5 },
+        { productId: 'p4', quantity: 1 },
+      ],
+    });
+    // merge: p1 4+5=9 → cap 5 = 30_000, p4 1 × 10_000 = 40_000 > 25_000
+    // trim: p4 fully consumed → pop (30_000 left), then p1 reduced 5 → 4 = 24_000
+    expect(result.lines).toEqual([{ productId: 'p1', quantity: 4 }]);
+    expect(result.totalPaisa).toBe(24_000);
+  });
+
   it('budgeted graph stays under 5s total', async () => {
     const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
     const result = await graph.run(ctx);
