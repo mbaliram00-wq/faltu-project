@@ -519,6 +519,7 @@ function render() {
                 <p class="muted" style="margin:.35rem 0 0;font-size:.78rem">
                   ${aiPlan.stages.map((s) => `${s.name} ${s.timedOut ? '(timed out)' : `${s.ms}ms`}`).join(' → ')}
                 </p>
+                ${aiPlan.lines.length > 0 ? '<button type="button" id="applyPlan" class="ghost" style="margin-top:.5rem">Apply to cart (replaces current cart)</button>' : ''}
               </div>`
             : ''
         }
@@ -1206,6 +1207,8 @@ on(document.querySelector('#askAssistant'), 'click', () => {
       setStatus('Pick a store first');
       return;
     }
+    const btn = document.querySelector('#askAssistant') as HTMLButtonElement;
+    btn.disabled = true;
     void client()
       .assistantPlan(
         query,
@@ -1213,21 +1216,44 @@ on(document.querySelector('#askAssistant'), 'click', () => {
         vegOnly,
         aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
       )
-      .then(async (plan) => {
-        if (plan.lines.length > 0) {
-          await client().replaceCart(selectedStoreId, plan.lines);
-        }
+      .then((plan) => {
         aiPlan = plan;
         lastPlanQuery = query;
         planTurn += 1;
-        await loadCart();
         setStatus(
           plan.lines.length > 0
-            ? `AI plan applied: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (stage ${plan.abortedStage} timed out)` : ''}`
+            ? `AI plan ready: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)} — review, then Apply (replaces current cart)${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
             : 'AI plan empty',
         );
       })
-      .catch((e) => setStatus(String(e)));
+      .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        btn.disabled = false;
+      });
+  });
+on(document.querySelector('#applyPlan'), 'click', () => {
+    if (!aiPlan || aiPlan.lines.length === 0) {
+      setStatus('Generate an AI plan first');
+      return;
+    }
+    if (!selectedStoreId) {
+      setStatus('Pick a store first');
+      return;
+    }
+    const btn = document.querySelector('#applyPlan') as HTMLButtonElement;
+    btn.disabled = true;
+    void client()
+      .replaceCart(selectedStoreId, aiPlan.lines)
+      .then(() => loadCart())
+      .then(() =>
+        setStatus(
+          `AI plan applied: ${aiPlan!.lines.length} lines · ₹${(aiPlan!.totalPaisa / 100).toFixed(2)} (replaced cart)`,
+        ),
+      )
+      .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        btn.disabled = false;
+      });
   });
 on(document.querySelector('#loadGourmet'), 'click', () => {
     void client()
