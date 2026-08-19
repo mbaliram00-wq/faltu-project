@@ -1,0 +1,203 @@
+/**
+ * Shared component classes for all *-web apps (UI_UX_SYSTEM.md §Component Philosophy).
+ * Semantic-token-only — never hardcode palette values here. Light defaults in :root
+ * (buyer-web), dark overrides under html.dark (ops apps). Import AFTER tokens.css:
+ *   import '@faltu/modules/web-tokens/tokens.css';
+ *   import '@faltu/modules/web-tokens/components.css';
+ */
+
+/* layout */
+.wrap {
+  max-width: 40rem;
+  margin: 1.5rem auto;
+  padding: 0 1rem 3rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+/* text */
+.muted {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+/* containers */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+/* forms */
+label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-xs);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* buttons — canonical accent trigger, ghost secondary, danger destructive */
+button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.85rem;
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.05);
+}
+
+button.ghost {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+button.danger {
+  background: var(--color-danger);
+  color: var(--color-surface);
+}
+
+button.danger:hover {
+  background: var(--color-danger-hover);
+  filter: none;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+/* status line + pill badges */
+.status {
+  min-height: 1.25rem;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  background: var(--color-border);
+}
+
+/* dark theme — ops apps (kitchen, rider, picker, admin, manager, partner, supplier,
+   support) set class="dark" on <html> and keep their established look. */
+html.dark body {
+  background: linear-gradient(160deg, var(--color-text) 0%, var(--color-text-strong) 40%, var(--color-accent) 160%);
+  color: var(--color-border);
+}
+
+html.dark .wrap {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+html.dark .row {
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+html.dark .card {
+  background: var(--color-card-overlay);
+  border: 1px solid var(--color-text-secondary);
+  backdrop-filter: blur(6px);
+  padding: 0.9rem 1rem;
+  margin: 0.85rem 0;
+}
+
+html.dark label {
+  font-size: 0.8rem;
+  margin-bottom: 0.3rem;
+  color: var(--color-border-strong);
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-color: var(--color-text-tertiary);
+}
+
+html.dark button {
+  background: var(--color-accent-strong);
+  color: var(--color-accent-deep);
+  font-weight: 700;
+}
+
+html.dark button:hover {
+  filter: none;
+}
+
+html.dark button.ghost {
+  background: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+html.dark th,
+html.dark td {
+  border-bottom-color: var(--color-text-secondary);
+}
+
+html.dark .status {
+  color: var(--color-accent-soft);
+}
+
+html.dark .badge {
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  text-transform: none;
+  background: var(--color-text-secondary);
+}

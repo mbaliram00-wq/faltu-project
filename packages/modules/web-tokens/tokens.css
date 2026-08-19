@@ -50,6 +50,25 @@
   /* focus (WCAG 2.4.7 — 2px ring, 2px offset) */
   --color-focus-ring: #0f766e;
 
+  /* spacing scale (UI_UX_SYSTEM.md §2 — 4px base grid) */
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+
+  /* radius (UI_UX_SYSTEM.md §5) */
+  --radius-none: 0;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
   /* overlay backdrop (modals, sheets, drawers) */
   --color-scrim: rgba(9, 9, 11, 0.4);
 

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tokensCss = join(repo, 'packages/modules/web-tokens/tokens.css');
+const componentsCss = join(repo, 'packages/modules/web-tokens/components.css');
 const webApps = ['admin-web', 'buyer-web', 'kitchen-web', 'manager-web', 'partner-web', 'picker-web', 'rider-web', 'supplier-web', 'support-web'];
 
 const VARS = [
@@ -201,5 +202,52 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
 
   it('tokens.css exists', () => {
     expect(existsSync(tokensCss)).toBe(true);
+  });
+
+  it('spacing scale ships (UI_UX_SYSTEM.md §2 — 4px base grid)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--space-2xs:\s*4px/);
+    expect(css).toMatch(/--space-xs:\s*8px/);
+    expect(css).toMatch(/--space-sm:\s*12px/);
+    expect(css).toMatch(/--space-md:\s*16px/);
+    expect(css).toMatch(/--space-lg:\s*24px/);
+    expect(css).toMatch(/--space-xl:\s*32px/);
+    expect(css).toMatch(/--space-2xl:\s*48px/);
+    expect(css).toMatch(/--space-3xl:\s*64px/);
+  });
+
+  it('radius scale ships (UI_UX_SYSTEM.md §5)', () => {
+    const css = cssOf();
+    expect(css).toMatch(/--radius-none:\s*0/);
+    expect(css).toMatch(/--radius-xs:\s*4px/);
+    expect(css).toMatch(/--radius-sm:\s*6px/);
+    expect(css).toMatch(/--radius-md:\s*10px/);
+    expect(css).toMatch(/--radius-lg:\s*14px/);
+    expect(css).toMatch(/--radius-xl:\s*20px/);
+    expect(css).toMatch(/--radius-full:\s*9999px/);
+  });
+
+  it('components.css exists and declares every shared class', () => {
+    const css = readFileSync(componentsCss, 'utf8');
+    for (const sel of ['.wrap', '.row', '.muted', '.card', 'label', 'input', 'select', 'textarea', 'button', 'button.ghost', 'button.danger', 'button:disabled', 'table', 'th', 'td', '.status', '.badge']) {
+      const esc = sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(css).toMatch(new RegExp(`(?:^|,|\\n)\\s*${esc}\\s*(?:,|\\{)`));
+    }
+  });
+
+  it('components.css hardcodes no palette hexes', () => {
+    const css = readFileSync(componentsCss, 'utf8');
+    for (const hex of BANNED_HEX) {
+      expect(css.toLowerCase()).not.toContain(hex);
+    }
+  });
+
+  it('components.css ships html.dark overrides for ops apps', () => {
+    const css = readFileSync(componentsCss, 'utf8');
+    expect(css).toMatch(/html\.dark\s+body/);
+    expect(css).toMatch(/html\.dark\s+\.wrap/);
+    expect(css).toMatch(/html\.dark\s+\.card/);
+    expect(css).toMatch(/html\.dark\s+button\.ghost/);
+    expect(css).toMatch(/html\.dark\s+\.badge/);
   });
 });
