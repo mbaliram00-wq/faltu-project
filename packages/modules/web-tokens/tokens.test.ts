@@ -177,6 +177,14 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
     expect(css).toMatch(/--color-skeleton-glow:\s*#334155/);
   });
 
+  for (const app of ['admin-web', 'kitchen-web', 'manager-web', 'partner-web']) {
+    it(`${app}: danger button consumes var(--color-danger-hover) on hover`, () => {
+      const css = readFileSync(join(repo, `apps/${app}/src/style.css`), 'utf8');
+      expect(css).toContain('var(--color-danger)');
+      expect(css).toMatch(/button\.danger:hover[^{]*\{[^}]*var\(--color-danger-hover\)/);
+    });
+  }
+
   for (const app of webApps) {
     it(`${app}: imports tokens.css and hardcodes no palette hexes`, () => {
       const main = readFileSync(join(repo, `apps/${app}/src/main.ts`), 'utf8');

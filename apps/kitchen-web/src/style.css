@@ -86,6 +86,10 @@ button.danger {
   color: var(--color-surface);
 }
 
+button.danger:hover {
+  background: var(--color-danger-hover);
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
