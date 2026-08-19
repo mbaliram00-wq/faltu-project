@@ -46,6 +46,11 @@ const MONOLITH_DIRECT = new Set([
   'GET /health',
   'GET /openapi.json',
   'GET /openapi.yaml',
+  // /images/*: imageRoutes factory is a function call (router var `r`), so its
+  // markers are not picked up by the \w+Routes regex — declared here explicitly.
+  'GET /images/meta/{productId}',
+  'POST /images/upload',
+  'GET /images/{id}',
 ]);
 
 /** Gated by ENABLE_PROTOTYPES or internal — not Stage 1 public contract. */

@@ -38,9 +38,32 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | `health` | GET | `/health` | `apps/backend/monolith/src/server.ts` | None | `healthCheck` | Prisma `SELECT 1` + Redis `PING`; `200 ok` or `503 degraded` |
 | `healthz` | GET | `/healthz` | `apps/backend/monolith/src/server.ts` | None | `healthzCheck` | Liveness — `200 ok` if process alive; no dependency check |
 | `readyz` | GET | `/readyz` | `apps/backend/monolith/src/server.ts` | None | `readyzCheck` | Readiness — same Prisma + Redis gate as `/health`; `503 degraded` on failure |
+| `metrics` | GET | `/metrics` | `apps/backend/monolith/src/server.ts` | None | `scrapeMetrics` | Prometheus text format (0.0.4); in-memory counters/histograms + scrape-time gauges (stuck orders) |
 | `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal |
 | `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
 | `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |
+
+---
+
+## Domain: Auth & Identity
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
+| `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
+| `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
+| `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
+
+---
+
+## Domain: Images
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `image-product` | GET | `/images/:productId` | `apps/backend/monolith/src/server.ts` | None | `getProductImage` | Deterministic placeholder SVG; ETag + cache 86400; uuid ids fall through to byte serving |
+| `image-meta` | GET | `/images/meta/:productId` | `packages/modules/images/src/routes.ts` | None | `getImageMeta` | Uploaded-image record or 404 |
+| `image-upload` | POST | `/images/upload` | `packages/modules/images/src/routes.ts` | admin/ops | `uploadImage` | base64 JSON ≤5MB; sharp WebP encode when installed; 201 `{ id, url, webp }` |
+| `image-get` | GET | `/images/:id` | `packages/modules/images/src/routes.ts` | None | `getImageById` | Serve bytes (webp/png); placeholder fallback, else 404 |
 
 ---
 
@@ -54,6 +77,9 @@ Mount prefix: `/orders`
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
+| `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker | `suggestSubstituteCandidates` | Ranked same-category candidates; `?productId=` required |
+| `order-cx` | POST | `/orders/cx` | `packages/modules/order/src/routes.ts` | owner/ops | `orderCxReply` | B.5 autonomous CX reply `{ orderId, query }`; rules-first + optional LLM |
+| `order-return-photo` | POST | `/orders/:id/return/photo` | `packages/modules/order/src/routes.ts` | owner/ops | `returnPhotoVerdict` | D.1 lite AI forensics on `{ photoUrl }`; verdict persisted to note store |
 | `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
 | `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA; 17 rating; 20 deliveryNote; 33 canEditNote |
@@ -162,6 +188,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
 | `config-promo-update` | PATCH | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | admin | `updatePromo` | Stage 16 Redis overlay |
 | `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Past order lines → cart |
+| `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | JWT | `reorderAi` | Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 
 ---
 
@@ -189,6 +216,12 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `moderation-blocklist-delete` | DELETE | `/moderation/blocklist/:id` | `packages/modules/moderation/src/routes.ts` | admin | `deleteBlocklistEntry` | Remove rule |
 | `moderation-queue-list` | GET | `/moderation/queue` | `packages/modules/moderation/src/routes.ts` | admin | `listModerationQueue` | `?status=` filter |
 | `moderation-queue-review` | PATCH | `/moderation/queue/:id` | `packages/modules/moderation/src/routes.ts` | admin | `reviewModerationItem` | APPROVE overrules; REJECT keeps; ESCALATE |
+| `moderation-reply-suggestions` | POST | `/moderation/reply-suggestions` | `packages/modules/moderation/src/routes.ts` | admin | `moderationReplySuggestions` | B.6 AI reply drafts `{ text }` → `{ drafts }`; Ollama when `LLM_ENABLED=1`, else canned |
+| `moderation-rules-list` | GET | `/moderation/rules` | `packages/modules/moderation/src/routes.ts` | admin | `listModerationRules` | All policy rules incl. disabled |
+| `moderation-rules-create` | POST | `/moderation/rules` | `packages/modules/moderation/src/routes.ts` | admin | `createModerationRule` | `{ name, pattern, action?, reason?, excludeCategories? }` → 201 |
+| `moderation-rules-update` | PATCH | `/moderation/rules/:id` | `packages/modules/moderation/src/routes.ts` | admin | `updateModerationRule` | Patch pattern/action/reason/excludeCategories/enabled |
+| `moderation-rules-delete` | DELETE | `/moderation/rules/:id` | `packages/modules/moderation/src/routes.ts` | admin | `deleteModerationRule` | 204 |
+| `moderation-sla-scan` | POST | `/moderation/sla-scan` | `packages/modules/moderation/src/routes.ts` | admin | `moderationSlaScan` | Idempotent PENDING→ESCALATED past SLA; `{ olderThanMs? }` → `{ escalated, count }` |
 
 ---
 
@@ -232,6 +265,10 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any JWT | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
 | `dispatch-loc-batch` | POST | `/dispatch/location/batch` | `packages/modules/dispatch/src/routes.ts` | rider | `ingestLocationBatch` | up to 20 pings; staleness guards; 10s throttle |
 | `dispatch-nearest-h3` | GET | `/dispatch/nearest` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `findNearestRidersH3` | res-9 kRing ≤ 4; 422 OUT_OF_BOUNDS |
+| `dispatch-reposition` | GET | `/dispatch/reposition-suggestions` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `dispatchRepositionSuggestions` | Advisory pre-positioning; `?minDemandMultiplier=` ≥1 `?limit=` 1–100 |
+| `dispatch-escalations` | GET | `/dispatch/escalations` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchEscalations` | Capped newest-first NO_GOOD_MATCH log |
+| `dispatch-escalation-resolve` | POST | `/dispatch/escalations/:id/resolve` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `resolveDispatchEscalation` | `{ note? }` ≤500; idempotent |
+| `dispatch-escalation-reassign` | POST | `/dispatch/escalations/:id/reassign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `reassignDispatchEscalation` | `{ riderId, note? }` → 201; closes escalation |
 | `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |

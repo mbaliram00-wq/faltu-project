@@ -142,6 +142,25 @@ paths:
                 checks:
                   database: error
                   redis: ok
+  /metrics:
+    get:
+      tags:
+      - Health
+      summary: Prometheus metrics scrape endpoint
+      description: 'Prometheus text exposition format (version 0.0.4). In-memory
+        counters/histograms plus scrape-time gauges (e.g. orders stuck in an
+        active status > 45 min). No authentication required — restrict at the
+        network layer in production.
+
+        '
+      operationId: scrapeMetrics
+      responses:
+        '200':
+          description: Metrics in Prometheus text format
+          content:
+            text/plain:
+              schema:
+                type: string
   /openapi.json:
     get:
       tags:
@@ -218,6 +237,331 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Register a buyer account
+      description: 'Creates a user (email and/or phone; passkey enrollment starts
+        from here). Returns 409 ALREADY_REGISTERED when the identity exists.
+        Rate-limited per IP (10/min).
+
+        '
+      operationId: registerAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - userId
+                properties:
+                  userId:
+                    type: string
+                  email:
+                    type: string
+                    nullable: true
+                  phone:
+                    type: string
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: ALREADY_REGISTERED — account exists
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/dev-login:
+    post:
+      tags:
+      - Auth
+      summary: Dev-only JWT mint (explicit opt-in)
+      description: 'Mints a JWT for any userId. Dead in production; outside
+        production only when AUTH_DEV_LOGIN=1 (audit H1). Body: { userId, role?,
+        storeId?, cookie? }. Sets session+csrf cookies (ADR-024).
+
+        '
+      operationId: devLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - userId
+              properties:
+                userId:
+                  type: string
+                role:
+                  type: string
+                storeId:
+                  type: string
+                cookie:
+                  type: boolean
+      responses:
+        '200':
+          description: Minted token (and cookies)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                - userId
+                - role
+                properties:
+                  token:
+                    type: string
+                  userId:
+                    type: string
+                  role:
+                    type: string
+                  storeId:
+                    type: string
+                    nullable: true
+                  ok:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: NOT_FOUND — dev login disabled or user missing
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Current principal (bearer or cookie)
+      description: 'Works with Bearer token or HttpOnly session cookie (ADR-024).
+        Returns sub + role, plus restricted flag when present.
+
+        '
+      operationId: getAuthMe
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Auth payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - sub
+                - role
+                properties:
+                  sub:
+                    type: string
+                  role:
+                    type: string
+                  restricted:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /policy/decide:
+    get:
+      tags:
+      - Auth
+      summary: Evaluate a policy rule (admin, internal enforcer)
+      description: 'ROADMAP 150 live proof of the policy matrix. Admin-only.
+        Query params: resource, action (required), optional role (defaults to
+        caller role). Returns the enforcer decision object.
+
+        '
+      operationId: policyDecide
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: resource
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: action
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Policy decision
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decision:
+                    type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /images/{productId}:
+    get:
+      tags:
+      - Images
+      summary: Product image (placeholder SVG or uploaded)
+      description: 'Deterministic placeholder SVG for seeded products (uuid ids
+        fall through to /images/{id} byte serving). ETag + Cache-Control
+        max-age 86400; 304 when If-None-Match matches. No authentication.
+
+        '
+      operationId: getProductImage
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SVG image
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+        '304':
+          description: Not modified (ETag match)
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /images/meta/{productId}:
+    get:
+      tags:
+      - Images
+      summary: Uploaded image metadata for a product
+      description: Returns the stored image record (id, url, webp flag) or 404
+        when the product has no uploaded image.
+      operationId: getImageMeta
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Image metadata
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /images/upload:
+    post:
+      tags:
+      - Images
+      summary: Upload an image (admin/ops, base64 JSON)
+      description: 'Body { data: base64, productId?, contentType? }. Decoded cap
+        5MB; sharp WebP encode (max 1024px, q80) when installed. Returns id, url
+        and webp flag. Rate-limited.
+
+        '
+      operationId: uploadImage
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: string
+                  description: base64-encoded image bytes (≤ 5MB decoded)
+                productId:
+                  type: string
+                contentType:
+                  type: string
+      responses:
+        '201':
+          description: Image stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - url
+                properties:
+                  id:
+                    type: string
+                  url:
+                    type: string
+                  webp:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /images/{id}:
+    get:
+      tags:
+      - Images
+      summary: Serve uploaded image bytes by id
+      description: 'UUID ids only. Serves stored bytes (webp/png) with
+        Cache-Control max-age 86400; missing files fall back to the deterministic
+        product placeholder SVG when resolvable, else 404.
+
+        '
+      operationId: getImageById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Image bytes
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/svg+xml:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
   /orders:
     post:
       tags:
@@ -1088,7 +1432,127 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /orders/{id}/substitute-candidates:
+    get:
+      tags:
+      - Orders
+      summary: Ranked substitution candidates (picker)
+      description: 'Substitution V2 — ranked same-category candidates for an
+        out-of-stock order item before swapping. Requires `productId` query param.
 
+        '
+      operationId: suggestSubstituteCandidates
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - name: productId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Ranked candidates
+          content:
+            application/json:
+              schema:
+                type: array
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /orders/cx:
+    post:
+      tags:
+      - Orders
+      summary: Autonomous CX agent reply (B.5)
+      description: 'Intent-classified chat reply for an order (rules-first +
+        optional LLM). Body: { orderId, query }. Caller must be the order owner
+        or have ops access.
+
+        '
+      operationId: orderCxReply
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - orderId
+              - query
+              properties:
+                orderId:
+                  type: string
+                  format: uuid
+                query:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: CX reply
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /orders/{id}/return/photo:
+    post:
+      tags:
+      - Orders
+      summary: AI forensics verdict on a return photo (D.1 lite)
+      description: 'Body: { photoUrl }. Runs the vision verdict (LLM seam,
+        deterministic fallback) and persists it to the return note store.
+
+        '
+      operationId: returnPhotoVerdict
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - photoUrl
+              properties:
+                photoUrl:
+                  type: string
+      responses:
+        '200':
+          description: Verdict
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /orders/{id}/items:
     post:
       tags:
@@ -4340,6 +4804,44 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: Empty order or reorder not configured
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /cart/reorder-ai:
+    post:
+      tags:
+      - Cart
+      summary: AI reorder — best candidate among recent orders
+      description: 'Roadmap 2.5 — picks the best recent order via the LLM seam
+        (deterministic fallback) and fills the cart. Feature-gated on the
+        `reorder` flag; 409 FEATURE_DISABLED / REORDER_NOT_CONFIGURED when
+        unwired.
+
+        '
+      operationId: reorderAi
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Cart filled from AI-picked source order
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - cart
+                - sourceOrderId
+                properties:
+                  cart:
+                    $ref: '#/components/schemas/Cart'
+                  sourceOrderId:
+                    type: string
+                    format: uuid
+                  candidate:
+                    type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: FEATURE_DISABLED or REORDER_NOT_CONFIGURED
         '429':
           $ref: '#/components/responses/RateLimited'
   /favorites:
@@ -7759,6 +8261,175 @@ paths:
           description: OUT_OF_BOUNDS — lat/lng out of bounds
         '429':
           $ref: '#/components/responses/RateLimited'
+  /dispatch/reposition-suggestions:
+    get:
+      tags:
+      - Dispatch
+      summary: Ops advisory rider pre-positioning suggestions (AI plan B.3)
+      description: 'Advisory only. Partner/manager/admin/support. Query params:
+        minDemandMultiplier (number ≥ 1), limit (integer 1–100).
+
+        '
+      operationId: dispatchRepositionSuggestions
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: minDemandMultiplier
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: 1
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: Reposition suggestions
+          content:
+            application/json:
+              schema:
+                type: array
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/escalations:
+    get:
+      tags:
+      - Dispatch
+      summary: List NO_GOOD_MATCH escalation events (ops)
+      description: 'Capped newest-first escalation log. Partner/manager/admin/
+        support only.
+
+        '
+      operationId: listDispatchEscalations
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Escalations
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - escalations
+                properties:
+                  escalations:
+                    type: array
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/escalations/{id}/resolve:
+    post:
+      tags:
+      - Dispatch
+      summary: Mark an escalation handled (ops, idempotent)
+      description: 'Body { note? } (≤ 500 chars). Partner/manager/admin/support.
+
+        '
+      operationId: resolveDispatchEscalation
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Updated escalation
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - escalation
+                properties:
+                  escalation:
+                    type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /dispatch/escalations/{id}/reassign:
+    post:
+      tags:
+      - Dispatch
+      summary: Force-assign an escalated order to a rider (ops)
+      description: 'Body { riderId (required), note? }. Closes the escalation.
+        Partner/manager/admin/support.
+
+        '
+      operationId: reassignDispatchEscalation
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - riderId
+              properties:
+                riderId:
+                  type: string
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '201':
+          description: Assignment created, escalation closed
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /notifications/devices:
     put:
       tags:
@@ -8868,6 +9539,253 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /moderation/reply-suggestions:
+    post:
+      tags:
+      - Moderation
+      summary: AI reply drafts for a customer message (admin)
+      description: 'B.6 — body { text }. Local Ollama when LLM_ENABLED=1, else
+        deterministic canned drafts. Returns { drafts }.
+
+        '
+      operationId: moderationReplySuggestions
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+      responses:
+        '200':
+          description: Draft replies
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - drafts
+                properties:
+                  drafts:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /moderation/rules:
+    get:
+      tags:
+      - Moderation
+      summary: List moderation policy rules (admin)
+      description: 'All rules including disabled (admin view).
+
+        '
+      operationId: listModerationRules
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Policy rules
+          content:
+            application/json:
+              schema:
+                type: array
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Moderation
+      summary: Create a moderation policy rule (admin)
+      description: 'Body: { name (required, ^[a-z0-9_]{1,64}$), pattern (required,
+        valid regex ≤ 256), action? (BLOCK|FLAG), reason?, excludeCategories? }.
+
+        '
+      operationId: createModerationRule
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - pattern
+              properties:
+                name:
+                  type: string
+                pattern:
+                  type: string
+                action:
+                  type: string
+                  enum:
+                  - BLOCK
+                  - FLAG
+                reason:
+                  type: string
+                excludeCategories:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Rule created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /moderation/rules/{id}:
+    patch:
+      tags:
+      - Moderation
+      summary: Update a moderation policy rule (admin)
+      description: 'Patch any of pattern, action, reason, excludeCategories,
+        enabled. At least one field required.
+
+        '
+      operationId: updateModerationRule
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pattern:
+                  type: string
+                action:
+                  type: string
+                  enum:
+                  - BLOCK
+                  - FLAG
+                reason:
+                  type: string
+                  nullable: true
+                excludeCategories:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated rule
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      tags:
+      - Moderation
+      summary: Delete a moderation policy rule (admin)
+      operationId: deleteModerationRule
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /moderation/sla-scan:
+    post:
+      tags:
+      - Moderation
+      summary: Escalate PENDING reviews past their SLA (admin)
+      description: 'Body { olderThanMs? } override. Idempotent — only PENDING
+        rows move to ESCALATED. Returns { escalated, count }.
+
+        '
+      operationId: moderationSlaScan
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                olderThanMs:
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          description: Escalated reviews
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - escalated
+                - count
+                properties:
+                  escalated:
+                    type: array
+                  count:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
   /returns:

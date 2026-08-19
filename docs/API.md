@@ -480,8 +480,17 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) |
+| `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
+| `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
+| `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
+| `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
+| `GET` | `/metrics` | No | Prometheus text metrics (in-memory counters/histograms + scrape-time gauges) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
 | `GET` | `/openapi.yaml` | No | OpenAPI 3.1 document (YAML) |
+| `GET` | `/images/:productId` | No | Product image — deterministic placeholder SVG (ETag + cache 86400); uuid ids fall through to byte serving |
+| `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
+| `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
+| `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
 | `POST` | `/orders` | Yes | Create order |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
@@ -499,6 +508,9 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
+| `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
+| `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
+| `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
 | `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }` |
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
@@ -521,6 +533,12 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `DELETE` | `/moderation/blocklist/:id` | admin | Delete rule |
 | `GET` | `/moderation/queue` | admin | Review queue; optional `?status=` filter |
 | `PATCH` | `/moderation/queue/:id` | admin | `{ action }`: APPROVE overrules, REJECT keeps, ESCALATE |
+| `POST` | `/moderation/reply-suggestions` | admin | B.6: AI reply drafts for `{ text }` → `{ drafts }` (Ollama when `LLM_ENABLED=1`, else canned) |
+| `GET` | `/moderation/rules` | admin | List moderation policy rules (incl. disabled) |
+| `POST` | `/moderation/rules` | admin | Create rule `{ name, pattern, action?, reason?, excludeCategories? }` → 201 |
+| `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled) |
+| `DELETE` | `/moderation/rules/:id` | admin | Delete rule (204) |
+| `POST` | `/moderation/sla-scan` | admin | Escalate PENDING reviews past SLA (`{ olderThanMs? }`); idempotent → `{ escalated, count }` |
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
@@ -563,6 +581,7 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
 | `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
+| `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |
@@ -601,6 +620,10 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/surge/zones` | any JWT | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
 | `GET` | `/dispatch/nearest` | rider/ops | H3 res-9 kRing nearest riders; `k_ring` 0–4, `limit` 1–20 |
+| `GET` | `/dispatch/reposition-suggestions` | partner/manager/admin/support | Advisory pre-positioning suggestions; `?minDemandMultiplier=` (≥1) `?limit=` (1–100) |
+| `GET` | `/dispatch/escalations` | partner/manager/admin/support | Capped newest-first NO_GOOD_MATCH escalation log |
+| `POST` | `/dispatch/escalations/:id/resolve` | partner/manager/admin/support | Mark escalation handled; `{ note? }` (≤500) — idempotent |
+| `POST` | `/dispatch/escalations/:id/reassign` | partner/manager/admin/support | Force-assign escalated order to `{ riderId, note? }`; closes escalation → 201 |
 | `GET` | `/dispatch/batch/status` | admin | Batch collector status: `{ peak, pending, windowMs, lastFlushAt, lastFlushCount }` |
 | `POST` | `/dispatch/batch/flush` | admin | Force-flush queued batch jobs via Hungarian solver (no 500ms wait) |
 | `PATCH` | `/dispatch/batch/peak` | admin | Body `{ peak: boolean }` — ops override of peak batching gate |
