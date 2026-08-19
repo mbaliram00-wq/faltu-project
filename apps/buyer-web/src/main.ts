@@ -502,7 +502,7 @@ function render() {
                   ${aiPlan.lines
                     .map((l) => {
                       const p = products.find((pr) => pr.id === l.productId);
-                      const stockOk = p != null && p.available >= l.quantity;
+                      const stockOk = p != null && (p.available ?? 0) >= l.quantity;
                       return `<li>${escapeHtml(p?.name ?? l.productId)} ×${l.quantity} · ₹${(((p?.pricePaisa ?? 0) * l.quantity) / 100).toFixed(2)}${p ? (stockOk ? ' · <span class="badge">in stock</span>' : ' · <span class="badge" style="background:var(--color-danger)">low stock</span>') : ' · <span class="badge" style="background:var(--color-danger)">not in catalog</span>'}</li>`;
                     })
                     .join('')}
