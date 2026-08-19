@@ -78,7 +78,7 @@ flowchart TB
 | Shopping assistant | `@faltu/modules/shopping-assistant` | `/assistant` | [shopping-assistant.md](./shopping-assistant.md) |
 | SCIM | `@faltu/modules/scim` | `/scim/v2` (`SCIM_TOKEN`) | [scim.md](./scim.md) |
 | Pickpath | `@faltu/modules/pickpath` | `/pickpath` | [pickpath.md](./pickpath.md) |
-| Robotics | `@faltu/modules/robotics` | `/robotics` | (dir exists; doc pending) |
+| Robotics | `@faltu/modules/pickpath` (robotics leg) | `/robotics` | [pickpath.md](./pickpath.md#robotics) — AMR fleet (AmrFleetService), tier planning, predictive maintenance |
 | Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
 | BNPL | `@faltu/modules/bnpl` | `/bnpl` | [bnpl.md](./bnpl.md) |
 | DR | `@faltu/modules/dr` | `/dr` | [dr.md](./dr.md) |
