@@ -5,12 +5,21 @@ import type { AuthPayload } from '@faltu/utils/auth';
 
 const gateways: WsGateway[] = [];
 
-async function startGateway(verifyToken: (t: string) => Promise<AuthPayload | null>): Promise<{
+async function startGateway(
+  verifyToken: (t: string) => Promise<AuthPayload | null>,
+  opts: { allowedOrigins?: string[]; heartbeatMs?: number } = {},
+): Promise<{
   gw: WsGateway;
   port: number;
 }> {
   const bus = fakeRedisBus();
-  const gw = createWsGateway({ verifyToken, redis: bus.connect(), subscriber: bus.connect() });
+  const gw = createWsGateway({
+    verifyToken,
+    redis: bus.connect(),
+    subscriber: bus.connect(),
+    allowedOrigins: opts.allowedOrigins,
+    heartbeatMs: opts.heartbeatMs,
+  });
   gateways.push(gw);
   await new Promise<void>((res) => gw.server.listen(0, res));
   const addr = gw.server.address() as { port: number };
@@ -55,11 +64,11 @@ interface Client {
   next(): Promise<string>;
 }
 
-function connect(port: number, qs: string): Promise<Client> {
+function connect(port: number, qs: string, headers?: Record<string, string>): Promise<Client> {
   return new Promise((resolve, reject) => {
     const queue: string[] = [];
     const waiters: ((m: string) => void)[] = [];
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${qs}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${qs}`, { headers });
     ws.on('message', (d) => {
       const m = String(d);
       const w = waiters.shift();
@@ -216,5 +225,55 @@ describe('ws-gateway', () => {
     const res = await fetch(`http://127.0.0.1:${port}/health`);
     expect(res.status).toBe(200);
     ws.close();
+  });
+
+  it('rejects a connection with a disallowed Origin (1008)', async () => {
+    const { port } = await startGateway(verifyValid, { allowedOrigins: ['http://localhost:5173'] });
+    const { ws } = await connect(port, '?token=good-token', { Origin: 'https://evil.example' });
+    expect(await closeCode(ws)).toBe(1008);
+  });
+
+  it('accepts an allowed Origin', async () => {
+    const { port } = await startGateway(verifyValid, { allowedOrigins: ['http://localhost:5173'] });
+    const { ws, next } = await connect(port, '?token=good-token', { Origin: 'http://localhost:5173' });
+    const msg = JSON.parse(await next()) as { type: string };
+    expect(msg.type).toBe('connected');
+    ws.close();
+  });
+
+  it('accepts clients without an Origin header (native apps)', async () => {
+    const { port } = await startGateway(verifyValid, { allowedOrigins: ['http://localhost:5173'] });
+    const { ws, next } = await connect(port, '?token=good-token');
+    const msg = JSON.parse(await next()) as { type: string };
+    expect(msg.type).toBe('connected');
+    ws.close();
+  });
+
+  it('heartbeat reaps sockets that miss 2 pongs', async () => {
+    // Pause the client TCP socket: it stops reading, so it never answers the
+    // server ping while the TCP connection stays up — a dead-peer stand-in
+    // (close event never fires; only the heartbeat can reap it). 40ms
+    // interval, miss limit 2 → reaped within ~120ms.
+    const { gw, port } = await startGateway(verifyValid, { heartbeatMs: 40 });
+    const { ws } = await connect(port, '?token=good-token');
+    (ws as unknown as { _socket?: { pause(): void } })._socket?.pause();
+    await new Promise((r) => setTimeout(r, 250));
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    const body = (await res.json()) as { connections: number };
+    expect(body.connections).toBe(0);
+    void gw;
+  });
+
+  it('does not reap sockets that answer pongs', async () => {
+    const { gw, port } = await startGateway(verifyValid, { heartbeatMs: 40 });
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    ws.on('pong', () => undefined);
+    await new Promise((r) => setTimeout(r, 200));
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    const body = (await res.json()) as { connections: number };
+    expect(body.connections).toBe(1);
+    ws.close();
+    void gw;
   });
 });

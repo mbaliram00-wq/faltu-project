@@ -34,7 +34,23 @@ export interface WsGatewayOptions {
   subscriber: RedisLike;
   /** Optional Kafka/Redpanda mirror consumer (roadmap 126): set brokers to consume `faltu.events` in addition to Redis. */
   kafkaBrokers?: string[];
+  /** Kafka consumer group id (roadmap 126). Defaults to env KAFKA_CONSUMER_GROUP_ID or 'faltu-ws-gateway'. */
+  kafkaConsumerGroupId?: string;
+  /** Browser origins allowed on the WS handshake (Origin header). Connections
+   * with a mismatched Origin are rejected with close code 1008; clients that
+   * send no Origin (native/non-browser) are allowed. Default: localhost dev ports. */
+  allowedOrigins?: string[];
+  /** Heartbeat interval in ms (ping). Sockets missing 2 pongs are terminated. 0 disables. */
+  heartbeatMs?: number;
 }
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181,
+].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]);
+
+/** Default: ping every 30s; terminate sockets that miss 2 pongs. */
+const DEFAULT_HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MISS_LIMIT = 2;
 
 export interface WsGateway {
   server: ReturnType<typeof createServer>;
@@ -54,6 +70,38 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const subscriber = opts.subscriber;
   const subs = new Map<string, Set<Subscription>>();
   const kafkaConsumers = new Set<{ close(): Promise<void> }>();
+  const allowedOrigins = new Set(opts.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS);
+  const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+
+  /** Per-socket liveness (dead TCP sockets linger in `subs` otherwise). */
+  const liveness = new WeakMap<WebSocket, { missedPongs: number }>();
+
+  function dropConnection(conn: Subscription): void {
+    const set = subs.get(conn.userId);
+    set?.delete(conn);
+    if (set && set.size === 0) subs.delete(conn.userId);
+  }
+
+  if (heartbeatMs > 0) {
+    const hb = setInterval(() => {
+      for (const set of subs.values()) {
+        for (const conn of set) {
+          const state = liveness.get(conn.ws) ?? { missedPongs: 0 };
+          if (state.missedPongs >= HEARTBEAT_MISS_LIMIT) {
+            // ponytail: direct cleanup + terminate — no close handshake wait,
+            // the peer is unreachable anyway.
+            dropConnection(conn);
+            conn.ws.terminate();
+            continue;
+          }
+          state.missedPongs += 1;
+          liveness.set(conn.ws, state);
+          conn.ws.ping();
+        }
+      }
+    }, heartbeatMs);
+    hb.unref();
+  }
 
   function fanout(payload: EventPayload): void {
     for (const s of subs.values()) {
@@ -81,7 +129,8 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   if (opts.kafkaBrokers?.length) {
     // Kafka mirror (Redpanda): consume faltu.events in addition to Redis.
     void import('@faltu/modules/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
-      const testGroupId = process.env.KAFKA_CONSUMER_GROUP_ID ?? 'faltu-ws-gateway';
+      const testGroupId =
+        opts.kafkaConsumerGroupId ?? process.env.KAFKA_CONSUMER_GROUP_ID ?? 'faltu-ws-gateway';
       kafkaConsumers.add(
         createBusConsumer(opts.kafkaBrokers!, testGroupId, BUS_TOPIC, (value) => {
           const payload = value as EventPayload;
@@ -110,6 +159,19 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const wss = new WebSocketServer({ server });
 
   wss.on('connection', (ws, req) => {
+    // Origin allowlist: browser WS handshakes carry Origin; reject mismatches
+    // before auth (close 1008 = policy violation). No Origin (native clients)
+    // is allowed through.
+    const origin = req.headers['origin'];
+    if (origin && !allowedOrigins.has(origin)) {
+      ws.close(1008, 'origin not allowed');
+      return;
+    }
+
+    ws.on('pong', () => {
+      liveness.set(ws, { missedPongs: 0 });
+    });
+
     const pending: IncomingMessage[] = [];
     let authed = false;
     let subState: Subscription | null = null;
@@ -138,9 +200,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       authed = true;
 
       ws.on('close', () => {
-        const set = subs.get(sub);
-        set?.delete(state);
-        if (set && set.size === 0) subs.delete(sub);
+        dropConnection(state);
       });
       if (!subs.has(sub)) subs.set(sub, new Set());
       subs.get(sub)!.add(state);

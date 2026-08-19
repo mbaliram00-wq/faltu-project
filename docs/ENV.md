@@ -47,6 +47,8 @@ value/fallback lives in the reading code — schema has no default for them:
 | `RISK_BAD_IPS` | No | `` | Comma-separated IPs seeded as known-bad into the risk engine (`ipReputation.knownBad` → hard `risky` verdict at order risk scoring) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
+| `WS_ALLOWED_ORIGINS` | No | localhost dev ports | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008; clients without Origin (native) allowed. Unset = `http://localhost:5173–5181` + `127.0.0.1` |
+| `KAFKA_CONSUMER_GROUP_ID` | No | `faltu-ws-gateway` | ws-gateway Kafka mirror consumer group id (only when `KAFKA_BROKER` set) |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**; production boot refuses the dev default — audit H2) |
