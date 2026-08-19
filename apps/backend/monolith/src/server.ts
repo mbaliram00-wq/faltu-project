@@ -403,7 +403,7 @@ app.use(
       }
       cb(null, false);
     },
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     // ADR-024: buyer-web cookie mode needs credentials on cross-origin (same-site) fetch
     credentials: true,
   }),
@@ -1186,9 +1186,10 @@ if (
     assistantRoutes({
       graph: new ShoppingAssistantGraph({
         retrieveCandidates: async (query) => {
+          const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
           const rows = await prisma.product.findMany({
             take: 50,
-            where: { name: { contains: query, mode: 'insensitive' } },
+            where: tokens.length > 0 ? { OR: tokens.map((t) => ({ name: { contains: t, mode: 'insensitive' as const } })) } : {},
           });
           return rows.map((p) => ({
             id: p.id,
@@ -1200,9 +1201,10 @@ if (
         },
       }),
       searchProducts: async (query) => {
+        const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
         const rows = await prisma.product.findMany({
           take: 50,
-          where: { name: { contains: query, mode: 'insensitive' } },
+          where: tokens.length > 0 ? { OR: tokens.map((t) => ({ name: { contains: t, mode: 'insensitive' as const } })) } : {},
         });
         return rows.map((p) => ({
           id: p.id,

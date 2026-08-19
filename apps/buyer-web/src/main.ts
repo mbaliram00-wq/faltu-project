@@ -54,6 +54,12 @@ let mySessions: { sessionId: string; deviceType: string; lastActiveAt: string; r
 let myCredentials: { credentialId: string; createdAt: string }[] = [];
 let loginHistory: { deviceId: string; ip: string; at: string }[] = [];
 let gourmet: { id: string; name: string; pricePaisa: number; badge: string; premium: boolean }[] = [];
+let aiPlan: {
+  lines: { productId: string; quantity: number }[];
+  totalPaisa: number;
+  abortedStage?: string;
+  stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
+} | null = null;
 let membership: { tier: string; status: string; expiresAt: string } | null = null;
 let coinsPaisa = 0;
 let pharmacies: { id: string; name: string }[] = [];
@@ -479,9 +485,34 @@ function render() {
         <input id="askQuery" placeholder="e.g. milk, eggs and paneer for the week" />
         <div class="row">
           <input id="askBudget" type="number" value="50000" style="max-width:7rem" aria-label="budget paisa" />
+          <label style="display:flex;align-items:center;gap:.3rem;margin:0">
+            <input id="askVeg" type="checkbox" /> veg only
+          </label>
           <button type="button" id="askAssistant" class="ghost">AI plan</button>
           <button type="button" id="loadGourmet" class="ghost">Gourmet</button>
         </div>
+        ${
+          aiPlan
+            ? `<div style="margin-top:.6rem">
+                <p class="muted" style="margin:0 0 .35rem">
+                  AI plan · ₹${(aiPlan.totalPaisa / 100).toFixed(2)} · ${aiPlan.lines.length} lines
+                  ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
+                </p>
+                <ul class="plain">
+                  ${aiPlan.lines
+                    .map((l) => {
+                      const p = products.find((pr) => pr.id === l.productId);
+                      const stockOk = p != null && p.available >= l.quantity;
+                      return `<li>${escapeHtml(p?.name ?? l.productId)} ×${l.quantity} · ₹${(((p?.pricePaisa ?? 0) * l.quantity) / 100).toFixed(2)}${p ? (stockOk ? ' · <span class="badge">in stock</span>' : ' · <span class="badge" style="background:var(--color-danger)">low stock</span>') : ' · <span class="badge" style="background:var(--color-danger)">not in catalog</span>'}</li>`;
+                    })
+                    .join('')}
+                </ul>
+                <p class="muted" style="margin:.35rem 0 0;font-size:.78rem">
+                  ${aiPlan.stages.map((s) => `${s.name} ${s.timedOut ? '(timed out)' : `${s.ms}ms`}`).join(' → ')}
+                </p>
+              </div>`
+            : ''
+        }
         <ul class="plain">
           ${gourmet
             .map((g) => `<li>${g.badge} · ${escapeHtml(g.name)} · ₹${(g.pricePaisa / 100).toFixed(2)}</li>`)
@@ -1157,20 +1188,26 @@ function render() {
 on(document.querySelector('#askAssistant'), 'click', () => {
     const query = (document.querySelector('#askQuery') as HTMLInputElement).value.trim();
     const budget = Number((document.querySelector('#askBudget') as HTMLInputElement).value || 0);
+    const vegOnly = (document.querySelector('#askVeg') as HTMLInputElement).checked;
     if (!query || budget <= 0) {
       setStatus('Enter a query and budget');
       return;
     }
+    if (!selectedStoreId) {
+      setStatus('Pick a store first');
+      return;
+    }
     void client()
-      .assistantPlan(query, budget)
+      .assistantPlan(query, budget, vegOnly)
       .then(async (plan) => {
-        for (const line of plan.lines) {
-          await client().setCartItemQuantity(line.productId, line.quantity);
+        if (plan.lines.length > 0) {
+          await client().replaceCart(selectedStoreId, plan.lines);
         }
+        aiPlan = plan;
         await loadCart();
         setStatus(
           plan.lines.length > 0
-            ? `AI plan added: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (stage ${plan.abortedStage} timed out)` : ''}`
+            ? `AI plan applied: ${plan.lines.length} lines · ₹${(plan.totalPaisa / 100).toFixed(2)}${plan.abortedStage ? ` (stage ${plan.abortedStage} timed out)` : ''}`
             : 'AI plan empty',
         );
       })

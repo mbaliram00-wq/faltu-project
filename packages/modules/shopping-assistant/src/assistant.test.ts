@@ -3,7 +3,7 @@ import { ShoppingAssistantGraph, type AssistantContext } from './index.js';
 
 const ctx: AssistantContext = {
   userId: 'u1',
-  query: 'milk and eggs for the week',
+  query: 'milk and paneer for the week',
   budgetPaisa: 50_000,
   stock: { p1: 5, p2: 2, p3: 0 },
 };
@@ -26,6 +26,14 @@ describe('ShoppingAssistantGraph (deterministic path)', () => {
     expect(result.totalPaisa).toBe(30_000 + 20_000);
     expect(result.stages.map((s) => s.name)).toContain('retrieve');
     expect(result.abortedStage).toBeUndefined();
+  });
+
+  it('deterministic fallback narrows to query tokens, not the whole catalog', async () => {
+    const graph = new ShoppingAssistantGraph({ retrieveCandidates: async () => catalog });
+    // "milk and eggs for the week" → tokens [milk, eggs, for, the, week]:
+    // only products whose name contains a query token (p1 Milk, p2 Eggs) qualify.
+    const result = await graph.run({ ...ctx, query: 'milk and eggs for the week', budgetPaisa: 100_000 });
+    expect(result.lines.map((l) => l.productId).sort()).toEqual(['p1', 'p2']);
   });
 
   it('clamps quantity to budget when stock is generous', async () => {

@@ -1210,6 +1210,7 @@ export interface FaltuApiClient {
     lines: { productId: string; quantity: number }[];
     totalPaisa: number;
     abortedStage?: string;
+    stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
   }>;
   /** Subscription: claim invite code. */
   claimInvite: (code: string) => Promise<{ userId: string; tier: string; status: string; expiresAt: string }>;

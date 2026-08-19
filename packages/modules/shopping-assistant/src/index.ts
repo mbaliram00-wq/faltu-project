@@ -104,8 +104,14 @@ export class ShoppingAssistantGraph {
       const catalog = this.seams.retrieveCandidates
         ? await this.seams.retrieveCandidates(ctx.query, ctx)
         : [];
-      const wantedCategories = new Set((plan ?? []).map((p) => p.category ?? ''));
-      const wantedKeywords = (plan ?? []).flatMap((p) => p.keywords ?? []);
+      const planList = plan ?? [];
+      const wantedCategories = new Set(planList.map((p) => p.category ?? ''));
+      const planKeywords = planList.flatMap((p) => p.keywords ?? []);
+      // deterministic fallback: no LLM plan at all → derive keywords from the query itself
+      const wantedKeywords =
+        plan === null
+          ? ctx.query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+          : planKeywords;
       const fallback = catalog.filter(
         (p) =>
           p.available > 0 &&
