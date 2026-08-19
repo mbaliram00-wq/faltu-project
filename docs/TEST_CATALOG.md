@@ -132,7 +132,7 @@
 | `packages/modules/subscriptions/src/subscriptions.test.ts` | subscriptions | 6 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 8 tests |
 | `packages/modules/trusted-otp/src/trusted-otp.test.ts` | trusted-otp | 7 tests |
-| `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 5 tests |
+| `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 15 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
 | `packages/session-manager/src/session.test.ts` | session-manager | 13 tests |
