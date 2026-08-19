@@ -504,7 +504,7 @@ function render() {
                   const lp = products.find((pr) => pr.id === l.productId);
                   return acc + (lp?.pricePaisa ?? 0) * l.quantity;
                 }, 0) /
-                  100).toFixed(2)} · ${aiPlan.lines.length} lines
+                  100)).toFixed(2)} · ${aiPlan.lines.length} lines
                   ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
                 </p>
                 <ul class="plain">
