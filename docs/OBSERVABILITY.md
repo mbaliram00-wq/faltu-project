@@ -45,9 +45,9 @@ Observability breaks into three pillars plus health and alerting:
 | Component | Implementation | Location |
 |-----------|---------------|----------|
 | Logging | Pino structured JSON logger | `packages/utils/src/logger.ts` |
-| Request ID | `X-Request-Id` header (client-provided or server-generated) | `apps/backend/monolith/src/server.ts:48` |
+| Request ID | `X-Correlation-ID` canonical (alias: `X-Request-Id`) — client-provided or server-generated; both headers echoed | `apps/backend/monolith/src/server.ts:48` |
 | Access log | Pino info log per request with method, url, status, duration, requestId | `apps/backend/monolith/src/server.ts:54-66` |
-| Health endpoint | `GET /health` — checks PostgreSQL + Redis, returns `ok` or `degraded` (503) | `apps/backend/monolith/src/server.ts:85-112` |
+| Health endpoint | `GET /health` — checks PostgreSQL + Redis, returns `ok` or `degraded` (503); `GET /healthz` liveness; `GET /readyz` readiness | `apps/backend/monolith/src/server.ts:85-112` |
 | WS health | `GET /health` — returns connections count + uptime | `apps/backend/ws-gateway/src/gateway.ts:71-84` |
 | PII redaction | `redact` config on Pino: auth headers, cookies, password, token | `packages/utils/src/logger.ts:5` |
 | Graceful shutdown | `SIGTERM`/`SIGINT` → close server → disconnect Prisma + Redis → exit | `apps/backend/monolith/src/server.ts:150-161` |
@@ -169,12 +169,13 @@ Returns current WebSocket connection count — useful for load balancer visibili
 
 ### Stage 1: Correlation ID
 
-The monolith uses `X-Request-Id` (not W3C `traceparent`) for request correlation:
+The monolith uses `X-Correlation-ID` (canonical; `X-Request-Id` accepted as a legacy
+alias — same value, both headers echoed) for request correlation:
 
-1. Client may provide `X-Request-Id` header; if absent, server generates one via `crypto.randomUUID()`
-2. The ID is set on `req.headers['x-request-id']` for the request's lifetime
+1. Client may provide `X-Correlation-ID` or `X-Request-Id`; if absent, server generates one via `crypto.randomUUID()`
+2. The ID is set on both `req.headers['x-correlation-id']` and `req.headers['x-request-id']` for the request's lifetime, and echoed on the response as `X-Correlation-ID`
 3. Every access log line includes `requestId`
-4. Downstream services propagate it via the same header
+4. Downstream services propagate it via the same headers
 
 To trace a request:
 
@@ -186,7 +187,7 @@ docker compose logs | grep "<request-id>"
 
 | Component | Implementation |
 |-----------|---------------|
-| Trace propagation | W3C `traceparent` header + `X-Correlation-ID` |
+| Trace propagation | W3C `traceparent` header (+ existing `X-Correlation-ID`) |
 | Sampling | Head-based: 100% for error traces, 10% for success |
 | Export | OpenTelemetry collector → OpenSearch / Jaeger |
 | Trace context | `trace_id` (technical), `correlation_id` (business entity) |

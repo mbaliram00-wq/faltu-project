@@ -59,6 +59,7 @@ import {
 } from './service.js';
 import { clearMemoryRatings, readStoreRating } from './rating.js';
 import { clearMemoryNotes, readDeliveryNote } from './note.js';
+import { resolveIdempotentOrder } from './routes.js';
 
 describe('createOrderSchema', () => {
   it('accepts valid input', () => {
@@ -1870,5 +1871,39 @@ describe('llmRankReorder', () => {
   it('non-JSON text falls back to original order', () => {
     const ranked = [base('p1', 0.9), base('p2', 0.8)];
     expect(llmRankReorder('I would pick p2', ranked).map((c) => c.productId)).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('resolveIdempotentOrder (architecture §9.2)', () => {
+  const kv = (map: Map<string, string>) => ({
+    get: async (key: string) => map.get(key) ?? null,
+    setNx: async (key: string, value: string, _ttl: number) => {
+      if (map.has(key)) return false;
+      map.set(key, value);
+      return true;
+    },
+  });
+
+  it('returns null when key unknown', async () => {
+    const store = new Map<string, string>();
+    expect(await resolveIdempotentOrder('order-create-0001', kv(store), async () => null, 'buyer-1')).toBeNull();
+  });
+
+  it('returns existing order for same buyer', async () => {
+    const store = new Map([['order-create-0001', 'order-1']]);
+    const got = await resolveIdempotentOrder('order-create-0001', kv(store), async (id) => ({ id, buyerId: 'buyer-1' }), 'buyer-1');
+    expect(got?.id).toBe('order-1');
+  });
+
+  it('returns null for a different buyer (no cross-user replay)', async () => {
+    const store = new Map([['order-create-0001', 'order-1']]);
+    const got = await resolveIdempotentOrder('order-create-0001', kv(store), async (id) => ({ id, buyerId: 'buyer-1' }), 'buyer-2');
+    expect(got).toBeNull();
+  });
+
+  it('returns null when stored order no longer exists', async () => {
+    const store = new Map([['order-create-0001', 'order-gone']]);
+    const got = await resolveIdempotentOrder('order-create-0001', kv(store), async () => null, 'buyer-1');
+    expect(got).toBeNull();
   });
 });

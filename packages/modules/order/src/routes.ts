@@ -26,6 +26,11 @@ import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
+  /** Order-create idempotency (architecture §9.2): `Idempotency-Key` → orderId, 24h TTL. */
+  idempotencyKv?: {
+    get: (key: string) => Promise<string | null>;
+    setNx: (key: string, orderId: string, ttlSec: number) => Promise<boolean>;
+  };
 };
 
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
@@ -443,6 +448,22 @@ export function listFilter(req: { query: Record<string, unknown> }): {
   return out;
 }
 
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
+/** Idempotent order create (architecture §9.2): same key + same buyer → return
+ * the already-created order, else null. Exported for tests. */
+export async function resolveIdempotentOrder(
+  key: string,
+  kv: { get: (key: string) => Promise<string | null> },
+  getOrderById: (id: string) => Promise<{ id: string; buyerId: string } | null>,
+  buyerId: string,
+): Promise<{ id: string; buyerId: string } | null> {
+  const existingId = await kv.get(key);
+  if (!existingId) return null;
+  const existing = await getOrderById(existingId);
+  return existing && existing.buyerId === buyerId ? existing : null;
+}
+
 export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const orderRoutes: ReturnType<typeof Router> = Router();
@@ -494,7 +515,39 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
+    // Idempotency-Key (architecture §9.2): retry with the same key returns the
+    // already-created order (same buyer only) instead of creating a duplicate.
+    // Redis SETNX dedup, 24h TTL; without deps.idempotencyKv behavior is unchanged.
+    // X-Idempotency-Key accepted as legacy alias (architecture §12.1) — same
+    // convention as X-Correlation-ID/X-Request-Id in the monolith.
+    const idemKey =
+      req.headers['idempotency-key'] ??
+      req.headers['x-idempotency-key'];
+    const kv = deps.idempotencyKv;
+    if (idemKey !== undefined && kv) {
+      const key = String(idemKey);
+      if (!IDEMPOTENCY_KEY_RE.test(key)) {
+        throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
+      }
+      const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
+      if (existing) {
+        res.status(200).json(existing);
+        return;
+      }
+    }
     const order = await service.createOrder(input, deps);
+    if (idemKey !== undefined && kv) {
+      const key = String(idemKey);
+      const claimed = await kv.setNx(key, order.id, 86_400);
+      if (!claimed) {
+        // Lost a race to a concurrent same-key create — return the winner's order.
+        const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
+        if (existing) {
+          res.status(200).json(existing);
+          return;
+        }
+      }
+    }
     res.status(201).json(order);
   }));
 

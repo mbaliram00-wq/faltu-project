@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>System Architecture — Stage 1 (Live) · Faltu Platform</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f8fafc;
+      --color-ink:     #0f172a;
+      --color-muted:   #64748b;
+      --color-accent:  #0f766e;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1240px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: var(--color-muted);
+      max-width: 900px;
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">System architecture · stage 1 live · faltu platform</p>
+    <h1>System Architecture — Stage 1 (Live)</h1>
+    <p class="subtitle">Web and Expo clients call an Express monolith on :3000 that acts as composition root — auth, rate limiting, Pino logs, AppError envelope — and mounts the spine domain modules. Modules persist to PostgreSQL via Prisma and to Redis; Redis pub/sub drives the JWT-authenticated WebSocket gateway on :3001, which pushes live order updates back to clients. Razorpay (HMAC webhook) and FCM/APNs are the external seams. Prototypes (AI, B2B, passkey, DR — behind <code>ENABLE_PROTOTYPES</code>) are out of scope.</p>
+
+    <svg viewBox="0 0 1200 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-architecture-title system-architecture-desc">
+      <title id="system-architecture-title">Faltu q-commerce live Stage-1 system architecture</title>
+      <desc id="system-architecture-desc">Live Stage-1 architecture: web and Expo clients call an Express monolith that mounts the spine domain modules for orders, payments, catalog, cart, inventory, dispatch, notifications, config, returns, compliance and payouts; the modules persist to PostgreSQL through Prisma and to Redis, Redis pub/sub feeds a JWT-authenticated WebSocket gateway that pushes live updates to clients, and Razorpay plus FCM/APNs are the external payment and push seams.</desc>
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#64748b"/></marker>
+        <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0f766e"/></marker>
+        <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0f766e"/></marker>
+      </defs>
+
+      <rect width="100%" height="100%" fill="#f8fafc"/>
+
+      <!-- ===== arrows (drawn before boxes) ===== -->
+
+      <!-- A7: WS gateway → clients, around the bottom-left corridor -->
+      <path d="M 900,416 V 480 H 40 V 128 H 48" fill="none" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+      <rect x="48" y="296" width="44" height="12" rx="2" fill="#f8fafc"/>
+      <text x="70" y="305" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WS JWT</text>
+
+      <!-- A6: Redis pub/sub → ws-gateway subscribe (async) -->
+      <path d="M 292,368 V 448 H 760 V 368" fill="none" stroke="#64748b" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+      <rect x="500" y="428" width="52" height="12" rx="2" fill="#f8fafc"/>
+      <text x="526" y="437" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SUBSCRIBE</text>
+
+      <!-- A5: modules → push providers -->
+      <path d="M 860,176 V 240 H 1012 V 320" fill="none" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+      <rect x="868" y="202" width="32" height="12" rx="2" fill="#f8fafc"/>
+      <text x="884" y="211" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PUSH</text>
+
+      <!-- A4: modules → redis -->
+      <path d="M 600,176 V 240 H 292 V 336" fill="none" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+      <rect x="608" y="202" width="44" height="12" rx="2" fill="#f8fafc"/>
+      <text x="630" y="211" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REDIS KV</text>
+
+      <!-- A3: modules → postgres -->
+      <path d="M 700,176 V 252 H 448 V 352" fill="none" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+      <rect x="708" y="208" width="40" height="12" rx="2" fill="#f8fafc"/>
+      <text x="728" y="217" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PRISMA</text>
+
+      <!-- A_R2: razorpay webhook → modules -->
+      <line x1="944" y1="156" x2="880" y2="156" stroke="#0f766e" stroke-width="1" marker-end="url(#arrow-link)"/>
+      <rect x="892" y="136" width="40" height="12" rx="2" fill="#f8fafc"/>
+      <text x="912" y="145" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WEBHOOK</text>
+
+      <!-- A_R1: modules → razorpay -->
+      <line x1="880" y1="120" x2="944" y2="120" stroke="#0f766e" stroke-width="1" marker-end="url(#arrow-link)"/>
+      <rect x="890" y="100" width="44" height="12" rx="2" fill="#f8fafc"/>
+      <text x="912" y="109" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REST API</text>
+
+      <!-- A2: monolith → modules (focal: spine composition) -->
+      <line x1="488" y1="128" x2="560" y2="128" stroke="#0f766e" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+      <rect x="504" y="108" width="40" height="12" rx="2" fill="#f8fafc"/>
+      <text x="524" y="117" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MOUNTS</text>
+
+      <!-- A1: clients → monolith -->
+      <line x1="208" y1="128" x2="288" y2="128" stroke="#0f766e" stroke-width="1" marker-end="url(#arrow-link)"/>
+      <rect x="232" y="108" width="32" height="12" rx="2" fill="#f8fafc"/>
+      <text x="248" y="117" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+
+      <!-- ===== row 1 ===== -->
+
+      <!-- Clients -->
+      <rect x="48" y="80" width="160" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="48" y="80" width="160" height="96" rx="6" fill="rgba(100,116,139,0.10)" stroke="#475569" stroke-width="1"/>
+      <rect x="56" y="86" width="32" height="12" rx="2" fill="transparent" stroke="rgba(71,85,105,0.40)" stroke-width="0.8"/>
+      <text x="72" y="95" fill="#475569" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT</text>
+      <text x="128" y="132" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Clients</text>
+      <text x="128" y="152" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">9 Vite UIs · Expo shells</text>
+
+      <!-- Monolith edge (focal) -->
+      <rect x="288" y="80" width="200" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="288" y="80" width="200" height="96" rx="6" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="1.2"/>
+      <rect x="296" y="86" width="24" height="12" rx="2" fill="transparent" stroke="rgba(15,118,110,0.40)" stroke-width="0.8"/>
+      <text x="308" y="95" fill="#0f766e" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+      <text x="388" y="132" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Monolith Edge</text>
+      <text x="388" y="152" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Express :3000 · auth · rate-limit</text>
+
+      <!-- Spine domain modules -->
+      <rect x="560" y="80" width="320" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="560" y="80" width="320" height="96" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+      <rect x="568" y="86" width="32" height="12" rx="2" fill="transparent" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+      <text x="584" y="95" fill="#0f172a" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MODULE</text>
+      <text x="720" y="124" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Spine Domain Modules</text>
+      <text x="720" y="142" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">/orders /payments /catalog /cart /inventory /dispatch</text>
+      <text x="720" y="156" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">/notifications /config /returns /compliance /payouts</text>
+
+      <!-- Razorpay PSP -->
+      <rect x="944" y="80" width="180" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="944" y="80" width="180" height="96" rx="6" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+      <rect x="952" y="86" width="40" height="12" rx="2" fill="transparent" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+      <text x="972" y="95" fill="#0f172a" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXTERNAL</text>
+      <text x="1034" y="132" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Razorpay PSP</text>
+      <text x="1034" y="152" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">api.razorpay.com</text>
+
+      <!-- ===== row 2 ===== -->
+
+      <!-- Redis -->
+      <rect x="112" y="320" width="180" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="112" y="320" width="180" height="96" rx="6" fill="rgba(15,23,42,0.05)" stroke="#64748b" stroke-width="1"/>
+      <rect x="120" y="326" width="28" height="12" rx="2" fill="transparent" stroke="rgba(100,116,139,0.40)" stroke-width="0.8"/>
+      <text x="134" y="335" fill="#64748b" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
+      <text x="202" y="372" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Redis</text>
+      <text x="202" y="392" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">faltu:cart: · geo: · fraud:</text>
+
+      <!-- PostgreSQL -->
+      <rect x="448" y="320" width="180" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="448" y="320" width="180" height="96" rx="6" fill="rgba(15,23,42,0.05)" stroke="#64748b" stroke-width="1"/>
+      <rect x="456" y="326" width="16" height="12" rx="2" fill="transparent" stroke="rgba(100,116,139,0.40)" stroke-width="0.8"/>
+      <text x="464" y="335" fill="#64748b" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+      <text x="538" y="372" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
+      <text x="538" y="392" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Prisma · durable truth</text>
+
+      <!-- WS Gateway -->
+      <rect x="760" y="320" width="160" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="760" y="320" width="160" height="96" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+      <rect x="768" y="326" width="16" height="12" rx="2" fill="transparent" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+      <text x="776" y="335" fill="#0f172a" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WS</text>
+      <text x="840" y="372" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">WS Gateway</text>
+      <text x="840" y="392" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ws :3001 · JWT ?token=</text>
+
+      <!-- Push providers -->
+      <rect x="944" y="320" width="180" height="96" rx="6" fill="#f8fafc"/>
+      <rect x="944" y="320" width="180" height="96" rx="6" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+      <rect x="952" y="326" width="40" height="12" rx="2" fill="transparent" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+      <text x="972" y="335" fill="#0f172a" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXTERNAL</text>
+      <text x="1034" y="372" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Push Providers</text>
+      <text x="1034" y="392" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">FCM / APNs · best-effort</text>
+
+      <!-- ===== legend ===== -->
+      <line x1="48" y1="532" x2="1152" y2="532" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>
+      <text x="48" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+      <rect x="168" y="536" width="12" height="12" rx="2" fill="rgba(100,116,139,0.10)" stroke="#475569" stroke-width="0.8"/>
+      <text x="192" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">CLIENT</text>
+
+      <rect x="312" y="536" width="12" height="12" rx="2" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="0.8"/>
+      <text x="336" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">EDGE</text>
+
+      <rect x="456" y="536" width="12" height="12" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>
+      <text x="480" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">MODULE</text>
+
+      <rect x="600" y="536" width="12" height="12" rx="2" fill="rgba(15,23,42,0.05)" stroke="#64748b" stroke-width="0.8"/>
+      <text x="624" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">DB</text>
+
+      <rect x="744" y="536" width="12" height="12" rx="2" fill="rgba(15,23,42,0.05)" stroke="#64748b" stroke-width="0.8"/>
+      <text x="768" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">CACHE</text>
+
+      <rect x="888" y="536" width="12" height="12" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>
+      <text x="912" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">WS</text>
+
+      <rect x="1032" y="536" width="12" height="12" rx="2" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="0.8"/>
+      <text x="1056" y="548" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">EXTERNAL</text>
+    </svg>
+  </div>
+</body>
+</html>

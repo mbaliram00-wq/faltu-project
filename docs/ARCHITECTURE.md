@@ -1,6 +1,6 @@
 # Architecture Overview
 
-**Last Updated:** 2026-07-24
+**Last Updated:** 2026-08-18
 **Status: Partial**
 
 > **Faltu** — hyperlocal 10-minute delivery (q-commerce). This document mixes **Stage 1 (live)** modular-monolith
@@ -55,7 +55,7 @@
 
 ## 1. Executive Summary
 
-Faltu is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **order, payment, inventory** modules live; additional domains Planned) with target multi-app clients.
+Faltu is a hyperlocal quick-commerce platform that delivers groceries, essentials, and restaurant food within **10 minutes (p95)** from order to doorstep. The system serves urban Indian neighbourhoods through a hybrid network of dark stores, restaurant kitchens, and kirana nodes, orchestrated by a TypeScript modular monolith (Stage 1: **11 spine modules live** — order, payment, payout-settlement, inventory, catalog, cart, dispatch, notification, config, returns, compliance; see [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)) with target multi-app clients.
 
 **Core architectural insight:** Prep Time runs in parallel with rider transit (`Max(Assignment + First Mile, Prep Time) + Last Mile`). This parallelisation makes 10-minute delivery feasible at scale — every major decision (H3 geospatial indexing, Redpanda tiered streaming, dedicated Delivery Matching service) exists to serve this equation.
 
@@ -135,7 +135,7 @@ flowchart LR
 
 ### 3.2 Domain Architecture
 
-The system is organised into three domains. **Stage 1 (MVP)** ships a modular monolith on `:3000` with **three** mounted modules (`order`, `payment`, `inventory`). Additional domains remain **Planned**. Individual services are extracted only when measured thresholds are crossed (see [ADR-043](adr/043-single-language-mvp.md)). See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) and [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
+The system is organised into three domains. **Stage 1 (MVP)** ships a modular monolith on `:3000` with the live spine mounted (`order`, `payment`, `inventory`, `dispatch`, `notification`, `catalog`, `cart`, `config`, `returns`, `compliance`, `payout-settlement`); `picker` and `user` remain Planned. Individual services are extracted only when measured thresholds are crossed (see [ADR-043](adr/043-single-language-mvp.md)). See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) and [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 
 ```mermaid
 graph TB
@@ -152,14 +152,19 @@ graph TB
 
     subgraph Monolith["Monolith — Stage 1 (:3000)"]
         direction TB
-        OS[order]
-        PS[payment]
-        DS[dispatch]
-        PK[picker]
-        IV[inventory]
-        NS[notification]
-        US[user]
-        CS[catalog]
+        OS["order (LIVE)"]
+        PS["payment (LIVE)"]
+        IV["inventory (LIVE)"]
+        DS["dispatch (LIVE)"]
+        NS["notification (LIVE)"]
+        CS["catalog (LIVE)"]
+        CT["cart (LIVE)"]
+        CF["config (LIVE)"]
+        RT["returns (LIVE)"]
+        CO["compliance (LIVE)"]
+        PO["payout-settlement (LIVE)"]
+        PK["picker (planned)"]
+        US["user (planned)"]
     end
 
     subgraph Realtime["WS Gateway — Stage 1 (:3001)"]
@@ -168,12 +173,10 @@ graph TB
 
     subgraph Stage2["Extracted Services — Stage 2+ (per threshold)"]
         LS[Logistics]
-        PO[Payout]
         DM[Delivery Matching]
         LI[Location Ingestion]
         SR[Search / Typesense]
         SV[Serviceability]
-        CR[Cart]
         RS[Recommendations]
         DP[Dynamic Pricing]
         RR[Ratings & Reviews]
@@ -185,7 +188,6 @@ graph TB
         FD[Fraud Detection]
         SM[State Machine]
     end
-    end
 
     subgraph Async["Async Infrastructure"]
         K[Redpanda — Event Bus<br/>Tiered: SSD → S3]
@@ -196,13 +198,10 @@ graph TB
         OS2[OpenSearch — Log Analytics]
     end
 
-    Client_Layer -->|HTTPS / RTK Query| Gateway
-    Gateway --> Core_Order
-    Gateway --> Discovery
-    Gateway --> Ecosystem
-    Core_Order --> Async
-    Discovery --> Async
-    Ecosystem --> Async
+    Client_Layer -->|HTTPS / RTK Query| Monolith
+    Client_Layer -->|WS push| Realtime
+    Monolith --> Async
+    Stage2 -.->|extract on threshold| Async
 ```
 
 | Domain | Data Sovereignty | Deployment Cadence |
@@ -213,7 +212,7 @@ graph TB
 
 ### 3.3 Modular Monolith — Extract on Threshold
 
-**Stage 1 (MVP)** ships a TypeScript monolith at `apps/backend/monolith/` with three live domain modules. The multi-service decomposition is the **extraction target**, not the starting point ([IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)).
+**Stage 1 (MVP)** ships a TypeScript monolith at `apps/backend/monolith/` with the live spine of domain modules (order, payment, inventory, dispatch, notification, catalog, cart, config, returns, compliance, payout-settlement). The multi-service decomposition is the **extraction target**, not the starting point ([IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)).
 
 Extract to a standalone service only when measured thresholds are hit (see [ADR-043](adr/043-single-language-mvp.md)):
 
@@ -229,7 +228,7 @@ Pattern sources: Swiggy (monolith → 130+ services), DoorDash (monolith decompo
 
 ### 3.4 Monolith — The Single Entry Point (Stage 1)
 
-In Stage 1, the monolith at `apps/backend/monolith/` is the HTTP edge and host for mounted domain modules (order, payment, inventory). It runs as a single Express process on `:3000`. The WebSocket gateway runs as a separate process on `:3001` (`GET /health` + WS).
+In Stage 1, the monolith at `apps/backend/monolith/` is the HTTP edge and host for the mounted domain modules (order, payment, inventory, dispatch, notification, catalog, cart, config, returns, compliance, payout-settlement). It runs as a single Express process on `:3000`. The WebSocket gateway runs as a separate process on `:3001` (`GET /health` + WS).
 
 **Monolith responsibilities:**
 - Mounts each module's routes at `/orders`, `/payments`, `/dispatch`, `/inventory`, etc.
@@ -325,7 +324,7 @@ Services that need dedicated pools (Notification, Analytics) bypass PgBouncer an
 
 ### 5.1 Service Layering Pattern
 
-Every domain service (25 total) follows a consistent 5-file pattern:
+Every domain service (27 total: 13 Core + 10 Discovery + 3 Ecosystem + 1 Cross-Cutting) follows a consistent 5-file pattern:
 
 | Layer | File | Responsibility | Example |
 |---|---|---|---|
@@ -337,7 +336,7 @@ Every domain service (25 total) follows a consistent 5-file pattern:
 
 The API Gateway is the sole exception — it is a single-file reverse proxy (`server.ts` only).
 
-### 5.2 Core Order Fulfilment (12 services)
+### 5.2 Core Order Fulfilment (13 services)
 
 | Service | Port | Language | Persistence | Responsibility |
 |---|---|---|---|---|
@@ -424,7 +423,7 @@ All mobile apps use Expo / React Native and share the `@faltu/ui` design system 
 /
 ├── apps/
 │   ├── backend/                   # Stage 1: monolith + ws-gateway
-│   │   ├── monolith/              # :3000 (order, payment, inventory)
+│   │   ├── monolith/              # :3000 (live spine: order, payment, inventory, dispatch, notification, catalog, cart, config, returns, compliance, payout-settlement)
 │   │   └── ws-gateway/            # :3001 (real-time push)
 │   │   # Extracted services (Stage 2+) live in apps/backend/{service}/
 │   │   # See docs/adr/043-single-language-mvp.md for extraction triggers
@@ -1639,7 +1638,7 @@ Commit → pnpm build → Docker image → Container Registry → deploy to stag
 
 | Stage | Focus | Infrastructure | Services Deployed |
 |---|---|---|---|
-| **Stage 1 — MVP** | Single-city 10-min delivery | Docker Compose, Firebase, PostgreSQL, Redis, Temporal, Redpanda | 12 Core Fulfilment |
+| **Stage 1 — MVP** | Single-city 10-min delivery | Docker Compose, Firebase, PostgreSQL, Redis, Temporal, Redpanda | 13 Core Fulfilment |
 | **Stage 2 — Growth** | Multi-city, discovery, AI | K8s/Cloud Run, Typesense, ScyllaDB, Qwen2, WebSocket push layer | +10 Discovery |
 | **Stage 3 — Scale** | Event-sourcing, multi-region | CQRS, Feast ML, per-city clusters, service mesh evaluation | +3 Ecosystem |
 | **Stage 4 — Next Gen** | AI-native commerce, robotics | AI gateway, MCP consumer gateway, autonomous delivery | AI Shopping Assistant, MCP Gateway |

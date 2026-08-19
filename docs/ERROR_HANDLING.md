@@ -35,10 +35,12 @@ Helpers: `notFound`, `badRequest`, `unauthorized`, `forbidden` in `@faltu/utils/
 
 | HTTP | Code (typical) | When |
 | --- | --- | --- |
-| 400 | `BAD_REQUEST` | Validation / bad input |
+| 400 | `BAD_REQUEST` / `VALIDATION_ERROR` | Validation / bad input |
 | 401 | `UNAUTHORIZED` | Missing auth |
 | 403 | `FORBIDDEN` | Role failure |
 | 404 | `NOT_FOUND` | Missing resource **or** unauthorized ownership (orders) |
+| 409 | `CONFLICT` | State-transition rejected, stock shortfall, duplicate registration (domain codes: `NOT_SERVICEABLE`, `STORE_CLOSED`, `INSUFFICIENT_STOCK`, `ALREADY_REGISTERED`, …) |
+| 429 | `RATE_LIMITED` | Token bucket exhausted — response carries `Retry-After` |
 | 500 | `INTERNAL_ERROR` | Unhandled — generic message only |
 
 Unhandled errors: log full error server-side; client gets generic `INTERNAL_ERROR` (no stack traces).

@@ -281,15 +281,11 @@ This runs: `test → typecheck → lint → build → audit`
 **Critical rule:** If it fails on **ANY** app (not just yours), you own that regression. Do not push until it passes
 everywhere.
 
-#### Step 2: Run the Audit
+> `pnpm eco audit --enforce-delta` (documented in older revisions) no longer exists — the workspace/contract/doc
+> invariant checks it described are `pnpm check:monorepo` (`workspace + api-contract + env-docs + docs`), already
+> part of `pnpm verify`.
 
-```bash
-pnpm eco audit --enforce-delta
-```
-
-This checks AGENTS.md invariants. Violations must **not increase** vs baseline.
-
-#### Step 3: Self-Review Checklist
+#### Step 2: Self-Review Checklist
 
 - [ ] Zero `any`, zero `console.log`, zero empty catch blocks
 - [ ] Behavior-surface docs: [Code and documentation](#code-and-documentation-same-pr) (HTTP → API.md + OpenAPI; env → `.env.example` + ENV.md)
@@ -346,12 +342,11 @@ template covers:
 
 All must be satisfied before merging:
 
-1. `pnpm verify` passes on CI (not just locally) — includes coverage thresholds (85% service.ts, 90% validators.ts, 80% repository.ts)
-2. `pnpm eco audit --enforce-delta` passes (no new violations vs baseline)
-3. At least **1 approval** (2 for financial-path, infrastructure, or Prisma changes)
-4. All review comments resolved
-5. No new SonarQube blocker or critical issues
-6. Branch is up-to-date with `main` (rebased, not merged — linear history)
+1. `pnpm verify` passes on CI (not just locally) — includes coverage thresholds (85% service.ts, 90% validators.ts, 80% repository.ts), workspace conventions, API-contract, env-docs, docs hygiene
+2. At least **1 approval** (2 for financial-path, infrastructure, or Prisma changes)
+3. All review comments resolved
+4. No new SonarQube blocker or critical issues
+5. Branch is up-to-date with `main` (rebased, not merged — linear history)
 
 > **Merge strategy:** Always rebase and merge (`git rebase main`). No merge commits on `main`. This keeps a linear,
 > bisectable history.

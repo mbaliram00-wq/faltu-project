@@ -31,6 +31,27 @@ describe('server integration', () => {
     expect(body).toHaveProperty('status', 'ok');
   });
 
+  it('GET /healthz is a pure liveness probe', async () => {
+    const { status, body } = await fetchJson('/healthz');
+    expect(status).toBe(200);
+    expect(body).toHaveProperty('status', 'ok');
+  });
+
+  it('GET /readyz gates on dependencies like /health', async () => {
+    const { status, body } = await fetchJson('/readyz');
+    expect(status).toBe(200);
+    expect(body).toHaveProperty('status', 'ok');
+    expect(body).toHaveProperty('checks.database', 'ok');
+  });
+
+  it('accepts X-Correlation-ID and echoes it back', async () => {
+    const res = await fetch('http://localhost:3000/healthz', {
+      headers: { 'X-Correlation-ID': 'corr-123' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Correlation-ID')).toBe('corr-123');
+  });
+
   it('GET /openapi.json returns OpenAPI document', async () => {
     const { status, body } = await fetchJson('/openapi.json');
     expect(status).toBe(200);
