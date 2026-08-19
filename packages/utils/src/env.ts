@@ -5,7 +5,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().url().default('postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
-  JWT_SECRET: z.string().min(32).default('development-secret-not-for-production'),
+  JWT_SECRET: z.string().min(32),
   /** Stage 1 payment webhook shared secret (header `x-webhook-secret`). */
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret-change-me'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -55,6 +55,27 @@ const envSchema = z.object({
    * clients can spoof XFF and bypass per-IP rate limits. Security audit M2.
    */
   TRUST_PROXY: z.enum(['1', '0']).default('0'),
+  // Optional feature seams — each is read raw elsewhere with a code-side
+  // fallback or gates its own mount; validated here so boot surfaces typos.
+  // (KEEP IN SYNC with raw reads; optional-only, no defaults — code owns fallbacks.)
+  VALHALLA_URL: z.string().optional(), // road-network ETA (DELIVERY_MATCHING.md); unset = straight-line only
+  CDN_URL: z.string().optional(), // image serving base (code default https://cdn.faltu.app)
+  UPLOAD_DIR: z.string().optional(), // POST /images/upload disk dir (code default ./uploads)
+  RP_ID: z.string().optional(), // passkey relying-party id (code default localhost)
+  RP_NAME: z.string().optional(), // passkey relying-party name (code default Faltu)
+  ORIGIN: z.string().optional(), // passkey origin (code default http://localhost:3000)
+  SCIM_TOKEN: z.string().optional(), // gates SCIM mount; unset = disabled
+  PUSH_DEVICE_TOKEN: z.string().optional(), // mock push device (dev/test)
+  OPENAPI_SPEC_DIR: z.string().optional(), // absolute dir with openapi.json/yml; unset = monorepo docs discovery
+  TYPESENSE_URL: z.string().optional(), // product search; unset = Postgres ILIKE
+  TYPESENSE_API_KEY: z.string().optional(), // Typesense key (code fallback 'xyz')
+  OLLAMA_MODEL: z.string().optional(), // @faltu/ai-gateway OllamaProvider (code default qwen3:8b)
+  OPENAI_API_KEY: z.string().optional(), // OpenAI-compatible chat completions key
+  OPENAI_API_BASE: z.string().optional(), // OpenAI-compatible base URL (code default https://api.openai.com/v1)
+  OPENAI_MODEL: z.string().optional(), // OpenAI-compatible model (code default gpt-4o-mini)
+  FCM_SERVICE_ACCOUNT: z.string().optional(), // FCM HTTP v1 service account (path or inline JSON); unset = console
+  SMS_WEBHOOK_URL: z.string().optional(), // generic SMS gateway webhook; unset = console
+  EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production') {
     if (env.JWT_SECRET === 'development-secret-not-for-production') {

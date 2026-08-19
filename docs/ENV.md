@@ -11,7 +11,9 @@ Planned / client / historical entries.
 
 ## Stage 1 — Monolith runtime (`getEnv()`)
 
-These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/env.ts`):
+These are what the Stage 1 monolith reads via Zod (`packages/utils/src/env.ts`). Vars marked
+"raw-read" are also in the schema as optional strings (typo check at boot) but the actual
+value/fallback lives in the reading code — schema has no default for them:
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -19,17 +21,29 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `PORT` | No | `3000` | HTTP listen port |
 | `DATABASE_URL` | No* | local Postgres URL | Prisma connection (*required in real deploys) |
 | `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `faltu:cart:*` (7d TTL) |
-| `TYPESENSE_URL` | No | (unset) | Optional product search; omit → Postgres only |
-| `TYPESENSE_API_KEY` | No | `xyz` | Typesense API key when URL set |
-| `JWT_SECRET` | No* | dev placeholder | HS256 signing/verify (monolith + ws-gateway; **set ≥32 chars in production**). Production boot **refuses** the `development-secret-not-for-production` default (process.exit — audit H2) |
+| `JWT_SECRET` | **Yes** | — | HS256 signing/verify (monolith + ws-gateway; **≥32 chars**). No default — missing value fails boot fast (audit H2: the old dev placeholder default was a lie; `getSecretKey` throws anyway). Production boot **refuses** `development-secret-not-for-production` |
 | `LOG_LEVEL` | No | `info` | Pino level |
 | `KAFKA_BROKER` | No | unset = bus off | Redpanda Kafka API (compose `platform` profile — DEV_INFRA.md). Unset ⇒ event-bus consumers skipped at boot (fast, quiet). Set to `localhost:19092` (Redpanda) to enable — best-effort mirror; a dead broker fails fast (retries 0, 1s timeout), non-fatal |
 | `LLM_ENABLED` | No | `0` | Fraud Tier-3 advisory (FRAUD_DETECTION.md): `1` wires local Ollama (see `OLLAMA_URL`/`OLLAMA_MODEL` in @faltu/ai-gateway) |
 | `OLLAMA_URL` | No | `http://localhost:11434` | Local Ollama endpoint (@faltu/ai-gateway `OllamaProvider`) |
-| `OLLAMA_MODEL` | No | `qwen3:8b` | Ollama model name |
-| `OPENAI_API_KEY` | No | — | OpenAI-compatible chat-completions key (@faltu/ai-gateway `OpenAiCompatibleProvider`; Azure/Groq/Together/vLLM via `OPENAI_API_BASE`) |
-| `OPENAI_API_BASE` | No | `https://api.openai.com/v1` | Base URL for the OpenAI-compatible `/chat/completions` endpoint |
-| `OPENAI_MODEL` | No | `gpt-4o-mini` | Default model for the OpenAI-compatible provider |
+| `OLLAMA_MODEL` | No* | `qwen3:8b` (code) | Ollama model name — raw-read by @faltu/ai-gateway; schema-validated as optional |
+| `OPENAI_API_KEY` | No* | — | OpenAI-compatible chat-completions key (@faltu/ai-gateway `OpenAiCompatibleProvider`; Azure/Groq/Together/vLLM via `OPENAI_API_BASE`) — raw-read, schema-validated as optional |
+| `OPENAI_API_BASE` | No* | `https://api.openai.com/v1` (code) | Base URL for the OpenAI-compatible `/chat/completions` endpoint — raw-read, schema-validated as optional |
+| `OPENAI_MODEL` | No* | `gpt-4o-mini` (code) | Default model for the OpenAI-compatible provider — raw-read, schema-validated as optional |
+| `VALHALLA_URL` | No* | unset (code: straight-line ETA) | Road-network ETA (DELIVERY_MATCHING.md); haversine fail-open — raw-read, schema-validated as optional |
+| `CDN_URL` | No* | `https://cdn.faltu.app` (code) | Image serving base — raw-read, schema-validated as optional |
+| `UPLOAD_DIR` | No* | `./uploads` (code) | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed — raw-read, schema-validated as optional |
+| `OPENAPI_SPEC_DIR` | No* | unset (code: monorepo docs discovery) | Optional directory containing `openapi.json` / `openapi.yml` — raw-read, schema-validated as optional |
+| `RP_ID` | No* | `localhost` (code) | Passkey relying-party id — raw-read, schema-validated as optional |
+| `RP_NAME` | No* | `Faltu` (code) | Passkey relying-party name — raw-read, schema-validated as optional |
+| `ORIGIN` | No* | `http://localhost:3000` (code) | Passkey origin — raw-read, schema-validated as optional |
+| `SCIM_TOKEN` | No* | unset = disabled | Gates the SCIM route mount — raw-read, schema-validated as optional |
+| `PUSH_DEVICE_TOKEN` | No* | unset | Mock push device token (dev/test) — raw-read, schema-validated as optional |
+| `FCM_SERVICE_ACCOUNT` | No* | unset = console | FCM HTTP v1 service account (path to JSON or inline); console fallback — raw-read, schema-validated as optional |
+| `SMS_WEBHOOK_URL` | No* | unset = console | Generic SMS gateway webhook (POST JSON `{to,title,body,data}`) — raw-read, schema-validated as optional |
+| `EMAIL_WEBHOOK_URL` | No* | unset = console | Generic email provider webhook — raw-read, schema-validated as optional |
+| `TYPESENSE_URL` | No* | (unset) | Optional product search; omit → Postgres only — raw-read, schema-validated as optional |
+| `TYPESENSE_API_KEY` | No* | `xyz` (code) | Typesense API key when URL set — raw-read, schema-validated as optional |
 | `RISK_BAD_IPS` | No | `` | Comma-separated IPs seeded as known-bad into the risk engine (`ipReputation.knownBad` → hard `risky` verdict at order risk scoring) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
 | `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
@@ -39,8 +53,6 @@ These are what the Stage 1 monolith actually reads via Zod (`packages/utils/src/
 | `ENABLE_PROTOTYPES` | No | `false` | `true`/`1` mounts B2B/AI/DR/passkey routes; default **off** (spine only). Health reports `checks.prototypes` |
 | `AUTH_DEV_LOGIN` | No | `0` | `1` enables `POST /auth/dev-login` JWT mint (any userId; role allowlisted). Always dead in production; outside production it defaults **off** — explicit opt-in only (audit H1) |
 | `TRUST_PROXY` | No | `0` | `1` sets express `trust proxy 1` (one XFF hop). Set ONLY behind a verified reverse proxy, else clients spoof X-Forwarded-For and bypass per-IP rate limits (audit M2) |
-| `UPLOAD_DIR` | No | `./uploads` | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed |
-| `OPENAPI_SPEC_DIR` | No | — | Optional directory containing `openapi.json` / `openapi.yml` |
 
 Copy [`.env.example`](../.env.example) to `.env` for local development.
 
