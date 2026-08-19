@@ -64,6 +64,33 @@ flowchart TB
 | `@faltu/db` | [db.md](./db.md) | Prisma client + schema |
 | `@faltu/types` | [types.md](./types.md) | `OrderStatus`, paisa helpers |
 
+## Prototype modules (ENABLE_PROTOTYPES-gated unless noted; docs are skeletal)
+
+| Module | Package | Mount | Doc |
+| --- | --- | --- | --- |
+| Supplier | `@faltu/modules/supplier` | `/supplier` | [supplier.md](./supplier.md) |
+| Kitchen | `@faltu/modules/kitchen` | `/kitchen` | [kitchen.md](./kitchen.md) |
+| Pharmacy | `@faltu/modules/pharmacy` | `/pharmacy` | [pharmacy.md](./pharmacy.md) |
+| Subscriptions | `@faltu/modules/subscriptions` | `/subscriptions` | [subscriptions.md](./subscriptions.md) |
+| Gourmet | `@faltu/modules/gourmet` | `/gourmet` | [gourmet.md](./gourmet.md) |
+| Private labels | `@faltu/modules/private-labels` | `/private-labels` | [private-labels.md](./private-labels.md) |
+| Retail media | `@faltu/modules/retail-media` | `/retail-media` | [retail-media.md](./retail-media.md) |
+| Shopping assistant | `@faltu/modules/shopping-assistant` | `/assistant` | [shopping-assistant.md](./shopping-assistant.md) |
+| SCIM | `@faltu/modules/scim` | `/scim/v2` (`SCIM_TOKEN`) | [scim.md](./scim.md) |
+| Pickpath | `@faltu/modules/pickpath` | `/pickpath` | [pickpath.md](./pickpath.md) |
+| Robotics | `@faltu/modules/robotics` | `/robotics` | (dir exists; doc pending) |
+| Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
+| BNPL | `@faltu/modules/bnpl` | `/bnpl` | [bnpl.md](./bnpl.md) |
+| DR | `@faltu/modules/dr` | `/dr` | [dr.md](./dr.md) |
+| Dark store | `@faltu/modules/darkstore` | `/darkstore` | [darkstore.md](./darkstore.md) |
+| Experiments | `@faltu/modules/experiments` | `/experiments` | [experiments.md](./experiments.md) |
+| Passkey | `@faltu/modules/passkey` | `/auth/passkey` | [passkey.md](./passkey.md) |
+| ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
+| Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
+| Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
+| Trusted OTP | `@faltu/modules/trusted-otp` | library | [trusted-otp.md](./trusted-otp.md) |
+| Web tokens | `@faltu/modules/web-tokens` | library | [web-tokens.md](./web-tokens.md) |
+
 ## End-to-end Stage 1 path
 
 ```text

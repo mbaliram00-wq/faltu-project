@@ -32,7 +32,7 @@
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 11 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 16 tests |
 | `apps/buyer-app/src/app.test.ts` | buyer-app | 3 tests |
 | `apps/buyer-app/src/stage2.test.ts` | buyer-app | 21 tests |
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
@@ -136,6 +136,7 @@
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
 | `packages/session-manager/src/session.test.ts` | session-manager | 13 tests |
+| `packages/types/src/paisa.test.ts` | types | 3 tests |
 | `packages/utils/src/auth.test.ts` | utils | 11 tests |
 | `packages/utils/src/dpop.test.ts` | utils | 10 tests |
 | `packages/utils/src/env.test.ts` | utils | 4 tests |

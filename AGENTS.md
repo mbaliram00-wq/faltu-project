@@ -53,7 +53,7 @@ apps/*-web/               # 9 Vite UIs :5173–:5181
 apps/*-mobile/            # 9 Expo shells
 apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
 packages/modules/         # 40 domain packages (7 spine + prototypes)
-packages/{db,types,utils,api-client,feature-flags,ai-gateway,mcp-gateway,session-manager}
+packages/{db,types,utils,api-client,ai-gateway,session-manager}
 docs/                     # engineering knowledge base (~100 docs)
 ```
 
