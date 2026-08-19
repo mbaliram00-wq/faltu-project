@@ -54,16 +54,24 @@ let mySessions: { sessionId: string; deviceType: string; lastActiveAt: string; r
 let myCredentials: { credentialId: string; createdAt: string }[] = [];
 let loginHistory: { deviceId: string; ip: string; at: string }[] = [];
 let gourmet: { id: string; name: string; pricePaisa: number; badge: string; premium: boolean }[] = [];
-let aiPlan: {
+type AssistantPlan = {
   lines: { productId: string; quantity: number }[];
   totalPaisa: number;
   abortedStage?: string;
   stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
-} | null = null;
+};
+let aiPlan: AssistantPlan | null = null;
 /** Multi-turn assistant: previous query fed back as `prior` on next click. */
 let lastPlanQuery = '';
-/** Plans generated this session (resets on page load). */
-let planTurn = 0;
+/** Conversation turns, newest first (resets on page load). */
+let planHistory: {
+  query: string;
+  budgetPaisa: number;
+  vegOnly: boolean;
+  plan?: AssistantPlan;
+  error?: string;
+}[] = [];
+let planGenerating = false;
 let membership: { tier: string; status: string; expiresAt: string } | null = null;
 let coinsPaisa = 0;
 let pharmacies: { id: string; name: string }[] = [];
@@ -483,6 +491,71 @@ function planTotalPaisa(plan: { lines: { productId: string; quantity: number }[]
   }, 0);
 }
 
+function planReadyStatus(plan: AssistantPlan, turnCount: number): string {
+  return plan.lines.length > 0
+    ? `AI plan ready: ${plan.lines.length} lines · ₹${(planTotalPaisa(plan) / 100).toFixed(2)} — review, then Apply (replaces current cart)${turnCount > 1 ? ' · merged with previous plan' : ''}${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
+    : 'AI plan empty — try a broader query, raise the budget, or check stock';
+}
+
+function planTurnCard(t: (typeof planHistory)[number], turnNo: number): string {
+  const total = t.plan ? planTotalPaisa(t.plan) : 0;
+  const abortBadge = t.plan?.abortedStage
+    ? `<span class="badge badge--missing plan-abort-badge">stage ${escapeHtml(t.plan.abortedStage)} timed out</span>`
+    : '';
+  const body = t.error
+    ? `<p class="plan-turn-error-text">${escapeHtml(t.error)}</p>
+       <button type="button" class="ghost" data-plan-retry="${turnNo - 1}">Retry</button>`
+    : !t.plan || t.plan.lines.length === 0
+      ? '<p class="plan-turn-empty-text">No items matched — try a different query or higher budget</p>'
+      : `<ul class="plan-lines plain">
+          ${t.plan.lines
+            .map((l) => {
+              const p = products.find((pr) => pr.id === l.productId);
+              const stockOk = p != null && (p.available ?? 0) >= l.quantity;
+              const badgeCls = p ? (stockOk ? 'badge--ok' : 'badge--warn') : 'badge--missing';
+              const badgeTxt = p ? (stockOk ? 'in stock' : 'low stock') : 'not in catalog';
+              return `<li class="plan-line">
+                <span class="plan-line-name">${escapeHtml(p?.name ?? l.productId)}</span>
+                <span class="plan-line-qty">×${l.quantity}</span>
+                <span class="plan-line-price">₹${(((p?.pricePaisa ?? 0) * l.quantity) / 100).toFixed(2)}</span>
+                <span class="badge ${badgeCls}">${badgeTxt}</span>
+              </li>`;
+            })
+            .join('')}
+        </ul>`;
+  const pipeline = t.plan
+    ? `<details class="stage-pipeline">
+        <summary>Pipeline · ${t.plan.stages.length} stages · ${t.plan.stages.reduce((a, s) => a + s.ms, 0)}ms${t.plan.abortedStage === 'total-budget' ? ' · total-budget' : ''}</summary>
+        <div class="stage-chips">
+          ${t.plan.stages
+            .map(
+              (s) =>
+                `<span class="stage-chip ${s.kind === 'deterministic' ? 'stage-chip--det' : ''}${s.timedOut ? ' stage-chip--timeout' : ''}">${s.name}${s.timedOut ? ' · timeout' : ` · ${s.ms}ms`}</span>`,
+            )
+            .join('')}
+        </div>
+      </details>`
+    : '';
+  return `<div class="plan-turn${t.error ? ' plan-turn--error' : ''}">
+    <div class="plan-turn-head">
+      <span class="plan-turn-label">TURN ${turnNo}</span>
+      <span class="plan-turn-query">“${escapeHtml(t.query)}”</span>
+      <span class="plan-turn-meta">${t.plan ? `${t.plan.lines.length} lines · ₹${(total / 100).toFixed(2)}` : 'failed'}</span>
+      ${abortBadge}
+    </div>
+    ${body}
+    ${pipeline}
+  </div>`;
+}
+
+function planPendingCard(): string {
+  return `<div class="plan-turn plan-turn--pending" aria-label="generating plan">
+    <div class="plan-skeleton-row" style="width:55%"></div>
+    <div class="plan-skeleton-row" style="width:85%"></div>
+    <div class="plan-skeleton-row" style="width:70%"></div>
+  </div>`;
+}
+
 function render() {
   root!.innerHTML = `
     <main class="wrap">
@@ -504,29 +577,15 @@ function render() {
           <button type="button" id="loadGourmet" class="ghost">Gourmet</button>
         </div>
         ${
-          aiPlan
+          planGenerating || planHistory.length > 0
             ? `<div style="margin-top:.6rem">
-                <p class="muted" style="margin:0 0 .35rem">
-                  turn ${planTurn} · AI plan · ₹${(
-                (planTotalPaisa(aiPlan) /
-                  100)).toFixed(2)} · ${aiPlan.lines.length} lines
-                  ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
-                </p>
-                <ul class="plain">
-                  ${aiPlan.lines
-                    .map((l) => {
-                      const p = products.find((pr) => pr.id === l.productId);
-                      const stockOk = p != null && (p.available ?? 0) >= l.quantity;
-                      return `<li>${escapeHtml(p?.name ?? l.productId)} ×${l.quantity} · ₹${(((p?.pricePaisa ?? 0) * l.quantity) / 100).toFixed(2)}${p ? (stockOk ? ' · <span class="badge">in stock</span>' : ' · <span class="badge" style="background:var(--color-danger)">low stock</span>') : ' · <span class="badge" style="background:var(--color-danger)">not in catalog</span>'}</li>`;
-                    })
-                    .join('')}
-                </ul>
-                <p class="muted" style="margin:.35rem 0 0;font-size:.78rem">
-                  ${aiPlan.stages.map((s) => `${s.name} ${s.timedOut ? '(timed out)' : `${s.ms}ms`}`).join(' → ')}
-                </p>
-                ${aiPlan.lines.length > 0 ? '<button type="button" id="applyPlan" class="ghost" style="margin-top:.5rem">Apply to cart (replaces current cart)</button>' : ''}
+                <div class="plan-history" aria-live="polite">
+                  ${planGenerating ? planPendingCard() : ''}
+                  ${planHistory.map((t, i) => planTurnCard(t, planHistory.length - i)).join('')}
+                </div>
+                ${aiPlan && aiPlan.lines.length > 0 ? '<button type="button" id="applyPlan" class="ghost" style="margin-top:.5rem">Apply to cart (replaces current cart)</button>' : ''}
               </div>`
-            : ''
+            : '<p class="plan-empty">Ask the AI to plan your shop — e.g. “milk, eggs and paneer for the week”</p>'
         }
         <ul class="plain">
           ${gourmet
@@ -1216,6 +1275,8 @@ on(document.querySelector('#askAssistant'), 'click', () => {
     const applyBtn = document.querySelector('#applyPlan') as HTMLButtonElement | null;
     btn.disabled = true;
     if (applyBtn) applyBtn.disabled = true;
+    planGenerating = true;
+    render();
     void client()
       .assistantPlan(
         query,
@@ -1224,17 +1285,18 @@ on(document.querySelector('#askAssistant'), 'click', () => {
         aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
       )
       .then((plan) => {
+        planHistory.unshift({ query, budgetPaisa: budget, vegOnly, plan });
         aiPlan = plan;
         lastPlanQuery = query;
-        planTurn += 1;
-        setStatus(
-          plan.lines.length > 0
-            ? `AI plan ready: ${plan.lines.length} lines · ₹${(planTotalPaisa(plan) / 100).toFixed(2)} — review, then Apply (replaces current cart)${planTurn > 1 ? ' · merged with previous plan' : ''}${plan.abortedStage ? ` · stage ${plan.abortedStage} timed out, partial plan` : ''}`
-            : 'AI plan empty — try a broader query, raise the budget, or check stock',
-        );
+        setStatus(planReadyStatus(plan, planHistory.length));
       })
-      .catch((e) => setStatus(e instanceof Error ? e.message : String(e)))
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        planHistory.unshift({ query, budgetPaisa: budget, vegOnly, error: msg });
+        setStatus(`AI plan failed: ${msg}`);
+      })
       .finally(() => {
+        planGenerating = false;
         btn.disabled = false;
         if (applyBtn) applyBtn.disabled = false;
       });
@@ -2194,6 +2256,39 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
       })
       .then(() => render())
       .catch((e) => setStatus(String(e)));
+  });
+  document.querySelectorAll('[data-plan-retry]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const idx = Number((btn as HTMLElement).dataset['planRetry']);
+      const t = planHistory[idx];
+      if (!t) return;
+      document.querySelectorAll('[data-plan-retry]').forEach((b) => {
+        (b as HTMLButtonElement).disabled = true;
+      });
+      planGenerating = true;
+      render();
+      void client()
+        .assistantPlan(
+          t.query,
+          t.budgetPaisa,
+          t.vegOnly,
+          aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
+        )
+        .then((plan) => {
+          planHistory.splice(idx, 1, { ...t, plan, error: undefined });
+          aiPlan = plan;
+          lastPlanQuery = t.query;
+          setStatus(planReadyStatus(plan, planHistory.length));
+        })
+        .catch((e) => {
+          const msg = e instanceof Error ? e.message : String(e);
+          planHistory.splice(idx, 1, { ...t, error: msg });
+          setStatus(`AI plan failed: ${msg}`);
+        })
+        .finally(() => {
+          planGenerating = false;
+        });
+    });
   });
   document.querySelectorAll('[data-read]').forEach((btn) => {
     on(btn, 'click', () => {

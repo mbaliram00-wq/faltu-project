@@ -137,3 +137,168 @@ pre {
   100% { background: transparent; }
 }
 .w-cart-add-pulse { animation: w-cart-pulse 200ms ease-out; border-radius: 0.375rem; padding: 0 0.25rem; }
+
+/* AI plan conversation panel (docs/design/ai-plan-ui-spec.md) */
+.plan-empty {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  margin: 0.6rem 0 0;
+}
+.plan-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plan-turn {
+  background: var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 12px;
+}
+.plan-turn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.plan-turn-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.plan-turn-query {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.plan-turn-meta {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.plan-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.plan-line-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.plan-line-qty {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+.plan-line-price {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  background: var(--color-border);
+}
+.badge--ok {
+  color: var(--color-status-success);
+  background: var(--color-status-success-surface);
+}
+.badge--warn {
+  color: var(--color-status-warning);
+  background: var(--color-status-warning-surface);
+}
+.badge--missing {
+  color: var(--color-status-error);
+  background: var(--color-status-error-surface);
+}
+.stage-pipeline {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.stage-pipeline summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.stage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.stage-chip {
+  font-size: 12px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  background: var(--color-border);
+  color: var(--color-text-secondary);
+}
+.stage-chip--det {
+  color: var(--color-status-info);
+  background: var(--color-status-info-surface);
+}
+.stage-chip--timeout {
+  color: var(--color-status-error);
+  background: var(--color-status-error-surface);
+}
+.plan-abort-badge {
+  margin-left: 4px;
+}
+.plan-turn--pending .plan-skeleton-row {
+  height: 1rem;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--color-skeleton-base) 25%,
+    var(--color-skeleton-glow) 50%,
+    var(--color-skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: plan-shimmer 800ms linear infinite;
+  margin: 6px 0;
+}
+.plan-turn-error-text {
+  color: var(--color-status-error);
+  font-size: 13px;
+  margin: 4px 0;
+}
+.plan-turn-empty-text {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  margin: 4px 0;
+}
+@keyframes plan-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-turn--pending .plan-skeleton-row {
+    animation: none;
+    background: var(--color-skeleton-base);
+  }
+}
+@media (max-width: 480px) {
+  .plan-turn-meta {
+    margin-left: 0;
+  }
+}
