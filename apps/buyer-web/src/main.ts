@@ -60,6 +60,10 @@ let aiPlan: {
   abortedStage?: string;
   stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
 } | null = null;
+/** Multi-turn assistant: previous query fed back as `prior` on next click. */
+let lastPlanQuery = '';
+/** Plans generated this session (resets on page load). */
+let planTurn = 0;
 let membership: { tier: string; status: string; expiresAt: string } | null = null;
 let coinsPaisa = 0;
 let pharmacies: { id: string; name: string }[] = [];
@@ -495,7 +499,7 @@ function render() {
           aiPlan
             ? `<div style="margin-top:.6rem">
                 <p class="muted" style="margin:0 0 .35rem">
-                  AI plan · ₹${(aiPlan.totalPaisa / 100).toFixed(2)} · ${aiPlan.lines.length} lines
+                  turn ${planTurn} · AI plan · ₹${(aiPlan.totalPaisa / 100).toFixed(2)} · ${aiPlan.lines.length} lines
                   ${aiPlan.abortedStage ? ` · <span class="badge" style="background:var(--color-danger)">stage ${aiPlan.abortedStage} timed out</span>` : ''}
                 </p>
                 <ul class="plain">
@@ -1198,12 +1202,19 @@ on(document.querySelector('#askAssistant'), 'click', () => {
       return;
     }
     void client()
-      .assistantPlan(query, budget, vegOnly)
+      .assistantPlan(
+        query,
+        budget,
+        vegOnly,
+        aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
+      )
       .then(async (plan) => {
         if (plan.lines.length > 0) {
           await client().replaceCart(selectedStoreId, plan.lines);
         }
         aiPlan = plan;
+        lastPlanQuery = query;
+        planTurn += 1;
         await loadCart();
         setStatus(
           plan.lines.length > 0
