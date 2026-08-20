@@ -354,7 +354,7 @@ export default function App() {
           storeId,
           items: [{ productId, quantity: 1 }],
         });
-        const payment = await api.createPaymentCheckout(order.id);
+        const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
         await api.confirmPayment(payment.id, `confirm_${order.id}`);
         const full = await api.getOrder(order.id);
         setLastOrder(full);
@@ -438,7 +438,7 @@ export default function App() {
         ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         ...(tip > 0 ? { tipPaisa: tip } : {}),
       });
-      const payment = await api.createPaymentCheckout(order.id);
+      const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
       await api.confirmPayment(payment.id, `confirm_${order.id}`);
       const full = await api.getOrder(order.id);
       setLastOrder(full);

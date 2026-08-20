@@ -66,4 +66,41 @@ describe('createApiClient', () => {
     const init = fetchImpl.mock.calls[0]?.[1] as { body: string };
     expect(JSON.parse(init.body)).toEqual({ orderId: 'o1' });
   });
+
+  it('createPaymentCheckout sends Idempotency-Key header when key given', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      statusText: 'Created',
+      text: async () =>
+        JSON.stringify({ id: 'p1', orderId: 'o1', amountPaisa: 100, status: 'PENDING' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.createPaymentCheckout('o1', { idempotencyKey: 'checkout_o1' });
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string>; body?: string };
+    expect(init.headers['Idempotency-Key']).toBe('checkout_o1');
+    expect(JSON.parse(init.body ?? '')).toEqual({ orderId: 'o1' });
+  });
+
+  it('createPaymentCheckout omits Idempotency-Key header when key not given', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      statusText: 'Created',
+      text: async () =>
+        JSON.stringify({ id: 'p1', orderId: 'o1', amountPaisa: 100, status: 'PENDING' }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.createPaymentCheckout('o1', { amountPaisa: 100 });
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
+    expect(init.headers['Idempotency-Key']).toBeUndefined();
+  });
 });

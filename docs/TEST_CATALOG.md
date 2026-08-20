@@ -61,7 +61,7 @@
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/ai-gateway/src/site-selection.test.ts` | ai-gateway | 5 tests |
 | `packages/ai-gateway/src/social-listen.test.ts` | ai-gateway | 6 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 3 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 5 tests |
 | `packages/modules/bnpl/src/bnpl.test.ts` | bnpl | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 62 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 22 tests |

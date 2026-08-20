@@ -417,7 +417,7 @@ export interface FaltuApiClient {
   settleOrder: (orderId: string) => Promise<Order>;
   createPaymentCheckout: (
     orderId: string,
-    opts?: { amountPaisa?: number; provider?: string },
+    opts?: { amountPaisa?: number; provider?: string; idempotencyKey?: string },
   ) => Promise<Payment>;
   getPayment: (id: string) => Promise<Payment>;
   getPaymentByOrder: (orderId: string) => Promise<Payment>;
@@ -1987,21 +1987,27 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {
+  async function request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<T> {
+    const allHeaders: Record<string, string> = {
       Accept: 'application/json',
+      ...headers,
     };
     if (body !== undefined) {
-      headers['Content-Type'] = 'application/json';
+      allHeaders['Content-Type'] = 'application/json';
     }
     const token = options.getToken ? await options.getToken() : null;
     if (token) {
-      headers.Authorization = `Bearer ${token}`;
+      allHeaders.Authorization = `Bearer ${token}`;
     }
 
     const res = await fetchImpl(`${baseUrl}${path}`, {
       method,
-      headers,
+      headers: allHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
@@ -2139,11 +2145,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     settleOrder: (orderId) => request<Order>('POST', `/orders/${orderId}/settle`),
     createPaymentCheckout: (orderId, opts) =>
-      request<Payment>('POST', '/payments/checkout', {
-        orderId,
-        ...(opts?.amountPaisa !== undefined ? { amountPaisa: opts.amountPaisa } : {}),
-        ...(opts?.provider !== undefined ? { provider: opts.provider } : {}),
-      }),
+      request<Payment>(
+        'POST',
+        '/payments/checkout',
+        {
+          orderId,
+          ...(opts?.amountPaisa !== undefined ? { amountPaisa: opts.amountPaisa } : {}),
+          ...(opts?.provider !== undefined ? { provider: opts.provider } : {}),
+        },
+        opts?.idempotencyKey !== undefined
+          ? { 'Idempotency-Key': opts.idempotencyKey }
+          : undefined,
+      ),
     getPayment: (id) => request<Payment>('GET', `/payments/${id}`),
     getPaymentByOrder: (orderId) => request<Payment>('GET', `/payments/by-order/${orderId}`),
     listPayments: (opts) => {

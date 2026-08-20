@@ -409,7 +409,7 @@ async function placeAndPay(productId: string) {
       storeId: selectedStoreId,
       items: [{ productId, quantity: 1 }],
     });
-    const payment = await api.createPaymentCheckout(order.id);
+    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
     lastOrder = await api.getOrder(order.id);
     await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
@@ -459,7 +459,7 @@ async function checkoutCartAndPay() {
       // Stage 46: if stock short, auto-trim then pay
       ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
     });
-    const payment = await api.createPaymentCheckout(order.id);
+    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
     lastOrder = await api.getOrder(order.id);
     await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
