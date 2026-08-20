@@ -1535,6 +1535,8 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     get: (key: string) => redis.get(`faltu:idem:orders:${key}`),
     setNx: async (key: string, orderId: string, ttlSec: number) =>
       (await redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec, 'NX')) === 'OK',
+    set: (key: string, orderId: string, ttlSec: number) =>
+      redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec).then(() => undefined),
   },
 }));
 let razorpayProvider: RazorpayProvider | undefined;

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { cxReply } from './cx.js';
 import { returnsPhotoVerdict, saveReturnPhotoVerdict } from './returnforensics.js';
@@ -30,6 +30,8 @@ export type OrderRouteDeps = OrderServiceDeps & {
   idempotencyKv?: {
     get: (key: string) => Promise<string | null>;
     setNx: (key: string, orderId: string, ttlSec: number) => Promise<boolean>;
+    /** Overwrite an already-claimed key (winner writes the real orderId). */
+    set?: (key: string, orderId: string, ttlSec: number) => Promise<void>;
   };
 };
 
@@ -450,6 +452,30 @@ export function listFilter(req: { query: Record<string, unknown> }): {
 
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 
+/** Claim marker written by the race winner before the order exists (30s TTL —
+ * long enough for createOrder, short enough that a crash frees the key). */
+const IDEM_CLAIM_MARKER = 'in-flight';
+
+/** Poll a claimed key until the winner publishes the orderId (or timeout). */
+async function awaitIdempotentWinner(
+  key: string,
+  kv: { get: (key: string) => Promise<string | null> },
+  getOrderById: (id: string) => Promise<{ id: string; buyerId: string } | null>,
+  buyerId: string,
+): Promise<{ id: string; buyerId: string } | null> {
+  for (let i = 0; i < 10; i++) {
+    const claimed = await resolveIdempotentOrder(key, kv, getOrderById, buyerId);
+    if (claimed) return claimed;
+    const raw = await kv.get(key);
+    if (!raw || raw === IDEM_CLAIM_MARKER) {
+      await new Promise((r) => setTimeout(r, 50));
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
 /** Idempotent order create (architecture §9.2): same key + same buyer → return
  * the already-created order, else null. Exported for tests. */
 export async function resolveIdempotentOrder(
@@ -520,6 +546,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // Redis SETNX dedup, 24h TTL; without deps.idempotencyKv behavior is unchanged.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1) — same
     // convention as X-Correlation-ID/X-Request-Id in the monolith.
+    // The key is CLAIMED BEFORE create: the claim is the atomic guard against
+    // concurrent double-tap, so exactly one order is persisted and stock is
+    // reserved once. The winner writes the real orderId after create; a crash
+    // between claim and create leaves a short-TTL marker that expires.
     const idemKey =
       req.headers['idempotency-key'] ??
       req.headers['x-idempotency-key'];
@@ -534,18 +564,31 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         res.status(200).json(existing);
         return;
       }
+      const claimed = await kv.setNx(key, IDEM_CLAIM_MARKER, 30);
+      if (!claimed) {
+        const winner = await awaitIdempotentWinner(key, kv, service.getOrder, user.sub);
+        if (winner) {
+          res.status(200).json(winner);
+          return;
+        }
+        const raw = await kv.get(key);
+        if (raw && raw !== IDEM_CLAIM_MARKER) {
+          // Key claimed by a different buyer — key is buyer-scoped, so proceed
+          // with a fresh create (historical semantics).
+        } else {
+          throw conflict('Concurrent same-key create still in flight — retry', {
+            code: 'IDEMPOTENCY_IN_FLIGHT',
+          });
+        }
+      }
     }
     const order = await service.createOrder(input, deps);
     if (idemKey !== undefined && kv) {
       const key = String(idemKey);
-      const claimed = await kv.setNx(key, order.id, 86_400);
-      if (!claimed) {
-        // Lost a race to a concurrent same-key create — return the winner's order.
-        const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
-        if (existing) {
-          res.status(200).json(existing);
-          return;
-        }
+      if (kv.set) {
+        await kv.set(key, order.id, 86_400);
+      } else {
+        await kv.setNx(key, order.id, 86_400);
       }
     }
     res.status(201).json(order);

@@ -80,12 +80,6 @@ export async function createCheckout(
     const order = await deps.getOrder(input.orderId);
     if (!order) throw notFound('Order');
     if (order.buyerId !== input.userId) throw forbidden('Not order owner');
-    if (!CHECKOUT_STATUSES.has(order.status)) {
-      throw conflict(`Order not payable in status ${order.status}`, {
-        code: 'ORDER_NOT_PAYABLE',
-        status: order.status,
-      });
-    }
     if (amountPaisa === undefined) {
       amountPaisa = order.totalPaisa;
     } else if (order.totalPaisa !== amountPaisa) {
@@ -116,13 +110,24 @@ export async function createCheckout(
   };
 
   // Idempotency-Key replay (audit: double-tap duplicated order+payment).
-  // Lookup first; the unique(idempotencyKey) constraint closes the concurrent
-  // double-tap race on the second path below.
+  // Lookup first — replay returns the existing row regardless of order
+  // status (retry-safe after confirm); the unique(idempotencyKey) constraint
+  // closes the concurrent double-tap race on the create path below.
   if (input.idempotencyKey) {
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
       return { payment: existing, replayed: true };
+    }
+  }
+
+  if (deps.getOrder) {
+    const order = await deps.getOrder(input.orderId);
+    if (order && !CHECKOUT_STATUSES.has(order.status)) {
+      throw conflict(`Order not payable in status ${order.status}`, {
+        code: 'ORDER_NOT_PAYABLE',
+        status: order.status,
+      });
     }
   }
 
@@ -138,6 +143,10 @@ export async function createCheckout(
         assertReplayMatches(winner, expected);
         return { payment: winner, replayed: true };
       }
+      throw conflict('Payment already exists for order', {
+        code: 'PAYMENT_EXISTS',
+        orderId: input.orderId,
+      });
     }
     throw err;
   }

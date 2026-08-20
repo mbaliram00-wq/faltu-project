@@ -223,7 +223,7 @@ describe('lifecycle integration (optional)', () => {
     }
   });
 
-  it('payments/checkout: replay same key after CONFIRMED → 409 ORDER_NOT_PAYABLE (order-status check precedes key replay)', async (ctx) => {
+  it('payments/checkout: replay same key after CONFIRMED → 200 with the existing row (replay precedes order-status gate)', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
       return;
@@ -263,21 +263,17 @@ describe('lifecycle integration (optional)', () => {
     });
     expect(whRes.status).toBe(200);
 
-    // Actual contract (service.ts createCheckout): the order-status gate
-    // (CHECKOUT_STATUSES = CREATED/PENDING_PAYMENT) runs BEFORE the
-    // idempotency-key lookup, so a replayed checkout on a confirmed order is
-    // 409 ORDER_NOT_PAYABLE — the row is NOT returned (see gap report).
+    // Contract: replay lookup runs BEFORE the order-status gate, so a
+    // replayed checkout on a confirmed order returns the existing row (200),
+    // never a duplicate and never 409 — retry-safe after confirm.
     const replay = await fetch(`${BASE}/payments/checkout`, {
       method: 'POST',
       headers: { ...headers, 'Idempotency-Key': key },
       body: JSON.stringify(body),
     });
-    expect(replay.status).toBe(409);
-    const conflict = (await replay.json()) as {
-      error: { code: string; details?: { code?: string } };
-    };
-    expect(conflict.error.code).toBe('CONFLICT');
-    expect(conflict.error.details?.code).toBe('ORDER_NOT_PAYABLE');
+    expect(replay.status).toBe(200);
+    const replayed = (await replay.json()) as { id: string };
+    expect(replayed.id).toBe(payment.id);
   });
 
   it("payments/checkout: key reuse across users never returns the other user's payment", async (ctx) => {
@@ -385,19 +381,14 @@ describe('lifecycle integration (optional)', () => {
         body: JSON.stringify(body),
       }),
     ]);
-    // Actual contract: exactly one payment row. The loser surfaces the
-    // orderId unique-constraint violation FIRST (Payment.orderId is @unique),
-    // so it gets 409 PAYMENT_EXISTS — not a 200 replay (see gap report:
-    // idempotencyKey-unique race path is masked by the orderId-unique check).
-    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    // Contract: exactly one payment row. The race loser re-fetches the winner
+    // and replays it as 200 (idempotencyKey-unique constraint catches the
+    // loser; the service resolves the race and returns the existing row).
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
     const winner = a.status === 201 ? (await a.json()) : (await b.json());
     const loser = a.status === 201 ? b : a;
-    const loserBody = (await loser.json()) as {
-      error: { code: string; details?: { code?: string; orderId?: string } };
-    };
-    expect(loserBody.error.code).toBe('CONFLICT');
-    expect(loserBody.error.details?.code).toBe('PAYMENT_EXISTS');
-    expect(loserBody.error.details?.orderId).toBe(order.id);
+    const loserBody = (await loser.json()) as { id: string };
+    expect(loserBody.id).toBe((winner as { id: string }).id);
 
     // The one payment row is the winner's — replay now returns it as 200.
     const byOrder = (await fetch(`${BASE}/payments/by-order/${order.id}`, {
@@ -526,11 +517,16 @@ describe('lifecycle integration (optional)', () => {
         body: JSON.stringify(body),
       }),
     ]);
-    // SETNX dedup: one create, one replay of the winner's order id.
+    // SETNX claim-before-create: one order row, one stock reservation; the
+    // loser replays the winner's order id (200).
     expect([a.status, b.status].sort()).toEqual([200, 201]);
     const orderA = (await a.json()) as { id: string };
     const orderB = (await b.json()) as { id: string };
     expect(orderA.id).toBe(orderB.id);
+    const list = (await fetch(`${BASE}/orders`, { headers }).then((r) => r.json())) as {
+      id: string;
+    }[];
+    expect(list.filter((o) => o.id === orderA.id).length).toBe(1);
   });
 
   it('C2.3: synthetic PSP report with 1 deliberate mismatch is flagged', async (ctx) => {

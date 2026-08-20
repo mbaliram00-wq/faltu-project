@@ -310,12 +310,12 @@ export async function create(input: CreateCheckoutInput): Promise<Payment> {
     return toPayment(row);
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
-    const target = (err as { meta?: { target?: string[] } })?.meta?.target;
-    if (code === 'P2002' && !target?.includes('idempotencyKey')) {
+    if (code === 'P2002' && !input.idempotencyKey) {
       throw conflict('Payment already exists for order', { code: 'PAYMENT_EXISTS', orderId: input.orderId });
     }
-    // P2002 on idempotencyKey surfaces raw — the service resolves the concurrent
-    // same-key race (replay winner / IDEMPOTENCY_KEY_CONFLICT), like confirmPayment
+    // With an Idempotency-Key, P2002 (orderId OR idempotencyKey constraint)
+    // surfaces raw — the service resolves the concurrent same-key race (replay
+    // winner / IDEMPOTENCY_KEY_CONFLICT / PAYMENT_EXISTS), like confirmPayment
     // re-fetches after a lost update.
     throw err;
   }
