@@ -1,133 +1,7 @@
 :root {
-  font-family: system-ui, sans-serif;
   color: var(--color-text);
   background: var(--color-bg-raised);
   line-height: 1.45;
-}
-
-.wrap {
-  max-width: 40rem;
-  margin: 1.5rem auto;
-  padding: 0 1rem 3rem;
-}
-
-h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.5rem;
-}
-
-h2 {
-  margin: 0 0 0.75rem;
-  font-size: 1.1rem;
-}
-
-.muted {
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-}
-
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  margin: 1rem 0;
-}
-
-label {
-  display: block;
-  font-size: 0.85rem;
-  font-weight: 600;
-  margin-bottom: 0.35rem;
-}
-
-textarea,
-select {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.65rem;
-  font: inherit;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.65rem;
-}
-
-button {
-  border: 0;
-  border-radius: 0.5rem;
-  padding: 0.45rem 0.85rem;
-  background: var(--color-accent);
-  color: var(--color-surface);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button.ghost {
-  background: var(--color-border);
-  color: var(--color-text);
-}
-
-button:hover {
-  filter: brightness(1.05);
-}
-
-.badge-new {
-  display: inline-block;
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--color-accent);
-  background: var(--color-accent-pale);
-  padding: 0.1rem 0.35rem;
-  border-radius: 0.25rem;
-  vertical-align: middle;
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.list li {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.55rem 0;
-  border-top: 1px solid var(--color-bg-raised);
-}
-
-.product-row .product-thumb {
-  flex: 0 0 auto;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
-}
-
-.list li:first-child {
-  border-top: 0;
-}
-
-pre {
-  margin: 0;
-  overflow: auto;
-  font-size: 0.75rem;
-  background: var(--color-bg);
-  padding: 0.75rem;
-  border-radius: 0.5rem;
-}
-
-.status {
-  min-height: 1.25rem;
-  font-size: 0.9rem;
-  color: var(--color-accent);
 }
 
 /* S1.4 — item-added-to-cart pulse (UI_UX_SYSTEM §Micro-interaction catalog). */
@@ -208,16 +82,16 @@ pre {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.badge {
+.badge-new {
   display: inline-block;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
-  border-radius: 4px;
-  padding: 1px 6px;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-  background: var(--color-border);
+  color: var(--color-accent);
+  background: var(--color-accent-pale);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  vertical-align: middle;
 }
 .badge--ok {
   color: var(--color-status-success);
@@ -230,6 +104,35 @@ pre {
 .badge--missing {
   color: var(--color-status-error);
   background: var(--color-status-error-surface);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--color-bg-raised);
+}
+.list li:first-child {
+  border-top: 0;
+}
+.product-row .product-thumb {
+  flex: 0 0 auto;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+}
+pre {
+  margin: 0;
+  overflow: auto;
+  font-size: 0.75rem;
+  background: var(--color-bg);
+  padding: 0.75rem;
+  border-radius: 0.5rem;
 }
 .stage-pipeline {
   margin-top: 6px;

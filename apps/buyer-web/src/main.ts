@@ -18,6 +18,7 @@ import {
   RETURN_REASON_CODES,
 } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
+import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { etaRangeLabel, cartAddFeedback } from '@faltu/buyer-app';
 import { prefersReducedMotion } from '@faltu/utils/ui';
