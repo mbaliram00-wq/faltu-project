@@ -3,6 +3,12 @@
  * Run: pnpm --filter @faltu/manager-mobile start
  * Token: paste JWT from `pnpm mint-token manager` (dev only).
  */
+// shims.d.ts ambient-declares react-native without touchables; augment so
+// themed pressables typecheck (shells keep loose component typing).
+declare module 'react-native' {
+  export const TouchableOpacity: import('react').ComponentType<Record<string, unknown>>;
+}
+
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +18,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -192,6 +199,7 @@ export default function App() {
         onChangeText={setToken}
         placeholder="eyJ…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <Text style={styles.label}>Status filter (optional)</Text>
       <TextInput
@@ -200,6 +208,7 @@ export default function App() {
         onChangeText={setStatusFilter}
         placeholder="PAYMENT_CONFIRMED"
         autoCapitalize="characters"
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <Button title="Load store" onPress={() => void load()} />
@@ -233,11 +242,12 @@ export default function App() {
                   color={colors.textMuted}
                   onPress={() => void showEvents(String(item.id))}
                 />
-                <Button
-                  title="Cancel"
-                  color={colors.dangerHover}
+                <TouchableOpacity
+                  style={styles.dangerBtn}
                   onPress={() => void cancel(String(item.id))}
-                />
+                >
+                  <Text style={styles.dangerBtnText}>Cancel</Text>
+                </TouchableOpacity>
               </View>
             </View>
           );
@@ -331,6 +341,7 @@ function createStyles(colors: ReturnType<typeof useFaltuTheme>['colors']) {
       minHeight: 64,
       marginTop: 4,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, alignItems: 'flex-start' },
@@ -347,5 +358,12 @@ function createStyles(colors: ReturnType<typeof useFaltuTheme>['colors']) {
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
     productName: { fontWeight: '600', color: colors.text },
     actions: { gap: 4, alignItems: 'flex-end', maxWidth: 120 },
+    dangerBtn: {
+      backgroundColor: colors.danger,
+      borderRadius: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+    },
+    dangerBtnText: { color: '#0f172a', textAlign: 'center', fontWeight: '600' },
   });
 }

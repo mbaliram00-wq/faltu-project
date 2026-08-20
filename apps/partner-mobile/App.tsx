@@ -64,6 +64,7 @@ export default function App() {
       minHeight: 64,
       marginTop: 4,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, alignItems: 'flex-start' },
@@ -229,6 +230,7 @@ export default function App() {
         onChangeText={setToken}
         placeholder="eyJ…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <Button title="Load store" onPress={() => void load()} />

@@ -101,6 +101,7 @@ export default function App() {
       minHeight: 64,
       marginTop: 4,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },

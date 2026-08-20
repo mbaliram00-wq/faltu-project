@@ -257,6 +257,7 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-text-muted', dark.colors.textMuted],
       ['--color-border', dark.colors.border],
       ['--color-border-strong', dark.colors.borderStrong],
+      ['--color-accent', dark.colors.accent],
       ['--color-danger', dark.colors.danger],
       ['--color-danger-hover', dark.colors.dangerHover],
       ['--color-status-success', dark.colors.statusSuccess],

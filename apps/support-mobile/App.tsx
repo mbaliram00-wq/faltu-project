@@ -3,6 +3,12 @@
  * Run: pnpm --filter @faltu/support-mobile start
  * Token: paste JWT from `pnpm mint-token support` (dev only).
  */
+// shims.d.ts ambient-declares react-native without touchables; augment so
+// themed pressables typecheck (shells keep loose component typing).
+declare module 'react-native' {
+  export const TouchableOpacity: import('react').ComponentType<Record<string, unknown>>;
+}
+
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,6 +19,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -198,6 +205,7 @@ export default function App() {
       marginTop: 4,
       marginHorizontal: 16,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, marginHorizontal: 16, alignItems: 'flex-start' },
@@ -235,6 +243,13 @@ export default function App() {
       borderBottomColor: colors.border,
     },
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+    dangerBtn: {
+      backgroundColor: colors.danger,
+      borderRadius: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+    },
+    dangerBtnText: { color: '#0f172a', textAlign: 'center', fontWeight: '600' },
   });
 
   return (
@@ -252,6 +267,7 @@ export default function App() {
           onChangeText={setToken}
           placeholder="eyJ…"
           autoCapitalize="none"
+          placeholderTextColor={colors.textMuted}
         />
         <View style={styles.row}>
           <Button title="Load recent" onPress={() => void loadRecent()} />
@@ -264,6 +280,7 @@ export default function App() {
           onChangeText={setOrderIdInput}
           placeholder="order uuid"
           autoCapitalize="none"
+          placeholderTextColor={colors.textMuted}
         />
         <View style={styles.row}>
           <Button title="Lookup" onPress={() => void lookup(orderIdInput)} />
@@ -313,6 +330,7 @@ export default function App() {
           onChangeText={setRiderIdInput}
           placeholder="rider uuid"
           autoCapitalize="none"
+          placeholderTextColor={colors.textMuted}
         />
         <View style={styles.row}>
           <Button title="Lookup jobs" onPress={() => void lookupRider()} />
@@ -345,10 +363,14 @@ export default function App() {
               {order.totalPaisa ?? '—'}p
             </Text>
             <View style={styles.rowWrap}>
-              <Button title="Cancel" color={colors.dangerHover} onPress={() => void cancel()} />
+              <TouchableOpacity style={styles.dangerBtn} onPress={() => void cancel()}>
+                <Text style={styles.dangerBtnText}>Cancel</Text>
+              </TouchableOpacity>
               {payment ? (
                 <>
-                  <Button title="Refund" color={colors.dangerHover} onPress={() => void refund()} />
+                  <TouchableOpacity style={styles.dangerBtn} onPress={() => void refund()}>
+                    <Text style={styles.dangerBtnText}>Refund</Text>
+                  </TouchableOpacity>
                   <Button title="Cancel+refund" onPress={() => void cancelAndRefund()} />
                 </>
               ) : null}

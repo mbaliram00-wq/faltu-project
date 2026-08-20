@@ -95,6 +95,10 @@ html.dark {
   --color-border: #334155;
   --color-border-strong: #475569;
 
+  /* interactive accent — primary/400, AA as text on dark (§7); not an Android
+     fill (needs dark text, white on it ≈1.9:1) */
+  --color-accent: #2dd4bf;
+
   /* destructive — error/400 shades; on-accent text is neutral/950 (§7 critical fix) */
   --color-danger: #f87171;
   --color-danger-hover: #fca5a5;

@@ -3,6 +3,12 @@
  * Stage 1 API via @faltu/api-client. Run: pnpm --filter @faltu/supplier-mobile start
  * Token: paste JWT from `pnpm mint-token supplier` (dev only).
  */
+// shims.d.ts ambient-declares react-native without touchables; augment so
+// themed pressables typecheck (shells keep loose component typing).
+declare module 'react-native' {
+  export const TouchableOpacity: import('react').ComponentType<Record<string, unknown>>;
+}
+
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +18,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -117,6 +124,7 @@ function StockTab({
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
+  const { colors } = useFaltuTheme({ dark: true });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -164,6 +172,7 @@ function StockTab({
         onChangeText={setQuery}
         placeholder="name contains…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <Button title="Load / search" onPress={() => void load()} disabled={loading} />
@@ -419,17 +428,19 @@ export default function App() {
         onChangeText={setToken}
         placeholder="eyJ…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <Text style={styles.status}>{status}</Text>
 
       <View style={styles.tabs}>
         {TABS.map((t) => (
           <View key={t.key} style={styles.tabWrap}>
-            <Button
-              title={t.label}
+            <TouchableOpacity
+              style={[styles.tabBtn, { backgroundColor: tab === t.key ? colors.accent : colors.textMuted }]}
               onPress={() => setTab(t.key)}
-              color={tab === t.key ? colors.accent : colors.textMuted}
-            />
+            >
+              <Text style={styles.tabBtnText}>{t.label}</Text>
+            </TouchableOpacity>
           </View>
         ))}
       </View>
@@ -462,12 +473,21 @@ const makeStyles = (colors: ReturnType<typeof useFaltuTheme>['colors']) =>
       minHeight: 64,
       marginTop: 4,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, alignItems: 'flex-start' },
     status: { marginTop: 8, color: colors.accent, minHeight: 20 },
     tabs: { flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' },
     tabWrap: { flex: 1, minWidth: 90 },
+    tabBtn: {
+      borderRadius: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      // Android-native Button cannot set text color; dark text on fill (white on
+      // the 400 accent ≈1.9:1 fails AA). §7: on-accent text is neutral/950.
+    },
+    tabBtnText: { color: '#0f172a', textAlign: 'center', fontWeight: '600' },
     card: {
       flexDirection: 'row',
       alignItems: 'center',

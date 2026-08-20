@@ -3,6 +3,12 @@
  * Run: pnpm --filter @faltu/buyer-mobile start
  * Token: paste JWT from `pnpm mint-token` (dev only).
  */
+// shims.d.ts ambient-declares react-native without touchables; augment so
+// themed pressables typecheck (shells keep loose component typing).
+declare module 'react-native' {
+  export const TouchableOpacity: import('react').ComponentType<Record<string, unknown>>;
+}
+
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,6 +21,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -63,10 +70,18 @@ export default function App() {
       minHeight: 64,
       marginTop: 4,
       backgroundColor: colors.surface,
+      color: colors.text,
       fontSize: 12,
     },
     row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
     status: { marginTop: 8, color: colors.accent, minHeight: 20 },
+    fillBtn: {
+      borderRadius: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      alignItems: 'center',
+    },
+    fillBtnText: { color: isDark ? '#0f172a' : '#ffffff', fontWeight: '600', textAlign: 'center' },
     section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
     card: {
       flexDirection: 'row',
@@ -475,6 +490,7 @@ export default function App() {
         onChangeText={setToken}
         placeholder="eyJ…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <Text style={styles.label}>Search products</Text>
       <TextInput
@@ -483,10 +499,11 @@ export default function App() {
         onChangeText={setQuery}
         placeholder="name…"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <Button title="Load / search" onPress={() => void load()} />
-        <Button title="Refresh" color={colors.textMuted} onPress={() => void load()} />
+        <Button title="Refresh" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void load()} />
       </View>
 
       {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
@@ -499,6 +516,7 @@ export default function App() {
         onChangeText={setPlanQuery}
         placeholder="e.g. milk, eggs, paneer for the week"
         autoCapitalize="none"
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <TextInput
@@ -507,6 +525,7 @@ export default function App() {
           onChangeText={setPlanBudget}
           placeholder="budget paisa"
           keyboardType="numeric"
+          placeholderTextColor={colors.textMuted}
         />
         <Button
           title="AI plan"
@@ -540,7 +559,7 @@ export default function App() {
         />
         <Button
           title="Gourmet"
-          color={colors.textMuted}
+          color={isDark ? colors.borderStrong : colors.textMuted}
           onPress={() => {
             void api
               .gourmetSection()
@@ -560,9 +579,8 @@ export default function App() {
           ))
         : null}
       <View style={styles.row}>
-        <Button
-          title="My Pro"
-          color={colors.accent}
+        <TouchableOpacity
+          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
           onPress={() => {
             void api
               .getMembership()
@@ -574,17 +592,19 @@ export default function App() {
               })
               .catch((e) => setStatus(String(e)));
           }}
-        />
+        >
+          <Text style={styles.fillBtnText}>My Pro</Text>
+        </TouchableOpacity>
         <TextInput
           style={[styles.input, { minHeight: 40, flex: 1 }]}
           value={inviteCode}
           onChangeText={setInviteCode}
           placeholder="INVITE-CODE"
           autoCapitalize="characters"
+          placeholderTextColor={colors.textMuted}
         />
-        <Button
-          title="Claim"
-          color={colors.accent}
+        <TouchableOpacity
+          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
           onPress={() => {
             if (!inviteCode.trim()) {
               setStatus('Enter an invite code');
@@ -599,7 +619,9 @@ export default function App() {
               })
               .catch((e) => setStatus(`Claim failed: ${String(e)}`));
           }}
-        />
+        >
+          <Text style={styles.fillBtnText}>Claim</Text>
+        </TouchableOpacity>
       </View>
       {membership ? (
         <Text style={styles.muted}>
@@ -719,7 +741,7 @@ export default function App() {
               {recentOrders.some((o) => String(o.status) === 'PAYMENT_CONFIRMED') ? (
                 <Button
                   title="To order"
-                  color={colors.textMuted}
+                  color={isDark ? colors.borderStrong : colors.textMuted}
                   onPress={() => {
                     const open = recentOrders.find(
                       (o) => String(o.status) === 'PAYMENT_CONFIRMED',
@@ -761,6 +783,7 @@ export default function App() {
         placeholder="Delivery note (optional)"
         value={deliveryNote}
         onChangeText={setDeliveryNote}
+        placeholderTextColor={colors.textMuted}
       />
       <View style={styles.row}>
         <TextInput
@@ -768,6 +791,7 @@ export default function App() {
           placeholder="Promo code"
           value={promoCode}
           onChangeText={setPromoCode}
+          placeholderTextColor={colors.textMuted}
         />
         <TextInput
           style={[styles.input, { flex: 1 }]}
@@ -775,13 +799,19 @@ export default function App() {
           keyboardType="numeric"
           value={tipRupees}
           onChangeText={setTipRupees}
+          placeholderTextColor={colors.textMuted}
         />
       </View>
       <View style={styles.row}>
         <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
-        <Button title="Order again" color={colors.textMuted} onPress={() => void reorder()} />
-        <Button title="AI Reorder" color={colors.accent} onPress={() => void aiReorder()} />
-        <Button title="Clear" color={colors.textMuted} onPress={() => void clearCart()} />
+        <Button title="Order again" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void reorder()} />
+        <TouchableOpacity
+          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
+          onPress={() => void aiReorder()}
+        >
+          <Text style={styles.fillBtnText}>AI Reorder</Text>
+        </TouchableOpacity>
+        <Button title="Clear" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void clearCart()} />
       </View>
       <FlatList
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -796,9 +826,14 @@ export default function App() {
               <Text style={styles.muted}>× {item.quantity}</Text>
             </View>
             <View style={styles.row}>
-              <Button title="−" color={colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity - 1)} />
-              <Button title="+" color={colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity + 1)} />
-              <Button title="Remove" color={colors.dangerHover} onPress={() => void removeFromCart(String(item.productId))} />
+              <Button title="−" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity - 1)} />
+              <Button title="+" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity + 1)} />
+              <TouchableOpacity
+                style={[styles.fillBtn, { backgroundColor: colors.danger }]}
+                onPress={() => void removeFromCart(String(item.productId))}
+              >
+                <Text style={styles.fillBtnText}>Remove</Text>
+              </TouchableOpacity>
             </View>
           </View>
         )}
@@ -815,7 +850,7 @@ export default function App() {
           ))}
           <Button
             title="Close"
-            color={colors.textMuted}
+            color={isDark ? colors.borderStrong : colors.textMuted}
             onPress={() => setTimeline(null)}
           />
         </View>
@@ -847,16 +882,22 @@ export default function App() {
               {n > 0 ? (
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
               ) : null}
-              <Button title="Track" color={colors.textMuted} onPress={() => void track(String(item.id))} />
+              <Button title="Track" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void track(String(item.id))} />
               {!['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED'].includes(String(item.status)) ? (
-                <Button
-                  title="Cancel"
-                  color={colors.dangerHover}
+                <TouchableOpacity
+                  style={[styles.fillBtn, { backgroundColor: colors.danger }]}
                   onPress={() => void cancelOrder(String(item.id))}
-                />
+                >
+                  <Text style={styles.fillBtnText}>Cancel</Text>
+                </TouchableOpacity>
               ) : null}
               {RATEABLE.has(String(item.status)) ? (
-                <Button title="Rate" color={colors.accent} onPress={() => void rateOrder(String(item.id))} />
+                <TouchableOpacity
+                  style={[styles.fillBtn, { backgroundColor: colors.accent }]}
+                  onPress={() => void rateOrder(String(item.id))}
+                >
+                  <Text style={styles.fillBtnText}>Rate</Text>
+                </TouchableOpacity>
               ) : null}
               {String(item.status) === 'DELIVERED' && (item.returnWindowMsRemaining ?? 0) > 0 ? (
                 <Button
@@ -894,11 +935,12 @@ export default function App() {
                 <Button title="Read" onPress={() => void markRead(String(item.id))} />
               ) : null}
               {typeof item.data?.orderId === 'string' ? (
-                <Button
-                  title="Track"
-                  color={colors.accent}
+                <TouchableOpacity
+                  style={[styles.fillBtn, { backgroundColor: colors.accent }]}
                   onPress={() => void track(String(item.data.orderId))}
-                />
+                >
+                  <Text style={styles.fillBtnText}>Track</Text>
+                </TouchableOpacity>
               ) : null}
             </View>
           </View>

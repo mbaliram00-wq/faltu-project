@@ -128,7 +128,7 @@ export const dark: FaltuTheme = {
     textMuted: '#cbd5e1',
     border: '#334155',
     borderStrong: '#475569',
-    accent: '#0f766e',
+    accent: '#2dd4bf',
     accentStrong: '#14b8a6',
     accentSoft: '#5eead4',
     accentDeep: '#042f2e',
