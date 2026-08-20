@@ -19,4 +19,6 @@ export interface CreateCheckoutInput {
   userId: string;
   amountPaisa: Paisa;
   provider: string;
+  /** Optional Idempotency-Key (POST /payments/checkout) — stored on the Payment row, unique. */
+  idempotencyKey?: string;
 }

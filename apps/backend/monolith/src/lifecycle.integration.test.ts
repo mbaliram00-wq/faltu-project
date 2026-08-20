@@ -134,6 +134,67 @@ describe('lifecycle integration (optional)', () => {
     expect(invEnd.reserved).toBe(invBefore.reserved);
   });
 
+  it('payments/checkout Idempotency-Key: replay returns same payment, different body → 409', async (ctx) => {
+    if (!live || !token) {
+      ctx.skip();
+      return;
+    }
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const orderRes = await fetch(`${BASE}/orders`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        storeId: SEED.storeId,
+        items: [{ productId: SEED.productId, quantity: 1 }],
+      }),
+    });
+    expect(orderRes.status).toBe(201);
+    const order = (await orderRes.json()) as { id: string };
+
+    const key = `checkout_${order.id}`;
+    const body = { orderId: order.id };
+
+    const firstRes = await fetch(`${BASE}/payments/checkout`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    });
+    expect(firstRes.status).toBe(201);
+    const first = (await firstRes.json()) as { id: string; status: string };
+    expect(first.status).toBe('PENDING');
+
+    // Same key + same body → 200 with the SAME payment, no duplicate row.
+    const replayRes = await fetch(`${BASE}/payments/checkout`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    });
+    expect(replayRes.status).toBe(200);
+    const replay = (await replayRes.json()) as { id: string };
+    expect(replay.id).toBe(first.id);
+
+    const byOrder = (await fetch(`${BASE}/payments/by-order/${order.id}`, {
+      headers,
+    }).then((r) => r.json())) as { id: string };
+    expect(byOrder.id).toBe(first.id);
+
+    // Same key + different body → 409 IDEMPOTENCY_KEY_CONFLICT.
+    const conflictRes = await fetch(`${BASE}/payments/checkout`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': key },
+      body: JSON.stringify({ orderId: order.id, provider: 'stripe' }),
+    });
+    expect(conflictRes.status).toBe(409);
+    const conflict = (await conflictRes.json()) as {
+      error: { code: string; details?: { code?: string } };
+    };
+    expect(conflict.error.details?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
   it('C2.3: synthetic PSP report with 1 deliberate mismatch is flagged', async (ctx) => {
     if (!live || !token || !adminToken) {
       ctx.skip();

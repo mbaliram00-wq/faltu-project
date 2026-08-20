@@ -86,7 +86,7 @@ describe('createCheckout (service)', () => {
       updatedAt: new Date(),
     } as never);
 
-    const payment = await createCheckout(
+    const { payment } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
       { getOrder },
     );
@@ -164,12 +164,159 @@ describe('createCheckout amount optional', () => {
       updatedAt: new Date(),
     } as never);
 
-    const payment = await createCheckoutAgain(
+    const { payment } = await createCheckoutAgain(
       { orderId: 'ord-1', userId: 'user-1' },
       { getOrder },
     );
     expect(payment.amountPaisa).toBe(4500);
     expect(payment.provider).toBe('razorpay');
+  });
+});
+
+describe('createCheckout idempotency (Idempotency-Key)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Kill implementation leaks from earlier tests (mockResolvedValue persists
+    // across clearAllMocks — findUnique must be stubbed per test).
+    vi.mocked(prisma.payment.findUnique).mockReset();
+  });
+
+  const getOrder = vi.fn().mockResolvedValue({
+    id: 'ord-1',
+    buyerId: 'user-1',
+    totalPaisa: 9000,
+    status: 'CREATED',
+  });
+
+  const pendingRow = {
+    id: 'pay-1',
+    orderId: 'ord-1',
+    userId: 'user-1',
+    amountPaisa: 9000,
+    status: 'PENDING',
+    provider: 'razorpay',
+    gatewayTxId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  } as never;
+
+  it('stores the key on create; fresh request is not a replay', async () => {
+    vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
+    const { payment, replayed } = await createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder },
+    );
+    expect(replayed).toBe(false);
+    expect(prisma.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ idempotencyKey: 'checkout_ord-1' }),
+      }),
+    );
+    expect(payment.status).toBe('PENDING');
+  });
+
+  it('replays same key + same body → returns the existing payment, no create', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    const { payment, replayed } = await createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder },
+    );
+    expect(replayed).toBe(true);
+    expect(payment.id).toBe('pay-1');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects same key + different body with 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    await expect(
+      createCheckout(
+        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
+        { getOrder },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT', paymentId: 'pay-1' },
+    });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects same key reused for a different order', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    await expect(
+      createCheckout(
+        { orderId: 'ord-2', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+        { getOrder },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+  });
+
+  it('concurrent double-tap: unique violation on idempotencyKey → returns the winner, exactly one payment', async () => {
+    // Both requests miss the lookup; the loser's insert hits the unique
+    // constraint; the loser re-fetches and replays the winner.
+    vi.mocked(prisma.payment.findUnique)
+      .mockResolvedValueOnce(null) // lookup miss
+      .mockResolvedValueOnce(pendingRow); // re-fetch after lost race
+    vi.mocked(prisma.payment.create).mockRejectedValue({
+      code: 'P2002',
+      meta: { target: ['idempotencyKey'] },
+    });
+    const { payment, replayed } = await createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder },
+    );
+    expect(replayed).toBe(true);
+    expect(payment.id).toBe('pay-1');
+  });
+
+  it('concurrent same key + different body → 409 IDEMPOTENCY_KEY_CONFLICT (never a duplicate)', async () => {
+    vi.mocked(prisma.payment.findUnique)
+      .mockResolvedValueOnce(null) // lookup miss
+      .mockResolvedValueOnce(pendingRow); // winner exists with the key
+    vi.mocked(prisma.payment.create).mockRejectedValue({
+      code: 'P2002',
+      meta: { target: ['idempotencyKey'] },
+    });
+    await expect(
+      createCheckout(
+        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
+        { getOrder },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+  });
+
+  it('no key → legacy behavior: create, never a replay, no key lookup', async () => {
+    vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
+    const { payment, replayed } = await createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
+      { getOrder },
+    );
+    expect(replayed).toBe(false);
+    expect(payment.id).toBe('pay-1');
+    expect(prisma.payment.findUnique).not.toHaveBeenCalled();
+    expect(prisma.payment.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        data: expect.objectContaining({ idempotencyKey: expect.any(String) }),
+      }),
+    );
+  });
+
+  it('orderId unique violation still maps to PAYMENT_EXISTS (key untouched)', async () => {
+    vi.mocked(prisma.payment.create).mockRejectedValue({
+      code: 'P2002',
+      meta: { target: ['orderId'] },
+    });
+    await expect(
+      createCheckout(
+        { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+        { getOrder },
+      ),
+    ).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYMENT_EXISTS' } });
   });
 });
 

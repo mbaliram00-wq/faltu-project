@@ -2362,10 +2362,25 @@ paths:
 
         Duplicate orderId → 409 PAYMENT_EXISTS.
 
+        Optional Idempotency-Key header (alias X-Idempotency-Key): replay with
+        the same key + same body returns the existing payment (200) instead of
+        a duplicate; same key + different body → 409 IDEMPOTENCY_KEY_CONFLICT.
+        No header → legacy non-idempotent behavior.
+
         '
       operationId: createPaymentCheckout
       security:
       - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: '8–128 chars of [A-Za-z0-9._:-]. Replay guard: same key + same body → 200 with the existing payment; same key + different body → 409. Legacy alias X-Idempotency-Key accepted.'
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]{8,128}$'
       requestBody:
         required: true
         content:
@@ -2381,12 +2396,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Payment'
+        '200':
+          description: Idempotent replay — existing payment returned for the same Idempotency-Key + body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Payment already exists or order not payable
+          description: 'Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)'
           content:
             application/json:
               schema:

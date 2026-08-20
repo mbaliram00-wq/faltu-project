@@ -107,7 +107,7 @@
 | `packages/modules/order/src/returnforensics.test.ts` | order | 9 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/passkey/src/passkey.test.ts` | passkey | 6 tests |
-| `packages/modules/payment/src/checkout.test.ts` | payment | 21 tests |
+| `packages/modules/payment/src/checkout.test.ts` | payment | 29 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/razorpay.test.ts` | payment | 9 tests |
@@ -149,7 +149,7 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
-| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 2 tests |
+| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 6 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)

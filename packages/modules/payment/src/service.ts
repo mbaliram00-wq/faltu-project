@@ -34,12 +34,45 @@ export interface CheckoutBody {
   userId: string;
   amountPaisa?: number;
   provider?: string;
+  /** Optional Idempotency-Key (POST /payments/checkout): replay returns the existing payment. */
+  idempotencyKey?: string;
+}
+
+export interface CheckoutResult {
+  payment: Payment;
+  /** true when the caller's Idempotency-Key replayed an existing payment (route → 200). */
+  replayed: boolean;
+}
+
+/**
+ * Replay guard for a caller-supplied Idempotency-Key: the key must map to
+ * exactly one payment, so a retried request with the same key but a different
+ * body is a client bug, not a new checkout. Compares the RESOLVED request
+ * (amountPaisa defaulted from the order, provider defaulted to razorpay) —
+ * that is what the stored row was created from.
+ */
+function assertReplayMatches(
+  existing: Payment,
+  expected: { orderId: string; userId: string; amountPaisa: number; provider: string; idempotencyKey?: string },
+): void {
+  if (
+    existing.orderId !== expected.orderId ||
+    existing.userId !== expected.userId ||
+    existing.amountPaisa !== expected.amountPaisa ||
+    existing.provider !== expected.provider
+  ) {
+    throw conflict('Idempotency-Key already used with a different request', {
+      code: 'IDEMPOTENCY_KEY_CONFLICT',
+      idempotencyKey: expected.idempotencyKey,
+      paymentId: existing.id,
+    });
+  }
 }
 
 export async function createCheckout(
   input: CheckoutBody,
   deps: PaymentServiceDeps = {},
-): Promise<Payment> {
+): Promise<CheckoutResult> {
   let amountPaisa = input.amountPaisa;
   const provider = input.provider?.trim() || 'razorpay';
 
@@ -72,8 +105,42 @@ export async function createCheckout(
     userId: input.userId,
     amountPaisa,
     provider,
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   };
-  return repo.create(full);
+  const expected = {
+    orderId: input.orderId,
+    userId: input.userId,
+    amountPaisa,
+    provider,
+    idempotencyKey: input.idempotencyKey,
+  };
+
+  // Idempotency-Key replay (audit: double-tap duplicated order+payment).
+  // Lookup first; the unique(idempotencyKey) constraint closes the concurrent
+  // double-tap race on the second path below.
+  if (input.idempotencyKey) {
+    const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
+    if (existing) {
+      assertReplayMatches(existing, expected);
+      return { payment: existing, replayed: true };
+    }
+  }
+
+  try {
+    const payment = await repo.create(full);
+    return { payment, replayed: false };
+  } catch (err) {
+    // Lost a concurrent same-key race (unique violation surfaced raw by the
+    // repo) — re-fetch and return the winner, exactly one payment per key.
+    if (input.idempotencyKey && (err as { code?: string })?.code === 'P2002') {
+      const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
+      if (winner) {
+        assertReplayMatches(winner, expected);
+        return { payment: winner, replayed: true };
+      }
+    }
+    throw err;
+  }
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {

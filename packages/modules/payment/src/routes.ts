@@ -8,6 +8,9 @@ import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { normalizeWebhookBody } from './webhook-payload.js';
 import type { PaymentServiceDeps } from './service.js';
 
+/** Same convention as POST /orders (order/src/routes.ts). */
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
 export type PaymentRouteDeps = PaymentServiceDeps & {
   /** Audit C2: disable the client-callable POST /:id/confirm when a real PSP
    * is configured — only the HMAC-verified webhook path may confirm. */
@@ -31,8 +34,19 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
   paymentRoutes.post('/checkout', requireAuth, validate(checkoutSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as { sub: string } | undefined;
     const input = { ...req.body, userId: user?.sub ?? 'anon' };
-    const payment = await service.createCheckout(input, deps);
-    res.status(201).json(payment);
+    // Idempotency-Key (optional): replay with the same key + same body returns
+    // the existing payment (200) instead of a duplicate; X-Idempotency-Key
+    // accepted as legacy alias (same convention as POST /orders).
+    const idemKey = req.headers['idempotency-key'] ?? req.headers['x-idempotency-key'];
+    if (idemKey !== undefined) {
+      const key = String(idemKey);
+      if (!IDEMPOTENCY_KEY_RE.test(key)) {
+        throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
+      }
+      input.idempotencyKey = key;
+    }
+    const { payment, replayed } = await service.createCheckout(input, deps);
+    res.status(replayed ? 200 : 201).json(payment);
   }));
 
   // Static paths before /:id — body may be Stage 1 flat or Razorpay-like envelope

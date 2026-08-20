@@ -341,7 +341,7 @@ Error middleware (AppError → status + error body; else 500)
 | Rate limit headers from `express-rate-limit` | All rate-limited routes | Standard rate limit headers (`RateLimit-*` / draft standard headers enabled; legacy `X-RateLimit-*` disabled) |
 | `Content-Type` | JSON responses | `application/json; charset=utf-8` (Express default) |
 
-There is no *required* `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1. All three have **optional** support: `X-Correlation-ID`/`X-Request-Id` are accepted and echoed for tracing; `Accept-Version` negotiates the API version; `Idempotency-Key` (alias `X-Idempotency-Key`) makes `POST /orders` retry-safe (see [§16](#16-idempotency)).
+There is no *required* `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1. All three have **optional** support: `X-Correlation-ID`/`X-Request-Id` are accepted and echoed for tracing; `Accept-Version` negotiates the API version; `Idempotency-Key` (alias `X-Idempotency-Key`) makes `POST /orders` and `POST /payments/checkout` retry-safe (see [§16](#16-idempotency)).
 
 ---
 
@@ -461,12 +461,12 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 | Operation | Behavior |
 | --- | --- |
 | `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same buyer → returns the already-created order (200) instead of a duplicate; mapping held in Redis 24h. Without the header, each call creates a new order. |
-| `POST /payments/checkout` | **Not idempotent.** Each call creates a new payment row (`PENDING`). |
+| `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
 | `PATCH /orders/:id/status` | Not key-based idempotent. Repeating a transition already applied fails the state machine (currently surfaces as 404). |
 
-There is no `Idempotency-Key` header support on other Stage 1 mutations.
+Other Stage 1 mutations do not support the `Idempotency-Key` header.
 
 ---
 
@@ -515,7 +515,7 @@ There is no `Idempotency-Key` header support on other Stage 1 mutations.
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
-| `POST` | `/payments/checkout` | Yes | Create payment checkout |
+| `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
@@ -1080,6 +1080,7 @@ print(r.status_code, r.json())
 | **Method / URL** | `POST /payments/checkout` |
 | **Auth** | Bearer JWT required |
 | **Side effects** | Inserts `Payment` with `status: PENDING`, `userId` from JWT |
+| **Idempotency** | Optional `Idempotency-Key` header (legacy alias `X-Idempotency-Key` accepted). See replay semantics below. |
 
 #### Request body
 
@@ -1089,7 +1090,20 @@ print(r.status_code, r.json())
 | `amountPaisa` | integer | No | Defaults to order `totalPaisa` when omitted; must match if sent |
 | `provider` | string | No | Defaults to `razorpay` | Free-form string (e.g. `"razorpay"`) |
 
-#### Success response `201` — `Payment`
+#### Request headers
+
+| Header | Required | Constraints |
+| --- | --- | --- |
+| `Idempotency-Key` | No | 8–128 chars of `[A-Za-z0-9._:-]`; legacy alias `X-Idempotency-Key` accepted |
+
+#### Idempotency semantics (with `Idempotency-Key`)
+
+- **First call with a key**: creates the payment → `201`.
+- **Replay — same key + same request body**: returns the existing payment → `200` (no new row; the key is stored on the Payment row and the unique constraint is the race guard for concurrent double-taps — exactly one payment per key).
+- **Replay — same key + different request body** (`orderId`, `userId`, `amountPaisa`, or `provider` differs): `409 IDEMPOTENCY_KEY_CONFLICT`.
+- **No key**: legacy behavior unchanged — each call creates a new payment (a second checkout for the same `orderId` still fails `409 PAYMENT_EXISTS`).
+
+#### Success response `201` — `Payment` (created)
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -1103,12 +1117,17 @@ print(r.status_code, r.json())
 | `createdAt` | string | ISO timestamp |
 | `updatedAt` | string | ISO timestamp |
 
+Success response `200` — same `Payment` shape (idempotent replay of an existing payment).
+
 #### Errors
 
 | Status | Code | Cause | Resolution |
 | --- | --- | --- | --- |
 | 401 | `UNAUTHORIZED` | No auth | Send Bearer token |
 | 400 | `VALIDATION_ERROR` | Invalid body | Fix fields |
+| 400 | `BAD_REQUEST` | Invalid `Idempotency-Key` (not 8–128 chars of `[A-Za-z0-9._:-]`) | Send a well-formed key |
+| 409 | `CONFLICT` (`details.code`: `IDEMPOTENCY_KEY_CONFLICT`) | Same `Idempotency-Key` reused with a different request body | Reuse the original request or a new key |
+| 409 | `CONFLICT` (`details.code`: `ORDER_NOT_PAYABLE` / `PAYMENT_EXISTS`) | Order not payable, or a payment already exists for the order | Get existing payment |
 
 #### Examples
 
@@ -1116,6 +1135,7 @@ print(r.status_code, r.json())
 curl -sS -X POST http://localhost:3000/payments/checkout \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: checkout_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" \
   -d '{
     "orderId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     "amountPaisa": 9000,
@@ -1129,6 +1149,7 @@ const res = await fetch('http://localhost:3000/payments/checkout', {
   headers: {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
+    'Idempotency-Key': `checkout_${orderId}`,
   },
   body: JSON.stringify({
     orderId,
@@ -1142,7 +1163,10 @@ const payment = await res.json();
 ```python
 r = requests.post(
     "http://localhost:3000/payments/checkout",
-    headers={"Authorization": f"Bearer {token}"},
+    headers={
+        "Authorization": f"Bearer {token}",
+        "Idempotency-Key": f"checkout_{order_id}",
+    },
     json={
         "orderId": order_id,
         "amountPaisa": 9000,
@@ -1563,6 +1587,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Date | Change |
 | --- | --- |
+| 2026-08-20 | `POST /payments/checkout` idempotent via optional `Idempotency-Key` header (alias `X-Idempotency-Key`): same key + same body → 200 with existing payment (key stored on Payment row, unique — race-safe); same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key → legacy behavior |
 | 2026-08-18 | Added `GET /healthz` (liveness) and `GET /readyz` (readiness) probes; `X-Correlation-ID` accepted as canonical trace header (alias of `X-Request-Id`); `POST /orders` idempotent via optional `Idempotency-Key` header (Redis 24h) |
 | 2026-07-24 | Added `GET /openapi.json` and `GET /openapi.yaml`; payment confirm invalid body returns `400 VALIDATION_ERROR` |
 | 2026-07-24 | Documentation realigned to Stage 1 modular monolith: unversioned paths `/orders`, `/payments`, `/inventory`, `/health`; error envelope `{ error: { code, message, details? } }`; removed non-implemented endpoint catalogue from this reference |

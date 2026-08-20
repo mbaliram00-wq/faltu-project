@@ -47,6 +47,12 @@ export async function findByOrderId(orderId: string): Promise<Payment | null> {
   return toPayment(row);
 }
 
+export async function findByIdempotencyKey(idempotencyKey: string): Promise<Payment | null> {
+  const row = await prisma.payment.findUnique({ where: { idempotencyKey } });
+  if (!row) return null;
+  return toPayment(row);
+}
+
 export async function listPayments(
   filter: {
     status?: string;
@@ -298,14 +304,19 @@ export async function create(input: CreateCheckoutInput): Promise<Payment> {
         amountPaisa: input.amountPaisa,
         provider: input.provider,
         status: 'PENDING',
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       },
     });
     return toPayment(row);
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
-    if (code === 'P2002') {
+    const target = (err as { meta?: { target?: string[] } })?.meta?.target;
+    if (code === 'P2002' && !target?.includes('idempotencyKey')) {
       throw conflict('Payment already exists for order', { code: 'PAYMENT_EXISTS', orderId: input.orderId });
     }
+    // P2002 on idempotencyKey surfaces raw — the service resolves the concurrent
+    // same-key race (replay winner / IDEMPOTENCY_KEY_CONFLICT), like confirmPayment
+    // re-fetches after a lost update.
     throw err;
   }
 }
