@@ -447,13 +447,14 @@ const WButton = ({ children, variant }) => {
 
 ## Component Philosophy
 
-> **Live note (2026-08):** `@faltu/ui` does not exist yet. Web UIs consume the shared design tokens directly via
-> `@faltu/modules/web-tokens` (`tokens.css` — slate neutrals + teal `#0f766e` accent, `html.dark` block) compiled into
-> each `*-web` app. The component library below is the target once a shared UI package lands.
+> **Live note (2026-08):** Web UIs consume `@faltu/modules/web-tokens` (`tokens.css` — slate neutrals + teal
+> `#0f766e` accent, light `:root` + `html.dark` blocks; `components.css` — shared component classes: `.wrap`, `.card`,
+> `.badge`, `.status`, buttons (`.ghost`/`.danger`), forms, tables; light base + `html.dark` ops overrides) compiled into
+> each `*-web` app. All 9 apps migrated 2026-08: ops apps set `class="dark"` on `<html>`, buyer-web stays light. The JS
+> component library below (`@faltu/ui`) remains the target when componentized interactivity lands.
 
-**Known drift to reconcile at migration:** live tokens use slate neutrals, this document specifies zinc; the accent
-(`#0F766E` = primary/700) already matches this spec. Migration = swap neutral scale in one sweep, then point components
-at semantic tokens.
+**Known drift:** live tokens use slate neutrals, this document specifies zinc; the accent (`#0F766E` = primary/700)
+already matches. Reconcile = swap the neutral scale in one sweep (visual churn with no user value — deferred).
 
 Shared components are exported from `@faltu/ui` and must follow these rules:
 
