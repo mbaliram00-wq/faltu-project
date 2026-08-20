@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { light, dark } from './rn-tokens.js';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tokensCss = join(repo, 'packages/modules/web-tokens/tokens.css');
@@ -201,6 +202,88 @@ describe('web design tokens (@faltu/modules/web-tokens)', () => {
 
   it('tokens.css exists', () => {
     expect(existsSync(tokensCss)).toBe(true);
+  });
+
+  it('rn-tokens: light colors match tokens.css :root exactly', () => {
+    const css = cssOf();
+    const map: Array<[string, string]> = [
+      ['--color-bg', light.colors.bg],
+      ['--color-bg-raised', light.colors.bgRaised],
+      ['--color-surface', light.colors.surface],
+      ['--color-card-overlay', light.colors.cardOverlay],
+      ['--color-text', light.colors.text],
+      ['--color-text-strong', light.colors.textStrong],
+      ['--color-text-secondary', light.colors.textSecondary],
+      ['--color-text-tertiary', light.colors.textTertiary],
+      ['--color-text-muted', light.colors.textMuted],
+      ['--color-border', light.colors.border],
+      ['--color-border-strong', light.colors.borderStrong],
+      ['--color-accent', light.colors.accent],
+      ['--color-accent-strong', light.colors.accentStrong],
+      ['--color-accent-soft', light.colors.accentSoft],
+      ['--color-accent-deep', light.colors.accentDeep],
+      ['--color-accent-pale', light.colors.accentPale],
+      ['--color-danger', light.colors.danger],
+      ['--color-danger-hover', light.colors.dangerHover],
+      ['--color-status-success', light.colors.statusSuccess],
+      ['--color-status-warning', light.colors.statusWarning],
+      ['--color-status-error', light.colors.statusError],
+      ['--color-status-info', light.colors.statusInfo],
+      ['--color-status-success-surface', light.colors.statusSuccessSurface],
+      ['--color-status-warning-surface', light.colors.statusWarningSurface],
+      ['--color-status-error-surface', light.colors.statusErrorSurface],
+      ['--color-status-info-surface', light.colors.statusInfoSurface],
+      ['--color-skeleton-base', light.colors.skeletonBase],
+      ['--color-skeleton-glow', light.colors.skeletonGlow],
+      ['--color-focus-ring', light.colors.focusRing],
+      ['--color-scrim', light.colors.scrim],
+    ];
+    for (const [varName, value] of map) {
+      expect(css).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));
+    }
+  });
+
+  it('rn-tokens: dark colors match tokens.css html.dark block exactly', () => {
+    const css = cssOf();
+    const darkBlock = css.slice(css.indexOf('html.dark'));
+    const map: Array<[string, string]> = [
+      ['--color-bg', dark.colors.bg],
+      ['--color-bg-raised', dark.colors.bgRaised],
+      ['--color-surface', dark.colors.surface],
+      ['--color-text', dark.colors.text],
+      ['--color-text-strong', dark.colors.textStrong],
+      ['--color-text-secondary', dark.colors.textSecondary],
+      ['--color-text-tertiary', dark.colors.textTertiary],
+      ['--color-text-muted', dark.colors.textMuted],
+      ['--color-border', dark.colors.border],
+      ['--color-border-strong', dark.colors.borderStrong],
+      ['--color-danger', dark.colors.danger],
+      ['--color-danger-hover', dark.colors.dangerHover],
+      ['--color-status-success', dark.colors.statusSuccess],
+      ['--color-status-warning', dark.colors.statusWarning],
+      ['--color-status-error', dark.colors.statusError],
+      ['--color-status-info', dark.colors.statusInfo],
+      ['--color-status-success-surface', dark.colors.statusSuccessSurface],
+      ['--color-status-warning-surface', dark.colors.statusWarningSurface],
+      ['--color-status-error-surface', dark.colors.statusErrorSurface],
+      ['--color-status-info-surface', dark.colors.statusInfoSurface],
+      ['--color-skeleton-base', dark.colors.skeletonBase],
+      ['--color-skeleton-glow', dark.colors.skeletonGlow],
+      ['--color-focus-ring', dark.colors.focusRing],
+      ['--color-scrim', dark.colors.scrim],
+    ];
+    for (const [varName, value] of map) {
+      expect(darkBlock).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));
+    }
+  });
+
+  it('rn-tokens: space/radius/z scales match UI_UX_SYSTEM.md', () => {
+    expect(light.space).toEqual({ '2xs': 4, xs: 8, sm: 12, md: 16, lg: 24, xl: 32, '2xl': 48, '3xl': 64 });
+    expect(light.radius).toEqual({ none: 0, xs: 4, sm: 6, md: 10, lg: 14, xl: 20, full: 9999 });
+    expect(light.z).toEqual({ sticky: 100, header: 200, overlay: 300, sheet: 400, modal: 500, toast: 600, dev: 900 });
+    expect(dark.space).toEqual(light.space);
+    expect(dark.radius).toEqual(light.radius);
+    expect(dark.z).toEqual(light.z);
   });
 
   it('spacing scale ships (UI_UX_SYSTEM.md §2 — 4px base grid)', () => {

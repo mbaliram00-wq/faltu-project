@@ -1,0 +1,28 @@
+{
+  "name": "@faltu/modules/web-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "exports": {
+    "./tokens.css": "./tokens.css",
+    "./components.css": "./components.css",
+    "./rn": {
+      "types": "./dist/rn-hook.d.ts",
+      "import": "./dist/rn-hook.js",
+      "default": "./dist/rn-hook.js"
+    }
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-native": ">=0.76"
+  },
+  "devDependencies": {
+    "@types/react": "~18.3.12",
+    "react": "18.3.1",
+    "react-native": "0.76.9",
+    "typescript": "^7.0.2"
+  }
+}
