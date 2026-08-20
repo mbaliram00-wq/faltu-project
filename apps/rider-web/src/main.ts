@@ -11,6 +11,7 @@ import {
   type MyWelfare,
 } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
+import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { urgencyBorder, thumbZoneCss } from '@faltu/delivery-app';
 import { darkModeDefault } from '@faltu/utils/ui';

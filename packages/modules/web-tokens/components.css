@@ -149,6 +149,7 @@ th {
    support) set class="dark" on <html> and keep their established look. */
 html.dark {
   background: var(--color-bg);
+  color-scheme: dark;
 }
 
 html.dark body {

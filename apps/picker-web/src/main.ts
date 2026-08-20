@@ -4,6 +4,7 @@
  */
 import { createApiClient, type AuthUser, type Order, type StoreProduct } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
+import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault } from '@faltu/utils/ui';
 

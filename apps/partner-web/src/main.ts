@@ -14,6 +14,7 @@ import {
   type RiderLoad,
 } from '@faltu/api-client';
 import '../../../packages/modules/web-tokens/tokens.css';
+import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
