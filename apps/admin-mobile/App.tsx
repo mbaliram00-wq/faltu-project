@@ -303,12 +303,14 @@ export default function App() {
                   color={colors.textMuted}
                   onPress={() => void showEvents(String(item.id))}
                 />
-                <TouchableOpacity
-                  style={styles.dangerBtn}
-                  onPress={() => void cancel(String(item.id))}
-                >
-                  <Text style={styles.dangerBtnText}>Cancel</Text>
-                </TouchableOpacity>
+                {['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(item.status)) ? (
+                  <TouchableOpacity
+                    style={styles.dangerBtn}
+                    onPress={() => void cancel(String(item.id))}
+                  >
+                    <Text style={styles.dangerBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <Button title="→ Delivered" onPress={() => void advanceToDelivered(String(item.id))} />
               </View>
             </View>

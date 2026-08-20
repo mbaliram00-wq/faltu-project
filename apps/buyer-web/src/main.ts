@@ -410,7 +410,7 @@ async function placeAndPay(productId: string) {
       items: [{ productId, quantity: 1 }],
     });
     const payment = await api.createPaymentCheckout(order.id);
-    const confirmed = await api.confirmPayment(payment.id, `web_${crypto.randomUUID()}`);
+    const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
     lastOrder = await api.getOrder(order.id);
     await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
     setStatus(`Paid ${confirmed.amountPaisa} paisa · order ${lastOrder.status}`);
@@ -439,7 +439,11 @@ async function addToCart(productId: string) {
   }
 }
 
+let checkoutInFlight = false;
+
 async function checkoutCartAndPay() {
+  if (checkoutInFlight) return;
+  checkoutInFlight = true;
   setStatus('Checking out cart…');
   try {
     const api = client();
@@ -456,7 +460,7 @@ async function checkoutCartAndPay() {
       ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
     });
     const payment = await api.createPaymentCheckout(order.id);
-    const confirmed = await api.confirmPayment(payment.id, `web_cart_${crypto.randomUUID()}`);
+    const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
     lastOrder = await api.getOrder(order.id);
     await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
     let feeNote = '';
@@ -477,6 +481,8 @@ async function checkoutCartAndPay() {
     setStatus(`Cart paid ${confirmed.amountPaisa}p · ${lastOrder.status}${feeNote}`);
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e));
+  } finally {
+    checkoutInFlight = false;
   }
 }
 

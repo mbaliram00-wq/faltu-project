@@ -251,7 +251,11 @@ function render() {
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
                   <button type="button" class="ghost" data-events="${o.id}">Events</button>
-                  <button type="button" class="danger" data-cancel="${o.id}">Cancel</button>
+                  ${
+                    ['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(o.status))
+                      ? `<button type="button" class="danger" data-cancel="${o.id}">Cancel</button>`
+                      : ''
+                  }
                   <button type="button" data-advance="${o.id}">→ Delivered</button>
                   ${
                     String(o.status) === 'RETURN_REQUESTED'
@@ -304,7 +308,7 @@ function render() {
         <p class="muted" style="margin:0 0 .5rem">PATCH /config/cities/:slug — effective immediately, no restart. Anchors/timezone stay code-bound.</p>
         <table>
           <thead>
-            <tr><th>City</th><th>Fee (₹)</th><th>Free ≥ (₹)</th><th>SLA (min)</th><th>Hours</th><th>Radius (km)</th><th></th></tr>
+            <tr><th>City</th><th>Fee (paisa)</th><th>Free ≥ (paisa)</th><th>SLA (min)</th><th>Hours</th><th>Radius (km)</th><th></th></tr>
           </thead>
           <tbody>
             ${

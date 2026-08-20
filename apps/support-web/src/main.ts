@@ -173,7 +173,7 @@ async function lookup(id: string) {
   events = await api.getOrderEvents(id);
   try {
     payment = await api.getPaymentByOrder(id);
-    if (payment.status === 'CONFIRMED' || payment.status === 'REFUNDED') {
+    if (payment.status === 'CONFIRMED') {
       advice = await api.getRefundAdvice(payment.id, 'Customer support case');
     } else advice = null;
   } catch {
@@ -635,7 +635,7 @@ on(document.querySelector('#cancelRefund'), 'click', () => {
         /* already cancelled or illegal */
       }
       const pay = await client().getPaymentByOrder(id);
-      if (pay.status === 'CONFIRMED' || pay.status === 'REFUNDED') {
+      if (pay.status === 'CONFIRMED') {
         await client().refundPayment(pay.id);
       }
       await lookup(id);

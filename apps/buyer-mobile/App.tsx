@@ -355,7 +355,7 @@ export default function App() {
           items: [{ productId, quantity: 1 }],
         });
         const payment = await api.createPaymentCheckout(order.id);
-        await api.confirmPayment(payment.id, `mobile_${Date.now()}`);
+        await api.confirmPayment(payment.id, `confirm_${order.id}`);
         const full = await api.getOrder(order.id);
         setLastOrder(full);
         await Promise.all([loadInbox(), loadCart(), loadOrders()]);
@@ -439,7 +439,7 @@ export default function App() {
         ...(tip > 0 ? { tipPaisa: tip } : {}),
       });
       const payment = await api.createPaymentCheckout(order.id);
-      await api.confirmPayment(payment.id, `mobile_cart_${Date.now()}`);
+      await api.confirmPayment(payment.id, `confirm_${order.id}`);
       const full = await api.getOrder(order.id);
       setLastOrder(full);
       await Promise.all([loadInbox(), loadCart(), loadOrders()]);
@@ -803,7 +803,7 @@ export default function App() {
         />
       </View>
       <View style={styles.row}>
-        <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
+        <Button title="Checkout & pay" disabled={loading} onPress={() => void checkoutCart()} />
         <Button title="Order again" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void reorder()} />
         <TouchableOpacity
           style={[styles.fillBtn, { backgroundColor: colors.accent }]}
@@ -883,7 +883,7 @@ export default function App() {
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
               ) : null}
               <Button title="Track" color={isDark ? colors.borderStrong : colors.textMuted} onPress={() => void track(String(item.id))} />
-              {!['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED'].includes(String(item.status)) ? (
+              {['CREATED','PENDING_PAYMENT','PAYMENT_CONFIRMED','STORE_ACCEPTED','PICKING','PACKED'].includes(String(item.status)) ? (
                 <TouchableOpacity
                   style={[styles.fillBtn, { backgroundColor: colors.danger }]}
                   onPress={() => void cancelOrder(String(item.id))}

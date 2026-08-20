@@ -117,7 +117,7 @@ export default function App() {
         try {
           const pay = await api.getPaymentByOrder(oid);
           setPayment(pay);
-          if (pay.status === 'CONFIRMED' || pay.status === 'REFUNDED') {
+          if (pay.status === 'CONFIRMED') {
             setAdvice(
               (await api.getRefundAdvice(String(pay.id), 'Customer support case')) as RefundAdvice,
             );
@@ -175,7 +175,7 @@ export default function App() {
         /* already cancelled or illegal */
       }
       const pay = await api.getPaymentByOrder(id);
-      if (pay.status === 'CONFIRMED' || pay.status === 'REFUNDED') {
+      if (pay.status === 'CONFIRMED') {
         await api.refundPayment(String(pay.id));
       }
       await lookup(id);
