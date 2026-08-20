@@ -169,3 +169,5 @@
 - **Fix:** none (reverted 5 Dockerfile attempts: mirror layout, inlined real dirs, hoisted linker, tsx CMD, symlink-preserving copy). Accepted: docker = unsupported for app containers; `pnpm eco dev` / `make dev` (tsx) = supported runtime. Documented in RUNBOOK.md.
 - **Prevention rule:** repo-wide naming constraint — do NOT add new `@faltu/modules/<name>` packages; flat 2-segment scoped names (`@faltu/<name>`) resolve everywhere. Fix options tracked: rename `@faltu/modules/*` → flat `@faltu/*`, or find tsx delegation trigger. When debugging container resolution, verify against a MINIMAL repro first (image state is easily corrupted by aborted builds).
 - **Promoted:** not yet.
+
+- **2026-08 recurrence:** mobile theme task hit the same 3-segment trap on `@faltu/modules/web-tokens/rn` (TS2307 + node ERR_MODULE_NOT_FOUND — subpath bound at `@faltu/modules`). Per the prevention rule, package renamed to `@faltu/web-tokens` (commit b94ff06); subpath `@faltu/web-tokens/rn` now resolves in all 9 mobile apps. Prefer 2-segment names for any new workspace package; root tsconfig `paths` only masks the issue for TS in the monolith, not for node/Metro consumers.
