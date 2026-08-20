@@ -366,7 +366,8 @@ been `PAYMENT_CONFIRMED`. Handled via SAGA orchestration.
 ### IdempotencyKey
 
 API-level idempotency mechanism. Key is caller-supplied and deterministic (e.g. `userId + vendorId + totalAmount` for
-order creation). Protects against client retry.
+order creation). Protects against client retry. Order-creation keys: Redis-backed, 24 h TTL. Payment-checkout keys:
+stored on the `Payment` row (non-expiring) — never recycle a key across payment lifecycles.
 
 ### ProcessedWebhook
 

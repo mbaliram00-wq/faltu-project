@@ -39,7 +39,7 @@ Helpers: `notFound`, `badRequest`, `unauthorized`, `forbidden` in `@faltu/utils/
 | 401 | `UNAUTHORIZED` | Missing auth |
 | 403 | `FORBIDDEN` | Role failure |
 | 404 | `NOT_FOUND` | Missing resource **or** unauthorized ownership (orders) |
-| 409 | `CONFLICT` | State-transition rejected, stock shortfall, duplicate registration (domain codes: `NOT_SERVICEABLE`, `STORE_CLOSED`, `INSUFFICIENT_STOCK`, `ALREADY_REGISTERED`, …) |
+| 409 | `CONFLICT` | State-transition rejected, stock shortfall, duplicate registration, idempotency-key body mismatch (domain codes: `NOT_SERVICEABLE`, `STORE_CLOSED`, `INSUFFICIENT_STOCK`, `ALREADY_REGISTERED`, `IDEMPOTENCY_KEY_CONFLICT`, …) |
 | 429 | `RATE_LIMITED` | Token bucket exhausted — response carries `Retry-After` |
 | 500 | `INTERNAL_ERROR` | Unhandled — generic message only |
 
@@ -68,7 +68,7 @@ Zod via `@faltu/utils/validate` — invalid bodies become 400 with details (see 
 
 - Branch on `error.code`, not only HTTP status.
 - Treat 404 on order get as “not visible”, not always “never existed”.
-- Retry only idempotent GETs and payment confirm with same `gatewayTxId`.
+- Retry only idempotent GETs, payment confirm with same `gatewayTxId`, and checkout with the same `Idempotency-Key` (replay returns the existing payment).
 
 ## 8. Adding a new error code
 
