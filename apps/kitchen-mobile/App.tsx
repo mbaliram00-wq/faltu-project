@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { createApiClient, type Order } from '@faltu/api-client';
+import { useFaltuTheme } from '@faltu/web-tokens/rn';
 
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
@@ -29,6 +30,7 @@ function nextAction(status: string): { label: string; to: string } | null {
 }
 
 export default function App() {
+  const { colors, isDark } = useFaltuTheme({ dark: true });
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -86,9 +88,39 @@ export default function App() {
     [api, focusOpen],
   );
 
+  const styles = StyleSheet.create({
+    root: { flex: 1, padding: 16, backgroundColor: colors.bg },
+    title: { fontSize: 22, fontWeight: '700', color: colors.text },
+    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
+    label: { marginTop: 12, fontWeight: '600', color: colors.textSecondary },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      minHeight: 64,
+      marginTop: 4,
+      backgroundColor: colors.surface,
+      fontSize: 12,
+    },
+    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+    status: { marginTop: 8, color: colors.accent, minHeight: 20 },
+    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    orderId: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+    badge: { color: colors.statusSuccess, fontWeight: '600', fontSize: 12 },
+  });
+
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Text style={styles.title}>Faltu Kitchen</Text>
       <Text style={styles.muted}>Stage 1 Expo · prep · {API_BASE}</Text>
 
@@ -99,6 +131,7 @@ export default function App() {
         value={token}
         onChangeText={setToken}
         placeholder="eyJ…"
+        placeholderTextColor={colors.textMuted}
         autoCapitalize="none"
       />
       <View style={styles.row}>
@@ -170,33 +203,3 @@ export default function App() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
-  muted: { color: '#64748b', marginTop: 4, fontSize: 13 },
-  label: { marginTop: 12, fontWeight: '600', color: '#334155' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 8,
-    minHeight: 64,
-    marginTop: 4,
-    backgroundColor: '#fff',
-    fontSize: 12,
-  },
-  row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-  status: { marginTop: 8, color: '#0f766e', minHeight: 20 },
-  section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: '#0f172a' },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
-  },
-  orderId: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
-  badge: { color: '#047857', fontWeight: '600', fontSize: 12 },
-});

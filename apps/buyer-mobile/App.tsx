@@ -18,6 +18,11 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+
+// exports resolution (npm requires @scope/name; TS6+TS7 both reject it).
+// Relative dist import = repo convention (exports → dist/), works in tsc+metro.
+// Fix properly: rename package to @faltu/web-tokens, then revert to package import.
+import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import {
   createApiClient,
   type Store,
@@ -43,6 +48,39 @@ function fmtWindow(ms: number): string {
 }
 
 export default function App() {
+  const { colors, isDark } = useFaltuTheme();
+
+  const styles = StyleSheet.create({
+    root: { flex: 1, padding: 16, backgroundColor: colors.bg },
+    title: { fontSize: 22, fontWeight: '700', color: colors.text },
+    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
+    label: { marginTop: 12, fontWeight: '600', color: colors.textSecondary },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      minHeight: 64,
+      marginTop: 4,
+      backgroundColor: colors.surface,
+      fontSize: 12,
+    },
+    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+    status: { marginTop: 8, color: colors.accent, minHeight: 20 },
+    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    productName: { fontWeight: '600', color: colors.text },
+    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+    actions: { gap: 4, alignItems: 'flex-end' },
+  });
+
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -425,7 +463,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Text style={styles.title}>Faltu Buyer</Text>
       <Text style={styles.muted}>Stage 1 Expo · {API_BASE}</Text>
 
@@ -448,7 +486,7 @@ export default function App() {
       />
       <View style={styles.row}>
         <Button title="Load / search" onPress={() => void load()} />
-        <Button title="Refresh" color="#64748b" onPress={() => void load()} />
+        <Button title="Refresh" color={colors.textMuted} onPress={() => void load()} />
       </View>
 
       {loading ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
@@ -502,7 +540,7 @@ export default function App() {
         />
         <Button
           title="Gourmet"
-          color="#64748b"
+          color={colors.textMuted}
           onPress={() => {
             void api
               .gourmetSection()
@@ -524,7 +562,7 @@ export default function App() {
       <View style={styles.row}>
         <Button
           title="My Pro"
-          color="#0f766e"
+          color={colors.accent}
           onPress={() => {
             void api
               .getMembership()
@@ -546,7 +584,7 @@ export default function App() {
         />
         <Button
           title="Claim"
-          color="#0f766e"
+          color={colors.accent}
           onPress={() => {
             if (!inviteCode.trim()) {
               setStatus('Enter an invite code');
@@ -578,7 +616,7 @@ export default function App() {
               <Button
                 key={c.slug}
                 title={`${c.name} · ${c.deliveryFeePaisa}p`}
-                color={citySlug === c.slug ? undefined : '#64748b'}
+                color={citySlug === c.slug ? undefined : colors.textMuted}
                 onPress={() => {
                   setCitySlug(c.slug);
                   const sid = c.defaultStoreId ? String(c.defaultStoreId) : storeId;
@@ -606,7 +644,7 @@ export default function App() {
         <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginBottom: 8 }]}>
           <Button
             title="All"
-            color={category ? '#64748b' : undefined}
+            color={category ? colors.textMuted : undefined}
             onPress={() => {
               setCategory('');
               if (storeId) {
@@ -628,7 +666,7 @@ export default function App() {
             <Button
               key={c.value}
               title={`${c.value} (${c.count})`}
-              color={category === c.value ? undefined : '#64748b'}
+              color={category === c.value ? undefined : colors.textMuted}
               onPress={() => {
                 setCategory(c.value);
                 if (storeId) {
@@ -673,7 +711,7 @@ export default function App() {
             <View style={styles.actions}>
               <Button
                 title={favorites.some((f) => f.productId === item.id) ? '♥ Saved' : '♡ Save'}
-                color={favorites.some((f) => f.productId === item.id) ? undefined : '#64748b'}
+                color={favorites.some((f) => f.productId === item.id) ? undefined : colors.textMuted}
                 onPress={() => void toggleFavorite(String(item.id))}
               />
               <Button title="+ Cart" onPress={() => void addToCart(String(item.id))} />
@@ -681,7 +719,7 @@ export default function App() {
               {recentOrders.some((o) => String(o.status) === 'PAYMENT_CONFIRMED') ? (
                 <Button
                   title="To order"
-                  color="#64748b"
+                  color={colors.textMuted}
                   onPress={() => {
                     const open = recentOrders.find(
                       (o) => String(o.status) === 'PAYMENT_CONFIRMED',
@@ -741,9 +779,9 @@ export default function App() {
       </View>
       <View style={styles.row}>
         <Button title="Checkout & pay" onPress={() => void checkoutCart()} />
-        <Button title="Order again" color="#64748b" onPress={() => void reorder()} />
-        <Button title="AI Reorder" color="#0f766e" onPress={() => void aiReorder()} />
-        <Button title="Clear" color="#64748b" onPress={() => void clearCart()} />
+        <Button title="Order again" color={colors.textMuted} onPress={() => void reorder()} />
+        <Button title="AI Reorder" color={colors.accent} onPress={() => void aiReorder()} />
+        <Button title="Clear" color={colors.textMuted} onPress={() => void clearCart()} />
       </View>
       <FlatList
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -758,9 +796,9 @@ export default function App() {
               <Text style={styles.muted}>× {item.quantity}</Text>
             </View>
             <View style={styles.row}>
-              <Button title="−" color="#64748b" onPress={() => void setQty(String(item.productId), item.quantity - 1)} />
-              <Button title="+" color="#64748b" onPress={() => void setQty(String(item.productId), item.quantity + 1)} />
-              <Button title="Remove" color="#b91c1c" onPress={() => void removeFromCart(String(item.productId))} />
+              <Button title="−" color={colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity - 1)} />
+              <Button title="+" color={colors.textMuted} onPress={() => void setQty(String(item.productId), item.quantity + 1)} />
+              <Button title="Remove" color={colors.dangerHover} onPress={() => void removeFromCart(String(item.productId))} />
             </View>
           </View>
         )}
@@ -777,7 +815,7 @@ export default function App() {
           ))}
           <Button
             title="Close"
-            color="#64748b"
+            color={colors.textMuted}
             onPress={() => setTimeline(null)}
           />
         </View>
@@ -809,21 +847,21 @@ export default function App() {
               {n > 0 ? (
                 <Button title="Again" onPress={() => void reorder(String(item.id))} />
               ) : null}
-              <Button title="Track" color="#64748b" onPress={() => void track(String(item.id))} />
+              <Button title="Track" color={colors.textMuted} onPress={() => void track(String(item.id))} />
               {!['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'SETTLED'].includes(String(item.status)) ? (
                 <Button
                   title="Cancel"
-                  color="#b91c1c"
+                  color={colors.dangerHover}
                   onPress={() => void cancelOrder(String(item.id))}
                 />
               ) : null}
               {RATEABLE.has(String(item.status)) ? (
-                <Button title="Rate" color="#0f766e" onPress={() => void rateOrder(String(item.id))} />
+                <Button title="Rate" color={colors.accent} onPress={() => void rateOrder(String(item.id))} />
               ) : null}
               {String(item.status) === 'DELIVERED' && (item.returnWindowMsRemaining ?? 0) > 0 ? (
                 <Button
                   title="Return"
-                  color="#b45309"
+                  color={colors.statusWarning}
                   onPress={() => requestReturn(String(item.id))}
                 />
               ) : null}
@@ -858,7 +896,7 @@ export default function App() {
               {typeof item.data?.orderId === 'string' ? (
                 <Button
                   title="Track"
-                  color="#0f766e"
+                  color={colors.accent}
                   onPress={() => void track(String(item.data.orderId))}
                 />
               ) : null}
@@ -875,7 +913,7 @@ export default function App() {
               <Button
                 key={String(st.id)}
                 title={`${String(st.id).slice(0, 8)}${st.rating?.count ? ` · ${st.rating.average}★` : ''}`}
-                color={storeId === String(st.id) ? undefined : '#64748b'}
+                color={storeId === String(st.id) ? undefined : colors.textMuted}
                 onPress={() => {
                   setStoreId(String(st.id));
                   void loadProducts(String(st.id), query, category).then((r) =>
@@ -890,34 +928,3 @@ export default function App() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
-  muted: { color: '#64748b', marginTop: 4, fontSize: 13 },
-  label: { marginTop: 12, fontWeight: '600', color: '#334155' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 8,
-    minHeight: 64,
-    marginTop: 4,
-    backgroundColor: '#fff',
-    fontSize: 12,
-  },
-  row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-  status: { marginTop: 8, color: '#0f766e', minHeight: 20 },
-  section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: '#0f172a' },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
-  },
-  productName: { fontWeight: '600', color: '#0f172a' },
-  mono: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
-  actions: { gap: 4, alignItems: 'flex-end' },
-});

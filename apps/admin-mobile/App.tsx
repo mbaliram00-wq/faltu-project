@@ -16,6 +16,11 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+
+// exports resolution (npm requires @scope/name; TS6+TS7 both reject it).
+// Relative dist import = repo convention (exports → dist/), works in tsc+metro.
+// Fix properly: rename package to @faltu/web-tokens, then revert to package import.
+import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import {
   createApiClient,
   type Order,
@@ -40,6 +45,57 @@ const NEXT: Record<string, string> = {
 };
 
 export default function App() {
+  const { colors, isDark } = useFaltuTheme({ dark: true });
+  const styles = StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.bg },
+    title: {
+      fontSize: 22,
+      fontWeight: '700',
+      color: colors.text,
+      paddingHorizontal: 16,
+      marginTop: 16,
+    },
+    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13, paddingHorizontal: 16 },
+    mutedPad: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
+    label: {
+      marginTop: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      paddingHorizontal: 16,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      minHeight: 64,
+      marginTop: 4,
+      marginHorizontal: 16,
+      backgroundColor: colors.surface,
+      fontSize: 12,
+    },
+    row: { marginTop: 8, marginHorizontal: 16, alignItems: 'flex-start' },
+    status: { marginTop: 8, color: colors.accent, minHeight: 20, paddingHorizontal: 16 },
+    section: {
+      marginTop: 16,
+      marginBottom: 8,
+      fontWeight: '700',
+      color: colors.text,
+      paddingHorizontal: 16,
+    },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+    actions: { gap: 4, alignItems: 'flex-end', maxWidth: 130 },
+  });
+
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -181,7 +237,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <Text style={styles.title}>Faltu Admin Ops</Text>
         <Text style={styles.muted}>Stage 1 Expo · {API_BASE}</Text>
@@ -227,12 +283,12 @@ export default function App() {
               <View style={styles.actions}>
                 <Button
                   title="Events"
-                  color="#64748b"
+                  color={colors.textMuted}
                   onPress={() => void showEvents(String(item.id))}
                 />
                 <Button
                   title="Cancel"
-                  color="#b91c1c"
+                  color={colors.dangerHover}
                   onPress={() => void cancel(String(item.id))}
                 />
                 <Button title="→ Delivered" onPress={() => void advanceToDelivered(String(item.id))} />
@@ -315,7 +371,7 @@ export default function App() {
               {String(item.status) === 'CONFIRMED' ? (
                 <Button
                   title="Refund"
-                  color="#b91c1c"
+                  color={colors.dangerHover}
                   onPress={() => void refund(String(item.id))}
                 />
               ) : null}
@@ -349,53 +405,3 @@ export default function App() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f8fafc' },
-  title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#0f172a',
-    paddingHorizontal: 16,
-    marginTop: 16,
-  },
-  muted: { color: '#64748b', marginTop: 4, fontSize: 13, paddingHorizontal: 16 },
-  mutedPad: { color: '#64748b', marginTop: 4, fontSize: 13 },
-  label: {
-    marginTop: 12,
-    fontWeight: '600',
-    color: '#334155',
-    paddingHorizontal: 16,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 8,
-    minHeight: 64,
-    marginTop: 4,
-    marginHorizontal: 16,
-    backgroundColor: '#fff',
-    fontSize: 12,
-  },
-  row: { marginTop: 8, marginHorizontal: 16, alignItems: 'flex-start' },
-  status: { marginTop: 8, color: '#0f766e', minHeight: 20, paddingHorizontal: 16 },
-  section: {
-    marginTop: 16,
-    marginBottom: 8,
-    fontWeight: '700',
-    color: '#0f172a',
-    paddingHorizontal: 16,
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
-  },
-  mono: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
-  actions: { gap: 4, alignItems: 'flex-end', maxWidth: 130 },
-});

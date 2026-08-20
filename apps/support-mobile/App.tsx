@@ -25,6 +25,7 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
 } from '@faltu/api-client';
+import { useFaltuTheme } from '@faltu/web-tokens/rn';
 
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
@@ -34,6 +35,7 @@ const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 type RefundAdvice = { score: number; verdict: string; triggeredRules: string[] };
 
 export default function App() {
+  const { colors, isDark } = useFaltuTheme({ dark: true });
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -177,9 +179,67 @@ export default function App() {
     }
   }, [api, order, lookup]);
 
+  const styles = StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.bg },
+    title: { fontSize: 22, fontWeight: '700', color: colors.text, paddingHorizontal: 16, marginTop: 16 },
+    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13, paddingHorizontal: 16 },
+    label: {
+      marginTop: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      paddingHorizontal: 16,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      minHeight: 64,
+      marginTop: 4,
+      marginHorizontal: 16,
+      backgroundColor: colors.surface,
+      fontSize: 12,
+    },
+    row: { marginTop: 8, marginHorizontal: 16, alignItems: 'flex-start' },
+    rowWrap: {
+      marginTop: 8,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      paddingHorizontal: 16,
+    },
+    status: { marginTop: 8, color: colors.accent, minHeight: 20, paddingHorizontal: 16 },
+    section: {
+      marginTop: 16,
+      marginBottom: 8,
+      fontWeight: '700',
+      color: colors.text,
+      paddingHorizontal: 16,
+    },
+    panel: {
+      marginTop: 8,
+      marginHorizontal: 16,
+      padding: 12,
+      backgroundColor: colors.surface,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+  });
+
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <Text style={styles.title}>Faltu Support</Text>
         <Text style={styles.muted}>Stage 1 Expo · CS · {API_BASE}</Text>
@@ -285,10 +345,10 @@ export default function App() {
               {order.totalPaisa ?? '—'}p
             </Text>
             <View style={styles.rowWrap}>
-              <Button title="Cancel" color="#b91c1c" onPress={() => void cancel()} />
+              <Button title="Cancel" color={colors.dangerHover} onPress={() => void cancel()} />
               {payment ? (
                 <>
-                  <Button title="Refund" color="#b91c1c" onPress={() => void refund()} />
+                  <Button title="Refund" color={colors.dangerHover} onPress={() => void refund()} />
                   <Button title="Cancel+refund" onPress={() => void cancelAndRefund()} />
                 </>
               ) : null}
@@ -363,61 +423,3 @@ export default function App() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f8fafc' },
-  title: { fontSize: 22, fontWeight: '700', color: '#0f172a', paddingHorizontal: 16, marginTop: 16 },
-  muted: { color: '#64748b', marginTop: 4, fontSize: 13, paddingHorizontal: 16 },
-  label: {
-    marginTop: 12,
-    fontWeight: '600',
-    color: '#334155',
-    paddingHorizontal: 16,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 8,
-    minHeight: 64,
-    marginTop: 4,
-    marginHorizontal: 16,
-    backgroundColor: '#fff',
-    fontSize: 12,
-  },
-  row: { marginTop: 8, marginHorizontal: 16, alignItems: 'flex-start' },
-  rowWrap: {
-    marginTop: 8,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingHorizontal: 16,
-  },
-  status: { marginTop: 8, color: '#0f766e', minHeight: 20, paddingHorizontal: 16 },
-  section: {
-    marginTop: 16,
-    marginBottom: 8,
-    fontWeight: '700',
-    color: '#0f172a',
-    paddingHorizontal: 16,
-  },
-  panel: {
-    marginTop: 8,
-    marginHorizontal: 16,
-    padding: 12,
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
-  },
-  mono: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
-});

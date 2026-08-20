@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@faltu/api-client": "workspace:*",
-    "@faltu/modules/web-tokens": "workspace:*"
+    "@faltu/web-tokens": "workspace:*"
   },
   "optionalDependencies": {
     "expo": "~52.0.46",

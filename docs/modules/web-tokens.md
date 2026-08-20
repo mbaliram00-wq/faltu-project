@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-08-20  
 **Status: Implemented**  
-**Package:** `@faltu/modules/web-tokens`
+**Package:** `@faltu/web-tokens`
 
 ## Overview
 
@@ -23,8 +23,8 @@ to match by test (`tokens.test.ts`).
 
 ## Consumers
 
-- Web apps: `import '@faltu/modules/web-tokens/tokens.css'` + `components.css` (relative path, same as before).
-- Mobile apps: `import { useFaltuTheme } from '@faltu/modules/web-tokens/rn'` (workspace dep, `dist/` build).
+- Web apps: `import '@faltu/web-tokens/tokens.css'` + `components.css` (relative path, same as before).
+- Mobile apps: `import { useFaltuTheme } from '@faltu/web-tokens/rn'` (workspace dep, `dist/` build).
 
 ## Convention
 

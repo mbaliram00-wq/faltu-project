@@ -2,8 +2,8 @@
  * Shared component classes for all *-web apps (UI_UX_SYSTEM.md §Component Philosophy).
  * Semantic-token-only — never hardcode palette values here. Light defaults in :root
  * (buyer-web), dark overrides under html.dark (ops apps). Import AFTER tokens.css:
- *   import '@faltu/modules/web-tokens/tokens.css';
- *   import '@faltu/modules/web-tokens/components.css';
+ *   import '@faltu/web-tokens/tokens.css';
+ *   import '@faltu/web-tokens/components.css';
  */
 
 :root {

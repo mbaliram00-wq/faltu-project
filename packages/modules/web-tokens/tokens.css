@@ -2,7 +2,7 @@
  * Shared design tokens for all *-web apps (UI_UX_SYSTEM.md, Stage 1 runtime).
  * Single-accent teal strategy; everything else neutral slate. Import this
  * BEFORE the app's own style.css:
- *   import '@faltu/modules/web-tokens/tokens.css';
+ *   import '@faltu/web-tokens/tokens.css';
  */
 :root {
   /* surfaces */

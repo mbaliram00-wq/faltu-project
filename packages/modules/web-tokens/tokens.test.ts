@@ -69,7 +69,7 @@ const BANNED_HEX = [
   '#0f766e', '#14b8a6', '#5eead4', '#042f2e', '#ccfbf1', '#f43f5e',
 ];
 
-describe('web design tokens (@faltu/modules/web-tokens)', () => {
+describe('web design tokens (@faltu/web-tokens)', () => {
   it('tokens.css defines every semantic variable', () => {
     const css = readFileSync(tokensCss, 'utf8');
     for (const v of VARS) {

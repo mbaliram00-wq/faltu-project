@@ -447,7 +447,7 @@ const WButton = ({ children, variant }) => {
 
 ## Component Philosophy
 
-> **Live note (2026-08):** Web UIs consume `@faltu/modules/web-tokens` (`tokens.css` — slate neutrals + teal
+> **Live note (2026-08):** Web UIs consume `@faltu/web-tokens` (`tokens.css` — slate neutrals + teal
 > `#0f766e` accent, light `:root` + `html.dark` blocks; `components.css` — shared component classes: `.wrap`, `.card`,
 > `.badge`, `.status`, buttons (`.ghost`/`.danger`), forms, tables; light base + `html.dark` ops overrides) compiled into
 > each `*-web` app. All 9 apps migrated 2026-08: ops apps set `class="dark"` on `<html>`, buyer-web stays light. The JS

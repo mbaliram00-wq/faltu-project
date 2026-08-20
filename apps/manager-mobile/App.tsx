@@ -24,12 +24,18 @@ import {
   type RiderLoad,
 } from '@faltu/api-client';
 
+// relative import to built dist instead of '@faltu/modules/web-tokens/rn'
+import { useFaltuTheme } from '@faltu/web-tokens/rn';
+
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
 const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 
 export default function App() {
+  const { colors, isDark } = useFaltuTheme({ dark: true });
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const [token, setToken] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -174,7 +180,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Text style={styles.title}>Faltu Manager</Text>
       <Text style={styles.muted}>Stage 1 Expo · control · {API_BASE}</Text>
 
@@ -224,12 +230,12 @@ export default function App() {
                 ) : null}
                 <Button
                   title="Events"
-                  color="#64748b"
+                  color={colors.textMuted}
                   onPress={() => void showEvents(String(item.id))}
                 />
                 <Button
                   title="Cancel"
-                  color="#b91c1c"
+                  color={colors.dangerHover}
                   onPress={() => void cancel(String(item.id))}
                 />
               </View>
@@ -311,33 +317,35 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
-  muted: { color: '#64748b', marginTop: 4, fontSize: 13 },
-  label: { marginTop: 12, fontWeight: '600', color: '#334155' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    padding: 8,
-    minHeight: 64,
-    marginTop: 4,
-    backgroundColor: '#fff',
-    fontSize: 12,
-  },
-  row: { marginTop: 8, alignItems: 'flex-start' },
-  status: { marginTop: 8, color: '#0f766e', minHeight: 20 },
-  section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: '#0f172a' },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
-  },
-  mono: { fontWeight: '600', color: '#0f172a', fontFamily: 'monospace' },
-  productName: { fontWeight: '600', color: '#0f172a' },
-  actions: { gap: 4, alignItems: 'flex-end', maxWidth: 120 },
-});
+function createStyles(colors: ReturnType<typeof useFaltuTheme>['colors']) {
+  return StyleSheet.create({
+    root: { flex: 1, padding: 16, backgroundColor: colors.bg },
+    title: { fontSize: 22, fontWeight: '700', color: colors.text },
+    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
+    label: { marginTop: 12, fontWeight: '600', color: colors.textSecondary },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      minHeight: 64,
+      marginTop: 4,
+      backgroundColor: colors.surface,
+      fontSize: 12,
+    },
+    row: { marginTop: 8, alignItems: 'flex-start' },
+    status: { marginTop: 8, color: colors.accent, minHeight: 20 },
+    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace' },
+    productName: { fontWeight: '600', color: colors.text },
+    actions: { gap: 4, alignItems: 'flex-end', maxWidth: 120 },
+  });
+}

@@ -89,7 +89,7 @@ flowchart TB
 | Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
 | Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
 | Trusted OTP | `@faltu/modules/trusted-otp` | library | [trusted-otp.md](./trusted-otp.md) |
-| Web tokens | `@faltu/modules/web-tokens` | library | [web-tokens.md](./web-tokens.md) |
+| Web tokens | `@faltu/web-tokens` | library | [web-tokens.md](./web-tokens.md) |
 
 ## End-to-end Stage 1 path
 
