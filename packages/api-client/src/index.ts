@@ -369,7 +369,10 @@ export interface FaltuApiClient {
     orderId: string,
     input: { stars: number; comment?: string },
   ) => Promise<OrderRating>;
-  createOrder: (input: CreateOrderInput) => Promise<Order>;
+  createOrder: (
+    input: CreateOrderInput,
+    opts?: { idempotencyKey?: string },
+  ) => Promise<Order>;
   transitionOrderStatus: (id: string, status: string) => Promise<Order>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
@@ -2124,7 +2127,15 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<{ deleted: true; orderId: string }>('DELETE', `/orders/${orderId}/rating`),
     updateOrderRating: (orderId, input) =>
       request<OrderRating>('PATCH', `/orders/${orderId}/rating`, input),
-    createOrder: (input) => request<Order>('POST', '/orders', input),
+    createOrder: (input, opts) =>
+      request<Order>(
+        'POST',
+        '/orders',
+        input,
+        opts?.idempotencyKey !== undefined
+          ? { 'Idempotency-Key': opts.idempotencyKey }
+          : undefined,
+      ),
     transitionOrderStatus: (id, status) =>
       request<Order>('PATCH', `/orders/${id}/status`, { status }),
     substituteOrderItem: (orderId, body) =>

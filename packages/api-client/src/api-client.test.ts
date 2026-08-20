@@ -103,4 +103,44 @@ describe('createApiClient', () => {
     const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
     expect(init.headers['Idempotency-Key']).toBeUndefined();
   });
+
+  it('createOrder sends Idempotency-Key header when key given', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      statusText: 'Created',
+      text: async () =>
+        JSON.stringify({ id: 'o1', userId: 'u1', storeId: 's1', status: 'CREATED', totalPaisa: 100 }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.createOrder(
+      { storeId: 's1', items: [{ productId: 'p1', quantity: 1 }] },
+      { idempotencyKey: 'order_s1_p1:1' },
+    );
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string>; body?: string };
+    expect(init.headers['Idempotency-Key']).toBe('order_s1_p1:1');
+    expect(JSON.parse(init.body ?? '')).toEqual({ storeId: 's1', items: [{ productId: 'p1', quantity: 1 }] });
+  });
+
+  it('createOrder omits Idempotency-Key header when key not given', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      statusText: 'Created',
+      text: async () =>
+        JSON.stringify({ id: 'o1', userId: 'u1', storeId: 's1', status: 'CREATED', totalPaisa: 100 }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.createOrder({ storeId: 's1', items: [{ productId: 'p1', quantity: 1 }] });
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
+    expect(init.headers['Idempotency-Key']).toBeUndefined();
+  });
 });

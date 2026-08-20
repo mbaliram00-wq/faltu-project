@@ -350,10 +350,13 @@ export default function App() {
       if (!storeId) return;
       setLoading(true);
       try {
-        const order = await api.createOrder({
-          storeId,
-          items: [{ productId, quantity: 1 }],
-        });
+        const order = await api.createOrder(
+          {
+            storeId,
+            items: [{ productId, quantity: 1 }],
+          },
+          { idempotencyKey: `order_${storeId}_${productId}:1` },
+        );
         const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
         await api.confirmPayment(payment.id, `confirm_${order.id}`);
         const full = await api.getOrder(order.id);

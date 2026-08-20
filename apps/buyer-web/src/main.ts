@@ -405,10 +405,13 @@ async function placeAndPay(productId: string) {
   setStatus('Creating order…');
   try {
     const api = client();
-    const order = await api.createOrder({
-      storeId: selectedStoreId,
-      items: [{ productId, quantity: 1 }],
-    });
+    const order = await api.createOrder(
+      {
+        storeId: selectedStoreId,
+        items: [{ productId, quantity: 1 }],
+      },
+      { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
+    );
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
     lastOrder = await api.getOrder(order.id);

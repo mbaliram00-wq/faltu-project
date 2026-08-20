@@ -61,7 +61,7 @@
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/ai-gateway/src/site-selection.test.ts` | ai-gateway | 5 tests |
 | `packages/ai-gateway/src/social-listen.test.ts` | ai-gateway | 6 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 5 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 7 tests |
 | `packages/modules/bnpl/src/bnpl.test.ts` | bnpl | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 62 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 22 tests |
@@ -149,7 +149,7 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
-| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 3 tests |
+| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 6 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
