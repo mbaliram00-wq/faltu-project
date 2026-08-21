@@ -26,6 +26,7 @@ import {
 import { parseAnalyticsQuery, runAnalyticsQuery } from '@faltu/modules/retail-media';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest } from '@faltu/utils/error';
+import { logger } from '@faltu/utils/logger';
 
 interface CatalogItem {
   productId: string;
@@ -95,6 +96,10 @@ const experimentAgents = {
   ],
   safety: async (variants: Variant[]) => variants,
 };
+
+/** Shared card + base URL so the well-known route and /ai/a2a never drift. */
+export const a2aPublicBaseUrl = (): string =>
+  process.env['A2A_PUBLIC_BASE_URL'] ?? 'http://localhost:3000';
 
 export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
   const router = Router();
@@ -201,8 +206,7 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
   // C.4 A2A adapter (v0.2.6 JSON-RPC binding): external agents discover the
   // card, send a natural-language task, get back the cart proposal as an
   // artifact. Same deterministic pipeline as /assistant (heuristic LLM seam).
-  const publicBaseUrl = process.env['A2A_PUBLIC_BASE_URL'] ?? 'http://localhost:3000';
-  const agentCard = buildAgentCard({ url: `${publicBaseUrl}/ai/a2a` });
+  const agentCard = buildAgentCard({ url: `${a2aPublicBaseUrl()}/ai/a2a` });
   const a2aTasks = memA2aTasks();
 
   router.get('/a2a/agent-card.json', (_req: Request, res: Response) => {
@@ -224,6 +228,7 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
             });
             return { summary: r.summary, data: r.cart };
           },
+          onTaskError: (e) => logger.warn({ err: e }, 'a2a task failed'),
         },
         a2aTasks,
         req.body ?? {},

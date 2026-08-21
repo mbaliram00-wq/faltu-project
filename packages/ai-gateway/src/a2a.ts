@@ -23,6 +23,8 @@ export interface A2aAgentCard {
 export interface A2aDeps {
   /** Execute one user utterance to a terminal result (summary + artifact data). */
   runTask(text: string): Promise<{ summary: string; data: unknown }>;
+  /** Observability seam — the raw failure never reaches the wire response. */
+  onTaskError?: (err: unknown) => void;
   now?: () => Date;
 }
 
@@ -43,17 +45,24 @@ export interface A2aTaskStore {
   set(id: string, task: A2aTask): void;
 }
 
-export function memA2aTasks(): A2aTaskStore {
+/** In-memory task store (tests + monolith default). Oldest evicted past the cap. */
+export function memA2aTasks(maxEntries = 500): A2aTaskStore {
   const m = new Map<string, A2aTask>();
   return {
     get: (id) => m.get(id),
-    set: (id, t) => void m.set(id, t),
+    set: (id, t) => {
+      if (!m.has(id) && m.size >= maxEntries) {
+        const oldest = m.keys().next().value;
+        if (oldest !== undefined) m.delete(oldest);
+      }
+      m.set(id, t);
+    },
   };
 }
 
-export function buildAgentCard(opts: { url: string; name?: string }): A2aAgentCard {
+export function buildAgentCard(opts: { url: string }): A2aAgentCard {
   return {
-    name: opts.name ?? 'Faltu Shopping Agent',
+    name: 'Faltu Shopping Agent',
     description: 'Builds a price-checked quick-commerce cart from a natural-language request.',
     url: opts.url,
     version: A2A_VERSION,
@@ -102,6 +111,7 @@ export async function handleA2a(
   }
   const method = req.method;
   const params = (req.params ?? {}) as Record<string, unknown>;
+  const nowDate = () => (deps.now ? deps.now() : new Date());
 
   if (method === 'message/send') {
     const message = params['message'] as
@@ -115,7 +125,7 @@ export async function handleA2a(
       .trim();
     if (!text) return err(id, -32602, 'Invalid params: at least one text part required');
 
-    const now = deps.now ? deps.now() : new Date();
+    const now = nowDate();
     const task: A2aTask = {
       id: randomUUID(),
       contextId: randomUUID(),
@@ -125,7 +135,7 @@ export async function handleA2a(
     };
     try {
       const { summary, data } = await deps.runTask(text);
-      task.status = { state: 'completed', timestamp: isoZ(new Date()) };
+      task.status = { state: 'completed', timestamp: isoZ(nowDate()) };
       task.artifacts = [
         {
           artifactId: randomUUID(),
@@ -137,10 +147,12 @@ export async function handleA2a(
         },
       ];
     } catch (e) {
+      // Internal cause stays ops-side (onTaskError); the wire response is generic.
+      deps.onTaskError?.(e);
       task.status = {
         state: 'failed',
-        timestamp: isoZ(new Date()),
-        message: { role: 'agent', parts: [{ type: 'text', text: e instanceof Error ? e.message : 'task failed' }] },
+        timestamp: isoZ(nowDate()),
+        message: { role: 'agent', parts: [{ type: 'text', text: 'task failed' }] },
       };
     }
     store.set(task.id, task);
@@ -161,7 +173,7 @@ export async function handleA2a(
     const t = store.get(id0);
     if (!t) return err(id, -32001, 'Task not found');
     if (TERMINAL.has(t.status.state)) return err(id, -32002, 'Task not cancelable');
-    t.status = { state: 'canceled', timestamp: isoZ(deps.now ? deps.now() : new Date()) };
+    t.status = { state: 'canceled', timestamp: isoZ(nowDate()) };
     store.set(t.id, t);
     return { jsonrpc: '2.0', id, result: { task: t } };
   }

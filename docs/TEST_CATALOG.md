@@ -49,7 +49,7 @@
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |
 | `apps/support-web/src/main.test.ts` | support-web | 1 tests |
-| `packages/ai-gateway/src/a2a.test.ts` | ai-gateway | 8 tests |
+| `packages/ai-gateway/src/a2a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/assistant-graph.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/consumer-tools.test.ts` | ai-gateway | 10 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 8 tests |

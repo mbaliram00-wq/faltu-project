@@ -52,9 +52,15 @@ describe('handleA2a — message/send', () => {
     expect(task.status.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
   });
 
-  it('fails the task when the runner throws', async () => {
+  it('fails the task with a generic message; raw cause goes to onTaskError only', async () => {
+    const seen: unknown[] = [];
     const out = await handleA2a(
-      { runTask: async () => { throw new Error('llm down'); } },
+      {
+        runTask: async () => {
+          throw new Error('llm down');
+        },
+        onTaskError: (e) => seen.push(e),
+      },
       memA2aTasks(),
       rpc(1, 'message/send', {
         message: { role: 'user', parts: [{ type: 'text', text: 'x' }], messageId: 'm-3' },
@@ -62,7 +68,24 @@ describe('handleA2a — message/send', () => {
     );
     const task = (out.result as { task: { status: { state: string; message?: { parts: { text?: string }[] } } } }).task;
     expect(task.status.state).toBe('failed');
-    expect(JSON.stringify(task.status.message)).toContain('llm down');
+    expect(JSON.stringify(task.status.message)).not.toContain('llm down');
+    expect(task.status.message?.parts[0]?.text).toBe('task failed');
+    expect((seen[0] as Error).message).toBe('llm down');
+  });
+
+  it('task store evicts oldest past the cap', async () => {
+    const store = memA2aTasks(2);
+    for (const id of ['a', 'b', 'c']) {
+      store.set(id, {
+        id,
+        contextId: id,
+        status: { state: 'completed', timestamp: '2026-08-21T00:00:00Z' },
+        history: [],
+        artifacts: [],
+      });
+    }
+    expect(store.get('a')).toBeUndefined();
+    expect(store.get('c')).toBeDefined();
   });
 
   it('rejects messages without text parts or without a message (-32602)', async () => {

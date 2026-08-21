@@ -113,7 +113,7 @@ import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, typ
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
-import { createAiRoutes } from './ai-routes.js';
+import { createAiRoutes, a2aPublicBaseUrl } from './ai-routes.js';
 import { buildAgentCard } from '@faltu/ai-gateway';
 import { SessionManager } from '@faltu/session-manager';
 import {
@@ -1361,9 +1361,7 @@ if (
   app.get(
     '/.well-known/agent.json',
     (_req: Request, res: Response) => {
-      res.json(buildAgentCard({
-        url: `${process.env['A2A_PUBLIC_BASE_URL'] ?? 'http://localhost:3000'}/ai/a2a`,
-      }));
+      res.json(buildAgentCard({ url: `${a2aPublicBaseUrl()}/ai/a2a` }));
     },
   );
   app.use(
