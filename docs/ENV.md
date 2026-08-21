@@ -157,3 +157,5 @@ Runtime / Security, Service Ports & URLs
 | --- | --- | --- | --- |
 | `VITE_API_URL` | No | `http://localhost:3000` | Monolith base URL for the web UIs (buyer-web + consoles) |
 | `VITE_WS_URL` | No | `ws://localhost:3001` | ws-gateway base URL — live push for buyer-web and the six ops consoles (ops:orders / user:{sub} channels) |
+
+| `A2A_PUBLIC_BASE_URL` | No | `http://localhost:3000` | Public base URL baked into the A2A Agent Card served at `/.well-known/agent.json` (prototype `/ai/a2a` mount) |

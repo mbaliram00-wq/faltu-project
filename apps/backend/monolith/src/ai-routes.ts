@@ -6,8 +6,12 @@ import { Router, type Request, type Response } from 'express';
 import {
   createConsumerAgent,
   createMcpSession,
+  handleA2a,
   handleMcpHttp,
   memMcpSessions,
+  memA2aTasks,
+  buildAgentCard,
+  runAssistantGraph,
   runExperimentPipeline,
   evaluateExperiment,
   assignVariant,
@@ -191,6 +195,40 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
     ...guard,
     asyncHandler(async (req: Request, res: Response) => {
       res.json({ variant: assignVariant(String(req.params.id), String(req.params.userId)) });
+    }),
+  );
+
+  // C.4 A2A adapter (v0.2.6 JSON-RPC binding): external agents discover the
+  // card, send a natural-language task, get back the cart proposal as an
+  // artifact. Same deterministic pipeline as /assistant (heuristic LLM seam).
+  const publicBaseUrl = process.env['A2A_PUBLIC_BASE_URL'] ?? 'http://localhost:3000';
+  const agentCard = buildAgentCard({ url: `${publicBaseUrl}/ai/a2a` });
+  const a2aTasks = memA2aTasks();
+
+  router.get('/a2a/agent-card.json', (_req: Request, res: Response) => {
+    res.json(agentCard);
+  });
+
+  router.post(
+    '/a2a',
+    ...guard,
+    asyncHandler(async (req: Request, res: Response) => {
+      const out = await handleA2a(
+        {
+          runTask: async (text) => {
+            const r = await runAssistantGraph(text, {
+              llm: async () => {
+                throw new Error('llm unavailable');
+              },
+              retrieveCandidates: (query) => agentImpls.search(query),
+            });
+            return { summary: r.summary, data: r.cart };
+          },
+        },
+        a2aTasks,
+        req.body ?? {},
+      );
+      res.json(out);
     }),
   );
 
