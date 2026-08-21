@@ -362,7 +362,20 @@ const drController = enablePrototypes
     })
   : null;
 const supplierService = enablePrototypes ? new SupplierService(redisKv) : null;
-const kitchenService = enablePrototypes ? new KitchenService(redisKv) : null;
+const kitchenService = enablePrototypes
+  ? new KitchenService(redisKv, {
+      // Kitchen hours are local to the kitchen's city (multi-city config);
+      // unknown slug → null → UTC wall-clock fallback inside the module.
+      cityTimezone: async (slug: string) => {
+        try {
+          return (await getCity(slug)).timezone;
+        } catch (err) {
+          logger.warn({ err, city: slug }, 'kitchen city timezone resolve failed; UTC fallback');
+          return null;
+        }
+      },
+    })
+  : null;
 const pharmacyService = enablePrototypes ? new PharmacyService(redisKv) : null;
 const passkeyService = enablePrototypes
   ? new PasskeyService(redisKv, {
@@ -1703,6 +1716,18 @@ const DISPATCH_RIDER_POOL = [
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
 ];
+// Surge peak-hour timezone: the anchor city's zone (multi-city config;
+// timezone stays code-bound, so no Redis overlay read). Failure → undefined →
+// dispatch falls back to server-local hour.
+const SURGE_ANCHOR_CITY = 'gurgaon';
+const surgeTimeZone = async (): Promise<string | undefined> => {
+  try {
+    return (await getCity(SURGE_ANCHOR_CITY)).timezone;
+  } catch (err) {
+    logger.warn({ err, city: SURGE_ANCHOR_CITY }, 'city timezone resolve failed; server-local hour fallback');
+    return undefined;
+  }
+};
 // Dark Store Location AI (C.5) demand seam: orders + GMV per store over the
 // last 30 days, bucketed to H3 res-7 zones via store lat/lng — same zone
 // resolution as Dispatch surge. Lazy per-process cache; wiped by restart.
@@ -1787,7 +1812,8 @@ app.use(
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
     getSurgeMultiplier: async () =>
-      (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL })).multiplier,
+      (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL, timeZone: await surgeTimeZone() }))
+        .multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
     getStoreLocation: async (storeId: string) => {
@@ -1813,6 +1839,7 @@ app.use(
       // Fallback: compute on-demand
       const s = await zoneSurgeStatus({
         riderPool: DISPATCH_RIDER_POOL,
+        timeZone: await surgeTimeZone(),
         locationKv: {
           get: (k) => redis.get(k),
           set: async () => {
@@ -2083,7 +2110,8 @@ const cartDeps = {
     }
   },
   /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
-  getSurgeMultiplier: async () => (await currentSurgeStatus({})).multiplier,
+  getSurgeMultiplier: async () =>
+    (await currentSurgeStatus({ timeZone: await surgeTimeZone() })).multiplier,
   /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
   resolvePromo: async ({ code }: { code: string }) => {
     try {
@@ -2260,6 +2288,7 @@ function startSurgePrecompute() {
     try {
       const cached = await precomputeZoneSurgeCache({
         riderPool: DISPATCH_RIDER_POOL,
+        timeZone: await surgeTimeZone(),
         locationKv: {
           get: (k: string) => redis.get(k),
           set: async () => { /* read-only for zone surge */ },
@@ -2399,6 +2428,7 @@ setImmediate(() => {
     try {
       const cached = await precomputeZoneSurgeCache({
         riderPool: DISPATCH_RIDER_POOL,
+        timeZone: await surgeTimeZone(),
         locationKv: { get: (k) => redis.get(k), set: async () => {} },
         getStoreLocation: async (storeId: string) => {
           try { const g = await storeGeoOf(storeId, { prisma }); return g ? { lat: g.lat, lng: g.lng } : null; } catch { return null; }

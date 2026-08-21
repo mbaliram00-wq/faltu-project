@@ -5,6 +5,7 @@
  * network via `onReady`).
  */
 
+import { localMinutes } from '@faltu/utils/time';
 export interface KitchenAccount {
   id: string;
   name: string;
@@ -15,6 +16,8 @@ export interface KitchenAccount {
   /** prep SLA minutes — from order confirmation */
   prepSlaMin: number;
   hours: { open: string; close: string }; // "HH:MM" local
+  /** City slug (multi-city config) — resolves the timezone `hours` are local to. */
+  citySlug?: string;
   createdAt: string;
 }
 
@@ -55,7 +58,7 @@ const MENU_INDEX = (kitchenId: string) => `faltu:kitchen:items:${kitchenId}`;
 const ORDER_KEY = (id: string) => `faltu:kitchen:order:${id}`;
 const ORDER_INDEX = (kitchenId: string) => `faltu:kitchen:orders:${kitchenId}`;
 
-/** HH:MM in-window check (kitchen hours). */
+/** HH:MM in-window check (kitchen hours). Close < open wraps midnight. */
 export function isOpen(hours: { open: string; close: string }, nowMin: number): boolean {
   const parse = (h: string) => {
     const [hh, mm] = h.split(':').map(Number);
@@ -63,14 +66,23 @@ export function isOpen(hours: { open: string; close: string }, nowMin: number): 
   };
   const open = parse(hours.open);
   const close = parse(hours.close);
-  return nowMin >= open && nowMin < close;
+  if (close >= open) return nowMin >= open && nowMin < close;
+  return nowMin >= open || nowMin < close; // overnight e.g. 22:00–06:00
+}
+
+/** Optional service deps — city timezone resolution comes from multi-city config. */
+export interface KitchenServiceDeps {
+  /** City slug → IANA timezone. Null/error → UTC wall-clock fallback. */
+  cityTimezone?: (slug: string) => Promise<string | null>;
 }
 
 export class KitchenService {
   private readonly kv: KitchenKv;
+  private readonly deps: KitchenServiceDeps;
 
-  constructor(kv: KitchenKv) {
+  constructor(kv: KitchenKv, deps: KitchenServiceDeps = {}) {
     this.kv = kv;
+    this.deps = deps;
   }
 
   // ---------- kitchens ----------
@@ -131,9 +143,11 @@ export class KitchenService {
     if (!kitchen) throw new Error(`unknown kitchen ${input.kitchenId}`);
     if (kitchen.status !== 'active') throw new Error('kitchen paused');
     const now = new Date(input.at ?? Date.now());
-    // ponytail: hours are wall-clock; UTC components keep tests deterministic —
-    // city-TZ offset mapping lands with multi-city config
-    if (!isOpen(kitchen.hours, now.getUTCHours() * 60 + now.getUTCMinutes())) {
+    // Hours are local to the kitchen's city (multi-city config); UTC components
+    // keep kitchens without a city slug on the legacy deterministic clock.
+    const tz = await this.resolveTimezone(kitchen);
+    const nowMin = tz ? localMinutes(now, tz) : now.getUTCHours() * 60 + now.getUTCMinutes();
+    if (!isOpen(kitchen.hours, nowMin)) {
       throw new Error('kitchen closed');
     }
     const lines = [];
@@ -233,6 +247,16 @@ export class KitchenService {
   }
 
   // ---------- internals ----------
+
+  /** City timezone for the kitchen's hours; null → UTC fallback at the caller. */
+  private async resolveTimezone(kitchen: KitchenAccount): Promise<string | null> {
+    if (!kitchen.citySlug || !this.deps.cityTimezone) return null;
+    try {
+      return await this.deps.cityTimezone(kitchen.citySlug);
+    } catch {
+      return null; // bad city config must not block order routing
+    }
+  }
 
   private async _writeOrder(o: KitchenOrder): Promise<void> {
     await this.kv.set(ORDER_KEY(o.id), JSON.stringify(o));

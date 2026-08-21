@@ -25,6 +25,7 @@
     "@types/express": "^5.0.6"
   },
   "dependencies": {
+    "@faltu/utils": "workspace:*",
     "express": "^5.1.0"
   }
 }

@@ -32,7 +32,7 @@ export function kitchenRoutes(deps: KitchenRouteDeps): Router {
     '/kitchens',
     guard(OPS),
     async (req: Request, res: Response) => {
-      const b = req.body as { name: string; cuisine: string; commissionPct?: number; prepSlaMin?: number; hours: { open: string; close: string } };
+      const b = req.body as { name: string; cuisine: string; commissionPct?: number; prepSlaMin?: number; hours: { open: string; close: string }; citySlug?: string };
       if (!b.name || !b.hours) {
         res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'name and hours required' } });
         return;
@@ -44,6 +44,7 @@ export function kitchenRoutes(deps: KitchenRouteDeps): Router {
           commissionPct: b.commissionPct ?? 18,
           prepSlaMin: b.prepSlaMin ?? 25,
           hours: b.hours,
+          ...(b.citySlug ? { citySlug: b.citySlug } : {}),
           status: 'active',
         }),
       );

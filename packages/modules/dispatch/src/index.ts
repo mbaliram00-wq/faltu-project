@@ -30,8 +30,8 @@ export {
 export type { SurgeStatus, SurgeCacheKv } from './service.js';
 export type { RepositionSuggestion } from './service.js';
 export { precomputeZoneSurgeCache } from './service.js';
-export { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP } from './surge.js';
-export type { SurgeInput } from './surge.js';
+export { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP, DEFAULT_PEAK_BANDS } from './surge.js';
+export type { SurgeInput, PeakBand } from './surge.js';
 export type {
   DispatchServiceDeps,
   TransitionOrder,

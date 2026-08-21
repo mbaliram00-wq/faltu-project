@@ -22,6 +22,10 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 - `:1322` OTP code logged for dev. ceiling: no SMS/WhatsApp send. upgrade: ops wires SMS/WhatsApp gateway
 - `:1868` no PACKED_at column — updatedAt proxies it. ceiling: updatedAt not exact PACKED time. upgrade: none. no-trigger
 
+## packages/modules/kitchen/src/index.ts
+
+- resolved 2026-08-21: hours are city-TZ-aware (`citySlug` + injected `cityTimezone`, `@faltu/utils/time`); UTC fallback kept for kitchens without a city slug.
+
 ## apps/support-web/src/main.ts
 
 - `:664` 30s poll instead of ws for CS console. ceiling: 30s staleness. upgrade: none. no-trigger
@@ -109,7 +113,7 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 ## packages/modules/dispatch/src/surge.ts
 
-- `:24` hardcoded IST band hours. ceiling: wrong hours off-band per city. upgrade: tune per city when order data exists
+- `:44` per-city band VALUES pending. ceiling: single DEFAULT_PEAK_BANDS table (IST ranges) for all cities; bands injectable via `SurgeInput.peakBands`, hour already city-TZ-aware (`deps.timeZone`). upgrade: wire a zone→city mapping (surge zones are H3 cells today) and feed per-city band tables from multi-city config.
 
 ## packages/modules/dispatch/src/batch.ts
 

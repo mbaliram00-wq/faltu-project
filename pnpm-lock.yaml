@@ -1061,6 +1061,9 @@ importers:
 
   packages/modules/kitchen:
     dependencies:
+      '@faltu/utils':
+        specifier: workspace:*
+        version: link:../../utils
       express:
         specifier: ^5.1.0
         version: 5.2.1

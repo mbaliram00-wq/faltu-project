@@ -103,3 +103,99 @@ describe('KitchenService', () => {
     expect(svc.isLate(picked!, new Date(dueMs + 120_000).toISOString())).toBe(false);
   });
 });
+
+describe('isOpen overnight windows', () => {
+  it('treats close < open as wrapping midnight', () => {
+    expect(isOpen({ open: '22:00', close: '06:00' }, 23 * 60)).toBe(true);
+    expect(isOpen({ open: '22:00', close: '06:00' }, 5 * 60)).toBe(true);
+    expect(isOpen({ open: '22:00', close: '06:00' }, 12 * 60)).toBe(false);
+    expect(isOpen({ open: '22:00', close: '06:00' }, 22 * 60)).toBe(true); // open inclusive
+    expect(isOpen({ open: '22:00', close: '06:00' }, 6 * 60)).toBe(false); // close exclusive
+  });
+
+  it('keeps equal open/close never-open (legacy behavior)', () => {
+    expect(isOpen({ open: '09:00', close: '09:00' }, 9 * 60)).toBe(false);
+    expect(isOpen({ open: '09:00', close: '09:00' }, 0)).toBe(false);
+  });
+});
+
+describe('city-timezone hours', () => {
+  async function setup(svc: KitchenService, hours: { open: string; close: string }, citySlug?: string) {
+    const k = await svc.registerKitchen({
+      name: 'K',
+      cuisine: 'north-indian',
+      commissionPct: 10,
+      prepSlaMin: 20,
+      hours,
+      status: 'active',
+      ...(citySlug ? { citySlug } : {}),
+    });
+    const m = await svc.addMenuItem({
+      kitchenId: k.id,
+      name: 'Paneer',
+      pricePaisa: 10_000,
+      veg: true,
+      available: true,
+      prepMinutes: 8,
+    });
+    return { kitchenId: k.id, menuItemId: m.id };
+  }
+
+  it('routes on local wall-clock when UTC is outside hours', async () => {
+    const svc = new KitchenService(memKitchenKv(), { cityTimezone: async () => 'Asia/Kolkata' });
+    const { kitchenId, menuItemId } = await setup(svc, { open: '09:00', close: '23:00' }, 'gurgaon');
+    // 03:30 UTC = 09:00 IST — inside local hours, outside UTC hours
+    const o = await svc.routeOrder({
+      kitchenId,
+      buyerOrderId: 'bo-tz1',
+      items: [{ menuItemId, quantity: 1 }],
+      at: '2026-08-02T03:30:00Z',
+    });
+    expect(o.status).toBe('ROUTED');
+  });
+
+  it('rejects on local wall-clock when UTC is inside hours', async () => {
+    const svc = new KitchenService(memKitchenKv(), { cityTimezone: async () => 'Asia/Kolkata' });
+    const { kitchenId, menuItemId } = await setup(svc, { open: '09:00', close: '12:00' }, 'gurgaon');
+    // 10:00 UTC inside 09:00–12:00; 15:30 IST outside
+    await expect(
+      svc.routeOrder({
+        kitchenId,
+        buyerOrderId: 'bo-tz2',
+        items: [{ menuItemId, quantity: 1 }],
+        at: '2026-08-02T10:00:00Z',
+      }),
+    ).rejects.toThrow('kitchen closed');
+  });
+
+  it('falls back to UTC wall-clock without citySlug', async () => {
+    const svc = new KitchenService(memKitchenKv(), { cityTimezone: async () => 'Asia/Kolkata' });
+    const { kitchenId, menuItemId } = await setup(svc, { open: '09:00', close: '23:00' });
+    // 08:00 UTC outside; would be 13:30 IST inside — UTC fallback must reject
+    await expect(
+      svc.routeOrder({
+        kitchenId,
+        buyerOrderId: 'bo-tz3',
+        items: [{ menuItemId, quantity: 1 }],
+        at: '2026-08-02T08:00:00Z',
+      }),
+    ).rejects.toThrow('kitchen closed');
+  });
+
+  it('resolver failure falls back to UTC wall-clock', async () => {
+    const svc = new KitchenService(memKitchenKv(), {
+      cityTimezone: async () => {
+        throw new Error('config down');
+      },
+    });
+    const { kitchenId, menuItemId } = await setup(svc, { open: '09:00', close: '23:00' }, 'gurgaon');
+    await expect(
+      svc.routeOrder({
+        kitchenId,
+        buyerOrderId: 'bo-tz4',
+        items: [{ menuItemId, quantity: 1 }],
+        at: '2026-08-02T08:00:00Z',
+      }),
+    ).rejects.toThrow('kitchen closed');
+  });
+});

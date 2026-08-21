@@ -1,5 +1,6 @@
 import { prisma } from '@faltu/db';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
+import { localHours } from '@faltu/utils/time';
 import { randomUUID } from 'node:crypto';
 import type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 import {
@@ -109,6 +110,11 @@ export interface DispatchServiceDeps {
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /** Delivery Matching: zone surge multiplier (Dynamic Pricing seam). Default 1.0. */
   getSurgeMultiplier?: () => Promise<number>;
+  /**
+   * IANA timezone for surge peak-hour resolution (multi-city config; the
+   * anchor city's zone). Missing → server-local hour (legacy behavior).
+   */
+  timeZone?: string;
   /**
    * Delivery Matching: per-zone surge multiplier for the order's store cell
    * (CONTEXT.md SurgeEvent). Missing → `getSurgeMultiplier` global value.
@@ -697,6 +703,11 @@ export interface SurgeStatus {
   computedAt: string;
 }
 
+/** Wall-clock hour for surge bands: city timezone when wired, server-local otherwise. */
+function surgeHour(deps: DispatchServiceDeps, now: Date): number {
+  return deps.timeZone ? localHours(now, deps.timeZone) : now.getHours();
+}
+
 /**
  * Current zone surge from live demand/supply (DYNAMIC_PRICING.md rule-based
  * threshold). Zone = the configured pool + store anchor city until per-zone
@@ -716,7 +727,7 @@ export async function currentSurgeStatus(
     multiplier: computeSurgeMultiplier({
       activeOrders,
       availableRiders: idle,
-      hour: now.getHours(),
+      hour: surgeHour(deps, now),
     }),
     activeOrders,
     availableRiders: idle,
@@ -786,7 +797,7 @@ export async function zoneSurgeStatus(
       multiplier: computeSurgeMultiplier({
         activeOrders: demand,
         availableRiders: supplyByCell.get(cell) ?? 0,
-        hour: now.getHours(),
+        hour: surgeHour(deps, now),
       }),
     }))
     .sort((a, b) => b.multiplier - a.multiplier || b.demand - a.demand);

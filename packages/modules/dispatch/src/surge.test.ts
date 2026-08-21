@@ -75,3 +75,47 @@ describe('currentSurgeStatus', () => {
     });
   });
 });
+
+describe('peakHourMultiplier custom bands', () => {
+  const bands = [
+    { startHour: 2, endHour: 5, multiplier: 2 },
+    { startHour: 22, endHour: 1, multiplier: 1.8 }, // wraps midnight
+  ];
+
+  it('uses injected bands instead of the defaults', () => {
+    expect(peakHourMultiplier(3, bands)).toBe(2);
+    expect(peakHourMultiplier(12, bands)).toBe(1); // no default-band leak
+  });
+
+  it('supports midnight-wrapping bands', () => {
+    expect(peakHourMultiplier(23, bands)).toBe(1.8);
+    expect(peakHourMultiplier(0, bands)).toBe(1.8);
+    expect(peakHourMultiplier(1, bands)).toBe(1); // end exclusive
+  });
+});
+
+describe('computeSurgeMultiplier peakBands pass-through', () => {
+  it('honors injected bands', () => {
+    expect(
+      computeSurgeMultiplier({
+        activeOrders: 2,
+        availableRiders: 2,
+        hour: 3,
+        peakBands: [{ startHour: 2, endHour: 5, multiplier: 2 }],
+      }),
+    ).toBe(2);
+  });
+});
+
+describe('currentSurgeStatus timeZone', () => {
+  it('resolves the peak hour in the city timezone, not UTC', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.count).mockResolvedValue(1 as never);
+    // 13:30 UTC = 19:00 IST → dinner band 1.5; UTC hour 13 would give lunch 1.2
+    const s = await currentSurgeStatus(
+      { riderPool: ['r1'], timeZone: 'Asia/Kolkata' },
+      new Date('2026-08-02T13:30:00Z'),
+    );
+    expect(s.multiplier).toBe(1.5);
+  });
+});

@@ -1,5 +1,6 @@
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
+import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
 export { haversineKm };
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
 import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
@@ -1427,29 +1428,8 @@ export async function updatePromo(
   return mergePromo({ ...base }, overlay[k]);
 }
 
-/** Local HH:MM in city timezone (24h). */
-export function localTimeHm(now: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(now);
-  const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
-  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
-  // en-GB midnight can be "24" in some environments — normalize
-  const h = hour === '24' ? '00' : hour.padStart(2, '0');
-  return `${h}:${minute.padStart(2, '0')}`;
-}
-
-function hmToMinutes(hm: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hm.trim());
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return h * 60 + min;
-}
+/** Local HH:MM in city timezone (24h). Shared impl lives in @faltu/utils/time. */
+export { localTimeHm } from '@faltu/utils/time';
 
 /** Inclusive open, exclusive close; handles overnight windows (close < open). */
 export function isOpenAt(
