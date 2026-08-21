@@ -10,13 +10,14 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 ## apps/backend/monolith/src/server.ts
 
+- resolved 2026-08-21: private-labels mix report now feeds from delivered OrderItems (30d) joined to PL overlay KV via `salesMixFromItems`; ceiling: single aggregate query, split per-store or precompute if a dashboard needs it.
+
 - `:145` one-hop trust for real client IP behind Caddy. ceiling: trusts X-Forwarded-For blindly. upgrade: none. no-trigger
 - `:238` subscriber connection never carries commands. ceiling: ws channel single-purpose. upgrade: none. no-trigger
 - `:240` nothing experimental mounts in prod even if flag set by accident. ceiling: prototype isolation via code. upgrade: none. no-trigger
 - `:454` JSON string read-modify-write. ceiling: same race as velocityKv windows. upgrade: none named. no-trigger
 - `:673` placeholder SVGs for products without images. ceiling: uuid placeholder art. upgrade: none. no-trigger
 - `:898` D.1 vision seam stays undefined. ceiling: text-only Ollama. upgrade: wire a vision-capable provider into the seam
-- `:1170` no live sales feed. ceiling: mix report returns {}. upgrade: order data flows into the bus
 - `:1283` geo demographics seam, neutral defaults. ceiling: flat population/purchasing/competitor signals. upgrade: wire census-tile source
 - `:1293` flat metric series. ceiling: no signal in store-viability charts. upgrade: ops wires real metric series
 - `:1322` OTP code logged for dev. ceiling: no SMS/WhatsApp send. upgrade: ops wires SMS/WhatsApp gateway
@@ -113,7 +114,7 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 ## packages/modules/dispatch/src/surge.ts
 
-- `:44` per-city band VALUES pending. ceiling: single DEFAULT_PEAK_BANDS table (IST ranges) for all cities; bands injectable via `SurgeInput.peakBands`, hour already city-TZ-aware (`deps.timeZone`). upgrade: wire a zone→city mapping (surge zones are H3 cells today) and feed per-city band tables from multi-city config.
+- resolved 2026-08-21: per-city band VALUES hot-updatable via city config `peakBands`; zone→city mapping wired in monolith (`peakBandsForCell`: nearest anchor within radius + ~1km). Remaining ceiling: default table still IST ranges until order data justifies per-city tuning.
 
 ## packages/modules/dispatch/src/batch.ts
 

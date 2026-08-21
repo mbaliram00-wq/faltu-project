@@ -119,7 +119,7 @@
 | `packages/modules/pickpath/src/pickpath.test.ts` | pickpath | 15 tests |
 | `packages/modules/pickpath/src/robotics.test.ts` | pickpath | 8 tests |
 | `packages/modules/policy/src/policy.test.ts` | policy | 2 tests |
-| `packages/modules/private-labels/src/private-labels.test.ts` | private-labels | 9 tests |
+| `packages/modules/private-labels/src/private-labels.test.ts` | private-labels | 12 tests |
 | `packages/modules/retail-media/src/nlp-analytics.test.ts` | retail-media | 7 tests |
 | `packages/modules/retail-media/src/pin-analytics.test.ts` | retail-media | 4 tests |
 | `packages/modules/retail-media/src/retail-media.test.ts` | retail-media | 10 tests |

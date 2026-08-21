@@ -84,7 +84,7 @@ import { KitchenService, kitchenRoutes } from '@faltu/modules/kitchen';
 import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
 import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
 import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
-import { PrivateLabelService, privateLabelRoutes } from '@faltu/modules/private-labels';
+import { PrivateLabelService, privateLabelRoutes, salesMixFromItems } from '@faltu/modules/private-labels';
 import { RetailMediaService, retailMediaRoutes, defaultProjectedDelivery } from '@faltu/modules/retail-media';
 import { BnplService, bnplRoutes } from '@faltu/modules/bnpl';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
@@ -1207,9 +1207,34 @@ if (
     privateLabelRoutes({
       service: privateLabelService,
       actor,
-      // ponytail: no live sales feed yet — mix report returns {} until
-      // order data flows into the bus. Catalog + margin ops work today.
-      provideSales: async () => ({}),
+      // Live sales mix: delivered order lines over 30d, brand flag from the
+      // PL overlay KV. Prototype-scale single query; split per-store or
+      // precompute if the report grows a dashboard.
+      provideSales: async () => {
+        const since = new Date(Date.now() - 30 * 86_400_000);
+        const items = await prisma.orderItem.findMany({
+          where: { order: { status: 'DELIVERED', createdAt: { gte: since } } },
+          select: {
+            productId: true,
+            quantity: true,
+            unitPricePaisa: true,
+            product: { select: { category: true } },
+          },
+        });
+        const plSet = new Set<string>();
+        for (const id of new Set(items.map((i) => i.productId))) {
+          if (await privateLabelService.getOverlay(id)) plSet.add(id);
+        }
+        return salesMixFromItems(
+          items.map((i) => ({
+            productId: i.productId,
+            category: i.product?.category ?? null,
+            quantity: i.quantity,
+            unitPricePaisa: i.unitPricePaisa,
+          })),
+          (productId) => plSet.has(productId),
+        );
+      },
     }),
   );
   app.use(

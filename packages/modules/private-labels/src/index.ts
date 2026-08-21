@@ -73,6 +73,33 @@ export function categoryMix(sales: Record<string, { brandPaisa: number; totalPai
   return out;
 }
 
+/** One sold line as fed to salesMixFromItems (caller maps from OrderItem rows). */
+export interface SalesItem {
+  productId: string;
+  /** Product category; null buckets under 'unknown'. */
+  category: string | null;
+  quantity: number;
+  unitPricePaisa: number;
+}
+
+/**
+ * Brand-vs-total paisa per category from sold lines. Pure — the caller owns
+ * the order query and the private-label membership test.
+ */
+export function salesMixFromItems(
+  items: SalesItem[],
+  isBrand: (productId: string) => boolean,
+): Record<string, { brandPaisa: number; totalPaisa: number }> {
+  const out: Record<string, { brandPaisa: number; totalPaisa: number }> = {};
+  for (const it of items) {
+    const s = (out[it.category ?? 'unknown'] ??= { brandPaisa: 0, totalPaisa: 0 });
+    const paisa = it.unitPricePaisa * it.quantity;
+    s.totalPaisa += paisa;
+    if (isBrand(it.productId)) s.brandPaisa += paisa;
+  }
+  return out;
+}
+
 export class PrivateLabelService {
   private readonly kv: PrivateLabelsKv;
 

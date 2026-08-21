@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { grossMarginPct, mixShare, categoryMix, PrivateLabelService, memPrivateLabelKv } from './index.js';
+import { grossMarginPct, mixShare, categoryMix, salesMixFromItems, PrivateLabelService, memPrivateLabelKv } from './index.js';
 
 describe('grossMarginPct (spec: 25-40% vs 9% third-party)', () => {
   it('paisa-exact margin math', () => {
@@ -119,5 +119,33 @@ describe('PrivateLabelService (KV prototype)', () => {
     });
     const staples = await svc.overlaysByCategory('staples');
     expect(staples.map((o) => o.productId)).toEqual(['p1']);
+  });
+});
+
+describe('salesMixFromItems', () => {
+  const items = [
+    { productId: 'pl-1', category: 'staples', quantity: 2, unitPricePaisa: 10_000 },
+    { productId: 'tp-1', category: 'staples', quantity: 1, unitPricePaisa: 15_000 },
+    { productId: 'pl-2', category: 'dairy', quantity: 3, unitPricePaisa: 5_000 },
+    { productId: 'tp-2', category: null, quantity: 1, unitPricePaisa: 7_000 },
+  ];
+  const isBrand = (id: string) => id.startsWith('pl-');
+
+  it('splits brand vs total paisa per category', () => {
+    expect(salesMixFromItems(items, isBrand)).toEqual({
+      staples: { brandPaisa: 20_000, totalPaisa: 35_000 },
+      dairy: { brandPaisa: 15_000, totalPaisa: 15_000 },
+      unknown: { brandPaisa: 0, totalPaisa: 7_000 },
+    });
+  });
+
+  it('buckets uncategorized products separately from named categories', () => {
+    const mix = salesMixFromItems(items, isBrand);
+    expect(mix['unknown']).toEqual({ brandPaisa: 0, totalPaisa: 7_000 });
+    expect(Object.keys(mix)).toHaveLength(3);
+  });
+
+  it('empty order window → empty mix', () => {
+    expect(salesMixFromItems([], isBrand)).toEqual({});
   });
 });
