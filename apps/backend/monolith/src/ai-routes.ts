@@ -6,13 +6,16 @@ import { Router, type Request, type Response } from 'express';
 import {
   createConsumerAgent,
   createMcpSession,
-  handleJsonRpc,
+  handleMcpHttp,
+  memMcpSessions,
   runExperimentPipeline,
   evaluateExperiment,
   assignVariant,
   resolveTier,
   TOOL_SCHEMAS,
   type AgentImpls,
+  type AgentTier,
+  type McpHttpDeps,
   type ToolName,
   type Variant,
 } from '@faltu/ai-gateway';
@@ -94,6 +97,37 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
   const admin = opts.requireAdmin ?? false;
   const guard = admin ? [requireAuth, requireRole('admin')] : [requireAuth];
 
+  // C.4 Streamable-HTTP transport: shared session store across requests;
+  // tier resolved per call from the API key (session inherits its tier).
+  const mcpSessions = memMcpSessions();
+  const mcpHttpDeps = (tier: AgentTier): McpHttpDeps => ({
+    createSession: () => createMcpSession({ tier, impls: agentImpls }),
+    sessions: mcpSessions,
+  });
+  const mcpHandler =
+    (method: 'GET' | 'POST' | 'DELETE') =>
+    async (req: Request, res: Response): Promise<void> => {
+      const tier = resolveTier(req.headers['x-api-key'] as string | undefined);
+      const out = await handleMcpHttp(mcpHttpDeps(tier), {
+        method,
+        body: req.body ?? {},
+        sessionId: req.headers['mcp-session-id'] as string | undefined,
+        accept: req.headers['accept'] as string | undefined,
+      });
+      if (out.sessionId) res.setHeader('Mcp-Session-Id', out.sessionId);
+      if (out.contentType) res.setHeader('Content-Type', out.contentType);
+      res.status(out.status);
+      if (out.body === undefined) {
+        res.end();
+        return;
+      }
+      res.send(out.body);
+    };
+
+  router.post('/mcp', ...guard, asyncHandler(mcpHandler('POST')));
+  router.get('/mcp', ...guard, asyncHandler(mcpHandler('GET')));
+  router.delete('/mcp', ...guard, asyncHandler(mcpHandler('DELETE')));
+
   router.post(
     '/agent',
     ...guard,
@@ -116,22 +150,6 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
       const parsed = parseAnalyticsQuery(query);
       if (!parsed) throw badRequest('unrecognized analytics query');
       res.json({ query: parsed, rows: runAnalyticsQuery(ANALYTICS_ROWS, parsed) });
-    }),
-  );
-
-  router.post(
-    '/mcp',
-    ...guard,
-    asyncHandler(async (req: Request, res: Response) => {
-      const tier = resolveTier(req.headers['x-api-key'] as string | undefined);
-      const session = createMcpSession({ tier, impls: agentImpls });
-      const out = await handleJsonRpc(session, req.body ?? {});
-      if (out === undefined) {
-        // JSON-RPC notification — no response per spec
-        res.status(204).end();
-        return;
-      }
-      res.json(out);
     }),
   );
 

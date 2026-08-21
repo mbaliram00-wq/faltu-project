@@ -56,6 +56,7 @@
 | `packages/ai-gateway/src/experiment-monitor.test.ts` | ai-gateway | 3 tests |
 | `packages/ai-gateway/src/experiment-pipeline.test.ts` | ai-gateway | 12 tests |
 | `packages/ai-gateway/src/gateway.test.ts` | ai-gateway | 4 tests |
+| `packages/ai-gateway/src/mcp-http.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/mcp-rpc.test.ts` | ai-gateway | 8 tests |
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |

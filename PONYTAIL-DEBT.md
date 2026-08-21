@@ -63,6 +63,10 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 - `:275` indexes as JSON arrays in one key. ceiling: fine at current scale. upgrade: Redis SET/SADD/SREM past 4-digit session counts
 
+## packages/ai-gateway/src/mcp-rpc.ts
+
+- `:1` Streamable-HTTP single-request mode. ceiling: JSON-RPC batches (arrays) rejected -32600; no server-push GET stream (405). upgrade: add batch array handling + SSE push when a client demands either.
+
 ## packages/modules/risk-engine/src/order-fraud.ts
 
 - `:99` deviceId proxies the account. ceiling: fingerprint events carry no buyer id. upgrade: none. no-trigger

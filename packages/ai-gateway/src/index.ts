@@ -393,6 +393,8 @@ export { scoreSite, SITE_TIERS } from './site-selection.js';
 export type { SiteSignals, SiteScore } from './site-selection.js';
 export { createMcpSession, handleJsonRpc, MCP_VERSION } from './mcp-rpc.js';
 export type { McpRequest, McpResponse, McpSession } from './mcp-rpc.js';
+export { handleMcpHttp, memMcpSessions } from './mcp-http.js';
+export type { McpHttpDeps, McpHttpInput, McpHttpOutput } from './mcp-http.js';
 export { createSocialMonitor, draftReply, SUBS_PER_DAY_CAP } from './social-listen.js';
 export type { Mention, DraftReply, MentionOutcome, MonitorState, SocialMonitor } from './social-listen.js';
 export {
