@@ -1,12 +1,12 @@
 /** Stage 3 lite city config — subset of MULTI_CITY_CONFIG.md */
 
-/** One surge peak window for the city; `endHour` exclusive, `endHour <= startHour` wraps midnight. */
-export interface CityPeakBand {
-  startHour: number;
-  endHour: number;
-  /** Surge multiplier during the window (1.0–3.0; dispatch caps at 3.0). */
-  multiplier: number;
-}
+import type { PeakBand } from '@faltu/types';
+
+/**
+ * One surge peak window for the city (shared contract with dispatch via
+ * @faltu/types; endHour exclusive, ≤ startHour wraps midnight).
+ */
+export type CityPeakBand = PeakBand;
 
 export interface CityConfig {
   slug: string;

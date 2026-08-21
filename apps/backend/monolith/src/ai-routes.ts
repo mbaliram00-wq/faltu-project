@@ -98,10 +98,12 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
   const guard = admin ? [requireAuth, requireRole('admin')] : [requireAuth];
 
   // C.4 Streamable-HTTP transport: shared session store across requests;
-  // tier resolved per call from the API key (session inherits its tier).
+  // tier resolved per call from the API key — sessions bind to their
+  // initializing tier so a lower-privilege key can't ride a higher session.
   const mcpSessions = memMcpSessions();
   const mcpHttpDeps = (tier: AgentTier): McpHttpDeps => ({
-    createSession: () => createMcpSession({ tier, impls: agentImpls }),
+    createSession: (sessionTier) =>
+      createMcpSession({ tier: (sessionTier as AgentTier | undefined) ?? tier, impls: agentImpls }),
     sessions: mcpSessions,
   });
   const mcpHandler =
@@ -113,6 +115,7 @@ export function createAiRoutes(opts: { requireAdmin?: boolean } = {}): Router {
         body: req.body ?? {},
         sessionId: req.headers['mcp-session-id'] as string | undefined,
         accept: req.headers['accept'] as string | undefined,
+        tier,
       });
       if (out.sessionId) res.setHeader('Mcp-Session-Id', out.sessionId);
       if (out.contentType) res.setHeader('Content-Type', out.contentType);

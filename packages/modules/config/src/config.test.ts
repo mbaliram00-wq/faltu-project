@@ -680,5 +680,8 @@ describe('city peakBands (per-city surge windows)', () => {
     expect(() => parseCityPatch({ peakBands: [{ startHour: 25, endHour: 14, multiplier: 1.2 }] })).toThrow();
     expect(() => parseCityPatch({ peakBands: [{ startHour: 12, endHour: 14, multiplier: 9 }] })).toThrow();
     expect(() => parseCityPatch({ peakBands: [] })).toThrow();
+    // strict typing at the trust boundary — no string/bool coercion
+    expect(() => parseCityPatch({ peakBands: [{ startHour: '12', endHour: 14, multiplier: 1.2 }] })).toThrow();
+    expect(() => parseCityPatch({ peakBands: [{ startHour: 12, endHour: 14, multiplier: true }] })).toThrow();
   });
 });

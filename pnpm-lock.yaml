@@ -871,6 +871,9 @@ importers:
 
   packages/modules/config:
     dependencies:
+      '@faltu/types':
+        specifier: workspace:*
+        version: link:../../types
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../utils
@@ -912,6 +915,9 @@ importers:
       '@faltu/db':
         specifier: workspace:*
         version: link:../../db
+      '@faltu/types':
+        specifier: workspace:*
+        version: link:../../types
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../utils
@@ -10160,7 +10166,7 @@ snapshots:
       obug: 2.1.4
       std-env: 4.2.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.10(@types/node@22.20.1)(@vitest/coverage-v8@4.1.10)(jsdom@30.0.1)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
+      vitest: 4.1.10(@types/node@22.20.1)(@vitest/coverage-v8@4.1.10)(jsdom@30.0.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.0)(tsx@4.23.1)(yaml@2.9.0))
 
   '@vitest/expect@4.1.10':
     dependencies:

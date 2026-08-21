@@ -1221,10 +1221,12 @@ if (
             product: { select: { category: true } },
           },
         });
+        const ids = [...new Set(items.map((i) => i.productId))];
+        const overlays = await Promise.all(ids.map((id) => privateLabelService.getOverlay(id)));
         const plSet = new Set<string>();
-        for (const id of new Set(items.map((i) => i.productId))) {
-          if (await privateLabelService.getOverlay(id)) plSet.add(id);
-        }
+        ids.forEach((id, i) => {
+          if (overlays[i]) plSet.add(id);
+        });
         return salesMixFromItems(
           items.map((i) => ({
             productId: i.productId,
@@ -1856,13 +1858,12 @@ app.use(
       try {
         const [lat, lng] = cellToLatLng(cell) as [number, number];
         const cities = await listCities({ kv: configKv });
-        let best: { slug: string; d: number } | null = null;
+        let best: { bands: typeof cities[number]['peakBands']; d: number } | null = null;
         for (const c of cities) {
           const d = haversineKm({ lat, lng }, { lat: c.lat, lng: c.lng });
-          if (d <= c.radiusKm + 1 && (!best || d < best.d)) best = { slug: c.slug, d };
+          if (d <= c.radiusKm + 1 && (!best || d < best.d)) best = { bands: c.peakBands, d };
         }
-        if (!best) return null;
-        return (await getCity(best.slug, { kv: configKv })).peakBands ?? null;
+        return best?.bands ?? null;
       } catch (err) {
         logger.warn({ err, cell }, 'peakBandsForCell resolve failed; default bands');
         return null;

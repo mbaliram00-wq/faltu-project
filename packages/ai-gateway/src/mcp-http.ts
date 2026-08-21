@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto';
 import type { McpRequest, McpSession } from './mcp-rpc.js';
 
 export interface McpHttpDeps {
-  /** Create a session on initialize (caller resolves tier/auth). */
-  createSession(): McpSession;
+  /** Create a session on initialize; the request's resolved tier is passed in so the session binds to it. */
+  createSession(tier?: string): McpSession;
   /** Session store — Map-like so the host picks TTL/persistence. */
   sessions: {
     get(id: string): McpSession | undefined;
@@ -28,6 +28,12 @@ export interface McpHttpInput {
   /** Echoed `Mcp-Session-Id` from the client. */
   sessionId?: string;
   accept?: string;
+  /**
+   * Auth tier resolved from THIS request's credentials. A session is bound to
+   * the tier that initialized it; a mismatch → 404 so a low-privilege key
+   * cannot ride a session minted under a higher one.
+   */
+  tier?: string;
 }
 
 export interface McpHttpOutput {
@@ -92,12 +98,16 @@ export async function handleMcpHttp(deps: McpHttpDeps, input: McpHttpInput): Pro
     // Spec: invalid/expired session → 404; client restarts with initialize.
     return { status: 404, contentType: 'application/json', body: jsonRpcError(body.id ?? null, -32001, 'unknown session') };
   }
+  if (!isInit && input.tier !== undefined && known!.tier !== input.tier) {
+    // Session bound to its initializing tier — never shared across auth levels.
+    return { status: 404, contentType: 'application/json', body: jsonRpcError(body.id ?? null, -32001, 'unknown session') };
+  }
 
   let sessionId = input.sessionId!;
   let session = known!;
   if (isInit) {
     sessionId = deps.newSessionId?.() ?? randomUUID();
-    session = deps.createSession();
+    session = deps.createSession(input.tier);
     deps.sessions.set(sessionId, session);
   }
 

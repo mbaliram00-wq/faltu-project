@@ -44,14 +44,18 @@ export function parseCityPatch(body: unknown): UpdateCityInput {
     patch.peakBands = bands.map((b) => {
       if (!b || typeof b !== 'object') throw badRequest('peakBands entries must be objects');
       const band = b as Record<string, unknown>;
-      const startHour = Number(band['startHour']);
-      const endHour = Number(band['endHour']);
-      const multiplier = Number(band['multiplier']);
-      const validHour = (n: number) => Number.isInteger(n) && n >= 0 && n <= 23;
+      // strict numbers — no "12"/true coercion past the trust boundary
+      const strictNum = (v: unknown): number | null =>
+        typeof v === 'number' && Number.isFinite(v) ? v : null;
+      const startHour = strictNum(band['startHour']);
+      const endHour = strictNum(band['endHour']);
+      const multiplier = strictNum(band['multiplier']);
+      const validHour = (n: number | null): n is number =>
+        n !== null && Number.isInteger(n) && n >= 0 && n <= 23;
       if (!validHour(startHour) || !validHour(endHour)) {
         throw badRequest('peakBands hours must be integers 0–23');
       }
-      if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 3) {
+      if (multiplier === null || multiplier < 1 || multiplier > 3) {
         throw badRequest('peakBands multiplier must be between 1 and 3');
       }
       return { startHour, endHour, multiplier };

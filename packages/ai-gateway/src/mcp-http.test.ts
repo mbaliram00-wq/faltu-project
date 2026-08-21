@@ -16,7 +16,7 @@ const impls: AgentImpls = {
 
 function deps(): McpHttpDeps {
   return {
-    createSession: () => createMcpSession({ tier: 'anonymous', impls }),
+    createSession: (tier = 'anonymous') => createMcpSession({ tier: tier as 'anonymous', impls }),
     sessions: memMcpSessions(),
     newSessionId: (() => {
       let n = 0;
@@ -154,5 +154,21 @@ describe('handleMcpHttp — Streamable HTTP (2025-03-26)', () => {
     });
     expect(out.status).toBe(200);
     expect(JSON.parse(out.body!.split('data: ')[1]!).result.content[0].text).toContain('p-1');
+  });
+
+  it('session is bound to its initializing tier; mismatch → 404', async () => {
+    const d = deps();
+    const init = await handleMcpHttp(d, {
+      method: 'POST',
+      tier: 'premium',
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize' },
+    });
+    const out = await handleMcpHttp(d, {
+      method: 'POST',
+      sessionId: init.sessionId,
+      tier: 'anonymous', // lower-privilege key riding a premium session
+      body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    });
+    expect(out.status).toBe(404);
   });
 });

@@ -10,12 +10,9 @@
 /** Buyer-outrage hard cap (DYNAMIC_PRICING.md failure modes). */
 export const SURGE_CAP = 3.0;
 
-/** One peak window; `endHour` exclusive, `endHour <= startHour` wraps midnight. */
-export interface PeakBand {
-  startHour: number;
-  endHour: number;
-  multiplier: number;
-}
+import type { PeakBand } from '@faltu/types';
+
+export type { PeakBand };
 
 export interface SurgeInput {
   /** Open orders in active fulfilment (demand). */
