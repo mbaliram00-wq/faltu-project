@@ -12,6 +12,7 @@ import {
   type RiderLoad,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
+import { connectOpsSocket } from '@faltu/utils/ws';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
@@ -342,8 +343,17 @@ document.documentElement.classList.toggle(
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
-// ponytail: stage-1 console — 30s poll beats ws wiring; buyer keeps ws
-// (module level: render() re-runs on every setStatus, would leak timers)
+// Live push via ws-gateway (ops:orders); 120s poll stays as reconciliation.
+// Module level: render() re-runs on every setStatus — one socket at module
+// scope, not per render.
+const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+connectOpsSocket({
+  url: WS_URL,
+  getToken: () => token || null,
+  onEvent: () => {
+    if (token) void refresh().catch(() => undefined);
+  },
+});
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
-}, 30_000);
+}, 120_000);

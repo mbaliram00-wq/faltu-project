@@ -15,6 +15,7 @@ import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { urgencyBorder, thumbZoneCss } from '@faltu/delivery-app';
 import { darkModeDefault } from '@faltu/utils/ui';
+import { connectOpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -430,7 +431,25 @@ document.head.appendChild(styleEl);
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
-// ponytail: 30s poll instead of ws for stage-1 rider console
+// Live push via ws-gateway on the rider's own channel (dispatch.assigned);
+// 120s poll stays as reconciliation. Channel = user:{sub} from the JWT.
+const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+const riderSub = (): string | null => {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1] ?? '')) as { sub?: string };
+    return payload.sub ?? null;
+  } catch {
+    return null;
+  }
+};
+connectOpsSocket({
+  url: WS_URL,
+  getToken: () => token || null,
+  channel: riderSub() ? `user:${riderSub()}` : undefined,
+  onEvent: () => {
+    if (token) void refresh().catch(() => undefined);
+  },
+});
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
-}, 30_000);
+}, 120_000);

@@ -29,25 +29,37 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 ## apps/support-web/src/main.ts
 
+- resolved 2026-08-21: live push via connectOpsSocket (ops:orders); 120s reconciliation poll remains.
+
 - `:664` 30s poll instead of ws for CS console. ceiling: 30s staleness. upgrade: none. no-trigger
 
 ## apps/partner-web/src/main.ts
+
+- resolved 2026-08-21: live push via connectOpsSocket (ops:orders); 120s reconciliation poll remains.
 
 - `:405` 30s poll instead of ws for stage-1 console. ceiling: 30s staleness. upgrade: none. no-trigger
 
 ## apps/manager-web/src/main.ts
 
+- resolved 2026-08-21: live push via connectOpsSocket (ops:orders); 120s reconciliation poll remains.
+
 - `:344` 30s poll beats ws wiring; buyer keeps ws. ceiling: 30s staleness. upgrade: none. no-trigger
 
 ## apps/rider-web/src/main.ts
+
+- resolved 2026-08-21: live push via connectOpsSocket on user:{sub} (dispatch.assigned); 120s reconciliation poll remains.
 
 - `:432` 30s poll instead of ws for rider console. ceiling: 30s staleness. upgrade: none. no-trigger
 
 ## apps/picker-web/src/main.ts
 
+- resolved 2026-08-21: live push via connectOpsSocket (ops:orders); 120s reconciliation poll remains.
+
 - `:233` 30s poll instead of ws for stage-1 console. ceiling: 30s staleness. upgrade: none. no-trigger
 
 ## apps/admin-web/src/main.ts
+
+- resolved 2026-08-21: live push via connectOpsSocket (ops:orders); 120s reconciliation poll remains.
 
 - `:799` 30s poll instead of ws for ops console. ceiling: 30s staleness. upgrade: none. no-trigger
 

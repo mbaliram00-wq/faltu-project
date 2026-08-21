@@ -13,6 +13,7 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
 } from '@faltu/api-client';
+import { connectOpsSocket } from '@faltu/utils/ws';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
@@ -403,7 +404,15 @@ on(document.querySelector('#applyBuyer'), 'click', () => {
 
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
-// ponytail: 30s poll instead of ws for stage-1 console
+// Live push via ws-gateway (ops:orders); 120s poll stays as reconciliation.
+const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+connectOpsSocket({
+  url: WS_URL,
+  getToken: () => token || null,
+  onEvent: () => {
+    if (token) void refresh().catch(() => undefined);
+  },
+});
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
-}, 30_000);
+}, 120_000);
