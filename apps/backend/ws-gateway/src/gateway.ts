@@ -4,6 +4,7 @@ import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
 
 interface Subscription {
   userId: string;
+  role: string;
   channels: Set<string>;
   ws: WebSocket;
 }
@@ -62,6 +63,27 @@ export interface WsGateway {
 /** Only the user's own channel is subscribable (user:{id} fan-out). */
 function isOwnChannel(sub: string, channel: string): boolean {
   return channel === `user:${sub}`;
+}
+
+/**
+ * Internal roles may subscribe to shared `ops:*` fan-out channels (order
+ * transitions etc.). Buyers are limited to their own channel.
+ */
+export const OPS_CHANNEL_ROLES = new Set([
+  'admin',
+  'ops',
+  'manager',
+  'support',
+  'picker',
+  'store',
+  'kitchen',
+  'partner',
+  'supplier',
+]);
+
+function canSubscribe(role: string, sub: string, channel: string): boolean {
+  if (isOwnChannel(sub, channel)) return true;
+  return channel.startsWith('ops:') && OPS_CHANNEL_ROLES.has(role);
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
@@ -192,7 +214,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
         return;
       }
       const sub = user.sub;
-      const state: Subscription = { userId: sub, channels: new Set(), ws };
+      const state: Subscription = { userId: sub, role: user.role ?? 'buyer', channels: new Set(), ws };
       subState = state;
       for (const msg of pending.splice(0)) {
         applyMessage(state, msg);
@@ -227,7 +249,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
 }
 
 function applyMessage(subState: Subscription, msg: IncomingMessage): void {
-  if (msg.type === 'subscribe' && msg.channel && isOwnChannel(subState.userId, msg.channel)) {
+  if (msg.type === 'subscribe' && msg.channel && canSubscribe(subState.role, subState.userId, msg.channel)) {
     subState.channels.add(msg.channel);
   }
   if (msg.type === 'unsubscribe' && msg.channel) {

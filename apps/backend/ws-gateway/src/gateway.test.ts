@@ -277,3 +277,37 @@ describe('ws-gateway', () => {
     void gw;
   });
 });
+
+describe('ops channel authorization (role-scoped shared channels)', () => {
+  const staff = { sub: 'a1', role: 'admin' } as AuthPayload;
+  const verifyStaff = async (t: string) => (t === 'staff-token' ? staff : null);
+
+  it('staff role subscribes to ops:* and receives broadcasts on it', async () => {
+    const { gw, port } = await startGateway(verifyStaff);
+    const { ws, next } = await connect(port, '?token=staff-token');
+    await next(); // connected
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    await new Promise((r) => setTimeout(r, 30));
+    const payload = { channel: 'ops:orders', event: 'order.status', data: { orderId: 'o1' } };
+    gw.broadcast(payload);
+    const got = JSON.parse(await next()) as typeof payload;
+    expect(got).toEqual(payload);
+    ws.close();
+  });
+
+  it('buyer role is denied ops:* (no delivery)', async () => {
+    const { gw, port } = await startGateway(verifyValid);
+    const { ws } = await connect(port, '?token=good-token');
+    await new Promise((r) => setTimeout(r, 20));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    await new Promise((r) => setTimeout(r, 30));
+    let received = false;
+    ws.on('message', () => {
+      received = true;
+    });
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: {} });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(received).toBe(false);
+    ws.close();
+  });
+});

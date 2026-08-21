@@ -1040,6 +1040,7 @@ const orderStock: OrderServiceDeps = {
           deltaPaisa: swap.deltaPaisa,
           notificationId: notif.id,
         });
+        await bcast('ops:orders', 'order.substituted', { orderId: order.id });
         observeDuration('ws_broadcast_duration_seconds', { event: 'order.substituted' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
@@ -1093,6 +1094,9 @@ const orderStock: OrderServiceDeps = {
           to: order.status,
           notificationId: notif.id,
         });
+        // Ops consoles (admin/manager/support/picker/kitchen) refresh on the
+        // shared ops channel — role-gated at the ws-gateway subscribe.
+        await bcast('ops:orders', 'order.status', { orderId: order.id, from: fromStatus, to: order.status });
         observeDuration('ws_broadcast_duration_seconds', { event: 'order.status' }, (Date.now() - wsStart) / 1000);
       } catch {
         // Redis down: durable inbox still recorded
