@@ -80,24 +80,44 @@ describe('AI feature routes (/ai)', () => {
     expect(res.status).toBe(400);
   });
 
-  it('mcp: returns JSON-RPC responses', async () => {
-    const res = await fetch(`${base}/mcp`, {
+  it('mcp: initialize issues Mcp-Session-Id; tools/list echoes it', async () => {
+    const init = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(init.status).toBe(200);
+    const sid = init.headers.get('mcp-session-id');
+    expect(sid).toBeTruthy();
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'mcp-session-id': sid! },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.result.tools.length).toBeGreaterThan(0);
   });
 
-  it('mcp: notifications get 204 with no body', async () => {
-    const res = await fetch(`${base}/mcp`, {
+  it('mcp: request without a session → 404; notification with session → 202', async () => {
+    const noSession = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'notify', params: {} }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     });
-    expect(res.status).toBe(204);
+    expect(noSession.status).toBe(404);
+    const init = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    const sid = init.headers.get('mcp-session-id')!;
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'mcp-session-id': sid },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    });
+    expect(res.status).toBe(202);
     expect(await res.text()).toBe('');
   });
 

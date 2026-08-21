@@ -179,3 +179,11 @@
 - **Fix:** run `node scripts/sync-test-catalog.mjs`, re-run `pnpm check:docs`.
 - **Prevention rule:** after touching any test file, regenerate the catalog before `pnpm verify` (or fold the sync into the verify preflight).
 - **Promoted:** not yet.
+
+### 2026-08-21 — protocol change broke consumer-route tests not in the diff
+
+- **Symptom:** final `pnpm verify` failed: monolith `ai-routes.test.ts` still pinned the old stateless `/ai/mcp` behavior (200 without session, 204 notifications) after the Streamable-HTTP rewrite.
+- **Root cause:** when changing a protocol/seam, only implementation call sites were grepped — not the tests that pin the HTTP contract at the consumer boundary.
+- **Fix:** updated route tests to initialize → echo `Mcp-Session-Id` → 202 notifications.
+- **Prevention rule:** alongside "grep every caller", grep every *test file* covering the touched route/module (`rg "<route|symbol>" apps/**/src/*.test.ts`) before declaring a protocol change done.
+- **Promoted:** not yet.
