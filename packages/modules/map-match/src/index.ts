@@ -45,7 +45,8 @@ export interface MatchedTrack extends MapMatchResult {
 
 export interface MapMatchKv {
   get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
+  /** Optional TTL (seconds) — Redis EX in monolith; mem KV ignores it. */
+  set(key: string, value: string, ttlSec?: number): Promise<void>;
 }
 
 /** Via Valhalla /trace_route. Monolith wires fetch; tests inject fakes. */
@@ -163,17 +164,18 @@ export class MapMatchService {
 /** Per-rider fix window: push location.ping fixes; drain when ≥ 4 ready. */
 export class MatchWindow {
   private readonly kv: MapMatchKv;
+  /** Window keys expire so a rider stalling under 4 fixes cannot leak them. */
+  private readonly windowTtlSec: number;
 
-  constructor(kv: MapMatchKv) {
+  constructor(kv: MapMatchKv, opts: { windowTtlSec?: number } = {}) {
     this.kv = kv;
+    this.windowTtlSec = opts.windowTtlSec ?? 600;
   }
 
   async push(fix: { riderId: string } & MapPoint): Promise<void> {
     const buf = JSON.parse((await this.kv.get(WINDOW_KEY(fix.riderId))) ?? '[]') as MapPoint[];
-    // ponytail: no TTL — a rider stalling under 4 fixes keeps a window key.
-    // Ceiling is a leaked key; add redis EX expiry when redisKv gains a ttl seam.
     buf.push(fix);
-    await this.kv.set(WINDOW_KEY(fix.riderId), JSON.stringify(buf));
+    await this.kv.set(WINDOW_KEY(fix.riderId), JSON.stringify(buf), this.windowTtlSec);
   }
 
   async fixes(riderId: string): Promise<MapPoint[]> {

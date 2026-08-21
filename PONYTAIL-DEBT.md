@@ -134,7 +134,7 @@ Rows tagged `no-trigger` name no upgrade path or trigger — those are the rot r
 
 ## packages/modules/map-match/src/index.ts
 
-- `:173` no TTL on fix window key. ceiling: leaked key if rider stalls under 4 fixes. upgrade: redis EX expiry when redisKv gains ttl seam
+- resolved 2026-08-21: window keys carry a 600s TTL (`windowTtlSec` opt; redisKv EX) — stalled riders can no longer leak keys.
 
 ---
 

@@ -334,7 +334,8 @@ const mapMatchService = new MapMatchService({
       }
     : undefined,
 });
-const mapMatchWindow = new MatchWindow(redisKv);
+// 10-min idle expiry: a rider stalling under 4 fixes cannot leak a window key.
+const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
 const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
 
 /** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */

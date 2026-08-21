@@ -111,3 +111,32 @@ describe('MapMatchService', () => {
     expect(res.pointsMatched).toBe(1);
   });
 });
+describe('fix-window TTL', () => {
+  it('push writes the window key with a TTL so stalled riders do not leak keys', async () => {
+    const sets: { key: string; value: string; ttlSec?: number }[] = [];
+    const win = new MatchWindow({
+      get: async () => null,
+      set: async (key, value, ttlSec) => {
+        sets.push({ key, value, ttlSec });
+      },
+    });
+    await win.push({ riderId: 'r-ttl', lat: 28.45, lng: 77.02 });
+    const entry = sets.find((s) => s.key.includes('window'));
+    expect(entry?.ttlSec).toBeGreaterThan(0);
+  });
+
+  it('window TTL is configurable via opts', async () => {
+    const sets: { ttlSec?: number }[] = [];
+    const win = new MatchWindow(
+      {
+        get: async () => null,
+        set: async (key, value, ttlSec) => {
+          sets.push({ ttlSec });
+        },
+      },
+      { windowTtlSec: 30 },
+    );
+    await win.push({ riderId: 'r-ttl2', lat: 28.45, lng: 77.02 });
+    expect(sets[0]?.ttlSec).toBe(30);
+  });
+});
