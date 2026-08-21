@@ -32,7 +32,7 @@
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 16 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 18 tests |
 | `apps/buyer-app/src/app.test.ts` | buyer-app | 3 tests |
 | `apps/buyer-app/src/stage2.test.ts` | buyer-app | 21 tests |
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
@@ -146,6 +146,7 @@
 | `packages/utils/src/time.test.ts` | utils | 5 tests |
 | `packages/utils/src/ui.test.ts` | utils | 19 tests |
 | `packages/utils/src/validate.test.ts` | utils | 1 tests |
+| `packages/utils/src/ws.test.ts` | utils | 4 tests |
 
 ## 3. Integration tests
 

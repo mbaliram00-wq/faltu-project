@@ -51,6 +51,11 @@
       "types": "./dist/time.d.ts",
       "import": "./dist/time.js",
       "default": "./dist/time.js"
+    },
+    "./ws": {
+      "types": "./dist/ws.d.ts",
+      "import": "./dist/ws.js",
+      "default": "./dist/ws.js"
     }
   },
   "files": [
