@@ -171,3 +171,11 @@
 - **Promoted:** not yet.
 
 - **2026-08 recurrence:** mobile theme task hit the same 3-segment trap on `@faltu/modules/web-tokens/rn` (TS2307 + node ERR_MODULE_NOT_FOUND — subpath bound at `@faltu/modules`). Per the prevention rule, package renamed to `@faltu/web-tokens` (commit b94ff06); subpath `@faltu/web-tokens/rn` now resolves in all 9 mobile apps. Prefer 2-segment names for any new workspace package; root tsconfig `paths` only masks the issue for TS in the monolith, not for node/Metro consumers.
+
+### 2026-08-21 — pnpm verify fails on stale TEST_CATALOG.md after test-file changes
+
+- **Symptom:** `pnpm check:docs` reports `FAIL Stale — run: node scripts/sync-test-catalog.mjs`; full `pnpm verify` exits 1 at the last stage.
+- **Root cause:** TEST_CATALOG.md is generated from workspace test files; any add/rename/remove of `*.test.ts` desyncs it. No hook regenerates it automatically.
+- **Fix:** run `node scripts/sync-test-catalog.mjs`, re-run `pnpm check:docs`.
+- **Prevention rule:** after touching any test file, regenerate the catalog before `pnpm verify` (or fold the sync into the verify preflight).
+- **Promoted:** not yet.
