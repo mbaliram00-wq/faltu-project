@@ -66,7 +66,8 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation } from '@faltu/modules/dispatch';
-import { latLngToCell } from 'h3-js';
+import { latLngToCell, cellToLatLng } from 'h3-js';
+import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
@@ -1821,6 +1822,24 @@ app.use(
         const g = await storeGeoOf(storeId, { prisma });
         return g ? { lat: g.lat, lng: g.lng } : null;
       } catch {
+        return null;
+      }
+    },
+    // Per-city surge peak bands (multi-city config): zone cell → containing
+    // city (nearest anchor within radius + ~1km res-7 half-cell) → peakBands.
+    peakBandsForCell: async (cell: string) => {
+      try {
+        const [lat, lng] = cellToLatLng(cell) as [number, number];
+        const cities = await listCities({ kv: configKv });
+        let best: { slug: string; d: number } | null = null;
+        for (const c of cities) {
+          const d = haversineKm({ lat, lng }, { lat: c.lat, lng: c.lng });
+          if (d <= c.radiusKm + 1 && (!best || d < best.d)) best = { slug: c.slug, d };
+        }
+        if (!best) return null;
+        return (await getCity(best.slug, { kv: configKv })).peakBands ?? null;
+      } catch (err) {
+        logger.warn({ err, cell }, 'peakBandsForCell resolve failed; default bands');
         return null;
       }
     },

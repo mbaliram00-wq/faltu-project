@@ -10,6 +10,7 @@ vi.mock('@faltu/db', () => {
 import { prisma } from '@faltu/db';
 import { zoneSurgeStatus, DEFAULT_STORE_ANCHOR } from './service.js';
 import { saveRiderLocation, type LocationKv } from './location.js';
+import { latLngToCell } from 'h3-js';
 
 function memLocationKv(): LocationKv {
   const m = new Map<string, string>();
@@ -87,5 +88,33 @@ describe('zoneSurgeStatus', () => {
     });
     expect(out.zones[0]?.supply).toBe(0);
     expect(out.zones[0]?.multiplier).toBe(3.0);
+  });
+});
+
+describe('zoneSurgeStatus peakBandsForCell', () => {
+  it('applies city-specific bands per zone cell; other cells keep defaults', async () => {
+    vi.setSystemTime(new Date('2026-08-03T10:00:00Z')); // 15:30 IST — off-peak (1.0)
+    const locationKv = memLocationKv();
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    await saveRiderLocation(RIDER_B, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      { storeId: 's-gurgaon' },
+      { storeId: 's-gurgaon' },
+    ] as never);
+    const gurgaonCell = latLngToCell(DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, 7);
+    const seenCells: string[] = [];
+    const out = await zoneSurgeStatus({
+      riderPool: [RIDER_A, RIDER_B],
+      locationKv,
+      getStoreLocation: async () => DEFAULT_STORE_ANCHOR,
+      peakBandsForCell: async (cell) => {
+        seenCells.push(cell);
+        return cell === gurgaonCell ? [{ startHour: 0, endHour: 24, multiplier: 2 }] : null;
+      },
+    });
+    // ratio 2/2 = 1 × custom 2.0 → 2.0 (default off-peak would be 1.0)
+    expect(out.zones[0]?.multiplier).toBe(2);
+    expect(seenCells).toContain(gurgaonCell);
   });
 });

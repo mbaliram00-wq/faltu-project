@@ -588,7 +588,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
-| `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm? }` — effective immediately |
+| `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |
 | `PATCH` | `/config/flags/:key` | admin | Body subset of `{ enabled?, killSwitch?, rolloutPercentage?, userIds?, cohorts?, afterDate? }` → Postgres SoT + Redis hot path |

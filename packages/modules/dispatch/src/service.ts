@@ -33,7 +33,7 @@ import {
   rankCandidates,
   type RiderFactorInput,
 } from './matching.js';
-import { computeSurgeMultiplier } from './surge.js';
+import { computeSurgeMultiplier, type PeakBand } from './surge.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export interface SurgeCacheKv {
@@ -115,6 +115,11 @@ export interface DispatchServiceDeps {
    * anchor city's zone). Missing → server-local hour (legacy behavior).
    */
   timeZone?: string;
+  /**
+   * Per-city surge peak bands for a zone cell (multi-city config). Null or
+   * missing → DEFAULT_PEAK_BANDS.
+   */
+  peakBandsForCell?: (cell: string) => Promise<PeakBand[] | null | undefined>;
   /**
    * Delivery Matching: per-zone surge multiplier for the order's store cell
    * (CONTEXT.md SurgeEvent). Missing → `getSurgeMultiplier` global value.
@@ -789,8 +794,11 @@ export async function zoneSurgeStatus(
   }
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   const anchorCell = latLngToCell(anchor.lat, anchor.lng, SURGE_ZONE_RES);
-  const zones = [...demandByCell.entries()]
-    .map(([cell, demand]) => ({
+  const zones: ZoneSurgeRow[] = [];
+  for (const [cell, demand] of demandByCell.entries()) {
+    // Per-city band override (multi-city config); null/missing → defaults.
+    const cityBands = deps.peakBandsForCell ? await deps.peakBandsForCell(cell) : undefined;
+    zones.push({
       cell,
       demand,
       supply: supplyByCell.get(cell) ?? 0,
@@ -798,12 +806,13 @@ export async function zoneSurgeStatus(
         activeOrders: demand,
         availableRiders: supplyByCell.get(cell) ?? 0,
         hour: surgeHour(deps, now),
+        peakBands: cityBands ?? undefined,
       }),
-    }))
-    .sort((a, b) => b.multiplier - a.multiplier || b.demand - a.demand);
+    });
+  }
+  zones.sort((a, b) => b.multiplier - a.multiplier || b.demand - a.demand);
   return { anchorCell, zones, computedAt: now.toISOString() };
 }
-
 /** Precompute zone surge cache for all cells (DYNAMIC_PRICING.md 5-min cache). */
 export async function precomputeZoneSurgeCache(
   deps: DispatchServiceDeps = {},

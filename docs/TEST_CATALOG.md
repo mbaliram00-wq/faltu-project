@@ -68,7 +68,7 @@
 | `packages/modules/catalog/src/recommendations.test.ts` | catalog | 4 tests |
 | `packages/modules/catalog/src/rrf.test.ts` | catalog | 9 tests |
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
-| `packages/modules/config/src/config.test.ts` | config | 55 tests |
+| `packages/modules/config/src/config.test.ts` | config | 57 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
@@ -83,7 +83,7 @@
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 13 tests |
-| `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 3 tests |
+| `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
 | `packages/modules/dr/src/dr.test.ts` | dr | 6 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 4 tests |
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |

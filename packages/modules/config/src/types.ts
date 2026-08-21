@@ -1,5 +1,13 @@
 /** Stage 3 lite city config — subset of MULTI_CITY_CONFIG.md */
 
+/** One surge peak window for the city; `endHour` exclusive, `endHour <= startHour` wraps midnight. */
+export interface CityPeakBand {
+  startHour: number;
+  endHour: number;
+  /** Surge multiplier during the window (1.0–3.0; dispatch caps at 3.0). */
+  multiplier: number;
+}
+
 export interface CityConfig {
   slug: string;
   name: string;
@@ -19,6 +27,11 @@ export interface CityConfig {
   lng: number;
   /** Delivery radius km from anchor. */
   radiusKm: number;
+  /**
+   * Per-city surge peak windows (local wall clock). Missing → dispatch
+   * DEFAULT_PEAK_BANDS apply.
+   */
+  peakBands?: CityPeakBand[];
 }
 
 /** Stage 7 lite serviceability hit for one city. */
@@ -112,6 +125,7 @@ export interface UpdateCityInput {
   openLocal?: string;
   closeLocal?: string;
   radiusKm?: number;
+  peakBands?: CityPeakBand[];
 }
 
 /** Stage 15–16 promo kinds. */

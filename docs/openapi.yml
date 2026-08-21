@@ -5237,8 +5237,9 @@ paths:
       - Config
       summary: Update city config overlay (admin)
       description: 'Admin-only hot-update of Redis `faltu:city:{slug}` overlay. Whitelisted
-        fields only (delivery fee, free-delivery threshold, SLA, hours, radius); anchors,
-        timezone, currency stay code-bound. Effective immediately on next read.
+        fields only (delivery fee, free-delivery threshold, SLA, hours, radius, surge
+        peak bands); anchors, timezone, currency stay code-bound. Effective immediately
+        on next read.
 
         '
       operationId: updateCity
@@ -5278,6 +5279,29 @@ paths:
                 radiusKm:
                   type: number
                   minimum: 0
+                peakBands:
+                  type: array
+                  description: Per-city surge peak windows (endHour exclusive; endHour ≤ startHour wraps midnight).
+                  minItems: 1
+                  items:
+                    type: object
+                    required:
+                    - startHour
+                    - endHour
+                    - multiplier
+                    properties:
+                      startHour:
+                        type: integer
+                        minimum: 0
+                        maximum: 23
+                      endHour:
+                        type: integer
+                        minimum: 0
+                        maximum: 23
+                      multiplier:
+                        type: number
+                        minimum: 1
+                        maximum: 3
               minProperties: 1
       responses:
         '200':
@@ -11477,6 +11501,29 @@ components:
         radiusKm:
           type: number
           description: Delivery radius from anchor (km)
+        peakBands:
+          type: array
+          description: Per-city surge peak windows (local wall clock). Missing → dispatch defaults apply.
+          items:
+            type: object
+            required:
+            - startHour
+            - endHour
+            - multiplier
+            properties:
+              startHour:
+                type: integer
+                minimum: 0
+                maximum: 23
+              endHour:
+                type: integer
+                minimum: 0
+                maximum: 23
+                description: Exclusive; ≤ startHour wraps midnight.
+              multiplier:
+                type: number
+                minimum: 1
+                maximum: 3
     ServiceabilityHit:
       type: object
       required:

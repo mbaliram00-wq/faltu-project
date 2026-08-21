@@ -9,7 +9,7 @@ export type ConfigRouteDeps = ConfigServiceDeps;
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function parseCityPatch(body: unknown): UpdateCityInput {
+export function parseCityPatch(body: unknown): UpdateCityInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw badRequest('JSON body required');
   }
@@ -36,7 +36,32 @@ function parseCityPatch(body: unknown): UpdateCityInput {
       patch[f] = o[f] as string;
     }
   }
-  if (patch.deliveryFeePaisa === undefined && Object.keys(patch).length === 0) {
+  if ('peakBands' in o) {
+    const bands = o['peakBands'];
+    if (!Array.isArray(bands) || bands.length === 0) {
+      throw badRequest('peakBands must be a non-empty array');
+    }
+    patch.peakBands = bands.map((b) => {
+      if (!b || typeof b !== 'object') throw badRequest('peakBands entries must be objects');
+      const band = b as Record<string, unknown>;
+      const startHour = Number(band['startHour']);
+      const endHour = Number(band['endHour']);
+      const multiplier = Number(band['multiplier']);
+      const validHour = (n: number) => Number.isInteger(n) && n >= 0 && n <= 23;
+      if (!validHour(startHour) || !validHour(endHour)) {
+        throw badRequest('peakBands hours must be integers 0–23');
+      }
+      if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 3) {
+        throw badRequest('peakBands multiplier must be between 1 and 3');
+      }
+      return { startHour, endHour, multiplier };
+    });
+  }
+  if (
+    patch.deliveryFeePaisa === undefined &&
+    patch.peakBands === undefined &&
+    Object.keys(patch).length === 0
+  ) {
     throw badRequest('at least one city field required');
   }
   return patch;

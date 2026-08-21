@@ -647,3 +647,38 @@ describe('serviceability', () => {
     expect(r.serviceable).toBe(true);
   });
 });
+
+describe('city peakBands (per-city surge windows)', () => {
+  const BANDS = [
+    { startHour: 12, endHour: 14, multiplier: 1.25 },
+    { startHour: 19, endHour: 23, multiplier: 1.5 },
+  ];
+
+  it('updateCity persists peakBands overlay and getCity returns them', async () => {
+    const written = new Map<string, string>();
+    const kv: CityConfigKv = {
+      async get(key) {
+        return written.get(key) ?? null;
+      },
+      async set(key, value) {
+        written.set(key, value);
+      },
+    };
+    const c = await updateCity('gurgaon', { peakBands: BANDS }, { kv });
+    expect(c.peakBands).toEqual(BANDS);
+    expect((await getCity('gurgaon', { kv })).peakBands).toEqual(BANDS);
+    // cities without an overlay keep undefined → dispatch defaults apply
+    expect((await getCity('bangalore')).peakBands).toBeUndefined();
+  });
+
+  it('parseCityPatch accepts valid bands and rejects malformed ones', async () => {
+    // valid path exercised through the route parser directly
+    const { parseCityPatch } = await import('./routes.js');
+    expect(parseCityPatch({ peakBands: BANDS })).toEqual({ peakBands: BANDS });
+    expect(() => parseCityPatch({ peakBands: 'soon' })).toThrow();
+    expect(() => parseCityPatch({ peakBands: [{ startHour: 12 }] })).toThrow();
+    expect(() => parseCityPatch({ peakBands: [{ startHour: 25, endHour: 14, multiplier: 1.2 }] })).toThrow();
+    expect(() => parseCityPatch({ peakBands: [{ startHour: 12, endHour: 14, multiplier: 9 }] })).toThrow();
+    expect(() => parseCityPatch({ peakBands: [] })).toThrow();
+  });
+});
