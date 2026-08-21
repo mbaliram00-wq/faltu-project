@@ -432,7 +432,9 @@ document.head.appendChild(styleEl);
 render();
 if (token) void refresh().catch((e) => setStatus(String(e)));
 // Live push via ws-gateway on the rider's own channel (dispatch.assigned);
-// 120s poll stays as reconciliation. Channel = user:{sub} from the JWT.
+// 120s poll stays as reconciliation. Channel = user:{sub} from the JWT,
+// re-read per connect so a pasted token rebinds. No sub → no socket (the
+// rider role can't subscribe ops:*; polling alone would silently degrade).
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 const riderSub = (): string | null => {
   try {
@@ -442,14 +444,19 @@ const riderSub = (): string | null => {
     return null;
   }
 };
-connectOpsSocket({
-  url: WS_URL,
-  getToken: () => token || null,
-  channel: riderSub() ? `user:${riderSub()}` : undefined,
-  onEvent: () => {
-    if (token) void refresh().catch(() => undefined);
-  },
-});
+if (riderSub()) {
+  connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token || null,
+    getChannel: () => {
+      const sub = riderSub();
+      return sub ? `user:${sub}` : undefined;
+    },
+    onEvent: () => {
+      if (token) void refresh().catch(() => undefined);
+    },
+  });
+}
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
 }, 120_000);

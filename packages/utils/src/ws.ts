@@ -10,10 +10,13 @@ export interface OpsSocketOpts {
   url: string;
   /** JWT getter — re-evaluated on every (re)connect so pasted tokens work. */
   getToken: () => string | null;
-  /** Channel to subscribe; default `ops:orders` (role-gated at the gateway). */
-  channel?: string;
+  /**
+   * Channel getter — re-evaluated on every (re)connect (e.g. user:{sub}
+   * after a token paste). Default `ops:orders`.
+   */
+  getChannel?: () => string | undefined;
   onEvent: (event: string, data: unknown) => void;
-  /** Reconnect delay after an unexpected close. Default 5000ms. */
+  /** Base reconnect delay; doubles per attempt, capped at 60s (+ jitter). Default 5000ms. */
   reconnectMs?: number;
   /** Injectable for tests. */
   socketCtor?: unknown;
@@ -35,14 +38,17 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
   let closed = false;
   let sock: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
 
   function open(): void {
     const token = opts.getToken();
     if (closed || !token) return;
+    const channel = opts.getChannel?.() ?? 'ops:orders';
     const s = new Ctor(`${opts.url}?token=${encodeURIComponent(token)}`);
     sock = s;
     s.addEventListener('open', () => {
-      s.send(JSON.stringify({ type: 'subscribe', channel: opts.channel ?? 'ops:orders' }));
+      attempt = 0; // healthy connection resets the backoff ladder
+      s.send(JSON.stringify({ type: 'subscribe', channel }));
     });
     s.addEventListener('message', (ev) => {
       let msg: unknown;
@@ -57,7 +63,12 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     s.addEventListener('close', () => {
       if (sock === s) sock = null;
       if (!closed && opts.reconnectMs !== 0) {
-        timer = setTimeout(open, opts.reconnectMs ?? 5_000);
+        // Exponential backoff + jitter — a gateway restart must not stampede
+        // every console into a synchronized retry loop.
+        const base = opts.reconnectMs ?? 5_000;
+        const delay = Math.min(base * 2 ** attempt, 60_000) + Math.random() * base * 0.3;
+        attempt += 1;
+        timer = setTimeout(open, delay);
       }
     });
   }

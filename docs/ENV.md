@@ -150,3 +150,10 @@ Runtime / Security, Service Ports & URLs
 | `WHATSAPP_PROVIDER_URL` | No | .env.example | `https://graph.facebook.com/v18.0/WHATSAPP_PHONE_NUMBER_ID/messages` |
 
 <!-- AUTO-GENERATED:END env-vars -->
+
+## Client / Vite (`import.meta.env`, build-time)
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `VITE_API_URL` | No | `http://localhost:3000` | Monolith base URL for the web UIs (buyer-web + consoles) |
+| `VITE_WS_URL` | No | `ws://localhost:3001` | ws-gateway base URL — live push for buyer-web and the six ops consoles (ops:orders / user:{sub} channels) |

@@ -68,6 +68,10 @@ function isOwnChannel(sub: string, channel: string): boolean {
 /**
  * Internal roles may subscribe to shared `ops:*` fan-out channels (order
  * transitions etc.). Buyers are limited to their own channel.
+ *
+ * ponytail: partner/supplier see the platform-wide order firehose — fine for
+ * stage-1 staff consoles; per-store channels (store:{id}) when real partners
+ * onboard.
  */
 export const OPS_CHANNEL_ROLES = new Set([
   'admin',

@@ -63,18 +63,52 @@ describe('connectOpsSocket', () => {
     expect(onEvent).toHaveBeenCalledWith('order.status', { orderId: 'o1' });
   });
 
+  it('subscribes to the channel from getChannel on each connect', async () => {
+    let channel: string | undefined = 'ops:orders';
+    FakeSocket.instances.length = 0;
+    const sock = connectOpsSocket({
+      url: 'ws://gw',
+      getToken: () => 'tok',
+      getChannel: () => channel,
+      onEvent: () => undefined,
+      socketCtor: FakeSocket,
+    });
+    const first = FakeSocket.instances[0]!;
+    first.emit('open');
+    expect(first.sent).toEqual([JSON.stringify({ type: 'subscribe', channel: 'ops:orders' })]);
+    // token paste changes the channel → next (re)connect picks it up
+    channel = 'user:r-9';
+    vi.useFakeTimers();
+    try {
+      first.emit('close');
+      await vi.advanceTimersByTimeAsync(6_000);
+      FakeSocket.instances[1]!.emit('open');
+      expect(FakeSocket.instances[1]!.sent).toEqual([
+        JSON.stringify({ type: 'subscribe', channel: 'user:r-9' }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+      sock.close();
+    }
+  });
+
   it('reconnects after unexpected close; close() stops the loop', async () => {
     vi.useFakeTimers();
     try {
       const { sock } = setup('tok');
       const first = FakeSocket.instances[0]!;
       first.emit('close');
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(6_000); // first retry: 5s base + jitter
       expect(FakeSocket.instances.length).toBe(2); // reconnected
+      FakeSocket.instances[1]!.emit('close');
+      await vi.advanceTimersByTimeAsync(9_000); // second delay 10s+ — not yet
+      expect(FakeSocket.instances.length).toBe(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(FakeSocket.instances.length).toBe(3); // backoff grew, then fired
       sock.close();
-      expect(FakeSocket.instances[1]!.closed).toBe(true); // current socket closed
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(FakeSocket.instances.length).toBe(2); // no further reconnect
+      expect(FakeSocket.instances[2]!.closed).toBe(true); // current socket closed
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.instances.length).toBe(3); // no further reconnect
     } finally {
       vi.useRealTimers();
     }

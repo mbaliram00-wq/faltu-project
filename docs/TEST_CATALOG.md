@@ -146,7 +146,7 @@
 | `packages/utils/src/time.test.ts` | utils | 5 tests |
 | `packages/utils/src/ui.test.ts` | utils | 19 tests |
 | `packages/utils/src/validate.test.ts` | utils | 1 tests |
-| `packages/utils/src/ws.test.ts` | utils | 4 tests |
+| `packages/utils/src/ws.test.ts` | utils | 5 tests |
 
 ## 3. Integration tests
 
