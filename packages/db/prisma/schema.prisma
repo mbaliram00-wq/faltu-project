@@ -139,6 +139,8 @@ model Payment {
   refundRetryCount Int  @default(0)
   provider    String   @default("razorpay")
   gatewayTxId String? @unique
+  /** Mock-PSP/PSP card fingerprint (FRAUD_DETECTION.md card velocity); null for non-card. */
+  cardFingerprint String?
   /** Caller-supplied Idempotency-Key for POST /payments/checkout; unique → race guard. */
   idempotencyKey String? @unique
   createdAt   DateTime @default(now())
