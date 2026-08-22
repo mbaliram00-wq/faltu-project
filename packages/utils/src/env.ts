@@ -59,6 +59,7 @@ const envSchema = z.object({
   // fallback or gates its own mount; validated here so boot surfaces typos.
   // (KEEP IN SYNC with raw reads; optional-only, no defaults — code owns fallbacks.)
   VALHALLA_URL: z.string().optional(), // road-network ETA (DELIVERY_MATCHING.md); unset = straight-line only
+  WEATHER_FEED_URL: z.string().optional(), // surge weather factor (DYNAMIC_PRICING.md); unset = dry heuristic-only
   CDN_URL: z.string().optional(), // image serving base (code default https://cdn.faltu.app)
   UPLOAD_DIR: z.string().optional(), // POST /images/upload disk dir (code default ./uploads)
   RP_ID: z.string().optional(), // passkey relying-party id (code default localhost)

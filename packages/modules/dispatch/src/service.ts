@@ -34,7 +34,7 @@ import {
   type RiderFactorInput,
 } from './matching.js';
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
-import type { WeatherProvider } from './weather.js';
+import type { WeatherProvider, WeatherReading } from './weather.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export interface SurgeCacheKv {
@@ -735,7 +735,7 @@ export async function currentSurgeStatus(
     where: { status: { in: [...SURGE_ACTIVE_STATUSES] } },
   });
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
-  const weather = deps.weatherAt ? await deps.weatherAt(anchor.lat, anchor.lng).catch(() => null) : null;
+  const weather = await readCityWeather(deps, anchor);
   return {
     multiplier: computeSurgeMultiplier({
       activeOrders,
@@ -752,6 +752,12 @@ export async function currentSurgeStatus(
 
 /** Zone aggregation resolution — ~1.2 km cells (CONTEXT.md SurgeEvent sector). */
 const SURGE_ZONE_RES = 7;
+
+/** One fail-open weather read per call at the anchor city (null → dry). */
+function readCityWeather(deps: DispatchServiceDeps, anchor: LatLng): Promise<WeatherReading | null> {
+  if (!deps.weatherAt) return Promise.resolve(null);
+  return deps.weatherAt(anchor).catch(() => null);
+}
 
 export interface ZoneSurgeRow {
   /** H3 cell id at SURGE_ZONE_RES. */
@@ -805,7 +811,7 @@ export async function zoneSurgeStatus(
   const anchorCell = latLngToCell(anchor.lat, anchor.lng, SURGE_ZONE_RES);
   // One weather read per call at the anchor city, applied to all zones
   // (ponytail: per-cell forecasts wait on multi-city demand).
-  const cityWeather = deps.weatherAt ? await deps.weatherAt(anchor.lat, anchor.lng).catch(() => null) : null;
+  const cityWeather = await readCityWeather(deps, anchor);
   const zones: ZoneSurgeRow[] = [];
   for (const [cell, demand] of demandByCell.entries()) {
     // Per-city band override (multi-city config); null/missing → defaults.

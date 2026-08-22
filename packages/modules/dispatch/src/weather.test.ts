@@ -9,7 +9,7 @@ describe('createHttpWeatherProvider', () => {
   it('reads current rain from an Open-Meteo-shaped response', async () => {
     const fetchFn = okFetch({ current: { rain: 12.5 } });
     const weather = createHttpWeatherProvider({ baseUrl: 'https://api.open-meteo.com', fetchFn });
-    expect(await weather(28.46, 77.03)).toEqual({ rainMm: 12.5 });
+    expect(await weather({ lat: 28.46, lng: 77.03 })).toEqual({ rainMm: 12.5 });
     expect(fetchFn).toHaveBeenCalledWith(
       'https://api.open-meteo.com/v1/forecast?latitude=28.46&longitude=77.03&current=rain',
       expect.objectContaining({ signal: expect.anything() }),
@@ -19,13 +19,13 @@ describe('createHttpWeatherProvider', () => {
   it('tolerates a trailing slash on the base URL', async () => {
     const fetchFn = okFetch({ current: { rain: 0 } });
     const weather = createHttpWeatherProvider({ baseUrl: 'https://api.open-meteo.com/', fetchFn });
-    expect(await weather(1, 2)).toEqual({ rainMm: 0 });
+    expect(await weather({ lat: 1, lng: 2 })).toEqual({ rainMm: 0 });
   });
 
   it('returns null for non-ok responses (fail open → dry)', async () => {
     const fetchFn = vi.fn(async () => new Response('nope', { status: 503 })) as unknown as typeof fetch;
     const weather = createHttpWeatherProvider({ baseUrl: 'https://wx', fetchFn });
-    expect(await weather(1, 2)).toBeNull();
+    expect(await weather({ lat: 1, lng: 2 })).toBeNull();
   });
 
   it('returns null when the fetch rejects (fail open → dry)', async () => {
@@ -33,13 +33,13 @@ describe('createHttpWeatherProvider', () => {
       throw new Error('offline');
     }) as unknown as typeof fetch;
     const weather = createHttpWeatherProvider({ baseUrl: 'https://wx', fetchFn });
-    expect(await weather(1, 2)).toBeNull();
+    expect(await weather({ lat: 1, lng: 2 })).toBeNull();
   });
 
   it('returns null for malformed or non-numeric rain shapes', async () => {
     for (const body of [{}, { current: {} }, { current: { rain: 'heavy' } }, { current: { rain: -3 } }]) {
       const weather = createHttpWeatherProvider({ baseUrl: 'https://wx', fetchFn: okFetch(body) });
-      expect(await weather(1, 2), JSON.stringify(body)).toBeNull();
+      expect(await weather({ lat: 1, lng: 2 }), JSON.stringify(body)).toBeNull();
     }
   });
 });

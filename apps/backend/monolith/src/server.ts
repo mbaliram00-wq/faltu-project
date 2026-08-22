@@ -1828,6 +1828,9 @@ app.use(
   createDispatchRoutes({
     defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     riderPool: DISPATCH_RIDER_POOL,
+    // Weather feed for the ops surge status/zones routes (fail-open; see
+    // surgeWeatherAt above). Nested seams below pass it per-call.
+    weatherAt: surgeWeatherAt,
     // Stage A4.4: high-priority push to the rider on a fresh assignment —
     // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
     notifyRiderOnAssign: async (riderId: string, orderId: string) => {
