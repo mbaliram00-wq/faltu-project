@@ -35,6 +35,14 @@ let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
+/** REALTIME_OPS_DASHBOARD.md legs — /ops/metrics + /ops/alerts (admin). */
+let opsMetrics: {
+  activeByStatus: Record<string, number>;
+  velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
+  fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
+  topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
+} | null = null;
+let slaBreaches: { orderId: string; status: string; storeId: string; minutesStuck: number }[] = [];
 const drState: string | null = null;
 const drStreak: number | null = null;
 const drReason: string | null = null;
@@ -107,6 +115,16 @@ async function refresh() {
     featureFlags = await api.listFlags();
   } catch {
     featureFlags = [];
+  }
+  try {
+    opsMetrics = await api.getOpsMetrics();
+  } catch {
+    opsMetrics = null;
+  }
+  try {
+    slaBreaches = (await api.getOpsAlerts()).slaBreaches;
+  } catch {
+    slaBreaches = [];
   }
   try {
     welfare = await api.getWelfareSummary('KARNATAKA', welfareQuarter);
@@ -203,12 +221,66 @@ function render() {
         </div>
       </section>
 
+      <section class="card">
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Ops dashboard</h2>
+        ${
+          opsMetrics
+            ? `<p class="muted" style="margin:.2rem 0 .5rem">
+                 velocity <strong>${opsMetrics.velocity.perMinute}</strong>/min ·
+                 fleet <strong>${opsMetrics.fleet ? `${opsMetrics.fleet.availableRiders}/${opsMetrics.fleet.poolSize}` : '—'}</strong> idle ·
+                 surge ×<strong>${opsMetrics.fleet ? opsMetrics.fleet.surgeMultiplier : '—'}</strong>
+               </p>
+          <table>
+            <thead><tr><th>Open status</th><th>Orders</th></tr></thead>
+            <tbody>
+              ${Object.entries(opsMetrics.activeByStatus)
+                .sort((a, b) => b[1] - a[1])
+                .map(
+                  ([status, count]) =>
+                    `<tr><td><span class="badge">${escapeHtml(status)}</span></td><td>${count}</td></tr>`,
+                )
+                .join('') || '<tr><td colspan="2" class="muted">no open orders</td></tr>'}
+            </tbody>
+          </table>
+          ${
+            opsMetrics.topSurgeZones.length
+              ? `<h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Top surge zones</h3>
+          <table>
+            <thead><tr><th>Zone</th><th>Demand</th><th>Supply</th><th>×Mult</th></tr></thead>
+            <tbody>${opsMetrics.topSurgeZones
+              .map(
+                (z) =>
+                  `<tr><td><code>${escapeHtml(String(z.cell).slice(0, 10))}…</code></td><td>${z.demand}</td><td>${z.supply}</td><td>${z.multiplier}</td></tr>`,
+              )
+              .join('')}</tbody>
+          </table>`
+              : ''
+          }`
+            : '<p class="muted">metrics unavailable (admin token + API up required)</p>'
+        }
+        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">SLA breaches &gt;45 min</h3>
+        ${
+          slaBreaches.length
+            ? `<table>
+          <thead><tr><th>Order</th><th>Status</th><th>Stuck</th></tr></thead>
+          <tbody>${slaBreaches
+            .slice(0, 10)
+            .map(
+              (b) =>
+                `<tr><td><code>${short(b.orderId)}</code></td><td><span class="badge">${escapeHtml(b.status)}</span></td><td>${b.minutesStuck} min</td></tr>`,
+            )
+            .join('')}</tbody>
+        </table>
+        ${slaBreaches.length > 10 ? `<p class="muted">+${slaBreaches.length - 10} more</p>` : ''}`
+            : '<p class="muted">none 🎉</p>'
+        }
+      </section>
+
       ${
         lookupOrder
           ? `<section class="card">
         <h2 style="margin:0 0 .5rem;font-size:1rem">Lookup <code>${short(String(lookupOrder.id))}</code>
-          <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>
-          · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
+          <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>          · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
         <p class="muted" style="margin:0 0 .5rem">
           ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${short(String(lookupOrder.buyerId))}</code>
           ${lookupOrder.deliveryNote ? ` · note “${escapeHtml(String(lookupOrder.deliveryNote).slice(0, 60))}”` : ''}
