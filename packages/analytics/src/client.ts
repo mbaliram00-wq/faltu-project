@@ -28,6 +28,12 @@ export interface AnalyticsEvent {
 
 export type Transport = (payload: { events: AnalyticsEvent[] }) => Promise<void>;
 
+/** Durable queue backing (AsyncStorage on mobile, localStorage/Redis on web). */
+export interface AnalyticsStorage {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+}
+
 export interface AnalyticsClientOpts {
   /** One of the 9 canonical app names (buyer-web, delivery-app, …). */
   appName: string;
@@ -44,6 +50,8 @@ export interface AnalyticsClientOpts {
   flushIntervalMs?: number;
   /** Rule 6: fraction of events kept client-side, 0–1. Default 1. */
   sampleRate?: number;
+  /** Rule 5: durable queue backing — pending events survive restarts. */
+  storage?: AnalyticsStorage;
   now?: () => Date;
   newEventId?: () => string;
 }
@@ -99,6 +107,36 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
   const baseCtx: Record<string, unknown> = { app_name: opts.appName };
   if (opts.appVersion !== undefined) baseCtx['app_version'] = opts.appVersion;
   if (opts.platform !== undefined) baseCtx['platform'] = opts.platform;
+  const storage = opts.storage;
+  const QUEUE_KEY = 'events';
+
+  function persist(): void {
+    if (!storage) return;
+    storage.set(QUEUE_KEY, JSON.stringify(buffer)).catch(() => {
+      /* best-effort persist — queue degrades to memory-only */
+    });
+  }
+
+  // Seed the queue from durable storage (rule 5); seeded events flush first.
+  if (storage) {
+    storage
+      .get(QUEUE_KEY)
+      .then((saved) => {
+        if (!saved || closed) return;
+        try {
+          const parsed = JSON.parse(saved) as AnalyticsEvent[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            buffer = parsed.concat(buffer);
+            schedule();
+          }
+        } catch {
+          /* corrupt queue → start clean */
+        }
+      })
+      .catch(() => {
+        /* storage unavailable → memory-only queue */
+      });
+  }
 
   function schedule(): void {
     if (timer || closed || buffer.length === 0) return;
@@ -122,6 +160,7 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
       buffer = batch.concat(buffer);
     }
     flushing = false;
+    persist();
     schedule();
   }
 
@@ -138,6 +177,7 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
       properties: cleanProperties(properties ?? {}),
     };
     buffer.push(e);
+    persist();
     if (buffer.length >= maxBatchSize) void flush();
     else schedule();
     return true;

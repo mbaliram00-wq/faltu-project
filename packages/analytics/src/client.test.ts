@@ -13,6 +13,15 @@ function opts(overrides: Partial<AnalyticsClientOpts> = {}) {
   return Object.assign(base, overrides) as typeof base & Partial<AnalyticsClientOpts>;
 }
 
+function memStorage(seed?: Record<string, string>) {
+  const map = new Map(Object.entries(seed ?? {}));
+  return {
+    get: vi.fn(async (key: string) => map.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string) => void map.set(key, value)),
+    dump: () => Object.fromEntries(map),
+  };
+}
+
 function run(o: ReturnType<typeof opts>): ReturnType<typeof createAnalyticsClient> {
   return createAnalyticsClient(o as AnalyticsClientOpts);
 }
@@ -70,6 +79,72 @@ describe('createAnalyticsClient — batching', () => {
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     const second = send.mock.calls[1]![0] as { events: unknown[] };
     expect(second.events).toHaveLength(3); // retried pair + new event
+  });
+});
+
+describe('createAnalyticsClient — offline queue (rule 5)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('seeds the queue from storage and flushes seeded events first', async () => {
+    const storage = memStorage({
+      events: JSON.stringify([
+        { event_id: 'queued_1', timestamp: '2026-08-21T09:00:00.000Z', event: 'app_opened', properties: {} },
+      ]),
+    });
+    const o = opts({ maxBatchSize: 2, storage });
+    const c = run(o);
+    await vi.advanceTimersByTimeAsync(0); // let the seed load settle
+    c.track('catalog_viewed', { sku: 'p1' }); // buffer = seeded + new → size flush
+    await vi.waitFor(() => expect(o.send).toHaveBeenCalled());
+    const batch = o.send.mock.calls[0]![0] as { events: { event_id: string }[] };
+    expect(batch.events.map((e) => e.event_id)).toEqual(['queued_1', 'evt_1']);
+  });
+
+  it('persists the pending buffer after enqueue and drains it from storage on success', async () => {
+    const storage = memStorage();
+    const o = opts({ maxBatchSize: 100, storage, flushIntervalMs: 60_000 });
+    const c = run(o);
+    c.track('search_executed', { query: 'milk' });
+    await vi.waitFor(() =>
+      expect(storage.set).toHaveBeenCalledWith(
+        'events',
+        expect.stringContaining('search_executed'),
+      ),
+    );
+    await c.flush();
+    await vi.waitFor(() => expect(storage.dump()['events']).toBe('[]'));
+  });
+
+  it('keeps events in storage when send fails (survive restart)', async () => {
+    const storage = memStorage();
+    const send = vi.fn().mockRejectedValue(new Error('offline'));
+    const o = opts({ maxBatchSize: 1, send, storage });
+    const c = run(o);
+    c.track('order_started');
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await vi.waitFor(() => expect(storage.dump()['events']).toContain('order_started'));
+  });
+});
+
+describe('createAnalyticsClient — sampling (rule 6)', () => {
+  it('drops events above the sample rate deterministically under a pinned random', () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    try {
+      const o = opts({ sampleRate: 0.5 });
+      const c = run(o);
+      expect(c.track('app_opened')).toBe(false); // 0.9 > 0.5 → sampled out
+      randomSpy.mockReturnValue(0.2);
+      expect(c.track('app_opened')).toBe(true); // ≤ rate → kept
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('keeps everything at the default rate without pinning', () => {
+    const o = opts();
+    const c = run(o);
+    expect(c.track('app_opened')).toBe(true);
   });
 });
 
