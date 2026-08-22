@@ -84,7 +84,8 @@
 | `packages/modules/dispatch/src/offers.test.ts` | dispatch | 19 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
-| `packages/modules/dispatch/src/surge.test.ts` | dispatch | 13 tests |
+| `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |
+| `packages/modules/dispatch/src/weather.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
 | `packages/modules/dr/src/dr.test.ts` | dr | 6 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 4 tests |
