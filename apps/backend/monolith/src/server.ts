@@ -43,6 +43,7 @@ import {
   syncAmountToOrderTotal,
   getPaymentByOrderId,
   markRefunded,
+  mockCardFingerprint,
   createRazorpayProvider,
   type RazorpayProvider,
 } from '@faltu/modules/payment';
@@ -468,6 +469,47 @@ function velocityKv(redis: Redis): VelocityKv {
 /** Tier-2 device window: recent order fingerprints per device (24h, best-effort). */
 const FRAUD_EVENT_WINDOW_SEC = 86_400;
 const FRAUD_EVENT_WINDOW_MAX = 100;
+
+/**
+ * Card velocity window (FRAUD_DETECTION.md VelocityCounter): uses per card
+ * fingerprint, 10-min sliding. Breach (>3 in window) escalates the order's
+ * FraudScore to REVIEW — the doc's "Manual review" action.
+ */
+const CARD_WINDOW_SEC = 600;
+const CARD_WINDOW_MAX_USES = 50;
+
+async function recordCardUse(fp: string, orderId: string): Promise<void> {
+  try {
+    const key = `faltu:fraud:cards:${fp}`;
+    const raw = await redis.get(key);
+    const cutoff = Date.now() - CARD_WINDOW_SEC * 1000;
+    const uses: string[] = raw ? (JSON.parse(raw) as string[]) : [];
+    uses.push(new Date().toISOString());
+    // ponytail: JSON read-modify-write — same race ceiling as deviceEventsFor
+    const recent = uses.filter((ts) => Date.parse(ts) >= cutoff).slice(-CARD_WINDOW_MAX_USES);
+    await redis.set(key, JSON.stringify(recent), 'EX', CARD_WINDOW_SEC);
+    if (recent.length > 3) {
+      logger.warn({ fingerprint: fp.slice(0, 8), orderId, usesInWindow: recent.length }, 'CARD_VELOCITY breach — escalating to manual review');
+      const row = await prisma.fraudScore.findUnique({ where: { orderId } });
+      if (!row || row.decision === 'BLOCK') return; // never downgrade a block
+      const rules = Array.isArray(row.triggeredRules)
+        ? (row.triggeredRules as string[])
+        : [];
+      if (!rules.includes('card_velocity')) rules.push('card_velocity');
+      await prisma.fraudScore.update({
+        where: { orderId },
+        data: {
+          decision: 'REVIEW',
+          triggeredRules: rules,
+          finalScore: Math.max(row.finalScore, 0.4),
+        },
+      });
+    }
+  } catch (err) {
+    // velocity is advisory — a Redis/DB hiccup must not fail checkout
+    logger.warn({ err }, 'recordCardUse failed');
+  }
+}
 
 async function deviceEventsFor(
   redis: Redis,
@@ -1658,6 +1700,10 @@ app.use(
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
+    // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
+    // return their own network token — swap this dep when one is configured.
+    cardFingerprint: mockCardFingerprint,
+    onCardUse: (fp, orderId) => recordCardUse(fp, orderId),
     // Audit C2: with a real PSP configured, payments are confirmed only via
     // the HMAC-verified webhook — client-side POST /payments/:id/confirm
     // would be free goods (no PSP order is ever created in the mock flow).

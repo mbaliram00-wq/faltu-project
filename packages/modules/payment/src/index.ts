@@ -16,6 +16,7 @@ export {
   canRefundPayment,
   canListPayments,
   syncAmountToOrderTotal,
+  mockCardFingerprint,
 } from './service.js';
 export { assessRefund } from './refund-engine.js';
 export type { RefundAssessment, RefundContext, RefundVerdict } from './refund-engine.js';
