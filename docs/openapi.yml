@@ -441,8 +441,10 @@ paths:
       - Health
       summary: Ops dashboard aggregation snapshot (admin)
       description: 'REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by
-        status, order velocity (5-min rolling window), fleet utilization
-        (idle/pool + surge multiplier) and the top 3 surge zones.
+        status, order velocity (5-min rolling window over Order.createdAt —
+        proxy for the order.created event stream; single sample, chart is
+        client-side polling), fleet utilization (idle/pool + surge
+        multiplier) and the top 3 surge zones.
 
         '
       operationId: getOpsMetrics

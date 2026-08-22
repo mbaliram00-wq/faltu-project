@@ -24,6 +24,21 @@ export const OPEN_ORDER_STATUSES = [
   'RE_ATTEMPT',
 ] as const;
 
+/**
+ * Fulfilment-active statuses the SLA clock actually runs against — mirrors
+ * server.ts STUCK_ORDER_STATUSES (the /metrics stuck gauge) so the alert list
+ * and the gauge never disagree about the same order.
+ */
+export const SLA_STUCK_STATUSES = [
+  'STORE_ACCEPTED',
+  'PICKING',
+  'PACKED',
+  'ASSIGNED',
+  'PICKED_UP',
+  'IN_TRANSIT',
+  'FAILED_DELIVERY',
+] as const;
+
 /** Same stuck threshold as the /metrics scrape gauge. */
 export const SLA_BREACH_MS = 45 * 60 * 1000;
 
@@ -80,7 +95,7 @@ export async function slaBreaches(
   // seam when it exists, not through this endpoint's payload size.
   const rows = await deps.order.findMany({
     where: {
-      status: { in: [...OPEN_ORDER_STATUSES] },
+      status: { in: [...SLA_STUCK_STATUSES] },
       updatedAt: { lt: new Date(now.getTime() - SLA_BREACH_MS) },
     },
     select: { id: true, status: true, storeId: true, updatedAt: true },

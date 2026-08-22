@@ -98,7 +98,7 @@ describe('slaBreaches', () => {
     expect(rows[2]!.minutesStuck).toBe(46);
   });
 
-  it('queries only stuck actives past the 45-minute threshold', async () => {
+  it('queries only fulfilment-active statuses past the 45-minute threshold', async () => {
     let captured: unknown;
     const d = deps({
       findMany: (async (args: unknown) => {
@@ -111,7 +111,16 @@ describe('slaBreaches', () => {
       where: { status: { in: string[] }; updatedAt: { lt: Date } };
       take: number;
     };
-    expect(args.where.status.in).toContain('ASSIGNED');
+    // same set the /metrics stuck gauge uses — alert list and gauge agree
+    expect(args.where.status.in).toEqual([
+      'STORE_ACCEPTED',
+      'PICKING',
+      'PACKED',
+      'ASSIGNED',
+      'PICKED_UP',
+      'IN_TRANSIT',
+      'FAILED_DELIVERY',
+    ]);
     expect(args.where.updatedAt.lt.toISOString()).toBe('2026-08-22T11:15:00.000Z');
     expect(args.take).toBeLessThanOrEqual(100);
   });

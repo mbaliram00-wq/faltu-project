@@ -1782,6 +1782,23 @@ const surgeTimeZone = async (): Promise<string | undefined> => {
     return undefined;
   }
 };
+
+// One surge deps assembly shared by every surge call site (seam, zone
+// fallback, precompute writers, ops metrics) — stops the blocks drifting.
+const surgeDeps = async () => ({
+  riderPool: DISPATCH_RIDER_POOL,
+  timeZone: await surgeTimeZone(),
+  weatherAt: surgeWeatherAt,
+  locationKv: { get: (k: string) => redis.get(k), set: async () => {} },
+  getStoreLocation: async (storeId: string) => {
+    try {
+      const g = await storeGeoOf(storeId, { prisma });
+      return g ? { lat: g.lat, lng: g.lng } : null;
+    } catch {
+      return null;
+    }
+  },
+});
 // Dark Store Location AI (C.5) demand seam: orders + GMV per store over the
 // last 30 days, bucketed to H3 res-7 zones via store lat/lng — same zone
 // resolution as Dispatch surge. Lazy per-process cache; wiped by restart.
@@ -1868,14 +1885,7 @@ app.use(
       }
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
-    getSurgeMultiplier: async () =>
-      (
-        await currentSurgeStatus({
-          riderPool: DISPATCH_RIDER_POOL,
-          timeZone: await surgeTimeZone(),
-          weatherAt: surgeWeatherAt,
-        })
-      ).multiplier,
+    getSurgeMultiplier: async () => (await currentSurgeStatus(await surgeDeps())).multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
     getStoreLocation: async (storeId: string) => {
@@ -1916,25 +1926,7 @@ app.use(
         }
       }
       // Fallback: compute on-demand
-      const s = await zoneSurgeStatus({
-        riderPool: DISPATCH_RIDER_POOL,
-        timeZone: await surgeTimeZone(),
-        weatherAt: surgeWeatherAt,
-        locationKv: {
-          get: (k) => redis.get(k),
-          set: async () => {
-            /* read-only usage in zone surge */
-          },
-        },
-        getStoreLocation: async (storeId: string) => {
-          try {
-            const g = await storeGeoOf(storeId, { prisma });
-            return g ? { lat: g.lat, lng: g.lng } : null;
-          } catch {
-            return null;
-          }
-        },
-      });
+      const s = await zoneSurgeStatus(await surgeDeps());
       return s.zones.find((z) => z.cell === cell)?.multiplier ?? 1.0;
     },
     // Demo store ~ Gurgaon Sector 29
@@ -2079,21 +2071,14 @@ app.get(
     const [activeByStatus, velocity, fleet, surge] = await Promise.all([
       activeOrdersByStatus({ order: prisma.order }),
       orderVelocity({ order: prisma.order }),
-      currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL, timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt }).catch(() => null),
-      zoneSurgeStatus({
-        riderPool: DISPATCH_RIDER_POOL,
-        timeZone: await surgeTimeZone(),
-        weatherAt: surgeWeatherAt,
-        locationKv: { get: (k: string) => redis.get(k), set: async () => {} },
-        getStoreLocation: async (storeId: string) => {
-          try {
-            const g = await storeGeoOf(storeId, { prisma });
-            return g ? { lat: g.lat, lng: g.lng } : null;
-          } catch {
-            return null;
-          }
-        },
-      }).catch(() => null),
+      currentSurgeStatus(await surgeDeps()).catch((err: unknown) => {
+        logger.warn({ err }, 'ops fleet leg failed; null section');
+        return null;
+      }),
+      zoneSurgeStatus(await surgeDeps()).catch((err: unknown) => {
+        logger.warn({ err }, 'ops surge leg failed; empty zones');
+        return null;
+      }),
     ]);
     res.json({
       activeByStatus,
@@ -2434,21 +2419,7 @@ function startSurgePrecompute() {
   surgePrecomputeTimer = setInterval(async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
-        riderPool: DISPATCH_RIDER_POOL,
-        timeZone: await surgeTimeZone(),
-        weatherAt: surgeWeatherAt,
-        locationKv: {
-          get: (k: string) => redis.get(k),
-          set: async () => { /* read-only for zone surge */ },
-        },
-        getStoreLocation: async (storeId: string) => {
-          try {
-            const g = await storeGeoOf(storeId, { prisma });
-            return g ? { lat: g.lat, lng: g.lng } : null;
-          } catch {
-            return null;
-          }
-        },
+        ...(await surgeDeps()),
         surgeCacheKv: {
           get: (k: string) => redis.get(k),
           set: async (k: string, v: string, ttl: number) => {
@@ -2575,13 +2546,7 @@ setImmediate(() => {
   (async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
-        riderPool: DISPATCH_RIDER_POOL,
-        timeZone: await surgeTimeZone(),
-        weatherAt: surgeWeatherAt,
-        locationKv: { get: (k) => redis.get(k), set: async () => {} },
-        getStoreLocation: async (storeId: string) => {
-          try { const g = await storeGeoOf(storeId, { prisma }); return g ? { lat: g.lat, lng: g.lng } : null; } catch { return null; }
-        },
+        ...(await surgeDeps()),
         surgeCacheKv: { get: (k: string) => redis.get(k), set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); } },
       });
       if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
