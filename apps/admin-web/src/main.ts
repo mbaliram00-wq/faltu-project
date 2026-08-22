@@ -22,7 +22,7 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
-import { FLEET_VIEW, projectRider, pruneStale, type FleetPoint } from './fleet-map.js';
+import { FLEET_VIEW, projectRider, pruneStale, STALE_MS, type FleetPoint } from './fleet-map.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -129,21 +129,9 @@ async function refresh() {
   }
   // Service health row (REALTIME_OPS_DASHBOARD.md) — best-effort pings.
   for (const [id, p] of fleetPoints) {
-    if (Date.now() - p.updatedAt > 60_000) fleetPoints.delete(id);
+    if (Date.now() - p.updatedAt > STALE_MS) fleetPoints.delete(id);
   }
-  try {
-    serviceHealth.monolith = (await fetch(`${API_BASE}/readyz`)).ok;
-  } catch {
-    serviceHealth.monolith = false;
-  }
-  try {
-    const r = await fetch(`${WS_URL.replace(/^ws/, 'http')}/health`);
-    const b = (await r.json().catch(() => null)) as { status?: string } | null;
-    serviceHealth.gateway = r.ok && b?.status === 'ok';
-  } catch {
-    // cross-origin read blocked → unknown rather than red
-    serviceHealth.gateway = null;
-  }
+  await pollServiceHealth();
   try {
     welfare = await api.getWelfareSummary('KARNATAKA', welfareQuarter);
   } catch {
@@ -207,14 +195,44 @@ function currentQuarter(): string {
 function fleetSvg(): string {
   const pts = pruneStale([...fleetPoints.values()], Date.now());
   if (pts.length === 0) return '<p class="muted">no live fixes yet — waiting on ops:fleet</p>';
+  // idle vs busy (REALTIME_OPS_DASHBOARD.md): a rider with active load is busy
+  const busy = new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId));
   const dots = pts
     .map((p) => {
       const c = projectRider(p.lat, p.lng);
       if (!c) return '';
-      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.2" fill="#4ade80"><title>${escapeHtml(p.riderId)}${p.speedKmh !== undefined ? ` · ${Math.round(p.speedKmh)} km/h` : ''}</title></circle>`;
+      const fill = busy.has(p.riderId) ? '#fbbf24' : '#4ade80';
+      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.2" fill="${fill}"><title>${escapeHtml(p.riderId)}${p.speedKmh !== undefined ? ` · ${Math.round(p.speedKmh)} km/h` : ''}</title></circle>`;
     })
     .join('');
-  return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted">${pts.length} rider(s) on map</p>`;
+  return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} on map</p>`;
+}
+
+let renderTimer: ReturnType<typeof setTimeout> | null = null;
+/** Coalesce ping-driven re-renders — a full innerHTML rebuild per GPS frame thrashes the DOM. */
+function scheduleRender(): void {
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    render();
+  }, 400);
+}
+
+/** Service health row pings (doc cadence: every 10s). Gateway read may be
+ * cross-origin-blocked → unknown rather than red. */
+async function pollServiceHealth(): Promise<void> {
+  try {
+    serviceHealth.monolith = (await fetch(`${API_BASE}/readyz`)).ok;
+  } catch {
+    serviceHealth.monolith = false;
+  }
+  try {
+    const r = await fetch(`${WS_URL.replace(/^ws/, 'http')}/health`);
+    const b = (await r.json().catch(() => null)) as { status?: string } | null;
+    serviceHealth.gateway = r.ok && b?.status === 'ok';
+  } catch {
+    serviceHealth.gateway = null;
+  }
 }
 
 function render() {
@@ -970,9 +988,13 @@ connectOpsSocket({
       batteryLevel: d.batteryLevel,
       updatedAt: Date.now(),
     });
-    render();
+    scheduleRender();
   },
 });
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
 }, 120_000);
+// Service health cadence per REALTIME_OPS_DASHBOARD.md — every 10s.
+setInterval(() => {
+  if (token) void pollServiceHealth().catch(() => undefined);
+}, 10_000);

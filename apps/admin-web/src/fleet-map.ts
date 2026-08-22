@@ -21,7 +21,8 @@ export const FLEET_VIEW = {
   spanDeg: 0.12,
 };
 
-const STALE_MS = 60_000;
+/** Riders dark for longer than this leave the map until their next ping. */
+export const STALE_MS = 60_000;
 
 /** Percent coords (0–100, y north-up) clamped to the viewport; null on junk input. */
 export function projectRider(
@@ -42,7 +43,7 @@ export function projectRider(
 export function pruneStale(
   points: FleetPoint[],
   nowMs: number,
-  staleAfterMs = STALE_MS,
+  staleAfterMs: number = STALE_MS,
 ): FleetPoint[] {
   return points.filter((p) => nowMs - p.updatedAt <= staleAfterMs);
 }
