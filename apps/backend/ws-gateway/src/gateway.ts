@@ -87,7 +87,7 @@ export const OPS_CHANNEL_ROLES = new Set([
 
 function canSubscribe(role: string, sub: string, channel: string): boolean {
   if (isOwnChannel(sub, channel)) return true;
-  return channel.startsWith('ops:') && OPS_CHANNEL_ROLES.has(role);
+  return channel.startsWith('ops:') && channelRoles(channel).has(role);
 }
 
 /**
@@ -99,6 +99,16 @@ export const FLEET_OPS_EVENTS = new Set(['location.ping', 'location.matched']);
 
 export function fleetOpsChannel(event: unknown): string | null {
   return typeof event === 'string' && FLEET_OPS_EVENTS.has(event) ? 'ops:fleet' : null;
+}
+
+/**
+ * ops:fleet carries live rider GPS (surveillance-grade telemetry) — a tighter
+ * circle than the general ops:* firehose: no partner/supplier/store roles.
+ */
+const FLEET_CHANNEL_ROLES = new Set(['admin', 'ops', 'support', 'manager']);
+
+function channelRoles(channel: string): Set<string> {
+  return channel === 'ops:fleet' ? FLEET_CHANNEL_ROLES : OPS_CHANNEL_ROLES;
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {

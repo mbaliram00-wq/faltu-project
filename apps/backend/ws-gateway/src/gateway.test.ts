@@ -330,6 +330,42 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     expect(received).toBe(false);
     ws.close();
   });
+
+  it('ops:fleet is tighter than ops:* — live rider GPS stays off partner/supplier sockets', async () => {
+    // partner IS in OPS_CHANNEL_ROLES (ops:orders firehose) but must not see GPS
+    const partner = { sub: 'p1', role: 'partner' } as AuthPayload;
+    const manager = { sub: 'm1', role: 'manager' } as AuthPayload;
+    const verifyRole = async (t: string) =>
+      t === 'partner-token' ? partner : t === 'manager-token' ? manager : null;
+    const { gw, port } = await startGateway(verifyRole);
+    const p = await connect(port, '?token=partner-token');
+    await p.next();
+    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    p.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
+    const m = await connect(port, '?token=manager-token');
+    await m.next();
+    m.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    await new Promise((r) => setTimeout(r, 30));
+
+    let partnerSawFleet = false;
+    p.ws.on('message', (d) => {
+      if (String(d).includes('location.ping')) partnerSawFleet = true;
+    });
+    gw.broadcast({
+      channel: 'ops:fleet',
+      event: 'location.ping',
+      data: { riderId: 'r-1', lat: 28.46, lng: 77.03 },
+    });
+    gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: { orderId: 'o9' } });
+    const mgrGot = JSON.parse(await m.next()) as { event: string };
+    expect(mgrGot.event).toBe('location.ping'); // manager sees the fleet map
+    const partnerGot = JSON.parse(await p.next()) as { event: string; channel: string };
+    expect(partnerGot).toMatchObject({ channel: 'ops:orders' }); // orders firehose still flows
+    await new Promise((r) => setTimeout(r, 40));
+    expect(partnerSawFleet).toBe(false);
+    p.ws.close();
+    m.ws.close();
+  });
 });
 
 describe('fleet-ops bridge (location stream → ops:fleet)', () => {
