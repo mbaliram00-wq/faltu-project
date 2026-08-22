@@ -435,6 +435,101 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /ops/metrics:
+    get:
+      tags:
+      - Health
+      summary: Ops dashboard aggregation snapshot (admin)
+      description: 'REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by
+        status, order velocity (5-min rolling window), fleet utilization
+        (idle/pool + surge multiplier) and the top 3 surge zones.
+
+        '
+      operationId: getOpsMetrics
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Dashboard snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activeByStatus:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  velocity:
+                    type: object
+                    properties:
+                      perMinute:
+                        type: number
+                      windowMinutes:
+                        type: integer
+                      sampledAt:
+                        type: string
+                        format: date-time
+                  fleet:
+                    nullable: true
+                    type: object
+                    properties:
+                      availableRiders:
+                        type: integer
+                      poolSize:
+                        type: integer
+                      surgeMultiplier:
+                        type: number
+                  topSurgeZones:
+                    type: array
+                    items:
+                      type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ops/alerts:
+    get:
+      tags:
+      - Health
+      summary: SLA breach list (admin)
+      description: 'REALTIME_OPS_DASHBOARD.md alerts leg — open orders stuck in an
+        active status beyond the 45-minute SLA threshold, worst first (capped at
+        100). Incidents/PagerDuty section not built.
+
+        '
+      operationId: getOpsAlerts
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current SLA breaches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slaBreaches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        orderId:
+                          type: string
+                        status:
+                          type: string
+                        storeId:
+                          type: string
+                        minutesStuck:
+                          type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /policy/decide:
     get:
       tags:

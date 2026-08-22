@@ -20,6 +20,7 @@ import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { validateEventBatch } from '@faltu/analytics';
+import { activeOrdersByStatus, orderVelocity, slaBreaches } from './ops-dashboard.js';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -2065,6 +2066,54 @@ app.get(
     const decision = policyEnforcer({ role, sub: user.sub })(String(resource), String(action));
     res.json({ decision });
   },
+);
+
+// Ops dashboard aggregation legs (REALTIME_OPS_DASHBOARD.md): active orders
+// by status + velocity + fleet/surge snapshot; alerts = SLA breach list.
+app.get(
+  '/ops/metrics',
+  adminLimiter,
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (_req: Request, res: Response) => {
+    const [activeByStatus, velocity, fleet, surge] = await Promise.all([
+      activeOrdersByStatus({ order: prisma.order }),
+      orderVelocity({ order: prisma.order }),
+      currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL, timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt }).catch(() => null),
+      zoneSurgeStatus({
+        riderPool: DISPATCH_RIDER_POOL,
+        timeZone: await surgeTimeZone(),
+        weatherAt: surgeWeatherAt,
+        locationKv: { get: (k: string) => redis.get(k), set: async () => {} },
+        getStoreLocation: async (storeId: string) => {
+          try {
+            const g = await storeGeoOf(storeId, { prisma });
+            return g ? { lat: g.lat, lng: g.lng } : null;
+          } catch {
+            return null;
+          }
+        },
+      }).catch(() => null),
+    ]);
+    res.json({
+      activeByStatus,
+      velocity,
+      fleet: fleet
+        ? { availableRiders: fleet.availableRiders, poolSize: fleet.poolSize, surgeMultiplier: fleet.multiplier }
+        : null,
+      topSurgeZones: surge ? surge.zones.slice(0, 3) : [],
+    });
+  }),
+);
+
+app.get(
+  '/ops/alerts',
+  adminLimiter,
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json({ slaBreaches: await slaBreaches({ order: prisma.order }) });
+  }),
 );
 
 // Catalog: /stores, /stores/:id/products, /catalog/search (Postgres; Typesense when allowed)

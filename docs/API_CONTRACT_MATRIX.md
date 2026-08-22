@@ -54,6 +54,8 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
 | `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
+| `ops-metrics` | GET | `/ops/metrics` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsMetrics` | Dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones |
+| `ops-alerts` | GET | `/ops/alerts` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsAlerts` | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
 
 ---
 
