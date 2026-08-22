@@ -118,7 +118,7 @@ Mount prefix: `/payments`
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
-| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy |
+| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy; optional `cardToken` → mock-PSP fingerprint stored + card-velocity window (same card >3 orders/10min escalates FraudScore to REVIEW) |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |

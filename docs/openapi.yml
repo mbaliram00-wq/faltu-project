@@ -11004,6 +11004,11 @@ components:
           description: Defaults to razorpay
           examples:
           - razorpay
+        cardToken:
+          type: string
+          minLength: 6
+          maxLength: 200
+          description: Opaque tokenized-card handle — fingerprinted via the mock PSP seam (sha256 hex16) and stored on the Payment for card-velocity fraud checks.
     ConfirmPaymentRequest:
       type: object
       required:

@@ -608,7 +608,7 @@
           "Health"
         ],
         "summary": "Ops dashboard aggregation snapshot (admin)",
-        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window), fleet utilization (idle/pool + surge multiplier) and the top 3 surge zones.\n",
+        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window over Order.createdAt \u2014 proxy for the order.created event stream; single sample, chart is client-side polling), fleet utilization (idle/pool + surge multiplier) and the top 3 surge zones.\n",
         "operationId": "getOpsMetrics",
         "security": [
           {
@@ -15771,6 +15771,12 @@
             "examples": [
               "razorpay"
             ]
+          },
+          "cardToken": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 200,
+            "description": "Opaque tokenized-card handle \u2014 fingerprinted via the mock PSP seam (sha256 hex16) and stored on the Payment for card-velocity fraud checks."
           }
         }
       },
