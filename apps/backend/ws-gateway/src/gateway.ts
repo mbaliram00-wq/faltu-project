@@ -90,6 +90,17 @@ function canSubscribe(role: string, sub: string, channel: string): boolean {
   return channel.startsWith('ops:') && OPS_CHANNEL_ROLES.has(role);
 }
 
+/**
+ * Fleet-ops bridge (REALTIME_OPS_DASHBOARD.md fleet map): channel-less bus
+ * events from the location stream ride the ops:fleet fan-out for internal
+ * consoles. Everything else without a channel stays off the wire.
+ */
+export const FLEET_OPS_EVENTS = new Set(['location.ping', 'location.matched']);
+
+export function fleetOpsChannel(event: unknown): string | null {
+  return typeof event === 'string' && FLEET_OPS_EVENTS.has(event) ? 'ops:fleet' : null;
+}
+
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   const verify = opts.verifyToken ?? ((t: string) => verifyToken(t));
   const redis = opts.redis;
@@ -160,7 +171,15 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       kafkaConsumers.add(
         createBusConsumer(opts.kafkaBrokers!, testGroupId, BUS_TOPIC, (value) => {
           const payload = value as EventPayload;
-          if (payload && typeof payload.channel === 'string') fanout(payload);
+          if (payload && typeof payload.channel === 'string') {
+            fanout(payload);
+            return;
+          }
+          // Fleet-ops bridge: location stream events carry no channel.
+          const mapped = fleetOpsChannel(payload?.event);
+          if (payload && mapped) {
+            fanout({ channel: mapped, event: payload.event, data: payload.data });
+          }
         }),
       );
     });

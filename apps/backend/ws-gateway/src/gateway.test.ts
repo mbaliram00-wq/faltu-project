@@ -1,7 +1,23 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { WebSocket } from 'ws';
-import { createWsGateway, type WsGateway } from './gateway.js';
+import { createWsGateway, fleetOpsChannel, type WsGateway } from './gateway.js';
 import type { AuthPayload } from '@faltu/utils/auth';
+
+// Kafka/Redpanda mirror fake — captures the onMessage callback the gateway
+// registers so tests can inject bus envelopes.
+const busHandlers: ((value: unknown) => void)[] = [];
+vi.mock('@faltu/modules/event-bus', () => ({
+  BUS_TOPIC: 'faltu.events',
+  createBusConsumer: (
+    _brokers: unknown,
+    _groupId: string,
+    _topic: string,
+    onMessage: (value: unknown) => void,
+  ) => {
+    busHandlers.push(onMessage);
+    return { close: async () => {} };
+  },
+}));
 
 const gateways: WsGateway[] = [];
 
@@ -282,6 +298,10 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
   const staff = { sub: 'a1', role: 'admin' } as AuthPayload;
   const verifyStaff = async (t: string) => (t === 'staff-token' ? staff : null);
 
+  beforeEach(() => {
+    busHandlers.length = 0;
+  });
+
   it('staff role subscribes to ops:* and receives broadcasts on it', async () => {
     const { gw, port } = await startGateway(verifyStaff);
     const { ws, next } = await connect(port, '?token=staff-token');
@@ -308,6 +328,72 @@ describe('ops channel authorization (role-scoped shared channels)', () => {
     gw.broadcast({ channel: 'ops:orders', event: 'order.status', data: {} });
     await new Promise((r) => setTimeout(r, 50));
     expect(received).toBe(false);
+    ws.close();
+  });
+});
+
+describe('fleet-ops bridge (location stream → ops:fleet)', () => {
+  beforeEach(() => {
+    busHandlers.length = 0;
+  });
+
+  describe('fleetOpsChannel mapping', () => {
+    it('maps the location stream events onto ops:fleet', () => {
+      expect(fleetOpsChannel('location.ping')).toBe('ops:fleet');
+      expect(fleetOpsChannel('location.matched')).toBe('ops:fleet');
+    });
+
+    it('ignores everything else', () => {
+      expect(fleetOpsChannel('order.status')).toBeNull();
+      expect(fleetOpsChannel('fraud.verdict')).toBeNull();
+      expect(fleetOpsChannel(42)).toBeNull();
+      expect(fleetOpsChannel(undefined)).toBeNull();
+    });
+  });
+
+  it('fans channel-less location bus events out to ops:fleet subscribers', async () => {
+    const staff = { sub: 'a1', role: 'admin' } as AuthPayload;
+    const verifyStaff = async (t: string) => (t === 'staff-token' ? staff : null);
+    const bus = fakeRedisBus();
+    const gw = createWsGateway({
+      verifyToken: verifyStaff,
+      redis: bus.connect(),
+      subscriber: bus.connect(),
+      kafkaBrokers: ['fake:9092'],
+    });
+    gateways.push(gw);
+    await new Promise<void>((res) => gw.server.listen(0, res));
+    const port = (gw.server.address() as { port: number }).port;
+
+    const { ws, next } = await connect(port, '?token=staff-token');
+    await next(); // connected
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:fleet' }));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:a1' })); // direct path check
+    await new Promise((r) => setTimeout(r, 30));
+
+    // dynamic import of the (mocked) event-bus resolves async — wait for the
+    // consumer registration before feeding envelopes
+    await vi.waitFor(() => expect(busHandlers.length).toBeGreaterThan(0));
+
+    // channel-less domain event → bridged
+    busHandlers[0]!({ event: 'location.ping', data: { riderId: 'r-1', lat: 28.46, lng: 77.03 } });
+    const got = JSON.parse(await next()) as { channel: string; event: string; data: unknown };
+    expect(got.channel).toBe('ops:fleet');
+    expect(got.event).toBe('location.ping');
+
+    // channel-carrying payloads keep flowing through the normal path
+    busHandlers[0]!({ channel: 'user:a1', event: 'order.status', data: {} });
+    const direct = JSON.parse(await next()) as { channel: string };
+    expect(direct.channel).toBe('user:a1');
+
+    // non-fleet channel-less events stay off the wire
+    let extra = false;
+    ws.on('message', () => {
+      extra = true;
+    });
+    busHandlers[0]!({ event: 'fraud.verdict', data: {} });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(extra).toBe(false);
     ws.close();
   });
 });
