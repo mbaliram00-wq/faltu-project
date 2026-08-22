@@ -32,6 +32,7 @@ value/fallback lives in the reading code — schema has no default for them:
 | `OPENAI_API_BASE` | No* | `https://api.openai.com/v1` (code) | Base URL for the OpenAI-compatible `/chat/completions` endpoint — raw-read, schema-validated as optional |
 | `OPENAI_MODEL` | No* | `gpt-4o-mini` (code) | Default model for the OpenAI-compatible provider — raw-read, schema-validated as optional |
 | `VALHALLA_URL` | No* | unset (code: straight-line ETA) | Road-network ETA (DELIVERY_MATCHING.md); haversine fail-open — raw-read, schema-validated as optional |
+| `WEATHER_FEED_URL` | No* | unset (code: dry surge) | Open-Meteo-compatible base URL feeding the surge weather factor (DYNAMIC_PRICING.md; rain >10mm/h → ×1.3). Fail-open on error/timeout — raw-read, schema-validated as optional |
 | `CDN_URL` | No* | `https://cdn.faltu.app` (code) | Image serving base — raw-read, schema-validated as optional |
 | `UPLOAD_DIR` | No* | `./uploads` (code) | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed — raw-read, schema-validated as optional |
 | `OPENAPI_SPEC_DIR` | No* | unset (code: monorepo docs discovery) | Optional directory containing `openapi.json` / `openapi.yml` — raw-read, schema-validated as optional |

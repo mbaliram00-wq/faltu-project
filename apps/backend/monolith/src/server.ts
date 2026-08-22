@@ -65,7 +65,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, createHttpWeatherProvider } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
@@ -1768,6 +1768,10 @@ const DISPATCH_RIDER_POOL = [
 // timezone stays code-bound, so no Redis overlay read). Failure → undefined →
 // dispatch falls back to server-local hour.
 const SURGE_ANCHOR_CITY = 'gurgaon';
+// Weather feed (DYNAMIC_PRICING.md weather_factor): Open-Meteo-compatible
+// current-rain endpoint. Unset → dry surge (heuristic-only, prior behavior).
+const WEATHER_FEED_URL = process.env['WEATHER_FEED_URL'];
+const surgeWeatherAt = WEATHER_FEED_URL ? createHttpWeatherProvider({ baseUrl: WEATHER_FEED_URL }) : undefined;
 const surgeTimeZone = async (): Promise<string | undefined> => {
   try {
     return (await getCity(SURGE_ANCHOR_CITY)).timezone;
@@ -1860,8 +1864,13 @@ app.use(
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
     getSurgeMultiplier: async () =>
-      (await currentSurgeStatus({ riderPool: DISPATCH_RIDER_POOL, timeZone: await surgeTimeZone() }))
-        .multiplier,
+      (
+        await currentSurgeStatus({
+          riderPool: DISPATCH_RIDER_POOL,
+          timeZone: await surgeTimeZone(),
+          weatherAt: surgeWeatherAt,
+        })
+      ).multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
     getStoreLocation: async (storeId: string) => {
@@ -1905,6 +1914,7 @@ app.use(
       const s = await zoneSurgeStatus({
         riderPool: DISPATCH_RIDER_POOL,
         timeZone: await surgeTimeZone(),
+        weatherAt: surgeWeatherAt,
         locationKv: {
           get: (k) => redis.get(k),
           set: async () => {
@@ -2176,7 +2186,7 @@ const cartDeps = {
   },
   /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
   getSurgeMultiplier: async () =>
-    (await currentSurgeStatus({ timeZone: await surgeTimeZone() })).multiplier,
+    (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
   /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
   resolvePromo: async ({ code }: { code: string }) => {
     try {
@@ -2359,6 +2369,7 @@ function startSurgePrecompute() {
       const cached = await precomputeZoneSurgeCache({
         riderPool: DISPATCH_RIDER_POOL,
         timeZone: await surgeTimeZone(),
+        weatherAt: surgeWeatherAt,
         locationKv: {
           get: (k: string) => redis.get(k),
           set: async () => { /* read-only for zone surge */ },
@@ -2499,6 +2510,7 @@ setImmediate(() => {
       const cached = await precomputeZoneSurgeCache({
         riderPool: DISPATCH_RIDER_POOL,
         timeZone: await surgeTimeZone(),
+        weatherAt: surgeWeatherAt,
         locationKv: { get: (k) => redis.get(k), set: async () => {} },
         getStoreLocation: async (storeId: string) => {
           try { const g = await storeGeoOf(storeId, { prisma }); return g ? { lat: g.lat, lng: g.lng } : null; } catch { return null; }
