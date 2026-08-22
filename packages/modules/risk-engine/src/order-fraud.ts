@@ -116,6 +116,41 @@ export function ensembleFraudScore(
   return clamp01(rule * ruleScore + velocity * velocityScore);
 }
 
+/* ------------------------------ Card velocity (mock-PSP fingerprint seam) ------------------------------ */
+
+/** One card use (checkout) on a fingerprint — timestamp only, caller owns the window store. */
+export interface CardUseEvent {
+  /** ISO timestamp of the use. */
+  at: string;
+}
+
+export interface CardVelocityOpts {
+  /** Evaluation instant (ISO). Default: now. */
+  now?: string;
+  /** Trailing window minutes (FRAUD_DETECTION.md VelocityCounter: 10 min sliding). */
+  windowMin?: number;
+  /** Allowed orders per window — doc band ">3 orders in 10min" → default 3. */
+  maxOrders?: number;
+}
+
+/**
+ * Card velocity per FRAUD_DETECTION.md escalation table ("same card, >3
+ * orders in 10min → Manual review"): binary 0/1 — any breach inside the
+ * trailing window scores 1 and the caller escalates the decision to REVIEW.
+ */
+export function cardVelocityScore(events: CardUseEvent[], opts: CardVelocityOpts = {}): number {
+  const now = Date.parse(opts.now ?? new Date().toISOString());
+  const windowMin = opts.windowMin ?? 10;
+  const max = opts.maxOrders ?? 3;
+  const cutoff = now - windowMin * 60_000;
+  let count = 0;
+  for (const e of events) {
+    const at = Date.parse(e.at);
+    if (Number.isFinite(at) && at >= cutoff && at <= now) count += 1;
+  }
+  return count > max ? 1 : 0;
+}
+
 /* ------------------------------ Tier 3: LLM advisory ------------------------------ */
 
 /** Doc: LLM reasoner triggered when rules score > 0.6 (ambiguous cases). */

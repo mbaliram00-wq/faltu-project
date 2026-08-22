@@ -9,17 +9,18 @@ vi.mock('@faltu/db', () => {
 
 import { prisma } from '@faltu/db';
 import {
-  scoreOrderFraud,
-  evaluateOrderFraud,
-  fraudDecision,
-  recordVelocity,
+  LLM_TRIGGER_SCORE,
+  buildTier3Prompt,
+  cardVelocityScore,
   deviceVelocityScore,
   ensembleFraudScore,
-  buildTier3Prompt,
+  evaluateOrderFraud,
+  fraudDecision,
   parseLlmAdvisory,
-  LLM_TRIGGER_SCORE,
-  type VelocityKv,
+  recordVelocity,
+  scoreOrderFraud,
   type LlmAdvisoryOutput,
+  type VelocityKv,
 } from './order-fraud.js';
 
 const BASE = {
@@ -420,5 +421,31 @@ describe('buildTier3Prompt / parseLlmAdvisory (Tier 3)', () => {
     expect(data.score).toBe(verdict.score);
     expect(data.decision).toBe(verdict.decision);
     expect(Array.isArray(data.triggeredRules)).toBe(true);
+  });
+});
+
+describe('cardVelocityScore (FRAUD_DETECTION.md: same card >3 orders/10min → review)', () => {
+  const t = (min: number) => new Date(Date.parse('2026-08-22T12:10:00Z') - min * 60_000).toISOString();
+  const now = '2026-08-22T12:10:00Z';
+
+  it('is 0 at or under the doc threshold', () => {
+    expect(cardVelocityScore([], { now })).toBe(0);
+    expect(cardVelocityScore([{ at: t(1) }, { at: t(2) }, { at: t(3) }], { now })).toBe(0);
+  });
+
+  it('is 1 when the card exceeds 3 orders inside the 10-minute window', () => {
+    const uses = [{ at: t(1) }, { at: t(2) }, { at: t(3) }, { at: t(11) }, { at: t(0.5) }];
+    expect(cardVelocityScore(uses, { now })).toBe(1);
+  });
+
+  it('ignores uses outside the trailing window', () => {
+    // t(11) is outside a 10-min window; only 3 remain → no breach
+    const uses = [{ at: t(1) }, { at: t(2) }, { at: t(3) }, { at: t(11) }];
+    expect(cardVelocityScore(uses, { now })).toBe(0);
+  });
+
+  it('honors a custom window and threshold', () => {
+    const uses = [{ at: t(1) }, { at: t(2) }];
+    expect(cardVelocityScore(uses, { now, windowMin: 5, maxOrders: 1 })).toBe(1);
   });
 });
