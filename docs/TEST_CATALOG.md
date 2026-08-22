@@ -32,7 +32,7 @@
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
-| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 18 tests |
+| `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 21 tests |
 | `apps/buyer-app/src/app.test.ts` | buyer-app | 3 tests |
 | `apps/buyer-app/src/stage2.test.ts` | buyer-app | 21 tests |
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |

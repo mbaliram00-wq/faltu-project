@@ -1,7 +1,7 @@
 # Real-Time Ops Dashboard — I3
 
 **Last Updated:** 2026-07-25
-**Status: Planned**
+**Status: Partial** — WebSocket bridge leg live: ws-gateway mirrors `location.ping`/`location.matched` onto the `ops:fleet` channel (internal roles) and `ops:orders` order transitions; six ops consoles consume live push. Dashboard page, `/api/admin/metrics|alerts` aggregation endpoints, SLA heatmap, and PagerDuty section not built.
 
 > Priority: MEDIUM. Target: admin dashboard + WebSocket bridge for live orders/fleet/SLA.
 > Stage 1 has no admin app package; use API + logs for visibility ([OBSERVABILITY.md](./OBSERVABILITY.md)).
