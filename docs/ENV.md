@@ -18,7 +18,8 @@ value/fallback lives in the reading code — schema has no default for them:
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `NODE_ENV` | No | `development` | `development` \| `production` \| `test` |
-| `PORT` | No | `3000` | HTTP listen port |
+| `PORT` | No | `3000` | HTTP listen port (monolith) |
+| `WS_PORT` | No | `3001` | ws-gateway listen port — takes precedence over `PORT` for the gateway, so a shared `.env`/shell `PORT=3000` (monolith) can't collide under `pnpm eco dev` |
 | `DATABASE_URL` | No* | local Postgres URL | Prisma connection (*required in real deploys) |
 | `REDIS_URL` | No | `redis://localhost:6379` | Rate limit, WS pub, **cart** keys `faltu:cart:*` (7d TTL) |
 | `JWT_SECRET` | **Yes** | — | HS256 signing/verify (monolith + ws-gateway; **≥32 chars**). No default — missing value fails boot fast (audit H2: the old dev placeholder default was a lie; `getSecretKey` throws anyway). Production boot **refuses** `development-secret-not-for-production` |

@@ -79,6 +79,7 @@ describe('connectOpsSocket', () => {
     // token paste changes the channel → next (re)connect picks it up
     channel = 'user:r-9';
     vi.useFakeTimers();
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
     try {
       first.emit('close');
       await vi.advanceTimersByTimeAsync(6_000);
@@ -87,6 +88,7 @@ describe('connectOpsSocket', () => {
         JSON.stringify({ type: 'subscribe', channel: 'user:r-9' }),
       ]);
     } finally {
+      randomSpy.mockRestore();
       vi.useRealTimers();
       sock.close();
     }
@@ -94,6 +96,9 @@ describe('connectOpsSocket', () => {
 
   it('reconnects after unexpected close; close() stops the loop', async () => {
     vi.useFakeTimers();
+    // Pin jitter (ws.ts adds Math.random()*base*0.3) so 6s always covers the 5s
+    // first retry — otherwise this test flakes when jitter exceeds the slack.
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
     try {
       const { sock } = setup('tok');
       const first = FakeSocket.instances[0]!;
@@ -110,6 +115,7 @@ describe('connectOpsSocket', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(FakeSocket.instances.length).toBe(3); // no further reconnect
     } finally {
+      randomSpy.mockRestore();
       vi.useRealTimers();
     }
   });

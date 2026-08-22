@@ -26,6 +26,8 @@ let inventory: InventoryLevel[] = [];
 let q = '';
 let supplyOrders: { id: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }[] = [];
 let statements: { id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }[] = [];
+/** Prototype-only supply endpoints 404 when ENABLE_PROTOTYPES=false — surface once instead of silent empties. */
+let supplyUnavailable = false;
 let statusMsg = '';
 
 function client() {
@@ -106,6 +108,7 @@ function render() {
 
       <section class="card">
         <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders (${supplyOrders.length})</h2>
+        ${supplyUnavailable ? '<p class="muted" role="note">Supply endpoints need ENABLE_PROTOTYPES=true on the API</p>' : ''}
         <table>
           <thead><tr><th>Order</th><th>Store</th><th>Gross</th><th>Commission</th><th>Net</th><th>Status</th><th></th></tr></thead>
           <tbody>
@@ -254,9 +257,12 @@ async function loadSupply() {
     ]);
     supplyOrders = orders;
     statements = stmts;
+    supplyUnavailable = false;
     render();
   } catch {
-    // supplier endpoints need a supplier-role token; catalog still works
+    // 404 when ENABLE_PROTOTYPES=false (or supplier-role token missing); catalog still works
+    supplyUnavailable = true;
+    render();
   }
 }
 

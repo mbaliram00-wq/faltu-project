@@ -90,11 +90,14 @@ async function refresh() {
   me = await api.me();
   const sid = storeId();
   orders = await api.listOrders(buyerFilter ? { buyerId: buyerFilter } : undefined);
-  try {
-    const returns = await api.listReturnRequests({ limit: 200 });
-    returnsById = new Map(returns.map((r) => [r.orderId, r]));
-  } catch {
-    returnsById = new Map();
+  // /returns list is ops-only (admin/support); partners always get 403
+  if (me && ['admin', 'support'].includes(me.role)) {
+    try {
+      const returns = await api.listReturnRequests({ limit: 200 });
+      returnsById = new Map(returns.map((r) => [r.orderId, r]));
+    } catch {
+      returnsById = new Map();
+    }
   }
   products = await api.listStoreProducts(sid);
   inventory = await api.listStoreInventory(sid);

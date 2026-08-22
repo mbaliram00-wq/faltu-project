@@ -82,6 +82,10 @@ const SEED = {
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = 'development-secret-not-for-production';
 }
+if (!process.env.DATABASE_URL) {
+  // compose-mapped Postgres for the settlement-reset block (matches .env.example)
+  process.env.DATABASE_URL = 'postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public';
+}
 
 async function json(method, path, { token, body, headers = {} } = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -462,7 +466,9 @@ async function main() {
       orderId: retOrder.id,
       reasonCode: 'EXPIRED',
       description: 'milk past expiry',
-      evidenceUrls: ['https://img.example/expired-milk.jpg'],
+      // Self-contained local URL — monolith serves an SVG placeholder at /images/<uuid>.
+      // Dead external hosts (img.example) surface as console DNS errors in the ops consoles.
+      evidenceUrls: [`${API}/images/33333333-3333-4333-8333-333333333333`],
     },
   });
   if (retReq.status !== 'PENDING' || retReq.orderId !== retOrder.id) {
@@ -5599,6 +5605,23 @@ async function main() {
       return `${y}-W${String(w).padStart(2, '0')}`;
     }
     const week = isoWeekStr();
+
+    // Reset this week's settlement rows so re-runs within the same ISO week
+    // don't hit the calc's READY/PAYOUT_CREATED skip (one settlement per
+    // payee+week). Smoke DB only.
+    {
+      const { prisma } = await import('../packages/db/dist/index.js');
+      const weekSettlements = await prisma.payoutSettlement.findMany({
+        where: { week },
+        select: { id: true },
+      });
+      const ids = weekSettlements.map((s) => s.id);
+      await prisma.payoutClawback.deleteMany({
+        where: { OR: [{ payoutId: { in: ids } }, { appliedToPayoutId: { in: ids } }] },
+      });
+      await prisma.payout.deleteMany({ where: { settlementId: { in: ids } } });
+      await prisma.payoutSettlement.deleteMany({ where: { week } });
+    }
 
     // Deliver a fresh order in the settlement week — weekly calc keys on
     // deliveredAt, and earlier run orders have moved past DELIVERED via returns.

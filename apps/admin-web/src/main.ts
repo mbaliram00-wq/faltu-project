@@ -28,7 +28,7 @@ if (!root) throw new Error('#app missing');
 let token = localStorage.getItem('faltu_admin_token') ?? '';
 let me: AuthUser | null = null;
 let orders: Order[] = [];
-const lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
+let lookupOrder: (Order & { returnWindowMsRemaining?: number }) | null = null;
 let returnsById = new Map<string, ReturnRequest>();
 let payments: Payment[] = [];
 let notifications: Notification[] = [];
@@ -219,7 +219,7 @@ function render() {
           }
         </p>
         <div class="row">
-          <button type="button" data-advance="${lookupOrder.id}">→ Delivered</button>
+          ${String(lookupOrder.status) in NEXT ? `<button type="button" data-advance="${lookupOrder.id}">→ Delivered</button>` : ''}
           <button type="button" class="ghost" id="lookupClear">Clear</button>
         </div>
       </section>`
@@ -257,7 +257,7 @@ function render() {
                       ? `<button type="button" class="danger" data-cancel="${o.id}">Cancel</button>`
                       : ''
                   }
-                  <button type="button" data-advance="${o.id}">→ Delivered</button>
+                  ${String(o.status) in NEXT ? `<button type="button" data-advance="${o.id}">→ Delivered</button>` : ''}
                   ${
                     String(o.status) === 'RETURN_REQUESTED'
                       ? `${evidenceThumb(returnsById.get(String(o.id)))}
@@ -602,6 +602,26 @@ on(document.querySelector('#applyFilter'), 'click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
     void refresh().catch((e) => setStatus(String(e)));
   });
+on(document.querySelector('#lookupBtn'), 'click', () => {
+    const id = (document.querySelector('#lookupId') as HTMLInputElement).value.trim();
+    if (!id) return;
+    void client()
+      .getOrder(id)
+      .then((o) => {
+        lookupOrder = o;
+        render();
+        setStatus(`Loaded ${short(o.id)} · ${o.status}`);
+      })
+      .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
+  });
+
+  const lookupClearBtn = document.querySelector('#lookupClear');
+  if (lookupClearBtn) {
+    on(lookupClearBtn, 'click', () => {
+      lookupOrder = null;
+      render();
+    });
+  }
 
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
     on(btn, 'click', () => {

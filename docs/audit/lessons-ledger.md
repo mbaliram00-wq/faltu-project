@@ -187,3 +187,11 @@
 - **Fix:** updated route tests to initialize → echo `Mcp-Session-Id` → 202 notifications.
 - **Prevention rule:** alongside "grep every caller", grep every *test file* covering the touched route/module (`rg "<route|symbol>" apps/**/src/*.test.ts`) before declaring a protocol change done.
 - **Promoted:** not yet.
+
+### 2026-08-22 — ws.test.ts reconnect tests flake on timer-jitter slack
+
+- **Symptom:** `pnpm verify` intermittently fails `packages/utils/src/ws.test.ts` ("expected 2 instances, got 1") with no code change; passes on retry.
+- **Root cause:** `connectOpsSocket` retry delay is `base * 2**attempt + Math.random() * base * 0.3` (ws.ts) — up to +1500ms jitter. Tests advance fake timers by exactly 6000ms for a 5000ms base retry, so any jitter >1000ms (~1/3 of runs) skips the reconnect within the advance window.
+- **Fix:** pin `vi.spyOn(Math, 'random').mockReturnValue(0)` (restore in finally) in the two timing-dependent tests so delays are exactly base and 2×base.
+- **Prevention rule:** when asserting on fake-timer advances against a delay that includes jitter, either pin Math.random or advance ≥ max possible delay (base*1.3 + slack).
+- **Promoted:** not yet.

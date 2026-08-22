@@ -104,6 +104,8 @@ let pinLat = '28.46';
 let pinLng = '77.03';
 /** Stage 49: optional pin label */
 let pinLabel = '';
+/** Set once GET /cart/pin has been attempted — pin is fetched lazily at its only consumer (checkout), not on boot. */
+let pinLoaded = false;
 let serviceability: ServiceabilityResult | null = null;
 /** Stage 13: selected order timeline */
 let orderTimeline: OrderTimeline | null = null;
@@ -366,14 +368,15 @@ async function loadDeliveryPin() {
     pinLabel = p.label ? String(p.label) : '';
     if (p.citySlug) selectedCitySlug = p.citySlug;
   } catch {
-    /* 404 = no saved pin — keep defaults */
+    // GET /cart/pin 404s by design when no pin is saved — keep demo defaults, surface nothing.
+  } finally {
+    pinLoaded = true;
   }
 }
 
 async function loadStores() {
   stores = await client().listStores();
   await loadCities();
-  await loadDeliveryPin();
   if (!selectedStoreId && stores[0]) selectedStoreId = String(stores[0].id);
   await Promise.all([
     loadNotifications(),
@@ -450,6 +453,8 @@ async function checkoutCartAndPay() {
   setStatus('Checking out cart…');
   try {
     const api = client();
+    // Only consumer of the saved pin — fetch lazily here, never on boot (404 noise).
+    if (!pinLoaded) await loadDeliveryPin();
     const lat = Number(pinLat);
     const lng = Number(pinLng);
     const { order, pricing } = await api.checkoutCart({

@@ -739,8 +739,14 @@ app.get(
 // Uploaded-image serving (spine: catalog cards + buyer-web render product
 // images). uuid ids fall through from the placeholder route above; missing
 // files fall back to the deterministic placeholder instead of 404.
+// helmet() defaults these to CORP: same-origin, which breaks cross-origin
+// <img> loads from the Vite dev ports — images are public cacheable assets.
 app.use(
   '/images',
+  (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
   imageRoutes({
     service: imageService,
     storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
@@ -2311,6 +2317,11 @@ app.use(
     },
   }),
 );
+
+// Catch-all for unmatched routes — keep every 404 in the AppError envelope.
+app.use((req, res) => {
+  res.status(404).json(notFound(`Route ${req.method} ${req.path}`).toJson());
+});
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof AppError) {

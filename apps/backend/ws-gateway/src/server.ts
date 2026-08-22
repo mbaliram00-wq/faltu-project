@@ -25,7 +25,9 @@ const DEV_ORIGINS = [
 ].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]);
 
 function readEnv(): WsEnv {
-  const portRaw = process.env['PORT'] ?? '3001';
+  // WS_PORT wins so a shared shell/.env PORT (meant for the monolith) can't
+  // collide with the gateway's default 3001 under `pnpm eco dev`.
+  const portRaw = process.env['WS_PORT'] ?? process.env['PORT'] ?? '3001';
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     logger.fatal({ port: portRaw }, 'PORT must be an integer 1–65535');
