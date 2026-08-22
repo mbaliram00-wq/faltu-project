@@ -489,15 +489,20 @@ async function recordCardUse(fp: string, orderId: string): Promise<void> {
     const recent = uses.filter((ts) => Date.parse(ts) >= cutoff).slice(-CARD_WINDOW_MAX_USES);
     await redis.set(key, JSON.stringify(recent), 'EX', CARD_WINDOW_SEC);
     if (recent.length > 3) {
+      // Token rotation defeats this check — client-supplied tokens are the
+      // identity proxy; stable network tokens arrive with a real PSP.
       logger.warn({ fingerprint: fp.slice(0, 8), orderId, usesInWindow: recent.length }, 'CARD_VELOCITY breach — escalating to manual review');
       const row = await prisma.fraudScore.findUnique({ where: { orderId } });
-      if (!row || row.decision === 'BLOCK') return; // never downgrade a block
+      if (!row || row.decision === 'BLOCK') return; // never touch a block
       const rules = Array.isArray(row.triggeredRules)
         ? (row.triggeredRules as string[])
         : [];
       if (!rules.includes('card_velocity')) rules.push('card_velocity');
-      await prisma.fraudScore.update({
-        where: { orderId },
+      await prisma.fraudScore.updateMany({
+        // decision guard closes the BLOCK-clobber race (concurrent tier-1
+        // escalation between our read and write); 0.4 = REVIEW band entry
+        // per fraudDecision (<0.4 ALLOW, 0.4–0.7 REVIEW).
+        where: { orderId, decision: { not: 'BLOCK' } },
         data: {
           decision: 'REVIEW',
           triggeredRules: rules,
