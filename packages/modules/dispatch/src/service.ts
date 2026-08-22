@@ -34,6 +34,7 @@ import {
   type RiderFactorInput,
 } from './matching.js';
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
+import type { WeatherProvider } from './weather.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export interface SurgeCacheKv {
@@ -143,6 +144,11 @@ export interface DispatchServiceDeps {
   etaProvider?: (from: LatLng, to: LatLng) => Promise<number>;
   /** Redis KV for 5-min precomputed zone surge cache (DYNAMIC_PRICING.md). */
   surgeCacheKv?: SurgeCacheKv;
+  /**
+   * Weather feed (DYNAMIC_PRICING.md weather_factor): current rain at the
+   * anchor city coords. Null/missing/rejecting → dry (factor 1.0).
+   */
+  weatherAt?: WeatherProvider;
   /** KV for rider surge acceptance history (rolling window). */
   surgeAcceptanceKv?: SurgeAcceptanceKv;
   /** Called when no rider reaches GOOD_MATCH_SCORE after radius expansion. */
@@ -728,11 +734,14 @@ export async function currentSurgeStatus(
   const activeOrders = await prisma.order.count({
     where: { status: { in: [...SURGE_ACTIVE_STATUSES] } },
   });
+  const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
+  const weather = deps.weatherAt ? await deps.weatherAt(anchor.lat, anchor.lng).catch(() => null) : null;
   return {
     multiplier: computeSurgeMultiplier({
       activeOrders,
       availableRiders: idle,
       hour: surgeHour(deps, now),
+      rainMm: weather?.rainMm,
     }),
     activeOrders,
     availableRiders: idle,
@@ -794,6 +803,9 @@ export async function zoneSurgeStatus(
   }
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   const anchorCell = latLngToCell(anchor.lat, anchor.lng, SURGE_ZONE_RES);
+  // One weather read per call at the anchor city, applied to all zones
+  // (ponytail: per-cell forecasts wait on multi-city demand).
+  const cityWeather = deps.weatherAt ? await deps.weatherAt(anchor.lat, anchor.lng).catch(() => null) : null;
   const zones: ZoneSurgeRow[] = [];
   for (const [cell, demand] of demandByCell.entries()) {
     // Per-city band override (multi-city config); null/missing → defaults.
@@ -806,6 +818,7 @@ export async function zoneSurgeStatus(
         activeOrders: demand,
         availableRiders: supplyByCell.get(cell) ?? 0,
         hour: surgeHour(deps, now),
+        rainMm: cityWeather?.rainMm,
         peakBands: cityBands ?? undefined,
       }),
     });

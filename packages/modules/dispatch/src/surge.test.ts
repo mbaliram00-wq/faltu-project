@@ -1,14 +1,14 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
-  const order = { count: vi.fn() };
+  const order = { count: vi.fn(), findMany: vi.fn() };
   const dispatchAssignment = { findMany: vi.fn() };
   return { prisma: { order, dispatchAssignment } };
 });
 
 import { prisma } from '@faltu/db';
 import { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP } from './surge.js';
-import { currentSurgeStatus } from './service.js';
+import { currentSurgeStatus, zoneSurgeStatus } from './service.js';
 
 describe('peakHourMultiplier', () => {
   it('matches the doc bands', () => {
@@ -117,5 +117,46 @@ describe('currentSurgeStatus timeZone', () => {
       new Date('2026-08-02T13:30:00Z'),
     );
     expect(s.multiplier).toBe(1.5);
+  });
+});
+
+describe('surge weather feed (DYNAMIC_PRICING.md weather_factor)', () => {
+  beforeEach(() => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([{ riderId: 'r1' }] as never);
+    vi.mocked(prisma.order.count).mockResolvedValue(2 as never);
+  });
+
+  it('currentSurgeStatus applies the rain factor from weatherAt', async () => {
+    const s = await currentSurgeStatus(
+      { riderPool: ['r1', 'r2'], weatherAt: async () => ({ rainMm: 20 }) },
+      new Date('2026-08-03T15:00:00'), // off-peak: ratio 2 × 1.3
+    );
+    expect(s.multiplier).toBe(2.6);
+  });
+
+  it('fails open: null or rejected weather reads stay dry', async () => {
+    for (const weatherAt of [async () => null, async (): Promise<null> => { throw new Error('wx down'); }]) {
+      const s = await currentSurgeStatus(
+        { riderPool: ['r1', 'r2'], weatherAt },
+        new Date('2026-08-03T15:00:00'),
+      );
+      expect(s.multiplier).toBe(2); // dry ratio only
+    }
+  });
+
+  it('zoneSurgeStatus applies the anchor-city rain reading to all zones', async () => {
+    vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.order.findMany).mockResolvedValue([{ storeId: 's1' }] as never);
+    const deps = {
+      riderPool: ['r1'],
+      getStoreLocation: async () => ({ lat: 28.46, lng: 77.03 }),
+    };
+    const dry = await zoneSurgeStatus(deps, new Date('2026-08-03T15:00:00'));
+    expect(dry.zones[0]!.multiplier).toBe(1); // demand 1 / supply 1, no rain
+    const wet = await zoneSurgeStatus(
+      { ...deps, weatherAt: async () => ({ rainMm: 15 }) },
+      new Date('2026-08-03T15:00:00'),
+    );
+    expect(wet.zones[0]!.multiplier).toBe(1.3);
   });
 });
