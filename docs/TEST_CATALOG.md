@@ -114,7 +114,7 @@
 | `packages/modules/order/src/returnforensics.test.ts` | order | 9 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/passkey/src/passkey.test.ts` | passkey | 6 tests |
-| `packages/modules/payment/src/checkout.test.ts` | payment | 29 tests |
+| `packages/modules/payment/src/checkout.test.ts` | payment | 31 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/razorpay.test.ts` | payment | 9 tests |
@@ -132,7 +132,7 @@
 | `packages/modules/retail-media/src/retail-media.test.ts` | retail-media | 10 tests |
 | `packages/modules/retail-media/src/sponsored.test.ts` | retail-media | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 19 tests |
-| `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 32 tests |
+| `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/risk-engine/src/risk-engine.test.ts` | risk-engine | 8 tests |
 | `packages/modules/scim/src/scim.test.ts` | scim | 7 tests |
 | `packages/modules/shopping-assistant/src/assistant.test.ts` | shopping-assistant | 14 tests |
