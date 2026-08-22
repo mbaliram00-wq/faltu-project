@@ -143,4 +143,41 @@ describe('createApiClient', () => {
     const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
     expect(init.headers['Idempotency-Key']).toBeUndefined();
   });
+
+  it('getOpsMetrics + getOpsAlerts hit the admin ops routes with auth', async () => {
+    const mockFetch = vi.fn(async (_url: string, init?: { headers: Record<string, string> }) => {
+      const url = String(_url);
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () =>
+          JSON.stringify(
+            url.endsWith('/ops/metrics')
+              ? {
+                  activeByStatus: { PICKING: 2 },
+                  velocity: { perMinute: 1.4, windowMinutes: 5, sampledAt: '2026-08-22T12:00:00.000Z' },
+                  fleet: { availableRiders: 1, poolSize: 2, surgeMultiplier: 1 },
+                  topSurgeZones: [{ cell: 'abc', demand: 3, supply: 1, multiplier: 1.5 }],
+                }
+              : { slaBreaches: [{ orderId: 'o1', status: 'PICKING', storeId: 's1', minutesStuck: 51 }] },
+          ),
+      };
+    });
+    const fetchImpl = mockFetch as unknown as typeof fetch;
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      fetchImpl,
+    });
+    const metrics = await client.getOpsMetrics();
+    expect(metrics.activeByStatus).toEqual({ PICKING: 2 });
+    expect(metrics.fleet!.surgeMultiplier).toBe(1);
+    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:3000/ops/metrics', expect.anything());
+    const alerts = await client.getOpsAlerts();
+    expect(alerts.slaBreaches[0]!.minutesStuck).toBe(51);
+    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:3000/ops/alerts', expect.anything());
+    const init = mockFetch.mock.calls[0]![1] as { headers: Record<string, string> };
+    expect(init.headers.Authorization).toBe('Bearer tok');
+  });
 });

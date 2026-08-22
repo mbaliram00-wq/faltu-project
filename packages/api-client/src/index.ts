@@ -1719,6 +1719,17 @@ export interface FaltuApiClient {
     /** Stage 469 */
     exactDistanceKm?: number;
 }) => Promise<RiderLoad[]>;
+  /** Ops dashboard snapshot (REALTIME_OPS_DASHBOARD.md; admin). */
+  getOpsMetrics: () => Promise<{
+    activeByStatus: Record<string, number>;
+    velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
+    fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
+    topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
+  }>;
+  /** SLA breach list — open actives stuck > 45 min, worst first (admin). */
+  getOpsAlerts: () => Promise<{
+    slaBreaches: { orderId: string; status: string; storeId: string; minutesStuck: number }[];
+  }>;
   /** Rider GPS ping (self). */
   updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) => Promise<RiderLocation>;
   getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
@@ -3118,6 +3129,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<RiderLoad[]>('GET', `/dispatch/loads${q}`);
     },
+    getOpsMetrics: () => request('GET', '/ops/metrics'),
+    getOpsAlerts: () => request('GET', '/ops/alerts'),
     updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) =>
       request<RiderLocation>('POST', '/dispatch/location', { lat, lng, ...(vehicleType !== undefined ? { vehicleType } : {}) }),
     getDispatchLocation: (riderId) =>
