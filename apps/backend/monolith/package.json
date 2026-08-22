@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@faltu/ai-gateway": "workspace:*",
+    "@faltu/analytics": "workspace:*",
     "@faltu/db": "workspace:*",
     "@faltu/modules/cart": "workspace:*",
     "@faltu/modules/catalog": "workspace:*",

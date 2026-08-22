@@ -39,6 +39,7 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | `healthz` | GET | `/healthz` | `apps/backend/monolith/src/server.ts` | None | `healthzCheck` | Liveness — `200 ok` if process alive; no dependency check |
 | `readyz` | GET | `/readyz` | `apps/backend/monolith/src/server.ts` | None | `readyzCheck` | Readiness — same Prisma + Redis gate as `/health`; `503 degraded` on failure |
 | `metrics` | GET | `/metrics` | `apps/backend/monolith/src/server.ts` | None | `scrapeMetrics` | Prometheus text format (0.0.4); in-memory counters/histograms + scrape-time gauges (stuck orders) |
+| `analytics-ingest` | POST | `/analytics/events` | `apps/backend/monolith/src/server.ts` | None (global rate limit) | `ingestAnalyticsEvents` | @faltu/analytics SDK batch ingest; schema-validate + PII scrub + flat-prop strip (`validateEventBatch`), accepted events mirrored to `faltu.analytics` bus topic; 202 `{accepted, rejected}` |
 | `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal |
 | `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
 | `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |

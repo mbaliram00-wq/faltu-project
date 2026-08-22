@@ -19,6 +19,7 @@ import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, 
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
+import { validateEventBatch } from '@faltu/analytics';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -2328,6 +2329,20 @@ app.use(
       for (const r of rows) out[r.id] = r.name;
       return out;
     },
+  }),
+);
+
+// Analytics ingest (ANALYTICS_INSTRUMENTATION.md): client SDK batches land
+// here — schema-validated, PII re-scrubbed server-side, then mirrored onto
+// the faltu.analytics bus topic (warehouse projection stays out of scope).
+app.post(
+  '/analytics/events',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { accepted, rejected } = validateEventBatch(req.body);
+    for (const e of accepted) {
+      analyticsEvent(e.event, e);
+    }
+    res.status(202).json({ accepted: accepted.length, rejected });
   }),
 );
 

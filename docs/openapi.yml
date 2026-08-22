@@ -161,6 +161,66 @@ paths:
             text/plain:
               schema:
                 type: string
+  /analytics/events:
+    post:
+      tags:
+      - Analytics
+      summary: Ingest a batch of client analytics events
+      description: 'Batched events from the @faltu/analytics SDK. Each event needs
+        event_id, ISO timestamp, snake_case event name; properties must be flat.
+        PII-looking keys (phone/email/address) are scrubbed server-side. Accepted
+        events are mirrored onto the faltu.analytics bus topic. No auth — global
+        rate limiter applies.
+
+        '
+      operationId: ingestAnalyticsEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - events
+              properties:
+                events:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required:
+                    - event_id
+                    - timestamp
+                    - event
+                    properties:
+                      event_id:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      event:
+                        type: string
+                      properties:
+                        type: object
+      responses:
+        '202':
+          description: Batch processed (per-event accept/reject counts)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - accepted
+                - rejected
+                properties:
+                  accepted:
+                    type: integer
+                  rejected:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /openapi.json:
     get:
       tags:

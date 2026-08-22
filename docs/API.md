@@ -223,6 +223,7 @@ token = jwt.encode(
 | `GET /health` | Not required |
 | `GET /healthz` | Not required |
 | `GET /readyz` | Not required |
+| `POST /analytics/events` | Not required (rate-limited; @faltu/analytics SDK batch ingest) |
 
 ### Protected endpoints
 

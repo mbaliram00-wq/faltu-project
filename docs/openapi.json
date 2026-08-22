@@ -215,6 +215,88 @@
         }
       }
     },
+    "/analytics/events": {
+      "post": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Ingest a batch of client analytics events",
+        "description": "Batched events from the @faltu/analytics SDK. Each event needs event_id, ISO timestamp, snake_case event name; properties must be flat. PII-looking keys (phone/email/address) are scrubbed server-side. Accepted events are mirrored onto the faltu.analytics bus topic. No auth \u2014 global rate limiter applies.\n",
+        "operationId": "ingestAnalyticsEvents",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "events"
+                ],
+                "properties": {
+                  "events": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "event_id",
+                        "timestamp",
+                        "event"
+                      ],
+                      "properties": {
+                        "event_id": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "event": {
+                          "type": "string"
+                        },
+                        "properties": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Batch processed (per-event accept/reject counts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "accepted",
+                    "rejected"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/openapi.json": {
       "get": {
         "tags": [
@@ -16422,6 +16504,36 @@
           "radiusKm": {
             "type": "number",
             "description": "Delivery radius from anchor (km)"
+          },
+          "peakBands": {
+            "type": "array",
+            "description": "Per-city surge peak windows (local wall clock). Missing \u2192 dispatch defaults apply.",
+            "items": {
+              "type": "object",
+              "required": [
+                "startHour",
+                "endHour",
+                "multiplier"
+              ],
+              "properties": {
+                "startHour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23
+                },
+                "endHour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "Exclusive; \u2264 startHour wraps midnight."
+                },
+                "multiplier": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 3
+                }
+              }
+            }
           }
         }
       },
