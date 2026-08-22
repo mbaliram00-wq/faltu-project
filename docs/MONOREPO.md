@@ -25,6 +25,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
 | `@faltu/api-client` | `packages/api-client` | Fetch client |
+| `@faltu/analytics` | `packages/analytics` | Client analytics SDK (batched, offline-tolerant) + ingest validation — [ANALYTICS_INSTRUMENTATION.md](./ANALYTICS_INSTRUMENTATION.md) |
 | `@faltu/ai-gateway` · `@faltu/session-manager` | `packages/*` | Cross-cutting seams (prototype-grade); `feature-flags` + `mcp-gateway` removed 2026-08 (zero consumers) |
 | `@faltu/modules/*` (36) | `packages/modules/*` | 8 spine (order, payment, inventory, notification, dispatch, catalog, cart, config — see [modules/README.md](./modules/README.md)) + prototypes per [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
 
@@ -109,7 +110,7 @@ modules/* → @faltu/db, @faltu/types, @faltu/utils
 ## Adding a package
 
 1. Create under `packages/`, `packages/modules/`, or `apps/` with `package.json` (`@faltu/…`, `private: true`, `type: module`, `exports` → `dist` for libraries).
-2. Ensure path is covered by `pnpm-workspace.yaml` (`apps/backend/*`, `apps/*-app`, explicit `apps/*-web` / `apps/*-mobile` lines, `packages/modules/*`, explicit `packages/{db,types,utils,api-client,ai-gateway,session-manager}` — there is **no** bare `packages/*` glob; add a new top-level package explicitly).
+2. Ensure path is covered by `pnpm-workspace.yaml` (`apps/backend/*`, `apps/*-app`, explicit `apps/*-web` / `apps/*-mobile` lines, `packages/modules/*`, explicit `packages/{db,types,utils,api-client,analytics,ai-gateway,session-manager}` — there is **no** bare `packages/*` glob; add a new top-level package explicitly).
 3. Client apps must depend on `@faltu/api-client`. Domain modules must not depend on sibling modules.
 4. `pnpm install` + `pnpm --filter <name> build` + `pnpm check:workspace`.
 5. Wire into monolith only when the HTTP surface is ready.

@@ -114,6 +114,9 @@ importers:
       '@faltu/ai-gateway':
         specifier: workspace:*
         version: link:../../../packages/ai-gateway
+      '@faltu/analytics':
+        specifier: workspace:*
+        version: link:../../../packages/analytics
       '@faltu/db':
         specifier: workspace:*
         version: link:../../../packages/db

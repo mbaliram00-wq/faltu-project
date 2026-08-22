@@ -1,7 +1,7 @@
 # Analytics Instrumentation
 
 **Last Updated:** 2026-07-24
-**Status: Planned**
+**Status: Partial** — `@faltu/analytics` SDK live (`packages/analytics`; batching, offline queue, PII scrub, sampling) + monolith ingest `POST /analytics/events` → `faltu.analytics` bus. ScyllaDB/S3 warehouse, enrichment (geoip), and app adoption not yet built.
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
