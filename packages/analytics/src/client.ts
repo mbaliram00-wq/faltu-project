@@ -3,28 +3,17 @@
  * Zepto Lucid pattern). Headless core: track/identify/screen/time, batched
  * sends (max batch size OR flush interval), offline-tolerant queue.
  *
- * SDK rules enforced here: snake_case event names (2), flat property values —
- * nested objects/arrays stripped (3), PII-looking keys scrubbed (1),
- * client-side sampling via sampleRate (6).
+ * SDK rules enforced via ./rules.js: snake_case/{domain}:{action} names (2),
+ * flat property values — nested objects/arrays stripped (3), PII-looking keys
+ * scrubbed (1), client-side sampling via sampleRate (6).
  *
- * ponytail: queue persistence via injectable storage lands with the first
- * restart-sensitive host (AsyncStorage); buffer is memory-only until then.
+ * ponytail: queue persistence is injectable (rule 5); memory-only without a
+ * storage. session/device enrichment + gzip land with the first native host.
  */
-import { randomUUID } from 'node:crypto';
+import type { AnalyticsEvent, FlatProperties } from './rules.js';
+import { SNAKE_CASE, cleanFlatProperties } from './rules.js';
 
-const SNAKE_CASE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-const PII_KEY = /phone|email|address/i;
-
-/** Flat key/value event properties (rule 3: no nested objects). */
-export type FlatProperties = Record<string, string | number | boolean | null>;
-
-export interface AnalyticsEvent {
-  event_id: string;
-  timestamp: string;
-  event: string;
-  properties: FlatProperties;
-  [context: string]: unknown;
-}
+export type { AnalyticsEvent, FlatProperties };
 
 export type Transport = (payload: { events: AnalyticsEvent[] }) => Promise<void>;
 
@@ -33,6 +22,9 @@ export interface AnalyticsStorage {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
 }
+
+/** Keys identify() traits may never override on emitted events. */
+const RESERVED_KEYS = new Set(['event_id', 'timestamp', 'event', 'app_name']);
 
 export interface AnalyticsClientOpts {
   /** One of the 9 canonical app names (buyer-web, delivery-app, …). */
@@ -67,18 +59,6 @@ function httpTransport(endpoint: string, fetchFn: typeof fetch): Transport {
   };
 }
 
-/** Scrub rule-1 keys and strip non-flat values (rule 3). */
-function cleanProperties(props: Record<string, unknown>): FlatProperties {
-  const out: FlatProperties = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (PII_KEY.test(key)) continue;
-    if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
 export interface AnalyticsClient {
   /** Enqueue an event. Returns false when dropped (invalid name or sampled out). */
   track(event: string, properties?: Record<string, unknown>): boolean;
@@ -93,11 +73,10 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
   const maxBatchSize = opts.maxBatchSize ?? 100;
   const flushIntervalMs = opts.flushIntervalMs ?? 30_000;
   const sampleRate = Math.min(Math.max(opts.sampleRate ?? 1, 0), 1);
-  const transport = opts.send ?? (opts.endpoint ? httpTransport(opts.endpoint, opts.fetchFn ?? fetch) : null);
-  if (!transport) throw new Error('createAnalyticsClient: send or endpoint required');
-  const sendBatch: Transport = transport;
+  const sendBatch: Transport =
+    opts.send ?? (opts.endpoint ? httpTransport(opts.endpoint, opts.fetchFn ?? fetch) : () => Promise.reject(new Error('analytics: send or endpoint required')));
   const now = opts.now ?? (() => new Date());
-  const newEventId = opts.newEventId ?? randomUUID;
+  const newEventId = opts.newEventId ?? (() => globalThis.crypto.randomUUID());
 
   let buffer: AnalyticsEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -174,7 +153,7 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
       ...baseCtx,
       ...userCtx,
       ...extraContext,
-      properties: cleanProperties(properties ?? {}),
+      properties: cleanFlatProperties(properties ?? {}),
     };
     buffer.push(e);
     persist();
@@ -188,7 +167,11 @@ export function createAnalyticsClient(opts: AnalyticsClientOpts): AnalyticsClien
       return enqueue(event, properties);
     },
     identify(userId, traits) {
-      userCtx = { user_id: userId, ...cleanProperties(traits ?? {}) };
+      const safeTraits: Record<string, unknown> = { user_id: userId };
+      for (const [key, value] of Object.entries(cleanFlatProperties(traits ?? {}))) {
+        if (!RESERVED_KEYS.has(key)) safeTraits[key] = value;
+      }
+      userCtx = safeTraits;
     },
     screen(name, properties) {
       return enqueue('screen_viewed', { screen: name, ...properties });

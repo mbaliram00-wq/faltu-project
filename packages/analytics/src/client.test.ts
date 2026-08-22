@@ -158,6 +158,14 @@ describe('createAnalyticsClient — SDK rules', () => {
     expect(o.send).not.toHaveBeenCalled();
   });
 
+  it('accepts the {domain}:{action} catalog dialect', () => {
+    const o = opts();
+    const c = run(o);
+    expect(c.track('catalog:product_viewed')).toBe(true);
+    expect(c.track('order:placed')).toBe(true);
+    expect(c.track('bad:Double:names')).toBe(false);
+  });
+
   it('strips nested-object and array property values (rule 3)', async () => {
     const o = opts({ maxBatchSize: 1 });
     const c = run(o);
@@ -188,6 +196,16 @@ describe('createAnalyticsClient — SDK rules', () => {
       city: 'gurgaon',
       tier: 'premium',
     });
+  });
+
+  it('identify traits cannot override reserved standard props', async () => {
+    const o = opts({ maxBatchSize: 1 });
+    const c = run(o);
+    c.identify('usr_ok', { event_id: 'spoofed', app_name: 'evil', city: 'pune' });
+    c.track('catalog_viewed');
+    await c.flush();
+    const batch = o.send.mock.calls[0]![0] as { events: Record<string, unknown>[] };
+    expect(batch.events[0]).toMatchObject({ event_id: 'evt_1', app_name: 'buyer-web', city: 'pune' });
   });
 
   it('screen emits app:viewed-style screen event; time() measures until stop()', async () => {
