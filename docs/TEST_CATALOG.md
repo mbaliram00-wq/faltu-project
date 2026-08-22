@@ -66,7 +66,7 @@
 | `packages/ai-gateway/src/social-listen.test.ts` | ai-gateway | 6 tests |
 | `packages/analytics/src/client.test.ts` | analytics | 16 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 7 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 8 tests |
 | `packages/modules/bnpl/src/bnpl.test.ts` | bnpl | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 62 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 22 tests |
