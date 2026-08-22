@@ -3,12 +3,11 @@
  * Framework-agnostic request→response core; the host maps its own req/res.
  * Stateful mode: initialize issues an `Mcp-Session-Id`; later calls must echo
  * it, DELETE terminates. GET would carry server-push — 405 until needed.
- *
- * ponytail: JSON-RPC batches (arrays) rejected -32600; single-request mode
- * only, add batching if a client demands it.
+ * JSON-RPC 2.0 batches (arrays) processed sequentially in order against one
+ * session; notifications contribute no response entry.
  */
 import { randomUUID } from 'node:crypto';
-import type { McpRequest, McpSession } from './mcp-rpc.js';
+import type { McpRequest, McpResponse, McpSession } from './mcp-rpc.js';
 
 export interface McpHttpDeps {
   /** Create a session on initialize; the request's resolved tier is passed in so the session binds to it. */
@@ -66,6 +65,105 @@ function wantsSse(accept?: string): boolean {
   return typeof accept === 'string' && accept.includes('text/event-stream');
 }
 
+function isMcpRequest(r: unknown): r is McpRequest {
+  return (
+    !!r &&
+    typeof r === 'object' &&
+    !Array.isArray(r) &&
+    (r as McpRequest).jsonrpc === '2.0' &&
+    typeof (r as McpRequest).method === 'string'
+  );
+}
+
+function invalidResponse(): McpResponse {
+  return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+}
+
+function unknownSession(id: number | string | null): McpHttpOutput {
+  // Spec: invalid/expired session → 404; client restarts with initialize.
+  return { status: 404, contentType: 'application/json', body: jsonRpcError(id, -32001, 'unknown session') };
+}
+
+type SessionResolution =
+  | { ok: false; output: McpHttpOutput }
+  | { ok: true; sessionId: string; session: McpSession };
+
+/** Resolve the echoed session, or mint a fresh one on initialize (single + batch paths). */
+function resolveOrMintSession(
+  deps: McpHttpDeps,
+  input: McpHttpInput,
+  requestId: number | string | null,
+  isInit: boolean,
+): SessionResolution {
+  const existing = input.sessionId ? deps.sessions.get(input.sessionId) : undefined;
+  if (!isInit) {
+    if (!input.sessionId || !existing) return { ok: false, output: unknownSession(requestId) };
+    if (input.tier !== undefined && existing.tier !== input.tier) {
+      // Session bound to its initializing tier — never shared across auth levels.
+      return { ok: false, output: unknownSession(requestId) };
+    }
+    return { ok: true, sessionId: input.sessionId, session: existing };
+  }
+  const sessionId = deps.newSessionId?.() ?? randomUUID();
+  const session = deps.createSession(input.tier);
+  deps.sessions.set(sessionId, session);
+  return { ok: true, sessionId, session };
+}
+
+/** Shared POST tail: no responses → 202; SSE frames each response; else JSON (array iff batch). */
+function respond(
+  sessionId: string,
+  accept: string | undefined,
+  responses: McpResponse[],
+  singleRequest: boolean,
+): McpHttpOutput {
+  if (responses.length === 0) {
+    // JSON-RPC notification(s) — nothing to send; accepted with no content.
+    return { status: 202, sessionId };
+  }
+  if (wantsSse(accept)) {
+    return { status: 200, sessionId, contentType: 'text/event-stream', body: responses.map(sseFrame).join('') };
+  }
+  const payload = singleRequest ? responses[0]! : responses;
+  return { status: 200, sessionId, contentType: 'application/json', body: JSON.stringify(payload) };
+}
+
+/** JSON-RPC 2.0 batch: sequential in-order against one session (cart ops are stateful). */
+async function handleBatch(deps: McpHttpDeps, input: McpHttpInput, batch: unknown[]): Promise<McpHttpOutput> {
+  if (batch.length === 0) {
+    return { status: 400, contentType: 'application/json', body: jsonRpcError(null, -32600, 'Invalid Request') };
+  }
+
+  const hasInit = batch.some((r) => isMcpRequest(r) && r.method === 'initialize');
+
+  if (!hasInit) {
+    // Malformed elements are answered per-entry (-32600) before any auth gate.
+    if (!batch.some(isMcpRequest)) {
+      return {
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify(batch.map(() => invalidResponse())),
+      };
+    }
+  }
+
+  const resolution = resolveOrMintSession(deps, input, null, hasInit);
+  if (!resolution.ok) return resolution.output;
+  const { sessionId, session } = resolution;
+
+  const responses: McpResponse[] = [];
+  for (const el of batch) {
+    if (!isMcpRequest(el)) {
+      responses.push(invalidResponse());
+      continue;
+    }
+    const res = await session.call(el);
+    if (res !== undefined) responses.push(res); // notifications contribute nothing
+  }
+
+  return respond(sessionId, input.accept, responses, false);
+}
+
 export async function handleMcpHttp(deps: McpHttpDeps, input: McpHttpInput): Promise<McpHttpOutput> {
   if (input.method === 'GET') {
     return { status: 405, contentType: 'application/json', body: jsonRpcError(null, -32001, 'GET streams not supported') };
@@ -75,51 +173,24 @@ export async function handleMcpHttp(deps: McpHttpDeps, input: McpHttpInput): Pro
 
   if (input.method === 'DELETE') {
     if (!input.sessionId || !known) {
-      return { status: 404, contentType: 'application/json', body: jsonRpcError(null, -32001, 'unknown session') };
+      return unknownSession(null);
     }
     deps.sessions.delete(input.sessionId);
     return { status: 204 };
   }
 
   // POST
-  const body = input.body as McpRequest | undefined;
-  if (
-    !body ||
-    typeof body !== 'object' ||
-    Array.isArray(body) ||
-    (body as McpRequest).jsonrpc !== '2.0' ||
-    typeof (body as McpRequest).method !== 'string'
-  ) {
+  const body: unknown = input.body;
+  if (Array.isArray(body)) {
+    return handleBatch(deps, input, body);
+  }
+  if (!isMcpRequest(body)) {
     return { status: 400, contentType: 'application/json', body: jsonRpcError(null, -32600, 'Invalid Request') };
   }
 
-  const isInit = body.method === 'initialize';
-  if (!isInit && (!input.sessionId || !known)) {
-    // Spec: invalid/expired session → 404; client restarts with initialize.
-    return { status: 404, contentType: 'application/json', body: jsonRpcError(body.id ?? null, -32001, 'unknown session') };
-  }
-  if (!isInit && input.tier !== undefined && known!.tier !== input.tier) {
-    // Session bound to its initializing tier — never shared across auth levels.
-    return { status: 404, contentType: 'application/json', body: jsonRpcError(body.id ?? null, -32001, 'unknown session') };
-  }
+  const resolution = resolveOrMintSession(deps, input, body.id ?? null, body.method === 'initialize');
+  if (!resolution.ok) return resolution.output;
 
-  let sessionId = input.sessionId!;
-  let session = known!;
-  if (isInit) {
-    sessionId = deps.newSessionId?.() ?? randomUUID();
-    session = deps.createSession(input.tier);
-    deps.sessions.set(sessionId, session);
-  }
-
-  const response = await session.call(body);
-
-  if (response === undefined) {
-    // JSON-RPC notification — nothing to send; accepted with no content.
-    return { status: 202, sessionId };
-  }
-
-  if (wantsSse(input.accept)) {
-    return { status: 200, sessionId, contentType: 'text/event-stream', body: sseFrame(response) };
-  }
-  return { status: 200, sessionId, contentType: 'application/json', body: JSON.stringify(response) };
+  const response = await resolution.session.call(body);
+  return respond(resolution.sessionId, input.accept, response === undefined ? [] : [response], true);
 }
