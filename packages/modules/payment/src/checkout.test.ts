@@ -44,7 +44,11 @@ vi.mock('@faltu/db', () => ({
 }));
 
 import { prisma } from '@faltu/db';
-import { createCheckout, confirmPayment } from './service.js';
+import {
+  confirmPayment,
+  createCheckout,
+  mockCardFingerprint,
+} from './service.js';
 
 describe('createCheckout (service)', () => {
   beforeEach(() => {
@@ -717,5 +721,68 @@ describe('adviseRefund', () => {
   });
 });
 
+describe('mock PSP card fingerprint (card velocity seam)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
+  function pendingRow() {
+    return {
+      id: 'pay-2',
+      orderId: 'ord-2',
+      userId: 'user-1',
+      amountPaisa: 9000,
+      status: 'PENDING',
+      provider: 'card',
+      gatewayTxId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  }
 
+  it('derives a deterministic mock fingerprint and fires onCardUse', async () => {
+    vi.mocked(prisma.payment.create).mockImplementation((async (args: unknown) =>
+      ({ ...pendingRow(), cardFingerprint: (args as { data: { cardFingerprint?: string } }).data.cardFingerprint })) as never);
+    const onCardUse = vi.fn(async () => {});
+    const { payment } = await createCheckout(
+      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok_visa_123' },
+      { onCardUse },
+    );
+    const args = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
+      data: { cardFingerprint?: string };
+    };
+    expect(args.data.cardFingerprint).toMatch(/^[0-9a-f]{16}$/);
+    expect(payment.cardFingerprint).toBe(args.data.cardFingerprint);
+    expect(onCardUse).toHaveBeenCalledWith(args.data.cardFingerprint, 'ord-2');
+    // deterministic: same token → same fingerprint
+    expect(mockCardFingerprint('tok_visa_123')).toBe(mockCardFingerprint('tok_visa_123'));
+    expect(mockCardFingerprint('tok_other')).not.toBe(mockCardFingerprint('tok_visa_123'));
+  });
+
+  it('an injected cardFingerprint dep wins over the mock; no token → no hook', async () => {
+    vi.mocked(prisma.payment.create).mockClear();
+    vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow() as never);
+    const cardFingerprint = vi.fn(() => 'psp_fp_1');
+    const onCardUse = vi.fn(async () => {});
+    await createCheckout(
+      { orderId: 'ord-3', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok' },
+      { cardFingerprint, onCardUse },
+    );
+    expect(cardFingerprint).toHaveBeenCalledWith('tok');
+    const withTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
+      data: { cardFingerprint?: string };
+    };
+    expect(withTok.data.cardFingerprint).toBe('psp_fp_1');
+
+    vi.mocked(prisma.payment.create).mockClear();
+    await createCheckout(
+      { orderId: 'ord-4', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
+      { cardFingerprint, onCardUse },
+    );
+    const withoutTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
+      data: Record<string, unknown>;
+    };
+    expect(withoutTok.data.cardFingerprint).toBeUndefined();
+    expect(onCardUse).toHaveBeenCalledTimes(1); // only the card checkout fired it
+  });
+});

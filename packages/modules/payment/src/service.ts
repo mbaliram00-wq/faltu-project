@@ -1,4 +1,5 @@
 import * as repo from './repository.js';
+import { createHash } from 'node:crypto';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
@@ -10,6 +11,15 @@ export interface OrderCheckoutView {
   buyerId: string;
   totalPaisa: number;
   status: string;
+}
+
+/**
+ * Mock PSP fingerprint (FRAUD_DETECTION.md card velocity): deterministic
+ * sha256 over the opaque token — same token → same card. Real PSPs return
+ * their own network token; inject `cardFingerprint` to replace this.
+ */
+export function mockCardFingerprint(cardToken: string): string {
+  return createHash('sha256').update(`mockpsp:${cardToken}`).digest('hex').slice(0, 16);
 }
 
 export interface PaymentServiceDeps {
@@ -25,6 +35,14 @@ export interface PaymentServiceDeps {
   webhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
+  /** PSP fingerprint resolver — default {@link mockCardFingerprint}. */
+  cardFingerprint?: (cardToken: string) => string;
+  /**
+   * Card velocity hook, fired once per checkout that carried a cardToken.
+   * The monolith owns the Redis window + FraudScore escalation; errors are
+   * swallowed (velocity must never break checkout).
+   */
+  onCardUse?: (cardFingerprint: string, orderId: string) => Promise<void>;
 }
 
 const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
@@ -34,6 +52,8 @@ export interface CheckoutBody {
   userId: string;
   amountPaisa?: number;
   provider?: string;
+  /** Opaque tokenized-card handle — fingerprinted via deps.cardFingerprint (default mock). */
+  cardToken?: string;
   /** Optional Idempotency-Key (POST /payments/checkout): replay returns the existing payment. */
   idempotencyKey?: string;
 }
@@ -100,6 +120,9 @@ export async function createCheckout(
     amountPaisa,
     provider,
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.cardToken
+      ? { cardFingerprint: (deps.cardFingerprint ?? mockCardFingerprint)(input.cardToken) }
+      : {}),
   };
   const expected = {
     orderId: input.orderId,
@@ -133,6 +156,10 @@ export async function createCheckout(
 
   try {
     const payment = await repo.create(full);
+    if (full.cardFingerprint && deps.onCardUse) {
+      // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
+      await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
+    }
     return { payment, replayed: false };
   } catch (err) {
     // Lost a concurrent same-key race (unique violation surfaced raw by the

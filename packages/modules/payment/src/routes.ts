@@ -25,6 +25,8 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     orderId: z.string().uuid(),
     amountPaisa: z.number().int().positive().optional(),
     provider: z.string().min(1).optional(),
+    /** Opaque tokenized-card handle (mock PSP fingerprint seam for card velocity). */
+    cardToken: z.string().min(6).max(200).optional(),
   });
 
   const confirmSchema = z.object({

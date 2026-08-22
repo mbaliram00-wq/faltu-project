@@ -10,6 +10,8 @@ export interface Payment {
   refundedAmountPaisa: Paisa | null;
   provider: string;
   gatewayTxId?: string;
+  /** Mock-PSP/PSP card fingerprint (card velocity fraud input); null for non-card. */
+  cardFingerprint?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,4 +23,6 @@ export interface CreateCheckoutInput {
   provider: string;
   /** Optional Idempotency-Key (POST /payments/checkout) — stored on the Payment row, unique. */
   idempotencyKey?: string;
+  /** Mock-PSP/PSP card fingerprint (set by the service from CheckoutBody.cardToken). */
+  cardFingerprint?: string;
 }

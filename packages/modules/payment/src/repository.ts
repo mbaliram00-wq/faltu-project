@@ -12,6 +12,7 @@ function toPayment(row: {
   status: string;
   provider: string;
   gatewayTxId: string | null;
+  cardFingerprint?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }): Payment {
@@ -24,6 +25,7 @@ function toPayment(row: {
     status: row.status as Payment['status'],
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
+    cardFingerprint: row.cardFingerprint ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -305,6 +307,7 @@ export async function create(input: CreateCheckoutInput): Promise<Payment> {
         provider: input.provider,
         status: 'PENDING',
         ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...(input.cardFingerprint ? { cardFingerprint: input.cardFingerprint } : {}),
       },
     });
     return toPayment(row);
