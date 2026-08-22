@@ -123,6 +123,8 @@ describe('ws-gateway', () => {
     const { gw, port } = await startGateway(verifyValid);
     const res = await fetch(`http://127.0.0.1:${port}/health`);
     expect(res.status).toBe(200);
+    // ops consoles poll cross-origin from the Vite dev ports
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
     const body = (await res.json()) as { status: string; connections: number };
     expect(body.status).toBe('ok');
     expect(body.connections).toBe(0);

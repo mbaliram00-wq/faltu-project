@@ -197,6 +197,9 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
 
   const server = createServer((req, res) => {
     if (req.url === '/health' || req.url?.startsWith('/health?')) {
+      // Ops consoles poll this cross-origin (admin-web :5173 → :3001); the
+      // payload is non-sensitive operational data.
+      res.setHeader('Access-Control-Allow-Origin', '*');
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
