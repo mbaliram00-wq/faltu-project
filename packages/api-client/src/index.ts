@@ -1720,16 +1720,9 @@ export interface FaltuApiClient {
     exactDistanceKm?: number;
 }) => Promise<RiderLoad[]>;
   /** Ops dashboard snapshot (REALTIME_OPS_DASHBOARD.md; admin). */
-  getOpsMetrics: () => Promise<{
-    activeByStatus: Record<string, number>;
-    velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
-    fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
-    topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
-  }>;
+  getOpsMetrics: () => Promise<OpsMetrics>;
   /** SLA breach list — open actives stuck > 45 min, worst first (admin). */
-  getOpsAlerts: () => Promise<{
-    slaBreaches: { orderId: string; status: string; storeId: string; minutesStuck: number }[];
-  }>;
+  getOpsAlerts: () => Promise<{ slaBreaches: SlaBreach[] }>;
   /** Rider GPS ping (self). */
   updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) => Promise<RiderLocation>;
   getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
@@ -1815,6 +1808,22 @@ export interface FaltuApiClient {
     id: string,
     body: { type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED'; amountPaisa?: number; notes?: string },
   ) => Promise<ReturnRequest>;
+}
+
+/** Ops dashboard snapshot — GET /ops/metrics (REALTIME_OPS_DASHBOARD.md). */
+export interface OpsMetrics {
+  activeByStatus: Record<string, number>;
+  velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
+  fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
+  topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
+}
+
+/** One stuck order row — GET /ops/alerts. */
+export interface SlaBreach {
+  orderId: string;
+  status: string;
+  storeId: string;
+  minutesStuck: number;
 }
 
 export interface RiderLoad {

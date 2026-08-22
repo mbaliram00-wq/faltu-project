@@ -14,6 +14,8 @@ import {
   type FeatureFlag,
   type WelfareSummary,
   type CityConfig,
+  type OpsMetrics,
+  type SlaBreach,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -36,13 +38,8 @@ let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
 /** REALTIME_OPS_DASHBOARD.md legs — /ops/metrics + /ops/alerts (admin). */
-let opsMetrics: {
-  activeByStatus: Record<string, number>;
-  velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
-  fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
-  topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
-} | null = null;
-let slaBreaches: { orderId: string; status: string; storeId: string; minutesStuck: number }[] = [];
+let opsMetrics: OpsMetrics | null = null;
+let slaBreaches: SlaBreach[] = [];
 const drState: string | null = null;
 const drStreak: number | null = null;
 const drReason: string | null = null;
@@ -267,7 +264,7 @@ function render() {
             .slice(0, 10)
             .map(
               (b) =>
-                `<tr><td><code>${short(b.orderId)}</code></td><td><span class="badge">${escapeHtml(b.status)}</span></td><td>${b.minutesStuck} min</td></tr>`,
+                `<tr><td><code>${escapeHtml(short(b.orderId))}</code></td><td><span class="badge">${escapeHtml(b.status)}</span></td><td>${b.minutesStuck} min</td></tr>`,
             )
             .join('')}</tbody>
         </table>
@@ -280,7 +277,8 @@ function render() {
         lookupOrder
           ? `<section class="card">
         <h2 style="margin:0 0 .5rem;font-size:1rem">Lookup <code>${short(String(lookupOrder.id))}</code>
-          <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>          · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
+          <span class="badge">${escapeHtml(String(lookupOrder.status))}</span>
+          · ${lookupOrder.totalPaisa ?? '—'} paisa</h2>
         <p class="muted" style="margin:0 0 .5rem">
           ${(lookupOrder.items ?? []).length} line(s) · buyer <code>${short(String(lookupOrder.buyerId))}</code>
           ${lookupOrder.deliveryNote ? ` · note “${escapeHtml(String(lookupOrder.deliveryNote).slice(0, 60))}”` : ''}
