@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
+import { createOrderStatusReaction } from './order-reactions.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
@@ -1099,79 +1100,17 @@ const orderStock: OrderServiceDeps = {
       // substitution already committed — notification is best-effort
     }
   },
-  onStatusChange: async (
-    order: { id: string; buyerId: string; storeId: string; status: string },
-    fromStatus: string,
-  ) => {
-    if (fromStatus === 'PENDING_PAYMENT' && order.status === 'PAYMENT_CONFIRMED') {
-      analyticsEvent('order:placed', { orderId: order.id, storeId: order.storeId });
-    }
-    if (order.status === 'DELIVERED') {
-      analyticsEvent('order:delivered', { orderId: order.id, storeId: order.storeId });
-    }
-    try {
-      await notifier({
-        userId: order.buyerId,
-        type: 'ORDER_STATUS',
-        title: `Order ${order.status}`,
-        body: `Status ${fromStatus} → ${order.status}`,
-        data: { orderId: order.id, from: fromStatus, to: order.status },
-        deliverData: { orderId: order.id },
-        event: 'order.status',
-        wsData: { orderId: order.id, from: fromStatus, to: order.status },
-        opsData: { orderId: order.id, from: fromStatus, to: order.status },
-      });
-      // Compliance: welfare fee accrual per delivered ride (Karnataka act).
-      // Idempotent per orderId — a duplicate DELIVERED event cannot double-accrue.
-      if (order.status === 'DELIVERED') {
-        incCounter('orders_delivered_total', {});
-        try {
-          const full = await prisma.dispatchAssignment.findUnique({
-            where: { orderId: order.id },
-          });
-          const riderId = full?.riderId;
-          if (riderId) {
-            const loc = await getRiderLocation(riderId, { locationKv: redisTtlKv() });
-            const state = await getStoreState(order.storeId);
-            await accrueDelivery({
-              orderId: order.id,
-              riderId,
-              state,
-              vehicleType: loc?.vehicleType,
-            });
-            incCounter('welfare_accruals_total', { state });
-          }
-        } catch (err) {
-          logger.warn({ err, orderId: order.id }, 'Compliance accrual failed');
-        }
-      }
-      // Outbound partner webhooks: signed POST via the durable outbox — the
-      // worker retries with exponential backoff and auto-disables after 5
-      // consecutive failures. Best-effort — never blocks the transition.
-      try {
-        const webhooks = await prisma.partnerWebhook.findMany({
-          where: { storeId: order.storeId, enabled: true },
-        });
-        const payload = {
-          event: 'order.status.changed',
-          orderId: order.id,
-          storeId: order.storeId,
-          from: fromStatus,
-          to: order.status,
-          timestamp: new Date().toISOString(),
-        };
-        for (const wh of webhooks) {
-          void enqueueWebhookDelivery({ prisma }, wh, payload).catch((err) => {
-            logger.warn({ err, webhookId: wh.id }, 'Webhook enqueue failed');
-          });
-        }
-      } catch (err) {
-        logger.warn({ err, orderId: order.id }, 'Partner webhook dispatch failed');
-      }
-    } catch {
-      // notification write must not roll back order transition
-    }
-  },
+  onStatusChange: createOrderStatusReaction({
+    notifier,
+    analytics: analyticsEvent,
+    prisma,
+    getRiderLocation: (riderId) => getRiderLocation(riderId, { locationKv: redisTtlKv() }),
+    getStoreState,
+    accrueDelivery,
+    enqueueWebhookDelivery: (wh, payload) => enqueueWebhookDelivery({ prisma }, wh, payload),
+    incCounter,
+    logger,
+  }),
 };
 
 const actor = (req: Request) => {
