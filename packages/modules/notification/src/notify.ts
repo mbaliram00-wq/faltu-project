@@ -2,6 +2,7 @@ import { recordNotification } from './store.js';
 import type { BusEvents } from './store.js';
 import { deliverChannels, type ChannelProvider } from './providers.js';
 import type { CreateNotificationInput, NotificationRecord } from './types.js';
+import { OPS_ORDERS_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 
 export interface NotifierDeps {
   /** ws mirror (monolith bcast over bus producer). */
@@ -64,12 +65,12 @@ export function createNotifier(deps: NotifierDeps): (input: NotifyInput) => Prom
         { key: notif.id, kv: { setNx: deps.setNx } },
       );
       const wsStart = Date.now();
-      await deps.broadcast(`user:${input.userId}`, input.event, {
+      await deps.broadcast(userChannel(input.userId), input.event, {
         ...input.wsData,
         notificationId: notif.id,
       });
       if (input.opsData !== undefined) {
-        await deps.broadcast('ops:orders', input.event, input.opsData);
+        await deps.broadcast(OPS_ORDERS_CHANNEL, input.event, input.opsData);
       }
       deps.observeDuration?.('ws_broadcast_duration_seconds', { event: input.event }, (Date.now() - wsStart) / 1000);
       return notif;

@@ -21,7 +21,7 @@ import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { validateEventBatch } from '@faltu/analytics';
-import { activeOrdersByStatus, orderVelocity, slaBreaches } from './ops-dashboard.js';
+import { activeOrdersByStatus, orderVelocity, slaBreaches, SLA_STUCK_STATUSES } from './ops-dashboard.js';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -142,6 +142,7 @@ import {
 import { createWebhookRoutes, enqueueWebhookDelivery, processWebhookDeliveries } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
+import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
 import { attachCookieAuth, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
@@ -161,7 +162,7 @@ const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 // pub/sub stays the source of truth for the WS gateway.
 const busProducer = env.KAFKA_BROKER ? createBusProducer([env.KAFKA_BROKER], 'faltu-monolith') : null;
 async function bcast(channel: string, event: string, data: unknown): Promise<void> {
-  await redis.publish('ws:broadcast', JSON.stringify({ channel, event, data }));
+  await redis.publish(WS_BROADCAST_CHANNEL, JSON.stringify({ channel, event, data }));
   if (busProducer) {
     await busProducer.publish(BUS_TOPIC, { channel, event, data });
   }
@@ -179,6 +180,13 @@ function analyticsEvent(name: string, data: unknown): void {
     logger.error({ err }, `[analytics] ${name} failed`);
   });
 }
+/** One Ollama-backed gateway per feature/budget — shared by the LLM seams below. */
+const llmGateway = (feature: string, budgetPaisa: number) =>
+  new AiGateway({
+    providers: [new OllamaProvider('ollama')],
+    budgetPaisa: { [feature]: budgetPaisa },
+    onCall: recordAiCall,
+  });
 // Bus monitor (roadmap Phase 3): own consumer group on faltu.events so every
 // produced event is observable in the monolith log without touching ws fanout.
 if (env.KAFKA_BROKER) {
@@ -364,19 +372,30 @@ const drController = enablePrototypes
       replay: async (from, _limit) => ({ offset: from ?? 'e0', replayed: 0 }),
     })
   : null;
+/**
+ * City timezone resolve shared by kitchen hours + surge anchoring (multi-city
+ * config): the city's zone on success; caller's fallback + warn log on failure.
+ */
+const cityTimeZoneOr = async <T extends null | undefined>(
+  slug: string,
+  fallback: T,
+  warnMsg: string,
+): Promise<string | T> => {
+  try {
+    return (await getCity(slug)).timezone;
+  } catch (err) {
+    logger.warn({ err, city: slug }, warnMsg);
+    return fallback;
+  }
+};
+
 const supplierService = enablePrototypes ? new SupplierService(redisKv) : null;
 const kitchenService = enablePrototypes
   ? new KitchenService(redisKv, {
       // Kitchen hours are local to the kitchen's city (multi-city config);
       // unknown slug → null → UTC wall-clock fallback inside the module.
-      cityTimezone: async (slug: string) => {
-        try {
-          return (await getCity(slug)).timezone;
-        } catch (err) {
-          logger.warn({ err, city: slug }, 'kitchen city timezone resolve failed; UTC fallback');
-          return null;
-        }
-      },
+      cityTimezone: (slug: string) =>
+        cityTimeZoneOr(slug, null, 'kitchen city timezone resolve failed; UTC fallback'),
     })
   : null;
 const pharmacyService = enablePrototypes ? new PharmacyService(redisKv) : null;
@@ -546,11 +565,7 @@ async function deviceEventsFor(
 const fraudLlmReasoner: ((ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null>) | undefined =
   env.LLM_ENABLED === '1'
     ? async (ctx) => {
-        const gateway = new AiGateway({
-          providers: [new OllamaProvider('ollama')],
-          budgetPaisa: { 'fraud-advisory': 5_000 }, // 5₹ per run ceiling
-          onCall: recordAiCall,
-        });
+        const gateway = llmGateway('fraud-advisory', 5_000); // 5₹ per run ceiling
         const res = await gateway.generate({
           feature: 'fraud-advisory',
           messages: buildTier3Prompt(ctx),
@@ -640,15 +655,9 @@ const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min
 const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
 const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
 
-const STUCK_ORDER_STATUSES: string[] = [
-  'STORE_ACCEPTED',
-  'PICKING',
-  'PACKED',
-  'ASSIGNED',
-  'PICKED_UP',
-  'IN_TRANSIT',
-  'FAILED_DELIVERY',
-];
+// Single stuck-status source: the /metrics gauge and the ops-dashboard SLA
+// breach list must never disagree about the same order.
+const STUCK_ORDER_STATUSES = SLA_STUCK_STATUSES;
 const STUCK_ORDER_MS = 45 * 60 * 1000;
 // Return requests awaiting ops action (PENDING) older than 2h.
 const STUCK_RETURN_MS = 2 * 60 * 60 * 1000;
@@ -658,7 +667,7 @@ app.get('/metrics', async (_req: Request, res: Response) => {
     // Scrape-time gauges: orders stuck in an active status for > 45 min.
     const stuck = await prisma.order.groupBy({
       by: ['status'],
-      where: { status: { in: STUCK_ORDER_STATUSES }, updatedAt: { lt: new Date(Date.now() - STUCK_ORDER_MS) } },
+      where: { status: { in: [...STUCK_ORDER_STATUSES] }, updatedAt: { lt: new Date(Date.now() - STUCK_ORDER_MS) } },
       _count: true,
     });
     for (const s of stuck) {
@@ -948,11 +957,7 @@ const orderStock: OrderServiceDeps = {
   rerankCandidates:
     env.LLM_ENABLED === '1'
       ? async (ranked, orig) => {
-          const gateway = new AiGateway({
-            providers: [new OllamaProvider('ollama')],
-            budgetPaisa: { 'subst-rerank': 2_000 },
-            onCall: recordAiCall,
-          });
+          const gateway = llmGateway('subst-rerank', 2_000);
           const res = await gateway.generate({
             feature: 'subst-rerank',
             messages: [
@@ -992,11 +997,7 @@ const orderStock: OrderServiceDeps = {
   cxLlm:
     env.LLM_ENABLED === '1'
       ? async (query: string, context: string) => {
-          const gateway = new AiGateway({
-            providers: [new OllamaProvider('ollama')],
-            budgetPaisa: { 'cx-reply': 3_000 },
-            onCall: recordAiCall,
-          });
+          const gateway = llmGateway('cx-reply', 3_000);
           const res = await gateway.generate({
             feature: 'cx-reply',
             messages: [
@@ -1721,14 +1722,8 @@ const SURGE_ANCHOR_CITY = 'gurgaon';
 // current-rain endpoint. Unset → dry surge (heuristic-only, prior behavior).
 const WEATHER_FEED_URL = process.env['WEATHER_FEED_URL'];
 const surgeWeatherAt = WEATHER_FEED_URL ? createHttpWeatherProvider({ baseUrl: WEATHER_FEED_URL }) : undefined;
-const surgeTimeZone = async (): Promise<string | undefined> => {
-  try {
-    return (await getCity(SURGE_ANCHOR_CITY)).timezone;
-  } catch (err) {
-    logger.warn({ err, city: SURGE_ANCHOR_CITY }, 'city timezone resolve failed; server-local hour fallback');
-    return undefined;
-  }
-};
+const surgeTimeZone = async (): Promise<string | undefined> =>
+  cityTimeZoneOr(SURGE_ANCHOR_CITY, undefined, 'city timezone resolve failed; server-local hour fallback');
 
 // One surge deps assembly shared by every surge call site (seam, zone
 // fallback, precompute writers, ops metrics) — stops the blocks drifting.
@@ -2046,11 +2041,7 @@ app.use(
     llm:
       env.LLM_ENABLED === '1'
         ? async (text: string) => {
-            const gateway = new AiGateway({
-              providers: [new OllamaProvider('ollama')],
-              budgetPaisa: { 'reply-suggestions': 3_000 },
-              onCall: recordAiCall,
-            });
+            const gateway = llmGateway('reply-suggestions', 3_000);
             const res = await gateway.generate({
               feature: 'reply-suggestions',
               messages: [

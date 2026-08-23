@@ -52,6 +52,11 @@
       "import": "./dist/time.js",
       "default": "./dist/time.js"
     },
+    "./ws-channels": {
+      "types": "./dist/ws-channels.d.ts",
+      "import": "./dist/ws-channels.js",
+      "default": "./dist/ws-channels.js"
+    },
     "./ws": {
       "types": "./dist/ws.d.ts",
       "import": "./dist/ws.js",

@@ -1,6 +1,12 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
+import {
+  FLEET_OPS_EVENTS,
+  OPS_FLEET_CHANNEL,
+  WS_BROADCAST_CHANNEL,
+  userChannel,
+} from '@faltu/utils/ws-channels';
 
 interface Subscription {
   userId: string;
@@ -62,7 +68,7 @@ export interface WsGateway {
 
 /** Only the user's own channel is subscribable (user:{id} fan-out). */
 function isOwnChannel(sub: string, channel: string): boolean {
-  return channel === `user:${sub}`;
+  return channel === userChannel(sub);
 }
 
 /**
@@ -95,10 +101,13 @@ function canSubscribe(role: string, sub: string, channel: string): boolean {
  * events from the location stream ride the ops:fleet fan-out for internal
  * consoles. Everything else without a channel stays off the wire.
  */
-export const FLEET_OPS_EVENTS = new Set(['location.ping', 'location.matched']);
-
+/**
+ * Fleet-ops bridge (REALTIME_OPS_DASHBOARD.md fleet map): channel-less bus
+ * events from the location stream ride the ops:fleet fan-out for internal
+ * consoles. Everything else without a channel stays off the wire.
+ */
 export function fleetOpsChannel(event: unknown): string | null {
-  return typeof event === 'string' && FLEET_OPS_EVENTS.has(event) ? 'ops:fleet' : null;
+  return typeof event === 'string' && FLEET_OPS_EVENTS.has(event) ? OPS_FLEET_CHANNEL : null;
 }
 
 /**
@@ -108,7 +117,7 @@ export function fleetOpsChannel(event: unknown): string | null {
 const FLEET_CHANNEL_ROLES = new Set(['admin', 'ops', 'support', 'manager']);
 
 function channelRoles(channel: string): Set<string> {
-  return channel === 'ops:fleet' ? FLEET_CHANNEL_ROLES : OPS_CHANNEL_ROLES;
+  return channel === OPS_FLEET_CHANNEL ? FLEET_CHANNEL_ROLES : OPS_CHANNEL_ROLES;
 }
 
 export function createWsGateway(opts: WsGatewayOptions): WsGateway {
@@ -160,10 +169,10 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     }
   }
 
-  void subscriber.subscribe('ws:broadcast');
+  void subscriber.subscribe(WS_BROADCAST_CHANNEL);
 
   subscriber.on('message', (channel: string, message: string) => {
-    if (channel !== 'ws:broadcast') return;
+    if (channel !== WS_BROADCAST_CHANNEL) return;
     let payload: EventPayload;
     try {
       payload = JSON.parse(message) as EventPayload;
@@ -269,7 +278,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   return {
     server,
     broadcast(payload: EventPayload): void {
-      void redis.publish('ws:broadcast', JSON.stringify(payload));
+      void redis.publish(WS_BROADCAST_CHANNEL, JSON.stringify(payload));
     },
     sendToUser(userId: string, payload: EventPayload): void {
       for (const conn of subs.get(userId) ?? []) {
