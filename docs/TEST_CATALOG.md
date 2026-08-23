@@ -105,6 +105,7 @@
 | `packages/modules/moderation/src/moderation.test.ts` | moderation | 26 tests |
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
+| `packages/modules/notification/src/notify.test.ts` | notification | 8 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 14 tests |
 | `packages/modules/order/src/access.test.ts` | order | 13 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |

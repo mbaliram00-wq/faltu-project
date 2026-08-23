@@ -61,9 +61,8 @@ import {
 import {
   createNotificationRoutes,
   createChannelProviders,
-  deliverChannels,
   filterChannelsFor,
-  recordNotification,
+  createNotifier,
   deviceTokenOf,
   getPreference,
 } from '@faltu/modules/notification';
@@ -906,6 +905,16 @@ async function providersFor(userId: string) {
   return filterChannelsFor(channelProviders, prefs);
 }
 
+// Shared fan-out composite (durable inbox → channels → ws mirrors) for the
+// three record→deliver→bcast call sites below.
+const notifier = createNotifier({
+  broadcast: bcast,
+  resolveProviders: providersFor,
+  setNx: async (k, v, ttl) => (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
+  busEvents,
+  observeDuration,
+});
+
 const orderStock: OrderServiceDeps = {
   // SOFT hold at checkout: promote the cart's hold first; fall back to a
   // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
@@ -1065,46 +1074,17 @@ const orderStock: OrderServiceDeps = {
     incCounter('orders_substituted_total', {});
     analyticsEvent('order:substituted', { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa });
     try {
-      const notif = await recordNotification(
-        {
-          userId: order.buyerId,
-          type: 'ORDER_STATUS',
-          title: 'Item substituted',
-          body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
-          data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
-        },
-        { busEvents },
-      );
-        await deliverChannels(
-        {
-          userId: order.buyerId,
-          title: 'Item substituted',
-          body: notif.body,
-          data: { orderId: order.id },
-        },
-        await providersFor(order.buyerId),
-        {
-          key: notif.id,
-          kv: {
-            setNx: async (k: string, v: string, ttl: number) =>
-              (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
-          },
-        },
-      );
-      try {
-        const wsStart = Date.now();
-        await bcast(`user:${order.buyerId}`, 'order.substituted', {
-          orderId: order.id,
-          fromProductId: swap.fromProductId,
-          toProductId: swap.toProductId,
-          deltaPaisa: swap.deltaPaisa,
-          notificationId: notif.id,
-        });
-        await bcast('ops:orders', 'order.substituted', { orderId: order.id });
-        observeDuration('ws_broadcast_duration_seconds', { event: 'order.substituted' }, (Date.now() - wsStart) / 1000);
-      } catch {
-        // Redis down: durable inbox still recorded
-      }
+      await notifier({
+        userId: order.buyerId,
+        type: 'ORDER_STATUS',
+        title: 'Item substituted',
+        body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
+        data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
+        deliverData: { orderId: order.id },
+        event: 'order.substituted',
+        wsData: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa },
+        opsData: { orderId: order.id },
+      });
     } catch {
       // substitution already committed — notification is best-effort
     }
@@ -1120,47 +1100,17 @@ const orderStock: OrderServiceDeps = {
       analyticsEvent('order:delivered', { orderId: order.id, storeId: order.storeId });
     }
     try {
-      const notif = await recordNotification(
-        {
-          userId: order.buyerId,
-          type: 'ORDER_STATUS',
-          title: `Order ${order.status}`,
-          body: `Status ${fromStatus} → ${order.status}`,
-          data: { orderId: order.id, from: fromStatus, to: order.status },
-        },
-        { busEvents },
-      );
-      await deliverChannels(
-        {
-          userId: order.buyerId,
-          title: `Order ${order.status}`,
-          body: notif.body,
-          data: { orderId: order.id },
-        },
-        await providersFor(order.buyerId),
-        {
-          key: notif.id,
-          kv: {
-            setNx: async (k: string, v: string, ttl: number) =>
-              (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
-          },
-        },
-      );
-      try {
-        const wsStart = Date.now();
-        await bcast(`user:${order.buyerId}`, 'order.status', {
-          orderId: order.id,
-          from: fromStatus,
-          to: order.status,
-          notificationId: notif.id,
-        });
-        // Ops consoles (admin/manager/support/picker/kitchen) refresh on the
-        // shared ops channel — role-gated at the ws-gateway subscribe.
-        await bcast('ops:orders', 'order.status', { orderId: order.id, from: fromStatus, to: order.status });
-        observeDuration('ws_broadcast_duration_seconds', { event: 'order.status' }, (Date.now() - wsStart) / 1000);
-      } catch {
-        // Redis down: durable inbox still recorded
-      }
+      await notifier({
+        userId: order.buyerId,
+        type: 'ORDER_STATUS',
+        title: `Order ${order.status}`,
+        body: `Status ${fromStatus} → ${order.status}`,
+        data: { orderId: order.id, from: fromStatus, to: order.status },
+        deliverData: { orderId: order.id },
+        event: 'order.status',
+        wsData: { orderId: order.id, from: fromStatus, to: order.status },
+        opsData: { orderId: order.id, from: fromStatus, to: order.status },
+      });
       // Compliance: welfare fee accrual per delivered ride (Karnataka act).
       // Idempotent per orderId — a duplicate DELIVERED event cannot double-accrue.
       if (order.status === 'DELIVERED') {
@@ -1909,34 +1859,20 @@ app.use(
     // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
     notifyRiderOnAssign: async (riderId: string, orderId: string) => {
       try {
-        const notif = await recordNotification(
-          {
-            userId: riderId,
-            type: 'DISPATCH',
-            title: 'New delivery assigned',
-            body: `Pick up order ${orderId.slice(0, 8)}`,
-            data: { orderId },
-          },
-          { busEvents },
-        );
-        await deliverChannels(
-          { userId: riderId, title: notif.title, body: notif.body, data: { orderId }, priority: 'high' },
-          await providersFor(riderId),
-          {
-            key: notif.id,
-            kv: {
-              setNx: async (k: string, v: string, ttl: number) =>
-                (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
-            },
-          },
-        );
-        await bcast(`user:${riderId}`, 'dispatch.assigned', {
-          orderId,
-          notificationId: notif.id,
+        await notifier({
+          userId: riderId,
+          type: 'DISPATCH',
+          title: 'New delivery assigned',
+          body: `Pick up order ${orderId.slice(0, 8)}`,
+          data: { orderId },
+          deliverData: { orderId },
+          priority: 'high',
+          event: 'dispatch.assigned',
+          wsData: { orderId },
+          onError: (err) => logger.warn({ err, riderId, orderId }, 'Rider assign notification failed'),
         });
-      } catch (err) {
+      } catch {
         // Push must never fail the assignment (the ledger is already written).
-        logger.warn({ err, riderId, orderId }, 'Rider assign notification failed');
       }
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists

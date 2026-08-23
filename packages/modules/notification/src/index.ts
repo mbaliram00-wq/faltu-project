@@ -25,3 +25,5 @@ export {
 } from './store.js';
 export type { ListNotificationsOpts } from './store.js';
 export type { NotificationRecord, CreateNotificationInput } from './types.js';
+export { createNotifier } from './notify.js';
+export type { NotifierDeps, NotifyInput } from './notify.js';
