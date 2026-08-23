@@ -1,0 +1,164 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createOpsSection, type OpsSectionDeps } from './ops-section.js';
+import type { FleetPoint } from '../fleet-map.js';
+import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+
+function metricsFixture(over: Partial<OpsMetrics> = {}): OpsMetrics {
+  return {
+    activeByStatus: { PACKED: 3, PICKING: 1 },
+    velocity: { perMinute: 7, windowMinutes: 5, sampledAt: '2026-01-01T00:00:00Z' },
+    fleet: { availableRiders: 4, poolSize: 10, surgeMultiplier: 1.5 },
+    topSurgeZones: [{ cell: 'cell-abc', demand: 9, supply: 2, multiplier: 4.5 }],
+    ...over,
+  };
+}
+
+function breach(n: number): SlaBreach {
+  return { orderId: `order-${String(n).padStart(2, '0')}-aaaa`, status: 'PICKING', storeId: 's1', minutesStuck: 50 + n };
+}
+
+function fix(over: Partial<FleetPoint> = {}): FleetPoint {
+  return { riderId: 'rider-1', lat: 28.4595, lng: 77.0266, updatedAt: Date.now(), ...over };
+}
+
+function okRes(body: unknown) {
+  return { ok: true, json: async () => body } as Response;
+}
+
+describe('ops-section', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('load success stores metrics + breaches', async () => {
+    const fetchMetrics = vi.fn(async () => metricsFixture());
+    const fetchAlerts = vi.fn(async () => ({ slaBreaches: [breach(1)] }));
+    const s = createOpsSection({ fetchMetrics, fetchAlerts });
+    await s.load();
+    expect(fetchMetrics).toHaveBeenCalledOnce();
+    expect(fetchAlerts).toHaveBeenCalledOnce();
+    const html = s.render(new Set());
+    expect(html).toContain('velocity <strong>7</strong>/min');
+    expect(html).toContain('fleet <strong>4/10</strong>');
+    expect(html).toContain('surge ×<strong>1.5</strong>');
+    expect(html).toContain(`<code>${breach(1).orderId.slice(0, 8)}</code>`);
+    expect(html).toContain('51 min');
+    expect(html).not.toContain('metrics unavailable');
+  });
+
+  it('load failure degrades to null metrics / empty breaches', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => {
+        throw new Error('down');
+      },
+      fetchAlerts: async () => {
+        throw new Error('down');
+      },
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('metrics unavailable (admin token + API up required)');
+    expect(html).toContain('none 🎉');
+  });
+
+  it('empty breaches shows the none line; >10 breaches renders 10 rows + overflow', async () => {
+    const empty = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await empty.load();
+    expect(empty.render(new Set())).toContain('none 🎉');
+
+    const many = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: Array.from({ length: 12 }, (_, i) => breach(i)) }),
+    });
+    await many.load();
+    const html = many.render(new Set());
+    expect((html.match(/<span class="badge">PICKING<\/span><\/td><td>\d+ min<\/td>/g) ?? []).length).toBe(10);
+    expect(html).toContain('+2 more');
+  });
+
+  it('render with null metrics shows unavailable message and skips tables', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    const html = s.render(new Set());
+    expect(html).toContain('metrics unavailable (admin token + API up required)');
+    expect(html).not.toContain('Top surge zones');
+    expect(html).toContain('Fleet map');
+  });
+
+  it('recordFix draws a fresh fix; a fix older than 60s is pruned before drawing', async () => {
+    vi.setSystemTime(1_000_000);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    s.recordFix(fix()); // stamps updatedAt internally
+    let html = s.render(new Set());
+    expect(html).toContain('<circle cx=');
+    expect(html).toContain('1 on map');
+
+    vi.setSystemTime(1_000_000 + 61_000);
+    html = s.render(new Set());
+    expect(html).not.toContain('<circle');
+    expect(html).toContain('no live fixes yet — waiting on ops:fleet');
+  });
+
+  it('busy rider gets amber fill, idle green', () => {
+    vi.setSystemTime(0);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    s.recordFix(fix({ riderId: 'rider-busy' }));
+    s.recordFix(fix({ riderId: 'rider-idle' }));
+    const html = s.render(new Set(['rider-busy']));
+    expect(html).toContain('fill="#fbbf24"');
+    expect(html).toContain('fill="#4ade80"');
+  });
+
+  it('pollServiceHealth ok/ok → both green', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(okRes({}))
+      .mockResolvedValueOnce(okRes({ status: 'ok' }));
+    vi.stubGlobal('fetch', f);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
+    expect(s.render(new Set())).toContain('monolith ✅ · gateway ✅');
+  });
+
+  it('monolith readyz 500 → red', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce({ ok: false } as Response)
+      .mockResolvedValueOnce(okRes({ status: 'ok' }));
+    vi.stubGlobal('fetch', f);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
+    expect(s.render(new Set())).toContain('monolith ❌ · gateway ✅');
+  });
+
+  it('gateway fetch rejection → n/a (null), monolith still reported', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(okRes({}))
+      .mockRejectedValueOnce(new Error('CORS'));
+    vi.stubGlobal('fetch', f);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
+    expect(s.render(new Set())).toContain('monolith ✅ · gateway n/a');
+    vi.unstubAllGlobals();
+  });
+});

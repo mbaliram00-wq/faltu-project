@@ -23,6 +23,7 @@
 | --- | --- | --- |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
+| `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 9 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |

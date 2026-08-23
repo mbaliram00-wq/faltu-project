@@ -14,15 +14,14 @@ import {
   type FeatureFlag,
   type WelfareSummary,
   type CityConfig,
-  type OpsMetrics,
-  type SlaBreach,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
-import { FLEET_VIEW, projectRider, pruneStale, STALE_MS, type FleetPoint } from './fleet-map.js';
+import { escapeHtml, short } from './format.js';
+import { createOpsSection } from './sections/ops-section.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -38,12 +37,6 @@ let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
-/** REALTIME_OPS_DASHBOARD.md legs — /ops/metrics + /ops/alerts (admin). */
-let opsMetrics: OpsMetrics | null = null;
-let slaBreaches: SlaBreach[] = [];
-/** Live rider fixes off the ops:fleet channel (fleet-ops bridge). */
-const fleetPoints = new Map<string, FleetPoint>();
-let serviceHealth: { monolith: boolean; gateway: boolean | null } = { monolith: false, gateway: null };
 const drState: string | null = null;
 const drStreak: number | null = null;
 const drReason: string | null = null;
@@ -62,6 +55,11 @@ function client() {
     getToken: () => token || null,
   });
 }
+
+const opsSection = createOpsSection({
+  fetchMetrics: () => client().getOpsMetrics(),
+  fetchAlerts: () => client().getOpsAlerts(),
+});
 
 function __boundHandlers() {
   return new WeakMap<EventTarget, Map<string, () => void>>();
@@ -117,20 +115,7 @@ async function refresh() {
   } catch {
     featureFlags = [];
   }
-  try {
-    opsMetrics = await api.getOpsMetrics();
-  } catch {
-    opsMetrics = null;
-  }
-  try {
-    slaBreaches = (await api.getOpsAlerts()).slaBreaches;
-  } catch {
-    slaBreaches = [];
-  }
-  // Service health row (REALTIME_OPS_DASHBOARD.md) — best-effort pings.
-  for (const [id, p] of fleetPoints) {
-    if (Date.now() - p.updatedAt > STALE_MS) fleetPoints.delete(id);
-  }
+  await opsSection.load();
   await pollServiceHealth();
   try {
     welfare = await api.getWelfareSummary('KARNATAKA', welfareQuarter);
@@ -143,18 +128,6 @@ async function refresh() {
     cities = [];
   }
   render();
-}
-
-function short(id: string) {
-  return id.slice(0, 8);
-}
-
-function escapeHtml(s: string) {
-  return s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 }
 
 function evidenceThumb(r: ReturnRequest | undefined): string {
@@ -191,23 +164,6 @@ function currentQuarter(): string {
   return `${now.getUTCFullYear()}-Q${Math.floor(now.getUTCMonth() / 3) + 1}`;
 }
 
-/** Live rider positions as an SVG scatter over the anchor-city box (no tiles). */
-function fleetSvg(): string {
-  const pts = pruneStale([...fleetPoints.values()], Date.now());
-  if (pts.length === 0) return '<p class="muted">no live fixes yet — waiting on ops:fleet</p>';
-  // idle vs busy (REALTIME_OPS_DASHBOARD.md): a rider with active load is busy
-  const busy = new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId));
-  const dots = pts
-    .map((p) => {
-      const c = projectRider(p.lat, p.lng);
-      if (!c) return '';
-      const fill = busy.has(p.riderId) ? '#fbbf24' : '#4ade80';
-      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.2" fill="${fill}"><title>${escapeHtml(p.riderId)}${p.speedKmh !== undefined ? ` · ${Math.round(p.speedKmh)} km/h` : ''}</title></circle>`;
-    })
-    .join('');
-  return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} on map</p>`;
-}
-
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 /** Coalesce ping-driven re-renders — a full innerHTML rebuild per GPS frame thrashes the DOM. */
 function scheduleRender(): void {
@@ -218,21 +174,9 @@ function scheduleRender(): void {
   }, 400);
 }
 
-/** Service health row pings (doc cadence: every 10s). Gateway read may be
- * cross-origin-blocked → unknown rather than red. */
+/** Service health row pings (doc cadence: every 10s). Delegates to the ops section. */
 async function pollServiceHealth(): Promise<void> {
-  try {
-    serviceHealth.monolith = (await fetch(`${API_BASE}/readyz`)).ok;
-  } catch {
-    serviceHealth.monolith = false;
-  }
-  try {
-    const r = await fetch(`${WS_URL.replace(/^ws/, 'http')}/health`);
-    const b = (await r.json().catch(() => null)) as { status?: string } | null;
-    serviceHealth.gateway = r.ok && b?.status === 'ok';
-  } catch {
-    serviceHealth.gateway = null;
-  }
+  await opsSection.pollServiceHealth({ apiBase: API_BASE, wsHttpBase: WS_URL.replace(/^ws/, 'http') });
 }
 
 function render() {
@@ -271,63 +215,7 @@ function render() {
         </div>
       </section>
 
-      <section class="card">
-        <h2 style="margin:0 0 .5rem;font-size:1rem">Ops dashboard</h2>
-        ${
-          opsMetrics
-            ? `<p class="muted" style="margin:.2rem 0 .5rem">
-                 velocity <strong>${opsMetrics.velocity.perMinute}</strong>/min ·
-                 fleet <strong>${opsMetrics.fleet ? `${opsMetrics.fleet.availableRiders}/${opsMetrics.fleet.poolSize}` : '—'}</strong> idle ·
-                 surge ×<strong>${opsMetrics.fleet ? opsMetrics.fleet.surgeMultiplier : '—'}</strong>
-               </p>
-          <table>
-            <thead><tr><th>Open status</th><th>Orders</th></tr></thead>
-            <tbody>
-              ${Object.entries(opsMetrics.activeByStatus)
-                .sort((a, b) => b[1] - a[1])
-                .map(
-                  ([status, count]) =>
-                    `<tr><td><span class="badge">${escapeHtml(status)}</span></td><td>${count}</td></tr>`,
-                )
-                .join('') || '<tr><td colspan="2" class="muted">no open orders</td></tr>'}
-            </tbody>
-          </table>
-          ${
-            opsMetrics.topSurgeZones.length
-              ? `<h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Top surge zones</h3>
-          <table>
-            <thead><tr><th>Zone</th><th>Demand</th><th>Supply</th><th>×Mult</th></tr></thead>
-            <tbody>${opsMetrics.topSurgeZones
-              .map(
-                (z) =>
-                  `<tr><td><code>${escapeHtml(String(z.cell).slice(0, 10))}…</code></td><td>${z.demand}</td><td>${z.supply}</td><td>${z.multiplier}</td></tr>`,
-              )
-              .join('')}</tbody>
-          </table>`
-              : ''
-          }`
-            : '<p class="muted">metrics unavailable (admin token + API up required)</p>'
-        }
-        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">SLA breaches &gt;45 min</h3>
-        ${
-          slaBreaches.length
-            ? `<table>
-          <thead><tr><th>Order</th><th>Status</th><th>Stuck</th></tr></thead>
-          <tbody>${slaBreaches
-            .slice(0, 10)
-            .map(
-              (b) =>
-                `<tr><td><code>${escapeHtml(short(b.orderId))}</code></td><td><span class="badge">${escapeHtml(b.status)}</span></td><td>${b.minutesStuck} min</td></tr>`,
-            )
-            .join('')}</tbody>
-        </table>
-        ${slaBreaches.length > 10 ? `<p class="muted">+${slaBreaches.length - 10} more</p>` : ''}`
-            : '<p class="muted">none 🎉</p>'
-        }
-        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Fleet map <span class="muted">(ops:fleet live)</span></h3>
-        ${fleetSvg()}
-        <p class="muted">services: monolith ${serviceHealth.monolith ? '✅' : '❌'} · gateway ${serviceHealth.gateway === null ? 'n/a' : serviceHealth.gateway ? '✅' : '❌'}</p>
-      </section>
+      ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.riderId)))}
 
       ${
         lookupOrder
@@ -980,13 +868,12 @@ connectOpsSocket({
     ) {
       return;
     }
-    fleetPoints.set(d.riderId, {
+    opsSection.recordFix({
       riderId: d.riderId,
       lat: d.lat,
       lng: d.lng,
       speedKmh: d.speed,
       batteryLevel: d.batteryLevel,
-      updatedAt: Date.now(),
     });
     scheduleRender();
   },

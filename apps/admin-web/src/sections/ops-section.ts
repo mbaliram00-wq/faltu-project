@@ -1,0 +1,144 @@
+/**
+ * Ops dashboard section (REALTIME_OPS_DASHBOARD.md): /ops/metrics + /ops/alerts
+ * + live fleet fixes off ops:fleet + service health pings. Extracted from
+ * main.ts behind explicit deps — HTML output identical to the inline original.
+ */
+import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+import { escapeHtml, short } from '../format.js';
+import { STALE_MS, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
+
+export type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+
+export interface OpsSectionDeps {
+  /** Caller binds api.getOpsMetrics. */
+  fetchMetrics(): Promise<OpsMetrics>;
+  /** Caller binds api.getOpsAlerts. */
+  fetchAlerts(): Promise<{ slaBreaches: SlaBreach[] }>;
+}
+
+export function createOpsSection(deps: OpsSectionDeps) {
+  let metrics: OpsMetrics | null = null;
+  let breaches: SlaBreach[] = [];
+  /** Live rider fixes off the ops:fleet channel (fleet-ops bridge). */
+  const fleetPoints = new Map<string, FleetPoint>();
+  const serviceHealth: { monolith: boolean; gateway: boolean | null } = { monolith: false, gateway: null };
+
+  return {
+    /** Fetches metrics + alerts; failures degrade to null / [] exactly like the original try/catch. */
+    async load(): Promise<void> {
+      try {
+        metrics = await deps.fetchMetrics();
+      } catch {
+        metrics = null;
+      }
+      try {
+        breaches = (await deps.fetchAlerts()).slaBreaches;
+      } catch {
+        breaches = [];
+      }
+      // Stale riders leave the map until their next ping.
+      for (const [id, p] of fleetPoints) {
+        if (Date.now() - p.updatedAt > STALE_MS) fleetPoints.delete(id);
+      }
+    },
+
+    /** Service health row pings. Gateway read may be cross-origin-blocked → unknown rather than red. */
+    async pollServiceHealth(urls: { apiBase: string; wsHttpBase: string }): Promise<void> {
+      try {
+        serviceHealth.monolith = (await fetch(`${urls.apiBase}/readyz`)).ok;
+      } catch {
+        serviceHealth.monolith = false;
+      }
+      try {
+        const r = await fetch(`${urls.wsHttpBase}/health`);
+        const b = (await r.json().catch(() => null)) as { status?: string } | null;
+        serviceHealth.gateway = r.ok && b?.status === 'ok';
+      } catch {
+        serviceHealth.gateway = null;
+      }
+    },
+
+    /** Upsert a live fix from the ops:fleet socket; stamps updatedAt internally. */
+    recordFix(fix: Omit<FleetPoint, 'updatedAt'> & { updatedAt?: number }): void {
+      fleetPoints.set(fix.riderId, { ...fix, updatedAt: Date.now() });
+    },
+
+    /** Ops dashboard card — byte-identical to the original inline main.ts branch. */
+    render(busyRiderIds: Set<string>): string {
+      const pts = pruneStale([...fleetPoints.values()], Date.now());
+      const fleetSvg =
+        pts.length === 0
+          ? '<p class="muted">no live fixes yet — waiting on ops:fleet</p>'
+          : (() => {
+              // idle vs busy (REALTIME_OPS_DASHBOARD.md): a rider with active load is busy
+              const dots = pts
+                .map((p) => {
+                  const c = projectRider(p.lat, p.lng);
+                  if (!c) return '';
+                  const fill = busyRiderIds.has(p.riderId) ? '#fbbf24' : '#4ade80';
+                  return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.2" fill="${fill}"><title>${escapeHtml(p.riderId)}${p.speedKmh !== undefined ? ` · ${Math.round(p.speedKmh)} km/h` : ''}</title></circle>`;
+                })
+                .join('');
+              return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} on map</p>`;
+            })();
+
+      return `<section class="card">
+        <h2 style="margin:0 0 .5rem;font-size:1rem">Ops dashboard</h2>
+        ${
+          metrics
+            ? `<p class="muted" style="margin:.2rem 0 .5rem">
+                 velocity <strong>${metrics.velocity.perMinute}</strong>/min ·
+                 fleet <strong>${metrics.fleet ? `${metrics.fleet.availableRiders}/${metrics.fleet.poolSize}` : '—'}</strong> idle ·
+                 surge ×<strong>${metrics.fleet ? metrics.fleet.surgeMultiplier : '—'}</strong>
+               </p>
+          <table>
+             <thead><tr><th>Open status</th><th>Orders</th></tr></thead>
+            <tbody>
+               ${Object.entries(metrics.activeByStatus)
+                 .sort((a, b) => b[1] - a[1])
+                 .map(
+                   ([status, count]) =>
+                     `<tr><td><span class="badge">${escapeHtml(status)}</span></td><td>${count}</td></tr>`,
+                 )
+                 .join('') || '<tr><td colspan="2" class="muted">no open orders</td></tr>'}
+            </tbody>
+           </table>
+           ${
+             metrics.topSurgeZones.length
+               ? `<h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Top surge zones</h3>
+          <table>
+             <thead><tr><th>Zone</th><th>Demand</th><th>Supply</th><th>×Mult</th></tr></thead>
+            <tbody>${metrics.topSurgeZones
+               .map(
+                 (z) =>
+                   `<tr><td><code>${escapeHtml(String(z.cell).slice(0, 10))}…</code></td><td>${z.demand}</td><td>${z.supply}</td><td>${z.multiplier}</td></tr>`,
+               )
+               .join('')}</tbody>
+          </table>`
+               : ''
+           }`
+            : '<p class="muted">metrics unavailable (admin token + API up required)</p>'
+        }
+        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">SLA breaches &gt;45 min</h3>
+        ${
+          breaches.length
+            ? `<table>
+          <thead><tr><th>Order</th><th>Status</th><th>Stuck</th></tr></thead>
+          <tbody>${breaches
+            .slice(0, 10)
+            .map(
+              (b) =>
+                `<tr><td><code>${escapeHtml(short(b.orderId))}</code></td><td><span class="badge">${escapeHtml(b.status)}</span></td><td>${b.minutesStuck} min</td></tr>`,
+            )
+            .join('')}</tbody>
+        </table>
+        ${breaches.length > 10 ? `<p class="muted">+${breaches.length - 10} more</p>` : ''}`
+            : '<p class="muted">none 🎉</p>'
+        }
+        <h3 style="font-size:.9rem;margin:.6rem 0 .3rem">Fleet map <span class="muted">(ops:fleet live)</span></h3>
+        ${fleetSvg}
+        <p class="muted">services: monolith ${serviceHealth.monolith ? '✅' : '❌'} · gateway ${serviceHealth.gateway === null ? 'n/a' : serviceHealth.gateway ? '✅' : '❌'}</p>
+      </section>`;
+    },
+  };
+}
