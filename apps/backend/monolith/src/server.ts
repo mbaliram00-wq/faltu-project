@@ -826,22 +826,32 @@ const configKv = {
   },
 };
 
-/** Store coverage GeoHash index KV (SERVICEABILITY.md) — Redis HASH buckets. */
-const storeGeoKv = {
+/**
+ * Redis KV adapter factories for the dispatch/surge seams — one shape per
+ * seam so call sites stop hand-writing identical literals.
+ * Named redisTtlKv to avoid colliding with the shared session `redisKv` above.
+ */
+const redisGeoKv = () => ({
   hgetall: (k: string) => redis.hgetall(k),
-  hset: async (k: string, f: string, v: string) => {
-    await redis.hset(k, f, v);
-  },
-  hdel: async (k: string, f: string) => {
-    await redis.hdel(k, f);
-  },
+  hset: async (k: string, f: string, v: string) => { await redis.hset(k, f, v); },
+  hdel: async (k: string, f: string) => { await redis.hdel(k, f); },
   get: (k: string) => redis.get(k),
-  set: async (k: string, v: string, ttl: number) => {
-    await redis.set(k, v, 'EX', ttl);
-  },
-  expire: async (k: string, ttl: number) => {
-    await redis.expire(k, ttl);
-  },
+  set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); },
+  expire: async (k: string, ttl: number) => { await redis.expire(k, ttl); },
+});
+const redisTtlKv = () => ({ get: (k: string) => redis.get(k), set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); } });
+
+/** Store coverage GeoHash index KV (SERVICEABILITY.md) — Redis HASH buckets. */
+const storeGeoKv = redisGeoKv();
+
+/** Store lat/lng for dispatch/surge seams — fail-open to null on geo lookup errors. */
+const dispatchStoreLocation = async (storeId: string) => {
+  try {
+    const g = await storeGeoOf(storeId, { prisma });
+    return g ? { lat: g.lat, lng: g.lng } : null;
+  } catch {
+    return null;
+  }
 };
 
 /** Stage 17 lite: order ratings (`faltu:order:rating:{orderId}`). Stage 37: del. */
@@ -1121,14 +1131,7 @@ const orderStock: OrderServiceDeps = {
           });
           const riderId = full?.riderId;
           if (riderId) {
-            const loc = await getRiderLocation(riderId, {
-              locationKv: {
-                get: (k) => redis.get(k),
-                set: async (k, v, ttl) => {
-                  await redis.set(k, v, 'EX', ttl);
-                },
-              },
-            });
+            const loc = await getRiderLocation(riderId, { locationKv: redisTtlKv() });
             const state = await getStoreState(order.storeId);
             await accrueDelivery({
               orderId: order.id,
@@ -1794,15 +1797,8 @@ const surgeDeps = async () => ({
   riderPool: DISPATCH_RIDER_POOL,
   timeZone: await surgeTimeZone(),
   weatherAt: surgeWeatherAt,
-  locationKv: { get: (k: string) => redis.get(k), set: async () => {} },
-  getStoreLocation: async (storeId: string) => {
-    try {
-      const g = await storeGeoOf(storeId, { prisma });
-      return g ? { lat: g.lat, lng: g.lng } : null;
-    } catch {
-      return null;
-    }
-  },
+  locationKv: { get: (k: string) => redis.get(k), set: async () => {} }, // readOnly: precompute must not write rider KV
+  getStoreLocation: dispatchStoreLocation,
 });
 // Dark Store Location AI (C.5) demand seam: orders + GMV per store over the
 // last 30 days, bucketed to H3 res-7 zones via store lat/lng — same zone
@@ -1879,14 +1875,7 @@ app.use(
     getSurgeMultiplier: async () => (await currentSurgeStatus(await surgeDeps())).multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
-    getStoreLocation: async (storeId: string) => {
-      try {
-        const g = await storeGeoOf(storeId, { prisma });
-        return g ? { lat: g.lat, lng: g.lng } : null;
-      } catch {
-        return null;
-      }
-    },
+    getStoreLocation: dispatchStoreLocation,
     // Per-city surge peak bands (multi-city config): zone cell → containing
     // city (nearest anchor within radius + ~1km res-7 half-cell) → peakBands.
     peakBandsForCell: async (cell: string) => {
@@ -1927,56 +1916,11 @@ app.use(
     etaProvider: createEtaProvider({
       valhallaUrl: process.env['VALHALLA_URL'],
     }),
-    locationKv: {
-      get: (k) => redis.get(k),
-      set: async (k, v, ttl) => {
-        await redis.set(k, v, 'EX', ttl);
-      },
-    },
-    geoIndexKv: {
-      hgetall: (k) => redis.hgetall(k),
-      hset: async (k, f, v) => {
-        await redis.hset(k, f, v);
-      },
-      hdel: async (k, f) => {
-        await redis.hdel(k, f);
-      },
-      get: (k) => redis.get(k),
-      set: async (k, v, ttl) => {
-        await redis.set(k, v, 'EX', ttl);
-      },
-      expire: async (k, ttl) => {
-        await redis.expire(k, ttl);
-      },
-    },
-    h3IndexKv: {
-      hgetall: (k) => redis.hgetall(k),
-      hset: async (k, f, v) => {
-        await redis.hset(k, f, v);
-      },
-      hdel: async (k, f) => {
-        await redis.hdel(k, f);
-      },
-      get: (k) => redis.get(k),
-      set: async (k, v, ttl) => {
-        await redis.set(k, v, 'EX', ttl);
-      },
-      expire: async (k, ttl) => {
-        await redis.expire(k, ttl);
-      },
-    },
-    surgeCacheKv: {
-      get: (k) => redis.get(k),
-      set: async (k, v, ttl) => {
-        await redis.set(k, v, 'EX', ttl);
-      },
-    },
-    surgeAcceptanceKv: {
-      get: (k: string) => redis.get(k),
-      set: async (k: string, v: string, ttl: number) => {
-        await redis.set(k, v, 'EX', ttl);
-      },
-    },
+    locationKv: redisTtlKv(),
+    geoIndexKv: redisGeoKv(),
+    h3IndexKv: redisGeoKv(),
+    surgeCacheKv: redisTtlKv(),
+    surgeAcceptanceKv: redisTtlKv(),
     escalateToOps: async (orderId: string, reason: string, bestScore: number) => {
       incCounter('dispatch_escalations_total', { reason });
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
@@ -2411,12 +2355,7 @@ function startSurgePrecompute() {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
-        surgeCacheKv: {
-          get: (k: string) => redis.get(k),
-          set: async (k: string, v: string, ttl: number) => {
-            await redis.set(k, v, 'EX', ttl);
-          },
-        },
+        surgeCacheKv: redisTtlKv(),
       });
       if (cached > 0) {
         logger.debug({ cached }, 'Zone surge cache updated');
@@ -2538,7 +2477,7 @@ setImmediate(() => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
-        surgeCacheKv: { get: (k: string) => redis.get(k), set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); } },
+        surgeCacheKv: redisTtlKv(),
       });
       if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
     } catch { /* ignore startup failure */ }
