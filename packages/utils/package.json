@@ -56,6 +56,11 @@
       "types": "./dist/ws.d.ts",
       "import": "./dist/ws.js",
       "default": "./dist/ws.js"
+    },
+    "./window-kv": {
+      "types": "./dist/window-kv.d.ts",
+      "import": "./dist/window-kv.js",
+      "default": "./dist/window-kv.js"
     }
   },
   "files": [

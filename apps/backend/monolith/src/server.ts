@@ -112,7 +112,8 @@ import {
   ANALYTICS_TOPIC,
 } from '@faltu/modules/event-bus';
 import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
-import { RiskEngine, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
+import { RiskEngine, cardVelocityScore, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
+import { pushWindowItem, windowItems, windowItemsSince } from '@faltu/utils/window-kv';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
@@ -270,23 +271,19 @@ const riskHistoryKv = enablePrototypes
         userId: string,
         entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number },
       ) => {
-        const key = `faltu:risk:hist:${userId}`;
-        const raw = await redis.get(key);
-        const list: unknown[] = raw ? ((JSON.parse(raw) as unknown[]) ?? []) : [];
-        list.push(entry);
-        await redis.set(key, JSON.stringify(list.slice(-20)), 'EX', 90 * 86_400);
+        await pushWindowItem(velocityKv(redis), `faltu:risk:hist:${userId}`, entry, {
+          ttlSec: 90 * 86_400,
+          cap: 20,
+        });
       },
       recent: async (userId: string, limit = 10) => {
-        const raw = await redis.get(`faltu:risk:hist:${userId}`);
-        const list = raw
-          ? ((JSON.parse(raw) as {
-              deviceId: string;
-              ip: string;
-              at: string;
-              lat?: number;
-              lng?: number;
-            }[]) ?? [])
-          : [];
+        const list = await windowItems<{
+          deviceId: string;
+          ip: string;
+          at: string;
+          lat?: number;
+          lng?: number;
+        }>(velocityKv(redis), `faltu:risk:hist:${userId}`);
         return list.slice(-limit);
       },
     }
@@ -480,15 +477,21 @@ const CARD_WINDOW_MAX_USES = 50;
 
 async function recordCardUse(fp: string, orderId: string): Promise<void> {
   try {
+    const kv = velocityKv(redis);
     const key = `faltu:fraud:cards:${fp}`;
-    const raw = await redis.get(key);
+    await pushWindowItem(kv, key, new Date().toISOString(), {
+      ttlSec: CARD_WINDOW_SEC,
+      cap: CARD_WINDOW_MAX_USES,
+    });
+    // ponytail: window write is still non-atomic GET+SET — concurrent writers
+    // can lose updates; fine for advisory windows, Redis Lua if that ever matters
     const cutoff = Date.now() - CARD_WINDOW_SEC * 1000;
-    const uses: string[] = raw ? (JSON.parse(raw) as string[]) : [];
-    uses.push(new Date().toISOString());
-    // ponytail: JSON read-modify-write — same race ceiling as deviceEventsFor
-    const recent = uses.filter((ts) => Date.parse(ts) >= cutoff).slice(-CARD_WINDOW_MAX_USES);
-    await redis.set(key, JSON.stringify(recent), 'EX', CARD_WINDOW_SEC);
-    if (recent.length > 3) {
+    const recent = await windowItemsSince<string>(kv, key, cutoff);
+    const score = cardVelocityScore(
+      recent.map((at) => ({ at })),
+      { now: new Date().toISOString(), windowMin: CARD_WINDOW_SEC / 60, maxOrders: 3 },
+    );
+    if (score === 1) {
       // Token rotation defeats this check — client-supplied tokens are the
       // identity proxy; stable network tokens arrive with a real PSP.
       logger.warn({ fingerprint: fp.slice(0, 8), orderId, usesInWindow: recent.length }, 'CARD_VELOCITY breach — escalating to manual review');
@@ -522,14 +525,15 @@ async function deviceEventsFor(
 ): Promise<DeviceEvent[]> {
   if (!o.deviceId) return [];
   try {
+    const kv = velocityKv(redis);
     const key = `faltu:fraud:events:${o.deviceId}`;
-    const raw = await redis.get(key);
-    const events: DeviceEvent[] = raw ? (JSON.parse(raw) as DeviceEvent[]) : [];
-    events.push({ deviceId: o.deviceId, address: o.deliveryAddress, at: new Date().toISOString() });
-    // ponytail: JSON string read-modify-write — same race ceiling as velocityKv windows
-    const capped = events.slice(-FRAUD_EVENT_WINDOW_MAX);
-    await redis.set(key, JSON.stringify(capped), 'EX', FRAUD_EVENT_WINDOW_SEC);
-    return capped;
+    await pushWindowItem(
+      kv,
+      key,
+      { deviceId: o.deviceId, address: o.deliveryAddress, at: new Date().toISOString() },
+      { ttlSec: FRAUD_EVENT_WINDOW_SEC, cap: FRAUD_EVENT_WINDOW_MAX },
+    );
+    return await windowItems<DeviceEvent>(kv, key);
   } catch {
     return [];
   }

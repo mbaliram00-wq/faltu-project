@@ -170,6 +170,7 @@ export {
   fraudDecision,
   recordVelocity,
   deviceVelocityScore,
+  cardVelocityScore,
   ensembleFraudScore,
   buildTier3Prompt,
   parseLlmAdvisory,
