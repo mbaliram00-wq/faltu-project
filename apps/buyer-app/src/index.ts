@@ -7,11 +7,13 @@ export { APP_CONFIG } from './config.js';
 export { SCREENS } from './screens.js';
 export { etaRangeLabel } from './eta-range.js';
 export type { EtaRange } from './eta-range.js';
-export { buildReorderCard } from './reorder-card.js';
+export { buildReorderCard, pickReorderSource } from './reorder-card.js';
 export type { ReorderCard, LastOrderInput } from './reorder-card.js';
 export { CHECKOUT_SECTIONS } from './checkout-steps.js';
 export type { CheckoutSection } from './checkout-steps.js';
 export { cartAddFeedback } from './cart-micro.js';
+export { stepperState } from './cart-stepper.js';
+export type { StepperState, StepperProduct } from './cart-stepper.js';
 export type { CartAddFeedback } from './cart-micro.js';
 
 export interface CreateAppOptions {

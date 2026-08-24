@@ -20,7 +20,13 @@ import {
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
-import { etaRangeLabel, cartAddFeedback } from '@faltu/buyer-app';
+import {
+  etaRangeLabel,
+  cartAddFeedback,
+  buildReorderCard,
+  pickReorderSource,
+  stepperState,
+} from '@faltu/buyer-app';
 import { prefersReducedMotion } from '@faltu/utils/ui';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -29,9 +35,14 @@ const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://loca
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('faltu_token') ?? '';
+/** Dark mode: user preference persisted across visits; buyer defaults light (ops apps default dark). */
+try { if (localStorage.getItem('faltu_theme') === 'dark') document.documentElement.classList.add('dark'); } catch { /* jsdom: no localStorage */ }
+
+let token = (() => { try { return localStorage.getItem('faltu_token') ?? ''; } catch { return ''; } })();
 /** From GET /health checks.prototypes — hide AI/passkey/B2B cards when off */
 let prototypesOn = false;
+/** True until the first boot load settles — drives skeleton rows (LEE states). */
+let bootLoading = true;
 /** Seed buyer from demo:e2e / db seed */
 const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
 let ws: WebSocket | null = null;
@@ -43,6 +54,8 @@ let selectedCitySlug = 'gurgaon';
 let searchBackend = '';
 let selectedStoreId = '';
 let productQuery = '';
+let searchMode: 'restaurants' | 'dishes' = 'restaurants';
+let recentSearches: string[] = [];
 /** Stage 35: only show products with available > 0. */
 let productInStockOnly = false;
 /** Stage 63: name | price_asc | price_desc */
@@ -571,11 +584,49 @@ function planPendingCard(): string {
   </div>`;
 }
 
+/** LEE loading state: shimmer rows while boot data is in flight (UI_UX_SYSTEM §Loading States). */
+function skeletonRows(n: number, tag = 'div'): string {
+  return Array.from({ length: n }, () => `<${tag} class="skeleton-row"></${tag}>`).join('');
+}
+
+/**
+ * Reorder-first hero (S1.2 / research: 70% of q-commerce orders are reorders):
+ * one-tap rebuild of the last order, shown above the fold when the cart is
+ * empty. Reuses the existing [data-reorder] handler.
+ */
+function reorderHero(): string {
+  if (bootLoading || cart?.items?.length) return '';
+  const src = pickReorderSource(recentOrders);
+  if (!src?.items?.length) return '';
+  const card = buildReorderCard({
+    storeId: String(src.storeId ?? src.id),
+    storeName: 'Your last order',
+    totalPaisa: src.totalPaisa ?? 0,
+    items: src.items,
+  });
+  return `
+      <section class="card reorder-hero">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0;flex-wrap:wrap;gap:.5rem">
+          <span>
+            <strong>Reorder your last order</strong>
+            <span class="muted"> · ${card.itemCount} item(s) · ₹${(card.totalPaisa / 100).toFixed(2)}</span>
+          </span>
+          <button type="button" data-reorder="${escapeHtml(src.id)}">Reorder → cart</button>
+        </div>
+      </section>`;
+}
+
 function render() {
+  const dark = document.documentElement.classList.contains('dark');
   root!.innerHTML = `
     <main class="wrap">
-      <h1>Faltu Buyer</h1>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h1>Faltu Buyer</h1>
+        <button type="button" id="themeToggle" class="ghost" title="Toggle dark mode" aria-label="Toggle dark mode">${dark ? '☀️ Light' : '🌙 Dark'}</button>
+      </div>
       <p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>${prototypesOn ? 'on' : 'off'}</strong></p>
+
+      ${reorderHero()}
 
       ${
         prototypesOn
@@ -588,8 +639,8 @@ function render() {
           <label style="display:flex;align-items:center;gap:.3rem;margin:0">
             <input id="askVeg" type="checkbox" /> veg only
           </label>
-          <button type="button" id="askAssistant" class="ghost">AI plan</button>
-          <button type="button" id="loadGourmet" class="ghost">Gourmet</button>
+          <button type="button" id="askAssistant" class="ghost" aria-label="Open AI plan assistant">AI plan</button>
+          <button type="button" id="loadGourmet" class="ghost" aria-label="Load gourmet section">Gourmet</button>
         </div>
         ${
           planGenerating || planHistory.length > 0
@@ -598,7 +649,7 @@ function render() {
                   ${planGenerating ? planPendingCard() : ''}
                   ${planHistory.map((t, i) => planTurnCard(t, planHistory.length - i)).join('')}
                 </div>
-                ${aiPlan && aiPlan.lines.length > 0 ? '<button type="button" id="applyPlan" class="ghost" style="margin-top:.5rem">Apply to cart (replaces current cart)</button>' : ''}
+                ${aiPlan && aiPlan.lines.length > 0 ? '<button type="button" id="applyPlan" class="ghost" style="margin-top:.5rem" aria-label="Apply AI plan to cart (replaces current cart)">Apply to cart</button>' : ''}
               </div>`
             : '<p class="plan-empty">Ask the AI to plan your shop — e.g. “milk, eggs and paneer for the week”</p>'
         }
@@ -609,8 +660,8 @@ function render() {
         </ul>
         <div class="row" style="margin-top:.5rem">
           <input id="inviteCode" placeholder="INVITE-CODE" style="max-width:10rem" />
-          <button type="button" id="claimInvite" class="ghost">Claim Pro</button>
-          <button type="button" id="loadMember" class="ghost">My Pro</button>
+          <button type="button" id="claimInvite" class="ghost" aria-label="Claim Pro membership">Claim Pro</button>
+          <button type="button" id="loadMember" class="ghost" aria-label="Load membership info">My Pro</button>
         </div>
         <p class="muted">${membership ? `Pro ${membership.status} till ${new Date(membership.expiresAt).toLocaleDateString()} · coins ₹${(coinsPaisa / 100).toFixed(2)}` : 'No membership yet'}</p>
       </section>
@@ -622,9 +673,9 @@ function render() {
             <option value="">— select pharmacy —</option>
             ${pharmacies.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
           </select>
-          <button type="button" id="loadRxItems" class="ghost">Items</button>
-          <button type="button" id="submitRx" class="ghost">Submit Rx (Dr. Demo)</button>
-          <button type="button" id="buyRx" class="ghost">Order 1st item</button>
+          <button type="button" id="loadRxItems" class="ghost" aria-label="Load pharmacy items">Items</button>
+          <button type="button" id="submitRx" class="ghost" aria-label="Submit prescription (Dr. Demo)">Submit Rx</button>
+          <button type="button" id="buyRx" class="ghost" aria-label="Order first Rx item">Order 1st item</button>
         </div>
         <ul class="plain">
           ${rxItems
@@ -662,7 +713,7 @@ function render() {
             .map((h) => `<li class="muted">${new Date(h.at).toLocaleString()} · ${h.ip} · ${h.deviceId.slice(0, 8)}…</li>`)
             .join('') || '<li class="muted">No login history</li>'}
         </ul>
-        <button type="button" id="loadSecurity" class="ghost">Load security</button>
+        <button type="button" id="loadSecurity" class="ghost" aria-label="Load security sessions and passkeys">Load security</button>
       </section>
       `
           : ''
@@ -674,19 +725,19 @@ function render() {
           prototypesOn
             ? `<input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
         <div class="row">
-          <button type="button" id="register">Register + add passkey</button>
-          <button type="button" id="passkeyLogin" class="ghost">Passkey login</button>
+          <button type="button" id="register" aria-label="Register and add passkey">Register</button>
+          <button type="button" id="passkeyLogin" class="ghost" aria-label="Log in with passkey">Passkey login</button>
         </div>`
             : ''
         }
         <label>JWT (dev-login or <code>pnpm mint-token</code>)</label>
         <textarea id="token" rows="3" placeholder="eyJ…">${token}</textarea>
         <div class="row">
-          <button type="button" id="devLogin">Dev login (seed buyer)</button>
+          <button type="button" id="devLogin" aria-label="Dev login (seed buyer)">Dev login</button>
           <button type="button" id="cookieLogin" class="ghost" title="ADR-024: HttpOnly session + CSRF double-submit cookies (SameSite=Strict)">Cookie login</button>
-          <button type="button" id="saveToken">Save token</button>
-          <button type="button" id="whoami" class="ghost">Who am I</button>
-          <button type="button" id="reload" class="ghost">Reload stores</button>
+          <button type="button" id="saveToken" aria-label="Save authentication token">Save token</button>
+          <button type="button" id="whoami" class="ghost" aria-label="Identify current user">Who am I</button>
+          <button type="button" id="reload" class="ghost" aria-label="Reload stores">Reload stores</button>
         </div>
         <div class="row" style="margin-top:.5rem">
           <button type="button" id="csrfTest" class="ghost" title="POST /orders cookie-only: 403 without x-csrf-token, 201 with it">Test CSRF (POST /orders)</button>
@@ -742,7 +793,7 @@ function render() {
             <label>Label</label>
             <input id="pinLabel" value="${escapeHtml(pinLabel)}" placeholder="Home" style="width:8rem" maxlength="80" title="Stage 49 pin label" />
           </div>
-          <button type="button" id="checkSvc" class="ghost">Check delivery</button>
+          <button type="button" id="checkSvc" class="ghost" aria-label="Check delivery serviceability">Check delivery</button>
           <button type="button" id="savePin" class="ghost" title="Save pin for next visit">Save pin</button>
           <button type="button" id="saveToBook" class="ghost" title="Stage 54: add to address book">Save to book</button>
         </div>
@@ -790,15 +841,34 @@ function render() {
           }
         </div>
         <div class="row" style="margin-bottom:.75rem">
-          <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" />
-          <button type="button" id="search">Search</button>
-          <button type="button" id="cycleSort" class="${productSort !== 'name' ? '' : 'ghost'}" title="Stage 63 sort">
+          <div style="position: relative; display: flex; align-items: center;">
+            <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" />
+            <button type="button" id="search" aria-label="Search products">Search</button>
+            <button type="button" id="voiceSearch" style="position: absolute; right: 0; margin-left: .5rem; width: 36px; height: 36px; border-radius: 50%; background: var(--color-interactive/default); color: var(--color-text/on-accent); border: none; cursor: pointer; font-size: 1.2rem; padding: 0;" aria-label="Voice search" title="Voice search">
+              🎤
+            </button>
+          </div>
+          <button type="button" id="cycleSort" class="${productSort !== 'name' ? '' : 'ghost'}" aria-label="Sort products" title="Stage 63 sort">
             Sort: ${productSort === 'price_asc' ? '₹↑' : productSort === 'price_desc' ? '₹↓' : 'A–Z'}
           </button>
-          <button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" title="Stage 35 in-stock filter">
+          <button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" aria-label="Toggle in-stock filter" title="Stage 35 in-stock filter">
             ${productInStockOnly ? 'In stock' : 'All stock'}
           </button>
         </div>
+        ${
+          recentSearches.length
+            ? `<div class="row" style="margin:0 0 .75rem;flex-wrap:wrap;gap:.35rem">
+            <span class="muted">Recent:</span>
+            ${recentSearches
+              .slice(0, 5)
+              .map(
+                (q) =>
+                  `<button type="button" class="ghost" data-recent="${escapeHtml(q)}">${escapeHtml(q)}</button>`,
+              )
+              .join(' · ')}
+            </div>`
+            : ''
+        }
         ${
           categories.length
             ? `<div class="row" style="margin:0 0 .75rem;flex-wrap:wrap;gap:.35rem">
@@ -826,8 +896,15 @@ function render() {
                           : p.available <= LOW_STOCK_NUDGE
                             ? ` · <span class="badge">only ${p.available} left</span>`
                             : ` · <span class="muted">${p.available} left</span>`;
+                    const ratingDisplay = p.rating
+                      ? `${p.rating}★`
+                      : '—';
+                    const deliveryDisplay = p.deliveryTime
+                      ? `· ${p.deliveryTime} min`
+                      : '—';
+                    const ratingClass = p.rating ? ` rating-${p.rating}` : '';
                     return `
-            <li class="product-row">
+            <li class="product-row${ratingClass}">
               ${
                 p.imageUrl
                   ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="56" height="42" />`
@@ -835,10 +912,13 @@ function render() {
               }
               <div>
                 <strong>${escapeHtml(p.name)}</strong>
-                <span class="muted"> · ${p.pricePaisa} paisa${p.category ? ` · ${escapeHtml(String(p.category))}` : ''}</span>${stock}
+                ${p.category ? ` · <span class="muted">${escapeHtml(String(p.category))}</span>` : ''}
+                <span class="muted"> · ${p.pricePaisa} paisa</span>${stock}${deliveryDisplay}
+                ${ratingDisplay ? ` <span class="rating-pill${ratingClass ? ` rating-${p.rating}` : ''}">${ratingDisplay}</span>` : ''}
               </div>
               <div class="row" style="margin:0;gap:.35rem">
-                <button type="button" class="ghost" data-cart="${p.id}" ${p.available === 0 ? 'disabled' : ''}>+ Cart</button>
+                ${cartControl(p)}
+              </div>
                 <button type="button" class="ghost" data-fav="${p.id}" title="Save">${
                   isFav ? '★ Saved' : '☆ Save'
                 }</button>
@@ -852,7 +932,9 @@ function render() {
             </li>`;
                   })
                   .join('')
-              : '<li class="muted">No products (login + pick store)</li>'
+              : bootLoading
+                ? skeletonRows(4)
+                : '<li class="muted">No products (login + pick store)</li>'
           }
         </ul>
         ${
@@ -876,27 +958,27 @@ function render() {
         }
       </section>
 
-      <section class="card">
-        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-          <h2 style="margin:0">
-            Cart (${cart?.items?.length ?? 0})
-            ${
-              cartStock && cart?.items?.length
-                ? cartStock.ok
-                  ? ' <span class="badge">stock ok</span>'
-                  : ' <span class="badge">stock short</span>'
-                : ''
-            }
-          </h2>
+<section class="card" style="position: sticky; bottom: 0;">
+          <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+            <h2 style="margin:0">
+              Cart (${cart?.items?.length ?? 0})
+              ${
+                cartStock && cart?.items?.length
+                  ? cartStock.ok
+                    ? ' <span class="badge">stock ok</span>'
+                    : ' <span class="badge">stock short</span>'
+                  : ''
+              }
+            </h2>
           <div class="row" style="margin:0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
-            <button type="button" id="aiReorder" class="ghost" title="Best candidate among recent orders (Roadmap 2.5)">AI Reorder</button>
+            <button type="button" id="aiReorder" class="ghost" aria-label="AI reorder from recent orders">AI Reorder</button>
             ${
               cartStock && !cartStock.ok
                 ? `<button type="button" id="trimStock" class="ghost" title="Reduce qtys to available">Trim stock</button>`
                 : ''
             }
-            <button type="button" id="clearCart" class="ghost">Clear</button>
+            <button type="button" id="clearCart" class="ghost" aria-label="Clear cart">Clear</button>
             <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
               ${cartStock && !cartStock.ok ? 'Trim & checkout' : 'Checkout & pay'}
             </button>
@@ -977,7 +1059,7 @@ function render() {
       <section class="card">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">Orders (${recentOrders.length})</h2>
-          <button type="button" id="reloadOrders" class="ghost">Refresh</button>
+          <button type="button" id="reloadOrders" class="ghost" aria-label="Refresh orders list">Refresh</button>
         </div>
         <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem">
           ${['', 'PAYMENT_CONFIRMED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED', 'RETURNED']
@@ -1052,7 +1134,9 @@ function render() {
               </tr>`;
                     })
                     .join('')
-                : '<tr><td colspan="5" class="muted">No orders yet — buy or checkout</td></tr>'
+                : bootLoading
+                  ? `<tr><td colspan="5">${skeletonRows(3, 'div')}</td></tr>`
+                  : '<tr><td colspan="5" class="muted">No orders yet — buy or checkout</td></tr>'
             }
           </tbody>
         </table>
@@ -1237,7 +1321,7 @@ function render() {
             <button type="button" id="toggleNotifType" class="${notifTypeFilter ? '' : 'ghost'}" title="Stage 53 type filter">
               ${notifTypeFilter || 'Any type'}
             </button>
-            <button type="button" id="markAllNotifs" class="ghost" ${notifUnread === 0 ? 'disabled' : ''}>Mark all read</button>
+            <button type="button" id="markAllNotifs" class="ghost" aria-label="Mark all notifications read" ${notifUnread === 0 ? 'disabled' : ''}>Mark all read</button>
             <button type="button" id="clearAllNotifs" class="ghost" title="Stage 65 clear inbox" ${notifications.length === 0 ? 'disabled' : ''}>Clear all</button>
             <button type="button" id="reloadNotifs" class="ghost">Refresh</button>
           </div>
@@ -1545,6 +1629,11 @@ on(document.querySelector('#whoami'), 'click', () => {
       .then((u) => setStatus(`sub=${u.sub} role=${u.role}`))
       .catch((e) => setStatus(String(e)));
   });
+on(document.querySelector('#themeToggle'), 'click', () => {
+    const dark = document.documentElement.classList.toggle('dark');
+    localStorage.setItem('faltu_theme', dark ? 'dark' : 'light');
+    render();
+  });
 on(document.querySelector('#reload'), 'click', () => {
     void loadStores().catch((e) => setStatus(String(e)));
   });
@@ -1563,6 +1652,10 @@ on(document.querySelector('#reload'), 'click', () => {
   });
 on(document.querySelector('#search'), 'click', () => {
     productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
+    // Add to recent searches (dedup, keep max 10)
+    if (productQuery && !recentSearches.includes(productQuery)) {
+      recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
+    }
     void loadProducts()
       .then(() =>
         setStatus(
@@ -1572,6 +1665,38 @@ on(document.querySelector('#search'), 'click', () => {
         ),
       )
       .catch((e) => setStatus(String(e)));
+  });
+
+  on(document.querySelector('#voiceSearch'), 'click', async () => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      setStatus('Voice search not supported in this browser');
+      return;
+    }
+    // @ts-ignore — SpeechRecognition API types vary by browser
+    const recognition: any = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = 'en-IN';
+    recognition.start();
+
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript;
+      (document.querySelector('#q') as HTMLInputElement).value = transcript.trim();
+      productQuery = transcript.trim();
+      // Add to recent searches (dedup)
+      if (productQuery && !recentSearches.includes(productQuery)) {
+        recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
+      }
+      void loadProducts().catch((e) => setStatus(String(e)));
+    };
+
+    recognition.onerror = (event: any) => {
+      setStatus('Voice recognition error: ' + event.error);
+    };
+
+    recognition.onspeechend = () => {
+      recognition.stop();
+    };
   });
 on(document.querySelector('#cycleSort'), 'click', () => {
     productSort =
@@ -1598,14 +1723,25 @@ on(document.querySelector('#toggleInStock'), 'click', () => {
       void loadProducts().catch((e) => setStatus(String(e)));
     }
   });
-  document.querySelectorAll('[data-cat]').forEach((btn) => {
+  document.querySelectorAll('[data-mode]').forEach((btn) => {
     on(btn, 'click', () => {
-      productCategory = (btn as HTMLElement).dataset['cat'] ?? '';
-      void loadProducts()
-        .then(() =>
-          setStatus(productCategory ? `Category ${productCategory}` : 'All categories'),
-        )
-        .catch((e) => setStatus(String(e)));
+      searchMode = ((btn as HTMLElement).dataset['mode'] as 'restaurants' | 'dishes') ?? 'restaurants';
+      // Update active state
+      document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('ghost', b !== btn));
+      // Filter products by mode — for now, just reload with the same query in the new mode
+      void loadProducts().catch((e) => setStatus(String(e)));
+    });
+  });
+  
+  document.querySelectorAll('[data-recent]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const q = (btn as HTMLElement).dataset['recent'] ?? '';
+      if (q) {
+        productQuery = q;
+        // Move to top of recent searches
+        recentSearches = [q, ...recentSearches.filter((r) => r !== q)].slice(0, 10);
+        void loadProducts().catch((e) => setStatus(String(e)));
+      }
     });
   });
   document.querySelectorAll('[data-buy]').forEach((btn) => {
@@ -2339,6 +2475,26 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
 
 const LOW_STOCK_NUDGE = 3;
 
+/**
+ * Catalog cart control (S1.3): plain `+ Cart` button when the product has no
+ * line; morphs into a − qty + stepper once added. The stepper reuses the
+ * global [data-qty-inc]/[data-qty-dec] handlers, so dec-at-1 removes the line
+ * and the control morphs back to `+ Cart` on the next render.
+ */
+function cartControl(p: StoreProduct): string {
+  const step = stepperState(p, cart?.items?.find((i) => i.productId === p.id)?.quantity ?? 0);
+  if (step.mode === 'add') {
+    return `<button type="button" class="ghost" data-cart="${p.id}" ${p.available === 0 ? 'disabled' : ''}>+ Cart</button>`;
+  }
+  return `<span class="stepper">
+      <button type="button" class="ghost" data-qty-dec="${p.id}" title="Decrease" aria-label="Decrease quantity">−</button>
+      <span class="stepper-qty" aria-live="polite">${step.qty}</span>
+      <button type="button" class="ghost" data-qty-inc="${p.id}" title="Increase" aria-label="Increase quantity" ${step.canInc ? '' : 'disabled'}>+</button>
+    </span>${
+      step.caption ? ` <span class="badge">${escapeHtml(step.caption)}</span>` : ''
+    }`;
+}
+
 function fmtWindow(ms: number): string {
   if (ms <= 0) return 'closed';
   const h = Math.floor(ms / 3_600_000);
@@ -2368,7 +2524,7 @@ void refreshHealth().then(() => {
   render();
   connectSocket(jwtSub(token));
   if (token) {
-    void loadStores().catch((e) => setStatus(String(e)));
+    const boot = loadStores().catch((e) => setStatus(String(e)));
     if (prototypesOn) {
       void client()
         .listPharmacies()
@@ -2377,6 +2533,13 @@ void refreshHealth().then(() => {
         })
         .catch(() => undefined);
     }
+    // LEE: skeletons render until the full boot chain (stores → cart/orders → products) settles.
+    void boot.finally(() => {
+      bootLoading = false;
+      render();
+    });
+  } else {
+    bootLoading = false;
   }
 });
 
