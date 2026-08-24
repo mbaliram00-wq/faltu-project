@@ -991,7 +991,7 @@ function render() {
             <li class="product-row${ratingClass}">
               ${
                 p.imageUrl
-                  ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="64" height="48" />`
+                  ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />`
                   : ''
               }
               <div class="product-info">

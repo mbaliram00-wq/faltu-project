@@ -188,23 +188,6 @@ button.ghost.danger:hover {
 
 /* ===== CART SECTION POLISH ===== */
 
-/* Cart card — sticky bottom bar with elevation (Zepto/Instamart pattern) */
-section[aria-label="Cart"] {
-  border-radius: var(--radius-lg) !important;
-  box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--color-border) !important;
-  border: none !important;
-  padding: 1rem !important;
-  margin-top: 1rem !important;
-  background: var(--color-surface) !important;
-}
-section[aria-label="Cart"] .row-header {
-  margin-bottom: 0.5rem !important;
-}
-section[aria-label="Cart"] h2 {
-  font-size: 1rem !important;
-  font-weight: 700 !important;
-}
-
 /* Cart item row — cleaner layout with better spacing */
 section[aria-label="Cart"] .list li {
   padding: 0.6rem 0.5rem !important;
@@ -559,6 +542,8 @@ section[aria-label="Cart"] {
   box-shadow: var(--glass-shadow) !important;
   border-radius: var(--radius-xl) !important;
   border: 1px solid var(--glass-border) !important;
+  padding: 1rem !important;
+  margin-top: 1rem !important;
   will-change: transform;
   transform: translateZ(0);
   contain: layout;
@@ -578,17 +563,13 @@ section[aria-label="Cart"]::before {
   z-index: 1;
 }
 
-/* --- Product cards: glass border/frame ONLY, text stays opaque, contain: strict --- */
+/* --- Product cards: glass border/frame ONLY, text stays opaque --- */
 .list li.product-row {
   border: 1px solid var(--glass-border) !important;
-  border-top-color: rgba(255, 255, 255, 0.20) !important;
-  border-left-color: rgba(255, 255, 255, 0.18) !important;
-  border-bottom-color: rgba(0, 0, 0, 0.12) !important;
-  border-right-color: rgba(0, 0, 0, 0.08) !important;
-  background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.84) 100%) !important;
+  background: var(--glass-bg-strong) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   position: relative;
-  contain: strict;
+  contain: layout paint;
   transition: border-color 200ms ease, box-shadow 200ms ease;
 }
 /* Specular highlight on product card top edge — overlay blend for richer specular */
@@ -673,6 +654,9 @@ section[aria-label="Cart"]::before {
   section[aria-label="Cart"] {
     background: var(--color-surface) !important;
   }
+  .app-header, header[role="banner"], header {
+    background: var(--color-surface) !important;
+  }
   .list li.product-row {
     background: var(--color-surface) !important;
   }
@@ -698,6 +682,7 @@ section[aria-label="Cart"]::before {
   .category-chip,
   .card {
     transition: none;
+    animation: none;
   }
   .list li.product-row:hover::before {
     opacity: 1;
@@ -782,7 +767,7 @@ html.dark .card {
 
 /* KEYBOARD FOCUS: visible focus indicator for accessibility */
 :focus-visible {
-  outline: 2px solid var(--color-interactive/on-accent);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -924,24 +909,9 @@ html.dark .card {
 .list li:focus-within {
   background: var(--color-bg-raised);
 }
-.product-row .product-thumb {
-  flex: 0 0 auto;
-  width: 64px;
-  height: 48px;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
-  object-fit: cover;
-}
 .product-info {
   flex: 1 1 0;
   min-width: 0;
-}
-.product-name {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--color-text-strong);
-  margin: 0;
-  line-height: 1.3;
 }
 .product-meta {
   display: flex;
