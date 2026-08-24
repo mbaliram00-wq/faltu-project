@@ -6,7 +6,35 @@
  *   import '@faltu/web-tokens/components.css';
  */
 
+/* ======================================================================
+ * LIQUID GLASS LAYERING ARCHITECTURE (Apple HIG compliant)
+ * ======================================================================
+ * z0 — Opaque page background (body, .wrap). No blur, no transparency.
+ * z1 — Glass-raised: decorative edges on cards, product rows, chips.
+ *       blur ≤ 12px. alpha ≥ 0.85 on any text-bearing surface.
+ * z2 — Glass-floating: header, sticky cart bar, toasts, modals, sheets.
+ *       blur ≤ 12px. Sticky cart MUST be opaque (alpha ≥ 0.9).
+ *
+ * CONSTRAINTS (non-negotiable per UX Research):
+ *  1. Text on glass = opaque fill. Glass on decorative edges only.
+ *  2. blur ≤ 12px. Animate opacity, never blur radius.
+ *  3. prefers-reduced-transparency + prefers-reduced-motion on every glass component.
+ *  4. Focus rings use outline (2px offset, brand color, 3:1+ contrast).
+ *  5. Max 2-3 concurrently blurred viewport surfaces (GPU budget).
+ *  6. Sticky cart bar = opaque (alpha ≥ 0.9), NOT translucent glass.
+ *  7. No glass-on-glass stacking (Apple HIG explicit).
+ *  8. @supports not (backdrop-filter) fallback required.
+ *  9. contain: strict on glass containers to limit GPU redraw scope.
+ * ====================================================================== */
+
 :root {
+  /* Glass layer tokens — designer consumes these, never hardcodes values */
+  --glass-blur-max: 12px;
+  --glass-bg-raised: rgba(255, 255, 255, 0.72);
+  --glass-bg-floating: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-border-raised: rgba(255, 255, 255, 0.12);
+
   font-family: system-ui, sans-serif;
 }
 
@@ -150,17 +178,22 @@ th {
 html.dark {
   background: var(--color-bg);
   color-scheme: dark;
+
+  /* Dark glass tokens — inverse alpha for dark surfaces */
+  --glass-bg-raised: rgba(30, 41, 59, 0.88);
+  --glass-bg-floating: rgba(15, 23, 42, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border-raised: rgba(255, 255, 255, 0.06);
 }
 
 html.dark body {
   margin: 0;
   min-height: 100vh;
-  background: linear-gradient(160deg, var(--color-text) 0%, var(--color-text-strong) 40%, var(--color-accent) 160%);
-  color: var(--color-border);
+  background: linear-gradient(160deg, var(--color-bg) 0%, var(--color-bg-raised) 100%);
+  color: var(--color-text);
 }
 
 html.dark .wrap {
-  max-width: 56rem;
   margin: 0 auto;
   padding: 1.25rem 1rem 3rem;
 }
@@ -171,9 +204,12 @@ html.dark .row {
 }
 
 html.dark .card {
+  /* FIX: Cards contain text — blur behind text violates Apple HIG constraint #1.
+   * Cards are z0 opaque surfaces, NOT glass. No backdrop-filter here.
+   * Glass is for decorative edges only (z1 raised, z2 floating).
+   * GPU budget: each blur creates a compositor layer; cards×N = instant over-budget. */
   background: var(--color-card-overlay);
   border: 1px solid var(--color-text-secondary);
-  backdrop-filter: blur(6px);
   padding: 0.9rem 1rem;
   margin: 0.85rem 0;
 }
@@ -219,4 +255,116 @@ html.dark .badge {
   text-transform: none;
   background: var(--color-border);
   color: var(--color-text);
+}
+
+/* ======================================================================
+ * REDUCED TRANSPARENCY — constraint #3
+ * When user prefers reduced transparency, all glass surfaces become opaque.
+ * This is non-negotiable: Apple HIG + Android accessibility baseline.
+ * ====================================================================== */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg-raised: rgba(255, 255, 255, 1);
+    --glass-bg-floating: rgba(255, 255, 255, 1);
+    --glass-border: rgba(255, 255, 255, 0.2);
+    --glass-border-raised: rgba(255, 255, 255, 0.15);
+  }
+  html.dark {
+    --glass-bg-raised: rgba(30, 41, 59, 1);
+    --glass-bg-floating: rgba(15, 23, 42, 1);
+  }
+  /* Kill all backdrop-filter when transparency is reduced */
+  .glass-raised,
+  .glass-floating {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* ======================================================================
+ * REDUCED MOTION — constraint #3
+ * Animate opacity, never blur radius. Under reduced motion, kill all
+ * glass-related transitions and animations.
+ * ====================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .glass-raised,
+  .glass-floating {
+    transition: none !important;
+  }
+}
+
+/* ======================================================================
+ * BACKDROP-FILTER FALLBACK — constraint #8
+ * Budget Android and older browsers lack backdrop-filter. The @supports
+ * query ensures glass surfaces degrade to opaque backgrounds gracefully.
+ * Without this, surfaces may render as invisible/transparent overlays.
+ * ====================================================================== */
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-raised {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--glass-bg-raised) !important;
+  }
+  .glass-floating {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--glass-bg-floating) !important;
+  }
+}
+
+/* ======================================================================
+ * GLASS COMPONENT CLASSES — designer applies these to surfaces
+ * ====================================================================== */
+
+/* z1 — Glass-raised: decorative edges on cards, product rows, chips.
+ * Use for: product row hover edges, category chip borders, card borders.
+ * Do NOT use for: text-bearing surfaces (use opaque background instead).
+ * GPU: each instance = 1 compositor layer. Budget: max 2-3 viewport-wide. */
+.glass-raised {
+  background: var(--glass-bg-raised);
+  border: 1px solid var(--glass-border-raised);
+  backdrop-filter: blur(var(--glass-blur-max));
+  -webkit-backdrop-filter: blur(var(--glass-blur-max));
+  /* constraint #9: limit GPU redraw scope */
+  contain: strict;
+  /* constraint #2: animate opacity only, never blur radius */
+  transition: opacity 200ms ease;
+}
+
+/* z2 — Glass-floating: header, sticky cart, toasts, modals, sheets.
+ * Use for: elements that float above page content.
+ * Sticky cart MUST be opaque (alpha ≥ 0.9) — it scrolls over products.
+ * GPU: each instance = 1 compositor layer. Budget: max 2-3 viewport-wide. */
+.glass-floating {
+  background: var(--glass-bg-floating);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-max));
+  -webkit-backdrop-filter: blur(var(--glass-blur-max));
+  /* constraint #9: limit GPU redraw scope */
+  contain: strict;
+  /* constraint #2: animate opacity only, never blur radius */
+  transition: opacity 200ms ease;
+}
+
+/* ======================================================================
+ * FOCUS RING ON GLASS — constraint #4
+ * Focus rings use outline (not glass border). 2px offset, brand color,
+ * 3:1+ contrast against both page background and glass surface.
+ * The existing :focus-visible in tokens.css handles this; these overrides
+ * ensure visibility on glass surfaces specifically.
+ * ====================================================================== */
+.glass-raised:focus-visible,
+.glass-floating:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ======================================================================
+ * TOUCH TARGETS — 44px minimum (WCAG 2.5.8)
+ * All interactive elements on glass surfaces must meet 44×44px minimum.
+ * ====================================================================== */
+.glass-raised button,
+.glass-floating button {
+  min-height: 44px;
+  min-width: 44px;
 }

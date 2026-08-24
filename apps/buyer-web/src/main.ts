@@ -29,6 +29,10 @@ import {
 } from '@faltu/buyer-app';
 import { prefersReducedMotion } from '@faltu/utils/ui';
 
+function fmtPaisa(p: number | null | undefined): string {
+  return p == null ? '—' : `₹${(p / 100).toFixed(p % 100 === 0 ? 0 : 2)}`;
+}
+
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 
@@ -36,7 +40,11 @@ const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
 /** Dark mode: user preference persisted across visits; buyer defaults light (ops apps default dark). */
-try { if (localStorage.getItem('faltu_theme') === 'dark') document.documentElement.classList.add('dark'); } catch { /* jsdom: no localStorage */ }
+try {
+  const stored = localStorage.getItem('faltu_theme');
+  if (stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches))
+    document.documentElement.classList.add('dark');
+} catch { /* jsdom: no localStorage */ }
 
 let token = (() => { try { return localStorage.getItem('faltu_token') ?? ''; } catch { return ''; } })();
 /** From GET /health checks.prototypes — hide AI/passkey/B2B cards when off */
@@ -155,9 +163,65 @@ function on(el: EventTarget | null, type: string, fn: () => void) {
   _bound.set(el, m);
 }
 
-function setStatus(msg: string) {
+let toastTimer = 0;
+function setStatus(msg: string, kind: 'success' | 'error' | 'info' = 'info') {
   statusMsg = msg;
-  render();
+  const container = document.querySelector('#toast-container');
+  if (!container) return;
+  clearTimeout(toastTimer);
+  const el = document.createElement('div');
+  el.className = `toast toast--${kind}`;
+  el.textContent = msg;
+  el.setAttribute('role', 'status');
+  container.replaceChildren(el);
+  if (kind !== 'error') {
+    toastTimer = window.setTimeout(() => el.remove(), 4000);
+  }
+}
+
+/**
+ * Inline form modal — replaces window.prompt() for cancel/return flows.
+ * Returns a Promise that resolves with field values or rejects on cancel.
+ */
+type FormData = Record<string, string>;
+function showInlineForm(title: string, fields: { name: string; label: string; type?: string; value?: string; options?: string[]; placeholder?: string }[]): Promise<FormData> {
+  return new Promise((resolve, reject) => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center';
+    const form = document.createElement('form');
+    form.className = 'card';
+    form.style.cssText = 'max-width:24rem;width:calc(100% - 2rem);margin:0';
+    form.innerHTML = `
+      <h2 style="margin:0 0 .75rem">${escapeHtml(title)}</h2>
+      ${fields.map((f) => {
+        if (f.options) {
+          return `<label>${escapeHtml(f.label)}
+            <select name="${f.name}">${f.options.map((o) => `<option value="${escapeHtml(o)}"${o === f.value ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>
+          </label>`;
+        }
+        return `<label>${escapeHtml(f.label)}
+          <input name="${f.name}" type="${f.type ?? 'text'}" value="${escapeHtml(f.value ?? '')}" placeholder="${escapeHtml(f.placeholder ?? '')}" />
+        </label>`;
+      }).join('')}
+      <div class="row" style="margin:.75rem 0 0;justify-content:flex-end;gap:.5rem">
+        <button type="button" class="ghost" id="inline-cancel">Cancel</button>
+        <button type="submit">Confirm</button>
+      </div>`;
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const data: FormData = {};
+      for (const el of Array.from(form.querySelectorAll('[name]')) as HTMLInputElement[] | HTMLSelectElement[]) {
+        data[el.name] = el.value;
+      }
+      overlay.remove();
+      resolve(data);
+    });
+    form.querySelector('#inline-cancel')!.addEventListener('click', () => { overlay.remove(); reject(new Error('cancelled')); });
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay) { overlay.remove(); reject(new Error('cancelled')); } });
+    overlay.appendChild(form);
+    document.body.appendChild(overlay);
+    (form.querySelector('select, input') as HTMLElement | null)?.focus();
+  });
 }
 
 // ---- Passkey client (native WebAuthn, no lib) ----
@@ -336,7 +400,7 @@ async function reorderOrder(orderId?: string) {
   const r = await client().reorderCart(orderId);
   cart = r.cart;
   if (r.cart.storeId) selectedStoreId = String(r.cart.storeId);
-  setStatus(`Reordered from ${short(r.sourceOrderId)} · ${r.cart.items.length} line(s)`);
+  setStatus(`Reordered from ${short(r.sourceOrderId)} · ${r.cart.items.length} line(s)`, 'success');
   await loadProducts();
 }
 
@@ -453,6 +517,9 @@ async function addToCart(productId: string) {
         setTimeout(() => statusEl.classList.remove(fx.animationClass), fx.durationMs);
       }
     }
+    // Cart count badge bounce (Swiggy pattern)
+    const cartH2 = document.querySelector('[aria-label="Cart"] h2');
+    if (cartH2) { cartH2.classList.add('cart-count--bump'); setTimeout(() => cartH2.classList.remove('cart-count--bump'), 300); }
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e));
   }
@@ -463,6 +530,8 @@ let checkoutInFlight = false;
 async function checkoutCartAndPay() {
   if (checkoutInFlight) return;
   checkoutInFlight = true;
+  const btn = document.getElementById('checkoutCart') as HTMLButtonElement | null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
   setStatus('Checking out cart…');
   try {
     const api = client();
@@ -499,9 +568,9 @@ async function checkoutCartAndPay() {
     if (order.deliveryNote) {
       feeNote += ` · note “${String(order.deliveryNote).slice(0, 40)}”`;
     }
-    setStatus(`Cart paid ${confirmed.amountPaisa}p · ${lastOrder.status}${feeNote}`);
+    setStatus(`Cart paid ${fmtPaisa(confirmed.amountPaisa)} · ${lastOrder.status}${feeNote}`, 'success');
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e));
+    setStatus(e instanceof Error ? e.message : String(e), 'error');
   } finally {
     checkoutInFlight = false;
   }
@@ -591,11 +660,11 @@ function skeletonRows(n: number, tag = 'div'): string {
 
 /**
  * Reorder-first hero (S1.2 / research: 70% of q-commerce orders are reorders):
- * one-tap rebuild of the last order, shown above the fold when the cart is
- * empty. Reuses the existing [data-reorder] handler.
+ * one-tap rebuild of the last order. Always visible (not gated on empty cart).
+ * Reuses the existing [data-reorder] handler. Shows product thumbnails.
  */
 function reorderHero(): string {
-  if (bootLoading || cart?.items?.length) return '';
+  if (bootLoading) return '';
   const src = pickReorderSource(recentOrders);
   if (!src?.items?.length) return '';
   const card = buildReorderCard({
@@ -604,15 +673,25 @@ function reorderHero(): string {
     totalPaisa: src.totalPaisa ?? 0,
     items: src.items,
   });
+  const thumbs = src.items.slice(0, 5).map((i) => {
+    const p = products.find((pr) => pr.id === i.productId);
+    return p?.imageUrl
+      ? `<img src="${API_BASE}${p.imageUrl}" class="reorder-thumb" alt="${escapeHtml(p.name)}" width="32" height="32" loading="lazy" />`
+      : '';
+  }).join('');
   return `
       <section class="card reorder-hero">
-        <div class="row" style="justify-content:space-between;align-items:center;margin:0;flex-wrap:wrap;gap:.5rem">
+        <div class="row-header">
           <span>
             <strong>Reorder your last order</strong>
-            <span class="muted"> · ${card.itemCount} item(s) · ₹${(card.totalPaisa / 100).toFixed(2)}</span>
+            <span class="muted"> · ${card.itemCount} item(s) · ${(card.totalPaisa / 100).toFixed(2)}</span>
           </span>
-          <button type="button" data-reorder="${escapeHtml(src.id)}">Reorder → cart</button>
+          <div class="row" style="margin:0;gap:.35rem">
+            <button type="button" data-reorder="${escapeHtml(src.id)}" class="ghost">Reorder → cart</button>
+            <button type="button" data-reorder-pay="${escapeHtml(src.id)}">Reorder & pay →</button>
+          </div>
         </div>
+        ${thumbs ? `<div class="reorder-thumbs">${thumbs}</div>` : ''}
       </section>`;
 }
 
@@ -620,11 +699,16 @@ function render() {
   const dark = document.documentElement.classList.contains('dark');
   root!.innerHTML = `
     <main class="wrap">
+      <a href="#products" class="sr-only" style="position:absolute;top:-999px;left:0;z-index:999;background:var(--color-accent);color:var(--color-surface);padding:.5rem 1rem;text-decoration:none;font-weight:700">Skip to products</a>
+      <div id="toast-container" aria-live="assertive"></div>
       <div class="row" style="justify-content:space-between;align-items:center">
         <h1>Faltu Buyer</h1>
-        <button type="button" id="themeToggle" class="ghost" title="Toggle dark mode" aria-label="Toggle dark mode">${dark ? '☀️ Light' : '🌙 Dark'}</button>
+        <div class="row" style="margin:0;gap:.5rem;align-items:center">
+          ${selectedCity()?.slaMinutes ? `<span class="eta-badge">⚡ ${selectedCity()!.slaMinutes} min</span>` : ''}
+          <button type="button" id="themeToggle" class="ghost" title="Toggle dark mode" aria-label="Toggle dark mode">${dark ? '☀️ Light' : '🌙 Dark'}</button>
+        </div>
       </div>
-      <p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>${prototypesOn ? 'on' : 'off'}</strong></p>
+      ${prototypesOn ? `<p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>on</strong></p>` : ''}
 
       ${reorderHero()}
 
@@ -761,8 +845,8 @@ function render() {
         ${
           selectedCity()
             ? `<p class="muted" style="margin:.5rem 0 0">
-               Delivery <strong>${selectedCity()!.deliveryFeePaisa}</strong> paisa
-               · <strong>free</strong> when cart ≥ ${selectedCity()!.freeDeliveryAbovePaisa} paisa
+               Delivery <strong>${fmtPaisa(selectedCity()!.deliveryFeePaisa)}</strong>
+               · <strong>free</strong> when cart ≥ ${fmtPaisa(selectedCity()!.freeDeliveryAbovePaisa)}
                · SLA ${selectedCity()!.slaMinutes} min
                · ${escapeHtml(selectedCity()!.openLocal)}–${escapeHtml(selectedCity()!.closeLocal)}
              </p>`
@@ -831,7 +915,7 @@ function render() {
         }
       </section>
 
-      <section class="card">
+      <section class="card" id="products" aria-label="Products">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">Products</h2>
           ${
@@ -844,7 +928,7 @@ function render() {
           <div style="position: relative; display: flex; align-items: center;">
             <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" />
             <button type="button" id="search" aria-label="Search products">Search</button>
-            <button type="button" id="voiceSearch" style="position: absolute; right: 0; margin-left: .5rem; width: 36px; height: 36px; border-radius: 50%; background: var(--color-interactive/default); color: var(--color-text/on-accent); border: none; cursor: pointer; font-size: 1.2rem; padding: 0;" aria-label="Voice search" title="Voice search">
+            <button type="button" id="voiceSearch" class="icon-btn" aria-label="Voice search" title="Voice search">
               🎤
             </button>
           </div>
@@ -871,12 +955,12 @@ function render() {
         }
         ${
           categories.length
-            ? `<div class="row" style="margin:0 0 .75rem;flex-wrap:wrap;gap:.35rem">
-            <button type="button" class="ghost" data-cat="" ${!productCategory ? 'disabled' : ''}>All</button>
+            ? `<div class="category-bar">
+            <button type="button" class="category-chip${!productCategory ? ' category-chip--active' : ''}" data-cat="">All</button>
             ${categories
               .map(
                 (c) =>
-                  `<button type="button" class="${productCategory === c.value ? '' : 'ghost'}" data-cat="${escapeHtml(c.value)}">${escapeHtml(c.value)} (${c.count})</button>`,
+                  `<button type="button" class="category-chip${productCategory === c.value ? ' category-chip--active' : ''}" data-cat="${escapeHtml(c.value)}">${escapeHtml(c.value)} (${c.count})</button>`,
               )
               .join('')}
           </div>`
@@ -907,14 +991,18 @@ function render() {
             <li class="product-row${ratingClass}">
               ${
                 p.imageUrl
-                  ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="56" height="42" />`
+                  ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="64" height="48" />`
                   : ''
               }
-              <div>
-                <strong>${escapeHtml(p.name)}</strong>
-                ${p.category ? ` · <span class="muted">${escapeHtml(String(p.category))}</span>` : ''}
-                <span class="muted"> · ${p.pricePaisa} paisa</span>${stock}${deliveryDisplay}
-                ${ratingDisplay ? ` <span class="rating-pill${ratingClass ? ` rating-${p.rating}` : ''}">${ratingDisplay}</span>` : ''}
+              <div class="product-info">
+                <div class="product-name">${escapeHtml(p.name)}</div>
+                <div class="product-meta">
+                  ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
+                  <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>
+                  ${stock}
+                  ${p.deliveryTime ? `<span class="product-eta">⚡ ${p.deliveryTime} min</span>` : ''}
+                  ${ratingDisplay && p.rating ? `<span class="product-rating">${p.rating}★</span>` : ''}
+                </div>
               </div>
               <div class="row" style="margin:0;gap:.35rem">
                 ${cartControl(p)}
@@ -922,7 +1010,7 @@ function render() {
                 <button type="button" class="ghost" data-fav="${p.id}" title="Save">${
                   isFav ? '★ Saved' : '☆ Save'
                 }</button>
-                <button type="button" data-buy="${p.id}" ${p.available === 0 ? 'disabled' : ''}>Buy 1</button>
+                <button type="button" data-buy="${p.id}" ${p.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
                 ${
                   openPaidOrder()
                     ? `<button type="button" class="ghost" data-add-order="${p.id}" title="Within 5 min of payment">Add to order</button>`
@@ -958,9 +1046,9 @@ function render() {
         }
       </section>
 
-<section class="card" style="position: sticky; bottom: 0;">
-          <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-            <h2 style="margin:0">
+<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100); background: var(--color-surface);" aria-label="Cart">
+          <div class="row-header">
+            <h2 style="margin:0" aria-live="polite">
               Cart (${cart?.items?.length ?? 0})
               ${
                 cartStock && cart?.items?.length
@@ -972,59 +1060,34 @@ function render() {
             </h2>
           <div class="row" style="margin:0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
-            <button type="button" id="aiReorder" class="ghost" aria-label="AI reorder from recent orders">AI Reorder</button>
-            ${
-              cartStock && !cartStock.ok
-                ? `<button type="button" id="trimStock" class="ghost" title="Reduce qtys to available">Trim stock</button>`
-                : ''
-            }
-            <button type="button" id="clearCart" class="ghost" aria-label="Clear cart">Clear</button>
+            <button type="button" id="clearCart" class="ghost danger" aria-label="Clear cart">Clear</button>
             <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
-              ${cartStock && !cartStock.ok ? 'Trim & checkout' : 'Checkout & pay'}
+              ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa((() => {
+                const city = selectedCity();
+                const subtotal = (cart?.items ?? []).reduce((sum, i) => {
+                  const p = products.find((pr) => pr.id === i.productId);
+                  return sum + (p?.pricePaisa ?? 0) * i.quantity;
+                }, 0);
+                const fee = subtotal >= (city?.freeDeliveryAbovePaisa ?? Infinity) ? 0 : (city?.deliveryFeePaisa ?? 0);
+                return subtotal + fee + tipPaisa;
+              })())} →`}
             </button>
           </div>
         </div>
-        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
-          <span class="muted">Tip</span>
-          ${[0, 1000, 2000, 5000]
-            .map(
-              (t) =>
-                `<button type="button" class="${tipPaisa === t ? '' : 'ghost'}" data-tip="${t}">${t === 0 ? 'None' : `₹${t / 100}`}</button>`,
-            )
-            .join('')}
-          <label class="muted" style="margin:0 0 0 .5rem">Custom ₹</label>
-          <input
-            id="tipCustom"
-            type="number"
-            min="0"
-            max="500"
-            step="1"
-            value="${tipPaisa > 0 && ![0, 1000, 2000, 5000].includes(tipPaisa) ? String(tipPaisa / 100) : ''}"
-            placeholder="0–500"
-            style="width:5rem"
-            title="Stage 39 custom tip (rupees → paisa)"
-          />
-        </div>
-        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
-          <label class="muted" style="margin:0">Note</label>
-          <input id="deliveryNote" value="${escapeHtml(deliveryNote)}" placeholder="Extra instruction" style="flex:1;min-width:12rem" maxlength="200" />
-          ${['', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']
-            .map(
-              (c) =>
-                `<button type="button" class="${deliveryNoteCode === c ? '' : 'ghost'}" data-note-code="${escapeHtml(c)}">${c === '' ? 'No type' : c.replaceAll('_', ' ').toLowerCase()}</button>`,
-            )
-            .join('')}
-        </div>
-        <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
-          <label class="muted" style="margin:0">Promo</label>
-          <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="FREEDEL" style="width:8rem" />
-          ${['', 'FREEDEL', 'WELCOME20', 'SAVE50', 'PCT10']
-            .map(
-              (c) =>
-                `<button type="button" class="${promoCode === c ? '' : 'ghost'}" data-promo="${escapeHtml(c)}">${c || 'None'}</button>`,
-            )
-            .join('')}
-        </div>
+        ${(() => {
+          const city = selectedCity();
+          const subtotal = (cart?.items ?? []).reduce((sum, i) => {
+            const p = products.find((pr) => pr.id === i.productId);
+            return sum + (p?.pricePaisa ?? 0) * i.quantity;
+          }, 0);
+          const freeAbove = city?.freeDeliveryAbovePaisa ?? 0;
+          const remaining = Math.max(0, freeAbove - subtotal);
+          if (!cart?.items?.length || freeAbove <= 0) return '';
+          const progress = Math.min(1, subtotal / freeAbove);
+          return remaining > 0
+            ? `<div class="free-delivery-progress">Add ${fmtPaisa(remaining)} more for <strong>free delivery</strong><div class="progress-track"><div class="progress-fill" style="width:${progress * 100}%"></div></div></div>`
+            : `<div class="free-delivery-progress" style="color:var(--color-status-success);position:relative"><strong>✓ Free delivery unlocked!</strong><div class="confetti-container"><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div></div></div>`;
+        })()}
         <ul class="list">
           ${
             cart?.items?.length
@@ -1037,10 +1100,12 @@ function render() {
                         : st.ok
                           ? ` · <span class="muted">${st.available} avail</span>`
                           : ` · <span class="badge">need ${st.quantity}, have ${st.available}</span>`;
+                    const product = products.find((pr) => pr.id === i.productId);
+                    const displayName = product?.name ?? `Item ${short(String(i.productId))}`;
                     return `
             <li>
               <div>
-                <code>${short(String(i.productId))}</code>
+                <span>${escapeHtml(displayName)}</span>
                 <span class="muted"> × ${i.quantity}</span>${stockNote}
               </div>
               <div class="row" style="margin:0;gap:.35rem">
@@ -1051,12 +1116,56 @@ function render() {
             </li>`;
                   })
                   .join('')
-              : '<li class="muted">Empty — use + Cart on products</li>'
+              : `<li><div class="empty-state"><div class="empty-state-icon">🛒</div><p class="empty-state-text">Your cart is empty</p><p class="empty-state-sub">Add items from the catalog to get started</p></div></li>`
           }
         </ul>
+        <details style="margin-top:.5rem">
+          <summary class="muted" style="cursor:pointer;padding:.35rem 0">Tip, promo & note</summary>
+          <div class="row" style="margin:.6rem 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+            <span class="muted">Tip</span>
+            ${[0, 1000, 2000, 5000]
+              .map(
+                (t) =>
+                  `<button type="button" class="${tipPaisa === t ? '' : 'ghost'}" data-tip="${t}">${t === 0 ? 'None' : `₹${t / 100}`}</button>`,
+              )
+              .join('')}
+            <label class="muted" style="margin:0 0 0 .5rem">Custom ₹</label>
+            <input
+              id="tipCustom"
+              type="number"
+              min="0"
+              max="500"
+              step="1"
+              value="${tipPaisa > 0 && ![0, 1000, 2000, 5000].includes(tipPaisa) ? String(tipPaisa / 100) : ''}"
+              placeholder="0–500"
+              style="width:5rem"
+              title="Stage 39 custom tip (rupees → paisa)"
+            />
+          </div>
+          <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+            <label class="muted" style="margin:0">Promo</label>
+            <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="FREEDEL" style="width:8rem" />
+            ${['', 'FREEDEL', 'WELCOME20', 'SAVE50', 'PCT10']
+              .map(
+                (c) =>
+                  `<button type="button" class="${promoCode === c ? '' : 'ghost'}" data-promo="${escapeHtml(c)}">${c || 'None'}</button>`,
+              )
+              .join('')}
+          </div>
+          <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
+            <label class="muted" style="margin:0">Note</label>
+            <input id="deliveryNote" value="${escapeHtml(deliveryNote)}" placeholder="Extra instruction" style="flex:1;min-width:12rem" maxlength="200" />
+            ${['', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']
+              .map(
+                (c) =>
+                  `<button type="button" class="${deliveryNoteCode === c ? '' : 'ghost'}" data-note-code="${escapeHtml(c)}">${c === '' ? 'No type' : c.replaceAll('_', ' ').toLowerCase()}</button>`,
+              )
+              .join('')}
+          </div>
+        </details>
       </section>
 
-      <section class="card">
+      <section class="card" aria-label="Orders">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">Orders (${recentOrders.length})</h2>
           <button type="button" id="reloadOrders" class="ghost" aria-label="Refresh orders list">Refresh</button>
@@ -1102,7 +1211,7 @@ function render() {
               <tr>
                 <td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
-                <td>${o.totalPaisa ?? '—'}</td>
+                <td>${fmtPaisa(o.totalPaisa)}</td>
                 <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${
                   canReturn && typeof o.returnWindowMsRemaining === 'number'
                     ? ` · window ${fmtWindow(o.returnWindowMsRemaining)}`
@@ -1353,8 +1462,6 @@ function render() {
           }
         </ul>
       </section>
-
-      <p class="status" role="status">${escapeHtml(statusMsg)}</p>
     </main>
   `;
 
@@ -1363,11 +1470,11 @@ on(document.querySelector('#askAssistant'), 'click', () => {
     const budget = Math.round(Number((document.querySelector('#askBudget') as HTMLInputElement).value || 0) * 100);
     const vegOnly = (document.querySelector('#askVeg') as HTMLInputElement).checked;
     if (!query || budget <= 0) {
-      setStatus('Enter a query and budget');
+      setStatus('Enter a query and budget', 'error');
       return;
     }
     if (!selectedStoreId) {
-      setStatus('Pick a store first');
+      setStatus('Pick a store first', 'error');
       return;
     }
     const btn = document.querySelector('#askAssistant') as HTMLButtonElement;
@@ -1402,11 +1509,11 @@ on(document.querySelector('#askAssistant'), 'click', () => {
   });
 on(document.querySelector('#applyPlan'), 'click', () => {
     if (!aiPlan || aiPlan.lines.length === 0) {
-      setStatus('Generate an AI plan first');
+      setStatus('Generate an AI plan first', 'error');
       return;
     }
     if (!selectedStoreId) {
-      setStatus('Pick a store first');
+      setStatus('Pick a store first', 'error');
       return;
     }
     const plan = aiPlan;
@@ -1650,22 +1757,30 @@ on(document.querySelector('#reload'), 'click', () => {
     selectedStoreId = (ev.target as HTMLSelectElement).value;
     void loadProducts().catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#search'), 'click', () => {
-    productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
-    // Add to recent searches (dedup, keep max 10)
-    if (productQuery && !recentSearches.includes(productQuery)) {
-      recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
-    }
-    void loadProducts()
-      .then(() =>
-        setStatus(
-          productQuery
-            ? `Search “${productQuery}” · ${searchBackend || '—'}`
-            : `All products · ${searchBackend || '—'}`,
-        ),
-      )
-      .catch((e) => setStatus(String(e)));
-  });
+let searchDebounce = 0;
+function doSearch() {
+  productQuery = (document.querySelector('#q') as HTMLInputElement)?.value.trim() ?? '';
+  if (productQuery && !recentSearches.includes(productQuery)) {
+    recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
+  }
+  void loadProducts()
+    .then(() =>
+      setStatus(
+        productQuery
+          ? `Search "${productQuery}" · ${searchBackend || '—'}`
+          : `All products · ${searchBackend || '—'}`,
+      ),
+    )
+    .catch((e) => setStatus(String(e)));
+}
+on(document.querySelector('#search'), 'click', doSearch);
+document.querySelector('#q')?.addEventListener('input', () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = window.setTimeout(doSearch, 300);
+});
+document.querySelector('#q')?.addEventListener('keydown', (ev) => {
+  if ((ev as KeyboardEvent).key === 'Enter') { clearTimeout(searchDebounce); doSearch(); }
+});
 
   on(document.querySelector('#voiceSearch'), 'click', async () => {
     if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
@@ -1907,15 +2022,35 @@ on(document.querySelector('#clearFavs'), 'click', () => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['qtyDec']!;
       const line = cart?.items?.find((i) => i.productId === id);
-      const next = Math.max(0, (line?.quantity ?? 1) - 1);
+      const prevQty = line?.quantity ?? 1;
+      const next = Math.max(0, prevQty - 1);
       void client()
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
         .then(() => {
-          setStatus(next === 0 ? `Removed ${short(id)}` : `Qty ${short(id)} → ${next}`);
           render();
+          if (next === 0) {
+            const productName = products.find((p) => p.id === id)?.name ?? short(id);
+            setStatus(`Removed ${productName} · Undo`, 'info');
+            const toast = document.querySelector('.toast');
+            if (toast) {
+              const undoBtn = document.createElement('button');
+              undoBtn.textContent = 'Undo';
+              undoBtn.style.cssText = 'margin-left:.5rem;font-weight:700;background:none;border:none;cursor:pointer;text-decoration:underline';
+              undoBtn.onclick = () => {
+                void client()
+                  .setCartItemQuantity(id, prevQty)
+                  .then(() => loadCart())
+                  .then(() => { render(); setStatus(`Restored ${productName}`); })
+                  .catch((e) => setStatus(String(e), 'error'));
+              };
+              toast.appendChild(undoBtn);
+            }
+          } else {
+            setStatus(`Qty ${short(id)} → ${next}`);
+          }
         })
-        .catch((e) => setStatus(String(e)));
+        .catch((e) => setStatus(String(e), 'error'));
     });
   });
 on(document.querySelector('#trimStock'), 'click', () => {
@@ -2020,6 +2155,14 @@ on(document.querySelector('#reloadOrders'), 'click', () => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reorder']!;
       void reorderOrder(id).catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-reorder-pay]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['reorderPay']!;
+      void reorderOrder(id)
+        .then(() => checkoutCartAndPay())
+        .catch((e) => setStatus(String(e), 'error'));
     });
   });
   document.querySelectorAll('[data-timeline]').forEach((btn) => {
@@ -2231,74 +2374,62 @@ on(document.querySelector('#saveToBook'), 'click', () => {
   document.querySelectorAll('[data-return]').forEach((btn) => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['return']!;
-      const codePick =
-        window.prompt(
-          `Return code (optional):\n${RETURN_REASON_CODES.join(' | ')}`,
-          'QUALITY',
-        )?.trim() || undefined;
-      const reason =
-        window.prompt('Return free-text (optional)', 'quality issue')?.trim() ||
-        undefined;
-      const code =
-        codePick && (RETURN_REASON_CODES as readonly string[]).includes(codePick)
-          ? codePick
-          : undefined;
-      const evUrl =
-        window.prompt(
-          'Evidence photo URL (optional, opens in ops console)',
-          '',
-        )?.trim() || undefined;
-      void client()
-        .createReturnRequest({
-          orderId: id,
-          reasonCode: code ?? 'QUALITY',
-          description: reason,
-          evidenceUrls: evUrl ? [evUrl] : undefined,
-        })
-        .then((ret) => {
-          setStatus(
-            `Return requested ${short(ret.orderId)} · ${ret.status} · #${short(ret.id)}${ret.evidenceUrls.length ? ' · photo attached' : ''}`,
-          );
-          return loadOrders();
-        })
-        .then(() => render())
-        .catch((e) => setStatus(String(e)));
+      showInlineForm('Request return', [
+        { name: 'code', label: 'Reason code', type: 'select', value: 'QUALITY', options: ['QUALITY', ...RETURN_REASON_CODES as readonly string[]] },
+        { name: 'reason', label: 'Free-text reason (optional)', value: 'quality issue', placeholder: 'describe the issue' },
+        { name: 'evUrl', label: 'Evidence photo URL (optional)', placeholder: 'https://...' },
+      ]).then((data) => {
+        const code = (RETURN_REASON_CODES as readonly string[]).includes(data['code']) ? data['code'] : undefined;
+        const reason = data['reason']?.trim() || undefined;
+        const evUrl = data['evUrl']?.trim() || undefined;
+        void client()
+          .createReturnRequest({
+            orderId: id,
+            reasonCode: code ?? 'QUALITY',
+            description: reason,
+            evidenceUrls: evUrl ? [evUrl] : undefined,
+          })
+          .then((ret) => {
+            setStatus(
+              `Return requested ${short(ret.orderId)} · ${ret.status} · #${short(ret.id)}${ret.evidenceUrls.length ? ' · photo attached' : ''}`,
+            );
+            return loadOrders();
+          })
+          .then(() => render())
+          .catch((e) => setStatus(String(e), 'error'));
+      }).catch(() => undefined);
     });
   });
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
     on(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cancel']!;
-      const codePick =
-        window.prompt(
-          `Cancel code (optional):\n${CANCEL_REASON_CODES.join(' | ')}`,
-          'CHANGED_MIND',
-        )?.trim() || undefined;
-      const reason =
-        window.prompt('Cancel free-text (optional)', '')?.trim() || undefined;
-      const code =
-        codePick && (CANCEL_REASON_CODES as readonly string[]).includes(codePick)
-          ? codePick
-          : undefined;
-      void client()
-        .cancelOrder(id, {
-          ...(reason ? { reason } : {}),
-          ...(code ? { code } : {}),
-        })
-        .then((o) => {
-          const refundNote =
-            o.refund?.paymentStatus === 'REFUNDED'
-              ? ` · refunded ${o.refund.amountPaisa}p`
-              : '';
-          const reasonNote = o.cancelReason
-            ? ` · ${o.cancelCode ?? ''} “${o.cancelReason}”`.trim()
-            : o.cancelCode
-              ? ` · ${o.cancelCode}`
-              : '';
-          setStatus(`Cancelled ${short(id)} · ${o.status}${refundNote}${reasonNote}`);
-          return loadOrders();
-        })
-        .then(() => render())
-        .catch((e) => setStatus(String(e)));
+      showInlineForm('Cancel order', [
+        { name: 'code', label: 'Reason code', type: 'select', value: 'CHANGED_MIND', options: ['CHANGED_MIND', ...CANCEL_REASON_CODES as readonly string[]] },
+        { name: 'reason', label: 'Free-text reason (optional)', placeholder: 'e.g. found a cheaper option' },
+      ]).then((data) => {
+const code = (CANCEL_REASON_CODES as readonly string[]).includes(data['code']) ? data['code'] : undefined;
+        const reason = data['reason']?.trim() || undefined;
+        void client()
+          .cancelOrder(id, {
+            ...(reason ? { reason } : {}),
+            ...(code ? { code } : {}),
+          })
+          .then((o) => {
+            const refundNote =
+              o.refund?.paymentStatus === 'REFUNDED'
+                ? ` · refunded ${o.refund.amountPaisa}p`
+                : '';
+            const reasonNote = o.cancelReason
+              ? ` · ${o.cancelCode ?? ''} "${o.cancelReason}"`.trim()
+              : o.cancelCode
+                ? ` · ${o.cancelCode}`
+                : '';
+            setStatus(`Cancelled ${short(id)} · ${o.status}${refundNote}${reasonNote}`);
+            return loadOrders();
+          })
+          .then(() => render())
+          .catch((e) => setStatus(String(e), 'error'));
+      }).catch(() => undefined);
     });
   });
 on(document.querySelector('#aiReorder'), 'click', () => {
@@ -2434,7 +2565,7 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
         .catch((e) => {
           const msg = e instanceof Error ? e.message : String(e);
           planHistory.splice(idx, 1, { ...t, error: msg });
-          setStatus(`AI plan failed: ${msg}`);
+        setStatus(`AI plan failed: ${msg}`, 'error');
         })
         .finally(() => {
           planGenerating = false;
@@ -2594,3 +2725,18 @@ function connectSocket(userId: string | null) {
     if (ws === s) ws = null;
   });
 }
+
+/** Offline banner — shows when connectivity drops, hides on reconnect. */
+window.addEventListener('online', () => {
+  document.querySelector('.offline-banner')?.remove();
+  setStatus('Back online', 'success');
+  void loadStores().catch(() => undefined);
+});
+window.addEventListener('offline', () => {
+  if (!document.querySelector('.offline-banner')) {
+    const banner = document.createElement('div');
+    banner.className = 'offline-banner';
+    banner.textContent = "You're offline. Some features may be unavailable.";
+    document.body.prepend(banner);
+  }
+});

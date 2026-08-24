@@ -1,7 +1,406 @@
 :root {
   color: var(--color-text);
   background: var(--color-bg-raised);
-  line-height: 1.45;
+  line-height: 1.5;
+  transition: color 200ms ease, background-color 200ms ease;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ===== Q-COMMERCE VISUAL POLISH (Zepto/Swiggy/Zomato tier) ===== */
+
+/* Global smooth scroll for anchor navigation */
+html { scroll-behavior: smooth; }
+
+/* Section spacing — more breathing room between sections */
+.card + .card {
+  margin-top: 0.75rem;
+}
+
+/* Section headers — bolder, more prominent */
+.row-header h2,
+.row-header strong {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Typography hierarchy — q-commerce apps lead with price, not name */
+.product-name {
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  color: var(--color-text-secondary) !important;
+  line-height: 1.3 !important;
+  letter-spacing: -0.01em;
+}
+
+.product-price {
+  font-size: 1.0625rem !important;
+  font-weight: 800 !important;
+  color: var(--color-text-strong) !important;
+  letter-spacing: -0.02em;
+}
+
+/* Product row — card-like elevation with hover lift (Zepto pattern) */
+.list li.product-row {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  margin-bottom: 0.5rem;
+  transition: box-shadow 200ms ease, transform 200ms ease, border-color 200ms ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  gap: 0.65rem !important;
+}
+.list li.product-row:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+  border-color: var(--color-accent);
+}
+
+/* Product thumbnail — larger, rounded, prominent (Swiggy pattern) */
+.product-row .product-thumb {
+  width: 80px !important;
+  height: 80px !important;
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--color-border) !important;
+  object-fit: cover !important;
+  flex-shrink: 0;
+}
+
+/* Product meta — tighter, cleaner */
+.product-meta {
+  margin-top: 4px !important;
+  gap: 6px !important;
+  font-size: 0.7rem !important;
+}
+
+/* Category label in product meta — pill style */
+.product-meta span:first-child {
+  background: var(--color-bg-raised);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-weight: 500;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+/* Stock badge — subtle urgency */
+.badge {
+  font-size: 0.625rem !important;
+  padding: 2px 6px !important;
+  border-radius: var(--radius-xs) !important;
+  letter-spacing: 0.02em;
+}
+
+/* ===== BUTTON HIERARCHY (Zepto/Instamart pattern) ===== */
+
+/* Primary CTA — "Pay" / "Buy now" — solid accent, prominent */
+button[data-buy],
+button#checkoutCart {
+  background: var(--color-accent) !important;
+  color: var(--color-surface) !important;
+  font-weight: 700 !important;
+  font-size: 0.8rem !important;
+  padding: 0.45rem 1rem !important;
+  border-radius: var(--radius-sm) !important;
+  min-height: 34px !important;
+  transition: all 150ms ease !important;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+button[data-buy]:hover,
+button#checkoutCart:hover {
+  filter: brightness(1.1) !important;
+  transform: scale(1.02);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+button[data-buy]:active,
+button#checkoutCart:active {
+  transform: scale(0.98);
+}
+
+/* Secondary CTA — "+ Cart" — accent outline, less prominent */
+button[data-cart] {
+  background: var(--color-accent-pale) !important;
+  color: var(--color-accent) !important;
+  font-weight: 700 !important;
+  font-size: 0.75rem !important;
+  padding: 0.35rem 0.75rem !important;
+  border-radius: var(--radius-sm) !important;
+  min-height: 32px !important;
+  transition: all 150ms ease !important;
+  white-space: nowrap;
+  border: 1.5px solid var(--color-accent) !important;
+}
+button[data-cart]:hover {
+  background: var(--color-accent) !important;
+  color: var(--color-surface) !important;
+}
+
+/* Secondary actions — "Save" / ghost buttons — outlined, muted */
+button.ghost {
+  background: transparent !important;
+  border: 1px solid var(--color-border) !important;
+  color: var(--color-text-secondary) !important;
+  font-weight: 500 !important;
+  font-size: 0.75rem !important;
+  padding: 0.3rem 0.6rem !important;
+  border-radius: var(--radius-sm) !important;
+  min-height: 32px !important;
+  transition: all 150ms ease !important;
+}
+button.ghost:hover {
+  border-color: var(--color-accent) !important;
+  color: var(--color-accent) !important;
+  background: var(--color-accent-pale) !important;
+}
+
+/* Danger buttons — red, only for destructive actions */
+button.danger,
+button.ghost.danger {
+  background: transparent !important;
+  border: 1.5px solid var(--color-danger) !important;
+  color: var(--color-danger) !important;
+  font-weight: 600 !important;
+  font-size: 0.75rem !important;
+  padding: 0.3rem 0.65rem !important;
+  border-radius: var(--radius-sm) !important;
+}
+button.danger:hover,
+button.ghost.danger:hover {
+  background: var(--color-danger) !important;
+  color: var(--color-surface) !important;
+  border-color: var(--color-danger) !important;
+}
+
+/* Order status filter chips — cleaner pill style */
+.row-pills button {
+  font-size: 0.675rem !important;
+  padding: 0.25rem 0.6rem !important;
+  min-height: 26px !important;
+  border-radius: var(--radius-full) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  transition: all 150ms ease !important;
+}
+
+/* ===== CART SECTION POLISH ===== */
+
+/* Cart card — sticky bottom bar with elevation (Zepto/Instamart pattern) */
+section[aria-label="Cart"] {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--color-border) !important;
+  border: none !important;
+  padding: 1rem !important;
+  margin-top: 1rem !important;
+  background: var(--color-surface) !important;
+}
+section[aria-label="Cart"] .row-header {
+  margin-bottom: 0.5rem !important;
+}
+section[aria-label="Cart"] h2 {
+  font-size: 1rem !important;
+  font-weight: 700 !important;
+}
+
+/* Cart item row — cleaner layout with better spacing */
+section[aria-label="Cart"] .list li {
+  padding: 0.6rem 0.5rem !important;
+  border-radius: var(--radius-sm) !important;
+  border-bottom: 1px solid var(--color-border) !important;
+  border-top: none !important;
+  gap: 0.5rem !important;
+}
+section[aria-label="Cart"] .list li:last-child {
+  border-bottom: none !important;
+}
+section[aria-label="Cart"] .list li:hover {
+  background: var(--color-bg-raised) !important;
+}
+
+/* Cart item name — bolder, larger */
+section[aria-label="Cart"] .list li span:first-child {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--color-text-strong);
+}
+
+/* Free delivery progress bar — thicker, more visible */
+.progress-track {
+  height: 6px !important;
+  border-radius: 3px !important;
+  background: var(--color-border) !important;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100% !important;
+  border-radius: 3px !important;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-strong)) !important;
+  transition: width 400ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+/* Free delivery text — more prominent */
+.free-delivery-progress {
+  font-size: 0.8125rem !important;
+  font-weight: 500 !important;
+  padding: 0.4rem 0;
+  border-radius: var(--radius-sm);
+}
+
+/* ===== CATEGORY CHIPS POLISH ===== */
+.category-chip {
+  padding: 8px 16px !important;
+  font-size: 0.8125rem !important;
+  font-weight: 600 !important;
+  border-radius: var(--radius-full) !important;
+  border: 1.5px solid var(--color-border) !important;
+  transition: all 200ms ease !important;
+}
+.category-chip:hover {
+  border-color: var(--color-accent) !important;
+  background: var(--color-accent-pale) !important;
+  color: var(--color-accent) !important;
+}
+.category-chip--active {
+  background: var(--color-accent) !important;
+  color: var(--color-surface) !important;
+  border-color: var(--color-accent) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+/* ===== CARD ELEVATION ===== */
+.card {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
+  transition: box-shadow 200ms ease !important;
+}
+.card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+}
+
+/* ===== HEADER POLISH ===== */
+h1 {
+  font-size: 1.375rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em;
+  color: var(--color-text-strong);
+}
+
+/* ETA badge — more prominent */
+.eta-badge {
+  font-size: 0.75rem !important;
+  padding: 5px 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* ===== SEARCH INPUT POLISH ===== */
+input[type="text"],
+input:not([type]) {
+  border-radius: var(--radius-sm) !important;
+  border: 1.5px solid var(--color-border) !important;
+  padding: 0.55rem 0.85rem !important;
+  font-size: 0.875rem !important;
+  transition: border-color 200ms ease, box-shadow 200ms ease !important;
+  background: var(--color-bg) !important;
+}
+input[type="text"]:focus,
+input:not([type]):focus {
+  border-color: var(--color-accent) !important;
+  box-shadow: 0 0 0 3px var(--color-accent-pale) !important;
+  outline: none !important;
+}
+input[type="text"]::placeholder,
+input:not([type])::placeholder {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* Sort/Filter toggle buttons — compact pill style */
+button.ghost[class*="sort"],
+button.ghost[class*="stock"],
+.row button.ghost {
+  font-size: 0.7rem !important;
+  padding: 0.25rem 0.55rem !important;
+  min-height: 28px !important;
+  border-radius: var(--radius-xs) !important;
+}
+
+/* ===== EMPTY STATE POLISH ===== */
+.empty-state {
+  padding: 2.5rem 1rem !important;
+}
+.empty-state-icon {
+  font-size: 3rem !important;
+  margin-bottom: 0.75rem !important;
+  opacity: 0.8;
+}
+.empty-state-text {
+  font-size: 1rem !important;
+  font-weight: 700 !important;
+  color: var(--color-text-strong) !important;
+  margin-bottom: 0.35rem !important;
+}
+.empty-state-sub {
+  font-size: 0.8125rem !important;
+  color: var(--color-text-muted) !important;
+  max-width: 240px;
+  margin: 0 auto !important;
+  line-height: 1.4;
+}
+
+/* ===== ORDER STATUS CHIPS — cleaner pill style ===== */
+.badge--ok, .badge--warn, .badge--missing {
+  border-radius: var(--radius-full) !important;
+  font-size: 0.65rem !important;
+  padding: 2px 8px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+}
+
+/* ===== STEPPER — Swiggy/Blinkit accent chip pattern ===== */
+.stepper {
+  background: var(--color-accent-pale) !important;
+  border: 1.5px solid var(--color-accent) !important;
+  border-radius: var(--radius-full) !important;
+  padding: 0.1rem 0.2rem !important;
+}
+.stepper button {
+  min-width: 2.5rem !important;
+  min-height: 2.5rem !important;
+  font-size: 1.1rem !important;
+  font-weight: 700 !important;
+}
+.stepper-qty {
+  font-size: 0.9375rem !important;
+  font-weight: 800 !important;
+  min-width: 2rem !important;
+  color: var(--color-accent) !important;
+}
+
+/* ===== DARK MODE POLISH ===== */
+html.dark .list li.product-row {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  border-color: var(--color-border);
+}
+html.dark .list li.product-row:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  border-color: var(--color-accent);
+}
+html.dark section[aria-label="Cart"] {
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.3) !important;
+}
+html.dark .card {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15) !important;
+}
+html.dark .category-chip--active {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+html.dark button.ghost:hover {
+  background: rgba(0, 0, 0, 0.2) !important;
 }
 
 /* S1.4 — item-added-to-cart pulse (UI_UX_SYSTEM §Micro-interaction catalog). */
@@ -12,23 +411,101 @@
 }
 .w-cart-add-pulse { animation: w-cart-pulse 200ms ease-out; border-radius: 0.375rem; padding: 0 0.25rem; }
 
+.icon-btn {
+  position: absolute;
+  right: 0;
+  margin-left: var(--space-xs, 0.5rem);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full, 50%);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  border: none;
+  cursor: pointer;
+  font-size: 1.2rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.icon-btn:hover { filter: brightness(1.08); }
+.icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.ghost {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* S1.2 — reorder-first hero: accent-edged card above the fold. */
 .reorder-hero { border-left: 3px solid var(--color-accent); }
+.reorder-thumbs { display: flex; gap: 0.25rem; margin-top: 0.5rem; }
+.reorder-thumb { width: 32px; height: 32px; border-radius: 0.25rem; object-fit: cover; border: 1px solid var(--color-border); }
 
-/* S1.3 — CartQuantityStepper: 44×44px targets (UI_UX_SYSTEM §Domain Components). */
-.stepper { display: inline-flex; align-items: center; gap: 0.15rem; }
-.stepper button { min-width: 2.75rem; min-height: 2.75rem; padding: 0; }
-.stepper-qty { min-width: 1.75rem; text-align: center; font-variant-numeric: tabular-nums; }
-.stepper button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* CartQuantityStepper — Swiggy/Blinkit accent chip pattern */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  background: var(--color-accent-pale);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-full, 999px);
+  padding: 0.15rem 0.25rem;
+}
+.stepper button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-accent);
+  font-weight: 700;
+  font-size: 1.1rem;
+  border: none;
+  transition: all 150ms ease;
+}
+.stepper button:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: white;
+}
+.stepper-qty {
+  font-weight: 700;
+  font-size: 0.9375rem;
+  min-width: 2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-strong);
+}
+.stepper button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 /* LEE loading skeletons: 800ms shimmer, direction RTL; static under reduced motion. */
 .skeleton-row {
-  height: 2.5rem;
-  border-radius: 0.375rem;
+  display: flex;
+  gap: var(--space-sm, 0.5rem);
+  height: auto;
+  padding: var(--space-sm, 0.5rem) 0;
   margin-bottom: 0.5rem;
   background: linear-gradient(90deg, var(--color-skeleton-base) 25%, var(--color-skeleton-glow) 50%, var(--color-skeleton-base) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 800ms linear infinite;
+}
+.skeleton-row::before {
+  content: '';
+  flex: 0 0 56px;
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: inherit;
+}
+.skeleton-row::after {
+  content: '';
+  flex: 1;
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: inherit;
 }
 @keyframes skeleton-shimmer {
   from { background-position: 200% 0; }
@@ -38,9 +515,225 @@
   .skeleton-row { animation: none; }
 }
 
+.toast {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-toast, 600);
+  max-width: 40rem;
+  width: calc(100% - 2rem);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm, 4px);
+  font-size: 0.875rem;
+  text-align: center;
+  animation: toast-in 200ms ease;
+}
+.toast--success { background: var(--color-status-success-surface); color: var(--color-status-success); border: 1px solid var(--color-accent-soft); }
+.toast--error { background: var(--color-status-error-surface); color: var(--color-danger); border: 1px solid var(--color-danger-hover); }
+.toast--info { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); }
+html.dark .toast--success { background: var(--color-status-success-surface); color: var(--color-status-success); border-color: var(--color-status-success); }
+html.dark .toast--error { background: var(--color-status-error-surface); color: var(--color-danger); border-color: var(--color-danger); }
+html.dark .toast--info { background: var(--color-bg-raised); color: var(--color-text); border: 1px solid var(--color-border); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(-0.5rem); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+/* ===== LIQUID GLASS TREATMENT (Apple Liquid Glass design language) ===== */
+
+/* --- Header bar: opaque text surface + specular top edge --- */
+.app-header,
+header[role="banner"],
+header {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-bottom: 1px solid var(--glass-border);
+  position: relative;
+  contain: layout;
+}
+/* Specular top edge — 1px inset highlight via pseudo-element */
+.app-header::before,
+header[role="banner"]::before,
+header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--glass-highlight);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* --- Sticky cart bar: near-opaque, floating pill, NO blur (rule 6) --- */
+section[aria-label="Cart"] {
+  background: var(--glass-bg-cart) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: var(--glass-shadow) !important;
+  border-radius: var(--radius-xl) !important;
+  border: 1px solid var(--glass-border) !important;
+  will-change: transform;
+  transform: translateZ(0);
+  contain: layout;
+  position: relative;
+}
+/* Specular highlight on cart bar */
+section[aria-label="Cart"]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--glass-highlight);
+  pointer-events: none;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  z-index: 1;
+}
+
+/* --- Product cards: glass border/frame ONLY, text stays opaque, contain: strict --- */
+.list li.product-row {
+  border: 1px solid var(--glass-border) !important;
+  background: var(--glass-bg-strong) !important;
+  position: relative;
+  contain: strict;
+}
+/* Specular highlight on product card top edge */
+.list li.product-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--glass-highlight);
+  pointer-events: none;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  z-index: 1;
+}
+/* Hover: animate opacity, never blur (rule 2) */
+.list li.product-row:hover {
+  border-color: var(--color-accent) !important;
+}
+.list li.product-row:hover::before {
+  opacity: 0.8;
+}
+
+/* --- Toast notifications: opaque text area + glass decorative edge --- */
+.toast {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  position: relative;
+}
+.toast::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--glass-highlight);
+  pointer-events: none;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+/* --- Category chips: subtle glass on decorative border --- */
+.category-chip {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+}
+.category-chip--active {
+  background: var(--color-accent) !important;
+  border-color: var(--color-accent) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* --- Cards: glass border accent, text stays opaque --- */
+.card {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg-strong);
+}
+
+/* ===== GLASS ACCESSIBILITY: prefers-reduced-transparency (rule 3, 5) ===== */
+@media (prefers-reduced-transparency: reduce) {
+  .app-header,
+  header[role="banner"],
+  header,
+  section[aria-label="Cart"],
+  .list li.product-row,
+  .toast,
+  .category-chip,
+  .card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  section[aria-label="Cart"] {
+    background: var(--color-surface) !important;
+  }
+  .list li.product-row {
+    background: var(--color-surface) !important;
+  }
+  .toast {
+    background: var(--color-surface);
+  }
+  .category-chip {
+    background: var(--color-surface);
+  }
+  .card {
+    background: var(--color-surface);
+  }
+}
+
+/* ===== GLASS ACCESSIBILITY: prefers-reduced-motion (rule 3) ===== */
+@media (prefers-reduced-motion: reduce) {
+  .app-header,
+  header[role="banner"],
+  header,
+  section[aria-label="Cart"],
+  .list li.product-row,
+  .toast,
+  .category-chip,
+  .card {
+    transition: none;
+  }
+  .list li.product-row:hover::before {
+    opacity: 1;
+  }
+}
+
+/* ===== DARK MODE GLASS: stronger contrast for dark surfaces ===== */
+html.dark .app-header,
+html.dark header[role="banner"],
+html.dark header {
+  background: var(--glass-bg-strong);
+}
+html.dark section[aria-label="Cart"] {
+  background: var(--glass-bg-cart) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+html.dark .list li.product-row {
+  background: var(--glass-bg-strong) !important;
+}
+html.dark .toast {
+  background: var(--glass-bg-strong);
+}
+html.dark .category-chip {
+  background: var(--glass-bg-strong);
+}
+html.dark .card {
+  background: var(--glass-bg-strong);
+}
+
 /* KEYBOARD FOCUS: visible focus indicator for accessibility */
 :focus-visible {
-  outline: 2px solid var(--color-interactive/on-accent, #3b82f6);
+  outline: 2px solid var(--color-interactive/on-accent);
   outline-offset: 2px;
 }
 
@@ -173,16 +866,70 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.55rem 0;
-  border-top: 1px solid var(--color-bg-raised);
+  padding: 0.65rem 0.25rem;
+  border-top: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  transition: background var(--transition-fast, 150ms ease);
 }
-.list li:first-child {
-  border-top: 0;
+.list li:hover,
+.list li:focus-within {
+  background: var(--color-bg-raised);
 }
 .product-row .product-thumb {
   flex: 0 0 auto;
+  width: 64px;
+  height: 48px;
   border-radius: 6px;
   border: 1px solid var(--color-border);
+  object-fit: cover;
+}
+.product-info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.product-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-text-strong);
+  margin: 0;
+  line-height: 1.3;
+}
+.product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+.product-price {
+  font-weight: 700;
+  font-size: 0.9375rem;
+  color: var(--color-text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.product-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--color-status-success);
+  color: white;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.product-eta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--color-bg-raised);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 pre {
   margin: 0;
@@ -265,4 +1012,269 @@ pre {
   .plan-turn-meta {
     margin-left: 0;
   }
+  .wrap table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .wrap table th:first-child,
+  .wrap table td:first-child {
+    display: none;
+  }
 }
+
+.offline-banner {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 700;
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  text-align: center;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-top: 1px solid var(--color-status-warning);
+}
+html.dark .offline-banner {
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  border-top-color: var(--color-status-warning);
+}
+
+/* Inline form modal (cancel/return flows) */
+.card select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-xs);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* Utility row variants — replace repeated inline styles */
+.row-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 0.6rem;
+}
+.row-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.6rem;
+}
+.row-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0;
+}
+
+/* Delivery ETA badge — Zepto/Instamart pattern */
+.eta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-status-success-surface);
+  color: var(--color-status-success);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+html.dark .eta-badge {
+  background: var(--color-status-success-surface);
+  color: var(--color-status-success);
+}
+
+/* Free delivery progress bar — Zepto pattern */
+.free-delivery-progress {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+  margin: 0.5rem 0;
+}
+.free-delivery-progress strong {
+  color: var(--color-accent);
+}
+.progress-track {
+  height: 4px;
+  background: var(--color-border);
+  border-radius: 2px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: 2px;
+  transition: width 300ms ease;
+}
+.progress-fill--done {
+  background: var(--color-status-success);
+}
+
+/* Empty state — Zomato witty microcopy pattern */
+.empty-state {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+.empty-state-icon {
+  font-size: 2.5rem;
+  margin-bottom: 0.5rem;
+}
+.empty-state-text {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text-strong);
+  margin: 0 0 4px;
+}
+.empty-state-sub {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  margin: 0;
+}
+
+/* Category chips — horizontal scroll (Instamart pattern) */
+.category-bar {
+  display: flex;
+  gap: var(--space-xs, 8px);
+  overflow-x: auto;
+  padding-bottom: var(--space-xs, 8px);
+  margin-bottom: var(--space-sm, 12px);
+  scrollbar-width: none;
+}
+.category-bar::-webkit-scrollbar { display: none; }
+.category-chip {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: var(--radius-full, 999px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+.category-chip:hover {
+  border-color: var(--color-accent);
+}
+.category-chip--active {
+  background: var(--color-accent);
+  color: white;
+  border-color: var(--color-accent);
+}
+
+/* ===== ROUND 2: Zepto/Swiggy/Zomato micro-interactions ===== */
+
+/* Cart count badge — bounce on update (Swiggy pattern) */
+@keyframes badge-bump {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.3); }
+  70% { transform: scale(0.9); }
+}
+.cart-count--bump { animation: badge-bump 300ms ease; }
+@media (prefers-reduced-motion: reduce) { .cart-count--bump { animation: none; } }
+
+/* Notification dot — pulse (Swiggy pattern) */
+@keyframes dot-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.4); opacity: 0.7; }
+}
+.notification-dot {
+  position: absolute;
+  top: -2px; right: -2px;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  border: 2px solid var(--color-surface);
+  animation: dot-pulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .notification-dot { animation: none; } }
+
+/* Confetti burst on free delivery unlock (Swiggy/Zepto pattern) */
+@keyframes confetti-fall {
+  0% { transform: translateY(0) rotateZ(0deg); opacity: 1; }
+  100% { transform: translateY(80px) rotateZ(720deg); opacity: 0; }
+}
+@keyframes confetti-spread {
+  0% { transform: translateX(0) scale(1); }
+  100% { transform: translateX(var(--spread-x)) scale(0.5); }
+}
+.confetti-container {
+  position: absolute; top: 0; left: 50%;
+  width: 0; height: 0;
+  pointer-events: none; z-index: 10;
+}
+.confetti-piece {
+  position: absolute;
+  width: 6px; height: 6px;
+  border-radius: 2px;
+  background: var(--confetti-color, var(--color-accent));
+  animation:
+    confetti-fall 800ms ease-out forwards,
+    confetti-spread 600ms ease-out forwards;
+  animation-delay: var(--delay, 0ms);
+}
+.confetti-piece:nth-child(1) { --confetti-color: var(--color-accent-strong); --spread-x: -30px; --delay: 0ms; }
+.confetti-piece:nth-child(2) { --confetti-color: var(--color-status-warning); --spread-x: 20px; --delay: 50ms; }
+.confetti-piece:nth-child(3) { --confetti-color: var(--color-danger); --spread-x: -15px; --delay: 100ms; }
+.confetti-piece:nth-child(4) { --confetti-color: var(--color-status-info); --spread-x: 25px; --delay: 75ms; }
+.confetti-piece:nth-child(5) { --confetti-color: var(--color-accent-soft); --spread-x: -20px; --delay: 125ms; }
+.confetti-piece:nth-child(6) { --confetti-color: var(--color-status-success); --spread-x: 10px; --delay: 25ms; }
+@media (prefers-reduced-motion: reduce) { .confetti-piece { animation: none; display: none; } }
+
+/* Progress bar celebration shimmer */
+@keyframes shimmer-gradient {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.progress-fill--celebrate {
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-soft), var(--color-accent));
+  background-size: 200% 100%;
+  animation: shimmer-gradient 1.5s ease infinite;
+}
+
+/* Fly-to-cart animation (Blinkit/Zepto pattern) */
+@keyframes fly-to-cart {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  50% { opacity: 0.8; transform: translate(var(--fly-x), calc(var(--fly-y) - 40px)) scale(0.6); }
+  100% { opacity: 0; transform: translate(var(--fly-x), var(--fly-y)) scale(0.2); }
+}
+.fly-clone {
+  position: fixed; z-index: 9999; pointer-events: none;
+  animation: fly-to-cart 500ms cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+@keyframes cart-bounce {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.25); }
+  60% { transform: scale(0.95); }
+}
+.cart-icon--bump { animation: cart-bounce 300ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .fly-clone { animation: none; opacity: 0; }
+  .cart-icon--bump { animation: none; }
+}
+
+/* Skeleton staggered reveal (Zomato pattern) */
+@keyframes skeleton-reveal {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.skeleton-stagger > * {
+  animation: skeleton-reveal 300ms ease forwards;
+  opacity: 0;
+}
+.skeleton-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.skeleton-stagger > *:nth-child(2) { animation-delay: 80ms; }
+.skeleton-stagger > *:nth-child(3) { animation-delay: 160ms; }
+.skeleton-stagger > *:nth-child(4) { animation-delay: 240ms; }
+@media (prefers-reduced-motion: reduce) { .skeleton-stagger > * { animation: none; opacity: 1; } }

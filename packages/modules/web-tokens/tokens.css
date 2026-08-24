@@ -9,7 +9,7 @@
   --color-bg: #f8fafc;
   --color-bg-raised: #f1f5f9;
   --color-surface: #ffffff;
-  --color-card-overlay: rgba(15, 23, 42, 0.72); /* dark-theme elevated card */
+  --color-card-overlay: rgba(15, 23, 42, 0.92); /* dark-theme elevated card — α ≥ 0.85 per glass legibility rule */
 
   /* text (darkest → muted; muted meets WCAG AA 4.5:1 on white) */
   --color-text: #0f172a;
@@ -122,6 +122,41 @@ html.dark {
 
   /* deeper scrim — dark surfaces need more separation */
   --color-scrim: rgba(0, 0, 0, 0.6);
+}
+
+/* ===== LIQUID GLASS DESIGN TOKENS (Apple Liquid Glass, rule 2 blur ≤12px) ===== */
+:root {
+  /* decorative surfaces only — NEVER behind text (alpha < 0.85) */
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  /* text-bearing surfaces — opaque fill per rule 1 (alpha ≥ 0.85) */
+  --glass-bg-strong: rgba(255, 255, 255, 0.88);
+  /* sticky cart — near-opaque per rule 6 (alpha ≥ 0.9) */
+  --glass-bg-cart: rgba(255, 255, 255, 0.92);
+  /* decorative edge */
+  --glass-border: rgba(255, 255, 255, 0.14);
+  /* blur radius — capped at 12px per rule 2 */
+  --glass-blur: 10px;
+  /* specular top edge highlight */
+  --glass-highlight: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, transparent 40%);
+  /* layered depth shadow */
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+html.dark {
+  --glass-bg: rgba(255, 255, 255, 0.12);
+  --glass-bg-strong: rgba(255, 255, 255, 0.90);
+  --glass-bg-cart: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-blur: 10px;
+  --glass-highlight: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, transparent 40%);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+/* Fallback: browsers without backdrop-filter get solid backgrounds, no blur */
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-blur: 0px;
+  }
 }
 
 /* Keyboard accessibility: visible focus everywhere, accent ring. */
