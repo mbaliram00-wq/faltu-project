@@ -62,6 +62,31 @@ const contrast = (a: string, b: string): number => {
 
 const cssOf = (): string => readFileSync(tokensCss, 'utf8');
 
+/** Extract a CSS block by its opening selector (up to the closing } at nesting depth 0). */
+const extractBlock = (css: string, selector: string, offset = 0): string => {
+  const start = css.indexOf(selector, offset);
+  if (start === -1) return '';
+  let depth = 0;
+  let i = css.indexOf('{', start);
+  for (; i < css.length; i++) {
+    if (css[i] === '{') depth++;
+    if (css[i] === '}') { depth--; if (depth === 0) break; }
+  }
+  return css.slice(start, i + 1);
+};
+
+/** Find the :root block containing glass tokens (the one with --glass-bg). */
+const glassRoot = (css: string): string => {
+  const glassPos = css.indexOf('--glass-bg:');
+  return extractBlock(css, ':root {', Math.max(0, glassPos - 200));
+};
+
+/** Find the html.dark block containing glass tokens (the one with --glass-saturate). */
+const glassDark = (css: string): string => {
+  const glassPos = css.indexOf('--glass-saturate:');
+  return extractBlock(css, 'html.dark {', Math.max(0, glassPos - 200));
+};
+
 /** Every palette hex that must never be hardcoded in an app's style.css. */
 const BANNED_HEX = [
   '#0f172a', '#1e293b', '#334155', '#475569', '#64748b', '#94a3b8',
@@ -345,5 +370,114 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     const block = css.slice(css.indexOf('html.dark .badge'));
     expect(block).toMatch(/background:\s*var\(--color-border\)/);
     expect(block).toMatch(/color:\s*var\(--color-text\)/);
+  });
+
+  /* ===== LIQUID GLASS TOKEN TESTS ===== */
+
+  it('glass tokens exist in tokens.css (:root)', () => {
+    const css = cssOf();
+    const block = glassRoot(css);
+    const glassVars = ['--glass-bg', '--glass-bg-strong', '--glass-bg-cart', '--glass-border', '--glass-blur', '--glass-saturate', '--glass-highlight', '--glass-shadow'];
+    for (const v of glassVars) {
+      expect(block).toContain(`${v}:`);
+    }
+  });
+
+  it('glass blur capped at 12px (UX rule: blur ≤12px)', () => {
+    const css = cssOf();
+    const block = glassRoot(css);
+    const match = block.match(/--glass-blur:\s*(\d+)px/);
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeLessThanOrEqual(12);
+  });
+
+  it('glass text-bearing alpha ≥0.85 (UX rule: opaque fill behind text)', () => {
+    const css = cssOf();
+    const block = glassRoot(css);
+    const match = block.match(/--glass-bg-strong:\s*rgba\(\d+,\s*\d+,\s*\d+,\s*([\d.]+)\)/);
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it('glass cart alpha ≥0.90 (UX rule: near-opaque for sticky cart)', () => {
+    const css = cssOf();
+    const block = glassRoot(css);
+    const match = block.match(/--glass-bg-cart:\s*rgba\(\d+,\s*\d+,\s*\d+,\s*([\d.]+)\)/);
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('glass saturate exists and is >1 (prevents gray blur mush)', () => {
+    const css = cssOf();
+    const block = glassRoot(css);
+    const match = block.match(/--glass-saturate:\s*([\d.]+)/);
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeGreaterThan(1);
+  });
+
+  it('glass dark mode overrides exist in html.dark block', () => {
+    const css = cssOf();
+    const darkBlock = glassDark(css);
+    expect(darkBlock).toContain('--glass-bg:');
+    expect(darkBlock).toContain('--glass-bg-strong:');
+    expect(darkBlock).toContain('--glass-bg-cart:');
+    expect(darkBlock).toContain('--glass-border:');
+    expect(darkBlock).toContain('--glass-blur:');
+    expect(darkBlock).toContain('--glass-saturate:');
+  });
+
+  it('dark glass-blur matches light (both 10px, not affected by mode)', () => {
+    const css = cssOf();
+    const rootBlock = glassRoot(css);
+    const rootMatch = rootBlock.match(/--glass-blur:\s*(\d+)px/);
+    const darkBlock = glassDark(css);
+    const darkMatch = darkBlock.match(/--glass-blur:\s*(\d+)px/);
+    expect(rootMatch).not.toBeNull();
+    expect(darkMatch).not.toBeNull();
+    expect(rootMatch![1]).toBe(darkMatch![1]);
+  });
+
+  it('dark glass-saturate > light glass-saturate (richer on dark bg)', () => {
+    const css = cssOf();
+    const rootBlock = glassRoot(css);
+    const rootMatch = rootBlock.match(/--glass-saturate:\s*([\d.]+)/);
+    const darkBlock = glassDark(css);
+    const darkMatch = darkBlock.match(/--glass-saturate:\s*([\d.]+)/);
+    expect(rootMatch).not.toBeNull();
+    expect(darkMatch).not.toBeNull();
+    expect(Number(darkMatch![1])).toBeGreaterThan(Number(rootMatch![1]));
+  });
+
+  it('dark glass-border alpha > light glass-border alpha (brighter edge on dark)', () => {
+    const css = cssOf();
+    const rootBlock = glassRoot(css);
+    const rootMatch = rootBlock.match(/--glass-border:\s*rgba\(\d+,\s*\d+,\s*\d+,\s*([\d.]+)\)/);
+    const darkBlock = glassDark(css);
+    const darkMatch = darkBlock.match(/--glass-border:\s*rgba\(\d+,\s*\d+,\s*\d+,\s*([\d.]+)\)/);
+    expect(rootMatch).not.toBeNull();
+    expect(darkMatch).not.toBeNull();
+    expect(Number(darkMatch![1])).toBeGreaterThan(Number(rootMatch![1]));
+  });
+
+  it('@supports not (backdrop-filter) fallback exists in tokens.css', () => {
+    const css = cssOf();
+    expect(css).toMatch(/@supports\s+not\s+\(backdrop-filter:\s*blur\(1px\)\)/);
+    expect(css).toContain('--glass-blur: 0px');
+    expect(css).toContain('--glass-saturate: 1');
+  });
+
+  it('buyer-web style.css has @supports not (backdrop-filter) for card/progress surfaces', () => {
+    const css = readFileSync(join(repo, 'apps/buyer-web/src/style.css'), 'utf8');
+    expect(css).toMatch(/@supports\s+not\s+\(backdrop-filter/);
+  });
+
+  it('buyer-web style.css has prefers-reduced-transparency: reduce', () => {
+    const css = readFileSync(join(repo, 'apps/buyer-web/src/style.css'), 'utf8');
+    expect(css).toMatch(/@media\s+\(prefers-reduced-transparency:\s*reduce\)/);
+  });
+
+  it('buyer-web style.css has prefers-reduced-motion: reduce for glass animations', () => {
+    const css = readFileSync(join(repo, 'apps/buyer-web/src/style.css'), 'utf8');
+    expect(css).toMatch(/@media\s+\(prefers-reduced-motion:\s*reduce\)/);
   });
 });
