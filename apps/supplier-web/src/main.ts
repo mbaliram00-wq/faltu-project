@@ -18,7 +18,7 @@ const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('faltu_supplier_token') ?? '';
+let token = (() => { try { return localStorage.getItem('faltu_supplier_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let products: StoreProduct[] = [];

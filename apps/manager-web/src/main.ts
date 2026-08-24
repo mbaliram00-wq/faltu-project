@@ -22,7 +22,7 @@ const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('faltu_manager_token') ?? '';
+let token = (() => { try { return localStorage.getItem('faltu_manager_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let products: StoreProduct[] = [];
@@ -338,7 +338,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
 // S2.23 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
-  darkModeDefault({ load: () => localStorage.getItem('faltu_manager_theme') }) === 'dark',
+  darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_manager_theme'); } catch { return null; } } }) === 'dark',
 );
 
 render();

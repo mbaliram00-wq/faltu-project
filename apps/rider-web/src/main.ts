@@ -21,7 +21,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('faltu_rider_token') ?? '';
+let token = (() => { try { return localStorage.getItem('faltu_rider_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -423,7 +423,7 @@ on(document.querySelector('#ping-loc'), 'click', () => {
 // S1.10 — dark mode default (ops app); stored 'light' override wins.
 document.documentElement.classList.toggle(
   'dark',
-  darkModeDefault({ load: () => localStorage.getItem('faltu_theme') }) === 'dark',
+  darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_theme'); } catch { return null; } } }) === 'dark',
 );
 const styleEl = document.createElement('style');
 styleEl.textContent = thumbZoneCss();

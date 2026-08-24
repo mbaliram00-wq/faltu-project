@@ -24,7 +24,7 @@ const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-let token = localStorage.getItem('faltu_support_token') ?? '';
+let token = (() => { try { return localStorage.getItem('faltu_support_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let orderIdInput = '';
 let order: Order | null = null;
