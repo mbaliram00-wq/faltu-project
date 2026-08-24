@@ -232,27 +232,6 @@ section[aria-label="Cart"] .list li span:first-child {
   border-radius: var(--radius-sm);
 }
 
-/* ===== CATEGORY CHIPS POLISH ===== */
-.category-chip {
-  padding: 8px 16px !important;
-  font-size: 0.8125rem !important;
-  font-weight: 600 !important;
-  border-radius: var(--radius-full) !important;
-  border: 1.5px solid var(--color-border) !important;
-  transition: all 200ms ease !important;
-}
-.category-chip:hover {
-  border-color: var(--color-accent) !important;
-  background: var(--color-accent-pale) !important;
-  color: var(--color-accent) !important;
-}
-.category-chip--active {
-  background: var(--color-accent) !important;
-  color: var(--color-surface) !important;
-  border-color: var(--color-accent) !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-}
-
 /* ===== CARD ELEVATION ===== */
 .card {
   border-radius: var(--radius-lg) !important;
@@ -346,29 +325,10 @@ button.ghost[class*="stock"],
   letter-spacing: 0.02em;
 }
 
-/* ===== STEPPER — Swiggy/Blinkit accent chip pattern ===== */
-.stepper {
-  background: var(--color-accent-pale) !important;
-  border: 1.5px solid var(--color-accent) !important;
-  border-radius: var(--radius-full) !important;
-  padding: 0.1rem 0.2rem !important;
-}
-.stepper button {
-  min-width: 2.5rem !important;
-  min-height: 2.5rem !important;
-  font-size: 1.1rem !important;
-  font-weight: 700 !important;
-}
-.stepper-qty {
-  font-size: 0.9375rem !important;
-  font-weight: 800 !important;
-  min-width: 2rem !important;
-  color: var(--color-accent) !important;
-}
-
 /* ===== DARK MODE POLISH (supplement — main overrides in DARK MODE GLASS section below) ===== */
 html.dark button.ghost:hover {
   background: rgba(255, 255, 255, 0.08) !important;
+  color: var(--color-accent) !important;
 }
 
 /* S1.4 — item-added-to-cart pulse (UI_UX_SYSTEM §Micro-interaction catalog). */
@@ -1185,11 +1145,14 @@ html.dark .eta-badge {
 }
 .category-chip:hover {
   border-color: var(--color-accent);
+  background: var(--color-accent-pale);
+  color: var(--color-accent);
 }
 .category-chip--active {
   background: var(--color-accent);
   color: white;
   border-color: var(--color-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 /* ===== ROUND 2: Zepto/Swiggy/Zomato micro-interactions ===== */
@@ -1202,6 +1165,7 @@ html.dark .eta-badge {
 }
 .cart-count--bump { animation: badge-bump 300ms ease; }
 @media (prefers-reduced-motion: reduce) { .cart-count--bump { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .w-cart-add-pulse { animation: none; } }
 
 /* Notification dot — pulse (Swiggy pattern) */
 @keyframes dot-pulse {

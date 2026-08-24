@@ -1046,7 +1046,7 @@ function render() {
         }
       </section>
 
-<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100); background: var(--color-surface);" aria-label="Cart">
+<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100);" aria-label="Cart">
           <div class="row-header">
             <h2 style="margin:0" aria-live="polite">
               Cart (${cart?.items?.length ?? 0})
@@ -1251,7 +1251,7 @@ function render() {
         </table>
         ${
           orderTimeline
-            ? `<div style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid #e5e7eb">
+            ? `<div style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid var(--color-border)">
             <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .4rem">
               <h3 style="margin:0;font-size:0.95rem">
                 Track <code>${short(orderTimeline.orderId)}</code>

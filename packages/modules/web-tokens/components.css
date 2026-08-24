@@ -32,7 +32,6 @@
   --glass-blur-max: 12px;
   --glass-bg-raised: rgba(255, 255, 255, 0.72);
   --glass-bg-floating: rgba(255, 255, 255, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.18);
   --glass-border-raised: rgba(255, 255, 255, 0.12);
 
   font-family: system-ui, sans-serif;
@@ -182,7 +181,6 @@ html.dark {
   /* Dark glass tokens — inverse alpha for dark surfaces */
   --glass-bg-raised: rgba(30, 41, 59, 0.88);
   --glass-bg-floating: rgba(15, 23, 42, 0.92);
-  --glass-border: rgba(255, 255, 255, 0.08);
   --glass-border-raised: rgba(255, 255, 255, 0.06);
 }
 
@@ -266,7 +264,6 @@ html.dark .badge {
   :root {
     --glass-bg-raised: rgba(255, 255, 255, 1);
     --glass-bg-floating: rgba(255, 255, 255, 1);
-    --glass-border: rgba(255, 255, 255, 0.2);
     --glass-border-raised: rgba(255, 255, 255, 0.15);
   }
   html.dark {
