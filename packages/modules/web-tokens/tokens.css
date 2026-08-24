@@ -145,14 +145,15 @@ html.dark {
 }
 
 html.dark {
-  --glass-bg: rgba(255, 255, 255, 0.12);
-  --glass-bg-strong: rgba(255, 255, 255, 0.90);
-  --glass-bg-cart: rgba(255, 255, 255, 0.94);
-  --glass-border: rgba(255, 255, 255, 0.22);
+  /* Dark-tinted glass — NOT white on dark; surfaces should look like frosted dark glass */
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-strong: rgba(26, 38, 60, 0.90);          /* dark slate, α≥0.85 per rule 1 */
+  --glass-bg-cart: rgba(20, 32, 52, 0.94);             /* near-opaque dark, α≥0.9 per rule 6 */
+  --glass-border: rgba(255, 255, 255, 0.24);           /* brighter edge catch on dark bg */
   --glass-blur: 10px;
-  --glass-saturate: 1.4;
-  --glass-highlight: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
-  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --glass-saturate: 1.6;                               /* richer color through blur */
+  --glass-highlight: linear-gradient(180deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.08) 40%, transparent 100%);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 32px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
 /* Fallback: browsers without backdrop-filter get solid backgrounds, no blur/saturate */
