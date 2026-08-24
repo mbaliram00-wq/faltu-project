@@ -43,6 +43,7 @@
     "apps/manager-mobile",
     "apps/support-mobile",
     "apps/supplier-mobile",
-    "apps/admin-mobile"
+    "apps/admin-mobile",
+    "ECC"
   ]
 }
