@@ -147,10 +147,23 @@ let deliveryNote = '';
 /** Stage 38 structured note type */
 let deliveryNoteCode = '';
 
+/** Read non-HttpOnly cookie value (for double-submit CSRF echo). */
+function readCookie(name: string): string | null {
+  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+/** Check if session cookie exists (HttpOnly — can't read value, but presence is detectable). */
+function hasSessionCookie(): boolean {
+  return document.cookie.split(';').some((c) => c.trim().startsWith('faltu_session='));
+}
+
 function client() {
   return createApiClient({
     baseUrl: API_BASE,
-    getToken: () => token || null,
+    // ADR-024: prefer HttpOnly cookie auth when session cookie is set;
+    // fall back to Bearer token (localStorage) for dev-login without cookies.
+    getToken: () => hasSessionCookie() ? null : (token || null),
   });
 }
 
@@ -527,7 +540,7 @@ async function loadProducts() {
   products = result.products;
   categories = result.categories ?? [];
   searchBackend = result.backend ?? '';
-  render();
+  // Don't call render() here — callers decide full render vs targeted patch
 }
 
 async function placeAndPay(productId: string) {
@@ -842,6 +855,63 @@ function patchCartQty(productId: string) {
   }
 }
 
+/**
+ * Targeted DOM patch for product list — updates only the <ul> inside #products
+ * when filters/sort/veg-toggle change, avoiding full render().
+ */
+function patchProductList() {
+  const ul = document.querySelector('#products ul.list');
+  if (!ul) return;
+  // Reuse the same HTML generation from render()
+  ul.innerHTML = products.length
+    ? products
+        .filter((p) => {
+          if (vegOnlyFilter === null) return true;
+          const isVeg = (p as any).veg === true || (p as any).veg === 'true';
+          return vegOnlyFilter ? isVeg : !isVeg;
+        })
+        .map((p) => {
+          const isFav = favorites?.items?.some((f) => f.productId === p.id);
+          const stock =
+            p.available == null
+              ? ''
+              : p.available <= 0
+                ? ' · <span class="badge">out of stock</span>'
+                : p.available <= LOW_STOCK_NUDGE
+                  ? ` · <span class="badge">only ${p.available} left</span>`
+                  : ` · <span class="muted">${p.available} left</span>`;
+          const ratingClass = p.rating ? ` rating-${p.rating}` : '';
+          const isBestseller = Number(p.rating) >= 4.5;
+          const isPopular = Number((p as any).ordersCount) >= 10;
+          const savings = (p as any).savingsPaisa as number | undefined;
+          const deliveryEta = p.deliveryTime ? `${p.deliveryTime} min` : null;
+          return `
+          <li class="product-row${ratingClass}">
+            ${p.imageUrl ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />` : ''}
+            <div class="product-info" data-detail="${p.id}" style="cursor:pointer">
+              <div class="product-name">${escapeHtml(p.name)} ${(p as any).veg === true || (p as any).veg === 'true' ? '<span class="veg-badge" title="Vegetarian">🟢</span>' : (p as any).veg === false || (p as any).veg === 'false' ? '<span class="veg-badge" title="Non-vegetarian">🔴</span>' : ''}${isBestseller ? ' <span class="badge-bestseller" title="Top rated">🏆 Bestseller</span>' : ''}${isPopular ? ' <span class="badge-popular" title="Frequently ordered">🔥 Popular</span>' : ''}</div>
+              <div class="product-meta">
+                <span class="product-price">${fmtPaisa(p.pricePaisa)}${savings && savings > 0 ? `<span class="product-savings"> save ${fmtPaisa(savings)}</span>` : ''}</span>
+                ${stock}
+              </div>
+              <div class="product-card-footer">
+                ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
+                ${deliveryEta ? `<span class="product-delivery-tag">⚡ ${deliveryEta}</span>` : ''}
+                ${p.rating ? `<span class="product-rating">${p.rating}★</span>` : ''}
+              </div>
+            </div>
+            <div class="row" style="margin:0;gap:.35rem;align-items:center">
+              ${cartControl(p)}
+              <button type="button" class="ghost" data-fav="${p.id}" title="Save" aria-label="${isFav ? 'Remove from saved' : 'Save for later'}">${isFav ? '★' : '☆'}</button>
+            </div>
+          </li>`;
+        })
+        .join('')
+    : bootLoading
+      ? skeletonRows(4)
+      : '<li class="muted">No products (login + pick store)</li>';
+}
+
 function render() {
   const dark = document.documentElement.classList.contains('dark');
   // P0-1: Save scroll position and focused element before DOM replacement
@@ -989,6 +1059,7 @@ function render() {
           <button type="button" id="cookieLogin" class="ghost" title="ADR-024: HttpOnly session + CSRF double-submit cookies (SameSite=Strict)">Cookie login</button>
           <button type="button" id="saveToken" aria-label="Save authentication token">Save token</button>
           <button type="button" id="whoami" class="ghost" aria-label="Identify current user">Who am I</button>
+          <button type="button" id="logoutBtn" class="ghost danger" aria-label="Logout (clear cookies)">Logout</button>
           <button type="button" id="reload" class="ghost" aria-label="Reload stores">Reload stores</button>
         </div>
         <div class="row" style="margin-top:.5rem">
@@ -1962,7 +2033,9 @@ on(document.querySelector('#devLogin'), 'click', () => {
       })
       .then((body) => {
         token = body.token;
-        localStorage.setItem('faltu_token', token);
+        // ADR-024: backend always sets HttpOnly cookies; store token only as
+        // fallback for environments where cookies are blocked (cross-port dev).
+        try { localStorage.setItem('faltu_token', token); } catch { /* noop */ }
         const el = document.querySelector('#token') as HTMLTextAreaElement | null;
         if (el) el.value = token;
         connectSocket(jwtSub(token));
@@ -1973,8 +2046,8 @@ on(document.querySelector('#devLogin'), 'click', () => {
   });
 on(document.querySelector('#cookieLogin'), 'click', () => {
     // ADR-024: `cookie: true` sets HttpOnly faltu_session + faltu_csrf
-    // (SameSite=Strict). Token still returned+stored for demo simplicity —
-    // api-client keeps the bearer path; cookies prove the mechanism.
+    // (SameSite=Strict). Token returned for WebSocket auth only —
+    // HTTP requests use cookies (client() skips Bearer when cookie present).
     void fetch(`${API_BASE}/auth/dev-login`, {
       method: 'POST',
       credentials: 'include',
@@ -1987,12 +2060,11 @@ on(document.querySelector('#cookieLogin'), 'click', () => {
       })
       .then((body) => {
         token = body.token;
-        localStorage.setItem('faltu_token', token);
-        const el = document.querySelector('#token') as HTMLTextAreaElement | null;
-        if (el) el.value = token;
+        // Don't store in localStorage — cookies handle auth; token kept in
+        // memory for WebSocket connectSocket() only.
         connectSocket(jwtSub(token));
         setStatus(
-          `Cookie login OK · ${document.cookie.includes('faltu_session') ? 'faltu_session set (HttpOnly)' : 'cookies blocked — check CORS/port'}`,
+          `Cookie login OK · ${hasSessionCookie() ? 'faltu_session set (HttpOnly)' : 'cookies blocked — check CORS/port'}`,
         );
         return loadStores();
       })
@@ -2033,6 +2105,23 @@ on(document.querySelector('#whoami'), 'click', () => {
       .then((u) => setStatus(`sub=${u.sub} role=${u.role}`))
       .catch((e) => setStatus(String(e)));
   });
+  // Logout: clear cookies server-side + local token + reset UI
+  on(document.querySelector('#logoutBtn'), 'click', () => {
+    void fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' })
+      .then(() => {
+        token = '';
+        try { localStorage.removeItem('faltu_token'); } catch { /* noop */ }
+        ws?.close();
+        ws = null;
+        cart = null;
+        orders = [];
+        notifications = [];
+        selectedStoreId = null;
+        setStatus('Logged out');
+        render();
+      })
+      .catch((e) => setStatus(`Logout failed: ${String(e)}`));
+  });
 on(document.querySelector('#themeToggle'), 'click', () => {
     const dark = document.documentElement.classList.toggle('dark');
     localStorage.setItem('faltu_theme', dark ? 'dark' : 'light');
@@ -2053,7 +2142,14 @@ on(document.querySelector('#reload'), 'click', () => {
   document.querySelectorAll('[data-store-id]').forEach((btn) => {
     on(btn, 'click', () => {
       selectedStoreId = (btn as HTMLElement).dataset['storeId']!;
-      void loadProducts().catch((e) => setStatus(String(e)));
+      void loadProducts().then(() => render()).catch((e) => setStatus(String(e)));
+    });
+  });
+  // Category chip click handler
+  document.querySelectorAll('[data-cat]').forEach((btn) => {
+    on(btn, 'click', () => {
+      productCategory = (btn as HTMLElement).dataset['cat'] ?? '';
+      void loadProducts().then(() => patchProductList()).catch((e) => setStatus(String(e)));
     });
   });
 let searchDebounce = 0;
@@ -2063,13 +2159,14 @@ function doSearch() {
     recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
   }
   void loadProducts()
-    .then(() =>
+    .then(() => {
+      render();
       setStatus(
         productQuery
           ? `Search "${productQuery}" · ${searchBackend || '—'}`
           : `All products · ${searchBackend || '—'}`,
-      ),
-    )
+      );
+    })
     .catch((e) => setStatus(String(e)));
 }
 on(document.querySelector('#search'), 'click', doSearch);
@@ -2168,7 +2265,7 @@ function selectAutocompleteItem(item: HTMLElement) {
   const type = item.dataset['acType'];
   if (type === 'category') {
     productCategory = value!;
-    void loadProducts();
+    void loadProducts().then(() => patchProductList()).catch((e) => setStatus(String(e)));
   } else if (input && value) {
     input.value = value;
     doSearch();
@@ -2207,7 +2304,7 @@ document.addEventListener('click', (e) => {
         if (productQuery && !recentSearches.includes(productQuery)) {
           recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
         }
-        void loadProducts().catch((e) => setStatus(String(e)));
+        void loadProducts().then(() => render()).catch((e) => setStatus(String(e)));
       };
 
       recognition.onerror = (event: any) => {
@@ -2236,23 +2333,19 @@ on(document.querySelector('#cycleSort'), 'click', () => {
           ? 'price_desc'
           : 'name';
     void loadProducts()
-      .then(() => setStatus(`Sort · ${productSort}`))
+      .then(() => { patchProductList(); setStatus(`Sort · ${productSort}`); })
       .catch((e) => setStatus(String(e)));
   });
 on(document.querySelector('#toggleInStock'), 'click', () => {
     productInStockOnly = !productInStockOnly;
     void loadProducts()
-      .then(() => {
-        setStatus(productInStockOnly ? 'Products · in stock only' : 'Products · all stock');
-      })
+      .then(() => { patchProductList(); setStatus(productInStockOnly ? 'Products · in stock only' : 'Products · all stock'); })
       .catch((e) => setStatus(String(e)));
   });
 on(document.querySelector('#toggleVeg'), 'click', () => {
     vegOnlyFilter = vegOnlyFilter === null ? true : vegOnlyFilter === true ? false : null;
     void loadProducts()
-      .then(() => {
-        setStatus(vegOnlyFilter === true ? 'Products · veg only' : vegOnlyFilter === false ? 'Products · non-veg only' : 'Products · all items');
-      })
+      .then(() => { patchProductList(); setStatus(vegOnlyFilter === true ? 'Products · veg only' : vegOnlyFilter === false ? 'Products · non-veg only' : 'Products · all items'); })
       .catch((e) => setStatus(String(e)));
   });
   document.querySelector('#q')?.addEventListener('keydown', (ev) => {
@@ -2295,7 +2388,7 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       // Update active state
       document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('ghost', b !== btn));
       // Filter products by mode — for now, just reload with the same query in the new mode
-      void loadProducts().catch((e) => setStatus(String(e)));
+      void loadProducts().then(() => render()).catch((e) => setStatus(String(e)));
     });
   });
   document.querySelectorAll('[data-cuisine]').forEach((btn) => {
@@ -2303,7 +2396,7 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       const cuisine = (btn as HTMLElement).dataset['cuisine'] ?? '';
       productQuery = cuisine;
       document.querySelectorAll('[data-cuisine]').forEach((b) => b.classList.toggle('cuisine-chip--active', b === btn));
-      void loadProducts().catch((e) => setStatus(String(e)));
+      void loadProducts().then(() => render()).catch((e) => setStatus(String(e)));
     });
   });
   
@@ -3248,12 +3341,6 @@ function jwtSub(tokenRaw: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** Read non-HttpOnly cookie (CSRF double-submit echo) — works cross-origin on same site. */
-function readCookie(name: string): string | null {
-  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
-  return m ? decodeURIComponent(m[1]!) : null;
 }
 
 /** Live order-status pushes via ws-gateway (Redis pub/sub fan-out on the server side). */

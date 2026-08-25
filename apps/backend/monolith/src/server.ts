@@ -1695,6 +1695,18 @@ app.post(
     );
   }),
 );
+/**
+ * POST /auth/logout — clear HttpOnly session + CSRF cookies.
+ * Bearer-authed clients can also call this to expire cookies they may have received.
+ */
+app.post(
+  '/auth/logout',
+  publicLimiter,
+  asyncHandler(async (_req: Request, res: Response) => {
+    clearAuthCookies(res);
+    res.json({ ok: true });
+  }),
+);
 app.use(
   '/returns',
   publicLimiter,
