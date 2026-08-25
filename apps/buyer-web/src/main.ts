@@ -62,6 +62,10 @@ let selectedCitySlug = 'gurgaon';
 let searchBackend = '';
 let selectedStoreId = '';
 let productQuery = '';
+/** Service mode: grocery (10-min q-commerce) vs restaurants (food delivery). */
+let serviceMode: 'grocery' | 'restaurants' = (() => {
+  try { return (localStorage.getItem('faltu_service_mode') as 'grocery' | 'restaurants') || 'grocery'; } catch { return 'grocery'; }
+})();
 let searchMode: 'restaurants' | 'dishes' = 'restaurants';
 let recentSearches: string[] = [];
 /** Stage 35: only show products with available > 0. */
@@ -736,6 +740,14 @@ function timeBanner(): string {
 function trustBar(): string {
   if (!selectedStoreId) return '';
   const city = selectedCity();
+  if (serviceMode === 'restaurants') {
+    return `<div class="trust-bar">
+      <div class="trust-item"><span class="trust-icon">🍽️</span> Restaurant quality</div>
+      <div class="trust-item"><span class="trust-icon">⏱️</span> ${city?.slaMinutes ?? '—'} min delivery</div>
+      <div class="trust-item"><span class="trust-icon">💬</span> 24/7 support</div>
+      <div class="trust-item"><span class="trust-icon">🛡️</span> Refund guaranteed</div>
+    </div>`;
+  }
   return `<div class="trust-bar">
     <div class="trust-item"><span class="trust-icon">🔒</span> Secure checkout</div>
     <div class="trust-item"><span class="trust-icon">⚡</span> ${city?.slaMinutes ?? '—'} min delivery</div>
@@ -769,21 +781,34 @@ function floatingCartBar(): string {
 function render() {
   const dark = document.documentElement.classList.contains('dark');
   root!.innerHTML = `
-    <main class="wrap">
+    <main class="wrap mode-${serviceMode}">
       <a href="#products" class="sr-only" style="position:absolute;top:-999px;left:0;z-index:var(--z-dev,900);background:var(--color-accent);color:var(--color-surface);padding:.5rem 1rem;text-decoration:none;font-weight:700">Skip to products</a>
       <div id="toast-container" aria-live="assertive"></div>
       <div class="row" style="justify-content:space-between;align-items:center">
-        <h1>Faltu Buyer</h1>
+        <h1>Faltu</h1>
         <div class="row" style="margin:0;gap:.5rem;align-items:center">
           ${selectedCity()?.slaMinutes ? `<span class="eta-badge">⚡ ${selectedCity()!.slaMinutes} min</span>` : ''}
           <button type="button" id="themeToggle" class="ghost" title="Toggle dark mode" aria-label="Toggle dark mode">${dark ? '☀️ Light' : '🌙 Dark'}</button>
         </div>
       </div>
+
+      <div class="service-switcher" data-mode="${serviceMode}" role="tablist" aria-label="Service mode">
+        <button type="button" class="service-switcher-btn ${serviceMode === 'grocery' ? 'service-switcher-btn--active' : ''}" data-service-mode="grocery" role="tab" aria-selected="${serviceMode === 'grocery'}">
+          <span class="service-switcher-icon">⚡</span>
+          Grocery
+          <span class="service-switcher-tag service-switcher-tag--new">10 min</span>
+        </button>
+        <button type="button" class="service-switcher-btn ${serviceMode === 'restaurants' ? 'service-switcher-btn--active' : ''}" data-service-mode="restaurants" role="tab" aria-selected="${serviceMode === 'restaurants'}">
+          <span class="service-switcher-icon">🍽️</span>
+          Restaurants
+        </button>
+      </div>
+
       ${prototypesOn ? `<p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>on</strong></p>` : ''}
 
       ${reorderHero()}
 
-      ${timeBanner()}
+      ${serviceMode === 'restaurants' ? timeBanner() : ''}
 
       ${
         prototypesOn
@@ -1009,20 +1034,22 @@ function render() {
 
       <section class="card" id="products" aria-label="Products">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-          <h2 style="margin:0">Menu</h2>
+          <h2 style="margin:0">${serviceMode === 'restaurants' ? 'Menu' : 'Products'}</h2>
           ${
             searchBackend
               ? `<span class="badge" title="search backend">${escapeHtml(searchBackend)}</span>`
               : ''
           }
         </div>
+        ${serviceMode === 'restaurants' ? `
         <div class="row" style="margin-bottom:.5rem;flex-wrap:wrap;gap:.35rem">
           <button type="button" class="${searchMode === 'restaurants' ? '' : 'ghost'}" data-mode="restaurants">🍽️ Restaurants</button>
           <button type="button" class="${searchMode === 'dishes' ? '' : 'ghost'}" data-mode="dishes">🔍 Dishes</button>
         </div>
+        ` : ''}
         <div class="row" style="margin-bottom:.75rem">
           <div style="position: relative; display: flex; align-items: center; flex: 1;">
-            <input id="q" type="search" placeholder="${searchMode === 'restaurants' ? 'Search restaurants or cuisines…' : 'Search dishes…'}" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" autocomplete="off" />
+            <input id="q" type="search" placeholder="${serviceMode === 'restaurants' ? (searchMode === 'restaurants' ? 'Search restaurants or cuisines…' : 'Search dishes…') : 'Search products…'}" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" autocomplete="off" />
             <button type="button" id="search" aria-label="Search products">Search</button>
             <button type="button" id="voiceSearch" class="icon-btn" aria-label="Voice search" title="Voice search">
               🎤
@@ -2102,6 +2129,18 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       productQuery = (document.querySelector('#q') as HTMLInputElement).value.trim();
       void loadProducts().catch((e) => setStatus(String(e)));
     }
+  });
+  document.querySelectorAll('[data-service-mode]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const mode = ((btn as HTMLElement).dataset['serviceMode'] as 'grocery' | 'restaurants') ?? 'grocery';
+      if (mode === serviceMode) return;
+      serviceMode = mode;
+      try { localStorage.setItem('faltu_service_mode', serviceMode); } catch { /* noop */ }
+      productQuery = '';
+      productCategory = '';
+      setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
+      render();
+    });
   });
   document.querySelectorAll('[data-mode]').forEach((btn) => {
     on(btn, 'click', () => {

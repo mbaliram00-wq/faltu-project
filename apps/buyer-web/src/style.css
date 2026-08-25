@@ -9,6 +9,102 @@
 
 /* ===== Q-COMMERCE VISUAL POLISH (Zepto/Swiggy/Zomato tier) ===== */
 
+/* ===== SERVICE MODE SWITCHER (Swiggy Food/Instamart pattern) ===== */
+.service-switcher {
+  display: flex;
+  background: var(--color-bg-raised);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-full);
+  padding: 3px;
+  margin-bottom: 0.75rem;
+  position: relative;
+}
+.service-switcher::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  height: calc(100% - 6px);
+  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+.service-switcher[data-mode="restaurants"]::before {
+  transform: translateX(100%);
+}
+.service-switcher-btn {
+  flex: 1;
+  position: relative;
+  z-index: 1;
+  padding: 0.5rem 0.75rem;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-full);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color 200ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+.service-switcher-btn--active {
+  color: var(--color-surface);
+}
+.service-switcher-icon {
+  font-size: 1rem;
+}
+.service-switcher-tag {
+  font-size: 0.625rem;
+  padding: 1px 5px;
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.service-switcher-tag--new {
+  background: rgba(34, 197, 94, 0.2);
+  color: #22c55e;
+}
+html.dark .service-switcher {
+  background: rgba(30, 44, 68, 0.6);
+  border-color: var(--glass-border);
+}
+html.dark .service-switcher::before {
+  background: var(--color-accent);
+  box-shadow: 0 1px 6px rgba(45, 212, 191, 0.3);
+}
+html.dark .service-switcher-btn--active {
+  color: var(--color-surface);
+}
+
+/* ===== GROCERY MODE STYLES ===== */
+.mode-grocery .product-row .product-thumb {
+  border-radius: var(--radius-md) !important;
+}
+.mode-grocery .time-banner {
+  display: none;
+}
+.mode-grocery .cuisine-bar {
+  display: none;
+}
+
+/* ===== RESTAURANT MODE STYLES ===== */
+.mode-restaurants .category-bar {
+  display: none;
+}
+.mode-restaurants .product-row .product-thumb {
+  border-radius: var(--radius-sm) !important;
+}
+.mode-restaurants .store-cards {
+  margin-bottom: 0.75rem;
+}
+
 /* Global smooth scroll for anchor navigation */
 html { scroll-behavior: smooth; transition: background-color 300ms ease; }
 

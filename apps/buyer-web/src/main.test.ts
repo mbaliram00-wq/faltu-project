@@ -15,7 +15,7 @@ describe('buyer-web boot', () => {
     await import('./main');
     await new Promise((r) => setTimeout(r, 50));
     const html = document.querySelector('#app')?.innerHTML ?? '';
-    expect(html).toContain('Faltu Buyer');
+    expect(html).toContain('Faltu');
     expect(html.length).toBeGreaterThan(100);
   });
 });
