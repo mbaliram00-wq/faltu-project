@@ -817,6 +817,31 @@ function floatingCartBar(): string {
   </div>`;
 }
 
+/**
+ * Targeted DOM patch for cart qty changes — avoids full render() by updating
+ * only the affected cart line, cart header, and floating cart bar.
+ */
+function patchCartQty(productId: string) {
+  // Update the specific cart line's quantity display
+  const cartLine = document.querySelector(`[data-qty-inc="${productId}"]`)?.closest('li');
+  if (cartLine) {
+    const line = cart?.items?.find((i) => i.productId === productId);
+    const qtySpan = cartLine.querySelector('.muted');
+    if (qtySpan && line) qtySpan.textContent = ` × ${line.quantity}`;
+  }
+  // Update cart header count
+  const cartHeader = document.querySelector('#cart-section h2');
+  if (cartHeader) cartHeader.textContent = `Cart (${cart?.items?.length ?? 0})`;
+  // Update floating cart bar
+  const fc = document.getElementById('floatingCart');
+  if (fc) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = floatingCartBar();
+    const newBar = tmp.firstElementChild;
+    if (newBar) fc.replaceWith(newBar);
+  }
+}
+
 function render() {
   const dark = document.documentElement.classList.contains('dark');
   // P0-1: Save scroll position and focused element before DOM replacement
@@ -2429,11 +2454,11 @@ on(document.querySelector('#clearFavs'), 'click', () => {
         if (line) line.quantity = next;
         else cart.items.push({ productId: id, quantity: next, unitPricePaisa: 0 } as any);
       }
-      render();
+      patchCartQty(id);
       void client()
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
-        .then(() => { setStatus(`Qty ${short(id)} → ${next}`); render(); })
+        .then(() => { setStatus(`Qty ${short(id)} → ${next}`); patchCartQty(id); })
         .catch((e) => { cart = prevCart; setStatus(String(e), 'error'); render(); });
     });
   });
@@ -2474,12 +2499,15 @@ on(document.querySelector('#clearFavs'), 'click', () => {
         if (next === 0) cart.items = cart.items.filter((i) => i.productId !== id);
         else line.quantity = next;
       }
-      render();
+      // targeted patch if line remains, full render if removed
+      if (next > 0) patchCartQty(id);
+      else render();
       void client()
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
         .then(() => {
-          render();
+          if (next > 0) patchCartQty(id);
+          else render();
           if (next === 0) {
             setStatus(`Removed ${productName} · Undo`, 'info');
             const toast = document.querySelector('.toast');

@@ -2027,6 +2027,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     if (token) {
       allHeaders.Authorization = `Bearer ${token}`;
     }
+    // CSRF: read faltu_csrf cookie and attach for state-mutating requests
+    if (method !== 'GET' && method !== 'HEAD') {
+      const csrf = typeof document !== 'undefined'
+        ? document.cookie.split('; ').find((c) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=')
+        : undefined;
+      if (csrf) allHeaders['x-csrf-token'] = csrf;
+    }
 
     const res = await fetchImpl(`${baseUrl}${path}`, {
       method,
