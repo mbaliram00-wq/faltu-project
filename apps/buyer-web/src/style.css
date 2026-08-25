@@ -108,6 +108,24 @@ html.dark .service-switcher-btn--active {
 /* Global smooth scroll for anchor navigation */
 html { scroll-behavior: smooth; transition: background-color 300ms ease; }
 
+/* Skip link: visually hidden until focused (P1-5) */
+.skip-link {
+  position: absolute;
+  top: -999px;
+  left: 0;
+  z-index: var(--z-dev, 900);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  padding: .5rem 1rem;
+  text-decoration: none;
+  font-weight: 700;
+  border-radius: var(--radius-md);
+}
+.skip-link:focus {
+  top: .5rem;
+  left: .5rem;
+}
+
 /* Cart section: sticky on mobile, static on desktop */
 .cart-section {
   margin-top: 1rem;
@@ -289,11 +307,11 @@ button.ghost.danger:hover {
   border-color: var(--color-danger) !important;
 }
 
-/* Order status filter chips — cleaner pill style */
+/* Order status filter chips — cleaner pill style, 44px touch target (P2-11) */
 .row-pills button {
   font-size: 0.675rem !important;
-  padding: 0.25rem 0.6rem !important;
-  min-height: 26px !important;
+  padding: 0.5rem 0.75rem !important;
+  min-height: 44px !important;
   border-radius: var(--radius-full) !important;
   font-weight: 600 !important;
   letter-spacing: 0.01em;
@@ -402,8 +420,8 @@ button.ghost[class*="sort"],
 button.ghost[class*="stock"],
 .row button.ghost {
   font-size: 0.7rem !important;
-  padding: 0.25rem 0.55rem !important;
-  min-height: 28px !important;
+  padding: 0.5rem 0.65rem !important;
+  min-height: 44px !important;
   border-radius: var(--radius-xs) !important;
 }
 
@@ -1246,6 +1264,11 @@ html.dark .eta-badge {
   scrollbar-width: none;
 }
 .category-bar::-webkit-scrollbar { display: none; }
+/* Scroll affordance: gradient fade on right edge (P2-12) */
+.category-bar {
+  mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+}
 .category-chip {
   flex: 0 0 auto;
   padding: 6px 14px;
@@ -1526,6 +1549,11 @@ html.dark .rate-btn {
   scrollbar-width: none;
 }
 .store-cards::-webkit-scrollbar { display: none; }
+/* Scroll affordance: gradient fade on right edge (P2-13) */
+.store-cards {
+  mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+}
 .store-card {
   flex: 0 0 auto;
   min-width: 160px;
@@ -1794,7 +1822,7 @@ html.dark .badge-popular {
   bottom: 0;
   left: 0;
   right: 0;
-  z-index: 200;
+  z-index: calc(var(--z-sticky, 100) + 1);
   background: var(--color-accent);
   color: var(--color-surface);
   padding: 0.65rem 1rem;
@@ -1804,6 +1832,11 @@ html.dark .badge-popular {
   cursor: pointer;
   transition: transform 200ms ease, box-shadow 200ms ease;
   box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.15);
+}
+@media (max-width: 768px) {
+  .floating-cart {
+    bottom: 3.5rem;
+  }
 }
 .floating-cart:hover {
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.2);
@@ -2005,4 +2038,32 @@ html.dark .reorder-hero {
   border-top: 1px solid var(--color-border);
   padding-top: 0.35rem;
   margin-top: 0.25rem;
+}
+
+/* ===== CHECKOUT LOADING OVERLAY (P4-18) ===== */
+.checkout-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--color-scrim, rgba(0, 0, 0, 0.6));
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.checkout-spinner {
+  text-align: center;
+  color: var(--color-surface);
+}
+.checkout-spinner .spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid var(--glass-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 0 auto 1rem;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }

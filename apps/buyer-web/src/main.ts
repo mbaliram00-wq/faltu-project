@@ -186,6 +186,25 @@ function setStatus(msg: string, kind: 'success' | 'error' | 'info' = 'info') {
 }
 
 /**
+ * Modal focus trap + Escape key handler (P0-4).
+ * Call after appending overlay to DOM. Returns cleanup function.
+ */
+function trapFocus(overlay: HTMLElement): () => void {
+  const focusable = overlay.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  function handler(e: KeyboardEvent) {
+    if (e.key === 'Escape') { overlay.remove(); return; }
+    if (e.key !== 'Tab') return;
+    if (e.shiftKey) { if (document.activeElement === first) { e.preventDefault(); last?.focus(); } }
+    else { if (document.activeElement === last) { e.preventDefault(); first?.focus(); } }
+  }
+  overlay.addEventListener('keydown', handler);
+  first?.focus();
+  return () => overlay.removeEventListener('keydown', handler);
+}
+
+/**
  * Inline form modal — replaces window.prompt() for cancel/return flows.
  * Returns a Promise that resolves with field values or rejects on cancel.
  */
@@ -226,7 +245,7 @@ function showInlineForm(title: string, fields: { name: string; label: string; ty
     overlay.addEventListener('click', (ev) => { if (ev.target === overlay) { overlay.remove(); reject(new Error('cancelled')); } });
     overlay.appendChild(form);
     document.body.appendChild(overlay);
-    (form.querySelector('select, input') as HTMLElement | null)?.focus();
+    trapFocus(overlay);
   });
 }
 
@@ -551,6 +570,11 @@ async function checkoutCartAndPay() {
   checkoutInFlight = true;
   const btn = document.getElementById('checkoutCart') as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
+  // P4-18: Checkout loading overlay
+  const overlay = document.createElement('div');
+  overlay.className = 'checkout-overlay';
+  overlay.innerHTML = '<div class="checkout-spinner"><div class="spinner"></div><p>Processing your order…</p></div>';
+  document.body.appendChild(overlay);
   setStatus('Checking out cart…');
   try {
     const api = client();
@@ -592,6 +616,7 @@ async function checkoutCartAndPay() {
     setStatus(e instanceof Error ? e.message : String(e), 'error');
   } finally {
     checkoutInFlight = false;
+    overlay.remove();
   }
 }
 
@@ -780,9 +805,12 @@ function floatingCartBar(): string {
 
 function render() {
   const dark = document.documentElement.classList.contains('dark');
+  // P0-1: Save scroll position and focused element before DOM replacement
+  const scrollY = window.scrollY;
+  const focusedId = document.activeElement?.id || (document.activeElement as HTMLElement)?.dataset?.['qtyInc'] || (document.activeElement as HTMLElement)?.dataset?.['qtyDec'] || null;
   root!.innerHTML = `
     <main class="wrap mode-${serviceMode}">
-      <a href="#products" class="sr-only" style="position:absolute;top:-999px;left:0;z-index:var(--z-dev,900);background:var(--color-accent);color:var(--color-surface);padding:.5rem 1rem;text-decoration:none;font-weight:700">Skip to products</a>
+      <a href="#products" class="skip-link">Skip to products</a>
       <div id="toast-container" aria-live="assertive"></div>
       <div class="row" style="justify-content:space-between;align-items:center">
         <h1>Faltu</h1>
@@ -1180,18 +1208,9 @@ function render() {
                   ${p.rating ? `<span class="product-rating">${p.rating}★</span>` : ''}
                 </div>
               </div>
-              <div class="row" style="margin:0;gap:.35rem">
+              <div class="row" style="margin:0;gap:.35rem;align-items:center">
                 ${cartControl(p)}
-              </div>
-                <button type="button" class="ghost" data-fav="${p.id}" title="Save">${
-                  isFav ? '★ Saved' : '☆ Save'
-                }</button>
-                <button type="button" data-buy="${p.id}" ${p.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
-                ${
-                  openPaidOrder()
-                    ? `<button type="button" class="ghost" data-add-order="${p.id}" title="Within 5 min of payment">Add to order</button>`
-                    : ''
-                }
+                <button type="button" class="ghost" data-fav="${p.id}" title="Save" aria-label="${isFav ? 'Remove from saved' : 'Save for later'}">${isFav ? '★' : '☆'}</button>
               </div>
             </li>`;
                   })
@@ -2964,6 +2983,15 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
       }
     });
   });
+
+  // P0-1: Restore scroll position and focus after DOM replacement
+  requestAnimationFrame(() => {
+    window.scrollTo(0, scrollY);
+    if (focusedId) {
+      const el = document.getElementById(focusedId) || document.querySelector(`[data-qty-inc="${focusedId}"], [data-qty-dec="${focusedId}"]`);
+      if (el) (el as HTMLElement).focus();
+    }
+  });
 }
 
 const LOW_STOCK_NUDGE = 3;
@@ -3002,6 +3030,7 @@ function showItemDetail(productId: string) {
   document.body.appendChild(overlay);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
   overlay.querySelector('#closeItemDetail')?.addEventListener('click', () => overlay.remove());
+  trapFocus(overlay);
 }
 
 /**
