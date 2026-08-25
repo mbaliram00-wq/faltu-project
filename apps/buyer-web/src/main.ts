@@ -2221,9 +2221,9 @@ on(document.querySelector('#whoami'), 'click', () => {
         ws?.close();
         ws = null;
         cart = null;
-        orders = [];
+        recentOrders = [];
         notifications = [];
-        selectedStoreId = null;
+        selectedStoreId = '';
         setStatus('Logged out');
         render();
       })
@@ -2287,7 +2287,7 @@ document.querySelector('#q')?.addEventListener('keydown', (ev) => {
   const items = ac ? Array.from(ac.querySelectorAll('.search-autocomplete-item')) : [];
   const activeIdx = items.findIndex((el) => el === document.activeElement);
   if (e.key === 'Enter') {
-    if (activeIdx >= 0) { items[activeIdx]?.click(); e.preventDefault(); return; }
+    if (activeIdx >= 0) { (items[activeIdx] as HTMLElement)?.click(); e.preventDefault(); return; }
     clearTimeout(searchDebounce); doSearch();
   } else if (e.key === 'ArrowDown' && ac?.style.display !== 'none' && items.length) {
     e.preventDefault();
@@ -2341,7 +2341,8 @@ document.querySelector('#q')?.addEventListener('input', () => {
   });
 });
 // Keyboard navigation for autocomplete (ArrowUp/Down/Enter/Escape)
-document.querySelector('#q')?.addEventListener('keydown', (e) => {
+document.querySelector('#q')?.addEventListener('keydown', (ev) => {
+  const e = ev as KeyboardEvent;
   const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement | null;
   if (!ac || ac.style.display === 'none') return;
   const items = ac.querySelectorAll('.search-autocomplete-item') as NodeListOf<HTMLElement>;
@@ -2473,7 +2474,8 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       render();
     });
     // P0-2: Arrow key navigation for tabs (WAI-ARIA Tabs pattern)
-    btn.addEventListener('keydown', (e) => {
+    btn.addEventListener('keydown', (ev) => {
+      const e = ev as KeyboardEvent;
       const tabs = Array.from(document.querySelectorAll('[data-service-mode]')) as HTMLElement[];
       const idx = tabs.indexOf(btn as HTMLElement);
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
