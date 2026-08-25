@@ -707,7 +707,7 @@ function reorderHero(): string {
         <div class="row-header">
           <span>
             <strong>Reorder from ${escapeHtml(card.storeName)}</strong>
-            <span class="muted"> · ${card.itemCount} item(s) · ${(card.totalPaisa / 100).toFixed(2)}</span>
+            <span class="muted"> · ${card.itemCount} item(s) · ${fmtPaisa(card.totalPaisa)}</span>
           </span>
           <div class="row" style="margin:0;gap:.35rem">
             <button type="button" data-reorder="${escapeHtml(src.id)}" class="ghost">Reorder → cart</button>
@@ -901,7 +901,10 @@ function render() {
           : ''
       }
 
-      <section class="card">
+      <div id="devToolsToggle" style="text-align:center;margin:.5rem 0">
+        <button type="button" class="ghost" id="showDevTools" style="font-size:.75rem;opacity:.6">🛠 Dev tools</button>
+      </div>
+      <section class="card" id="devToolsPanel" style="display:none">
         <label>Auth</label>
         ${
           prototypesOn
@@ -1219,7 +1222,7 @@ function render() {
         }
       </section>
 
-<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100);" aria-label="Cart" id="cart-section">
+<section class="card cart-section" aria-label="Cart" id="cart-section">
           <div class="row-header">
             <h2 style="margin:0" aria-live="polite">
               Cart (${cart?.items?.length ?? 0})
@@ -1877,7 +1880,11 @@ on(document.querySelector('#passkeyLogin'), 'click', () => {
       })
       .catch((e) => setStatus(`Login failed: ${String(e)}`));
   });
-on(document.querySelector('#saveToken'), 'click', () => {
+on(document.querySelector('#showDevTools'), 'click', () => {
+    const panel = document.querySelector('#devToolsPanel') as HTMLElement;
+    if (panel) panel.style.display = panel.style.display === 'none' ? '' : 'none';
+  });
+  on(document.querySelector('#saveToken'), 'click', () => {
     const el = document.querySelector('#token') as HTMLTextAreaElement;
     token = el.value.trim();
     localStorage.setItem('faltu_token', token);

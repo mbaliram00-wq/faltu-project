@@ -108,9 +108,16 @@ html.dark .service-switcher-btn--active {
 /* Global smooth scroll for anchor navigation */
 html { scroll-behavior: smooth; transition: background-color 300ms ease; }
 
-/* Prevent sticky cart from overlapping last product */
-.card + section[aria-label="Cart"] {
+/* Cart section: sticky on mobile, static on desktop */
+.cart-section {
   margin-top: 1rem;
+}
+@media (max-width: 768px) {
+  .cart-section {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky, 100);
+  }
 }
 /* Bottom padding for floating cart bar on mobile */
 @media (max-width: 768px) {
