@@ -193,6 +193,7 @@ CUPED-adjusted N' = N × (1 - ρ²)
 | `exp_04` | Rider Bonus Structure           | completed    | ops      | offer_accepted     | +8.1%** | 2026-07-08 |
 | `exp_05` | Push Notification Copy          | paused (SRM) | growth   | app:launched       | n/a     | 2026-07-12 |
 | `exp_06` | Passkey Enrollment Interstitial | running      | identity | passkey:registered | pending | 2026-07-18 |
+| `exp_ui_upgrade_v1` | UI Upgradation v1 | planned | product | cart:checkout_started | pending | 2026-08-24 |
 
 \* p = 0.03, \*\* p = 0.008
 
@@ -247,7 +248,7 @@ The passkey enrollment interstitial is A/B tested to maximize adoption while min
 
 | App                    | Experiment Hooks                             | Example Experiments                                                     |
 | ---------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
-| buyer-app              | `useExperiment('exp_id')` → variant + config | Cart redesign, search ranking, promo placement, passkey enrollment flow |
+| buyer-app              | `useExperiment('exp_id')` → variant + config | Cart redesign, search ranking, promo placement, passkey enrollment flow, UI upgradation v1 |
 | delivery-app           | `useExperiment('exp_id')`                    | Bonus structure, offer card design, navigation ETA display              |
 | picker-packer-app      | `useExperiment('exp_id')`                    | Picklist layout, barcode scanner UX, batch size                         |
 | kitchen-app            | `useExperiment('exp_id')`                    | Station layout, prep timer display, voice command UX                    |

@@ -6,8 +6,11 @@
         "-y",
         "chrome-devtools-mcp@latest",
         "--isolated",
+        "--headless",
+        "--viewport",
+        "1280x900",
         "--executablePath",
-        "/home/bali/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome"
+        "/usr/bin/google-chrome"
       ]
     }
   }

@@ -1,3 +1,5 @@
+export type SearchMode = 'restaurants' | 'dishes';
+
 export type ScreenId =
   | 'Home'
   | 'Cart'
