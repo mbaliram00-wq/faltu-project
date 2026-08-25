@@ -27,6 +27,8 @@ const VARS = [
   '--color-accent-pale',
   '--color-danger',
   '--color-danger-hover',
+  '--color-rating',
+  '--color-rating-surface',
   '--color-focus-ring',
   '--color-scrim',
   '--color-status-success',
@@ -262,6 +264,8 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-skeleton-glow', light.colors.skeletonGlow],
       ['--color-focus-ring', light.colors.focusRing],
       ['--color-scrim', light.colors.scrim],
+      ['--color-rating', light.colors.rating],
+      ['--color-rating-surface', light.colors.ratingSurface],
     ];
     for (const [varName, value] of map) {
       expect(css).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));
@@ -297,6 +301,8 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-skeleton-glow', dark.colors.skeletonGlow],
       ['--color-focus-ring', dark.colors.focusRing],
       ['--color-scrim', dark.colors.scrim],
+      ['--color-rating', dark.colors.rating],
+      ['--color-rating-surface', dark.colors.ratingSurface],
     ];
     for (const [varName, value] of map) {
       expect(darkBlock).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));

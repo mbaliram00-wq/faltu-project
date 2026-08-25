@@ -47,6 +47,10 @@
   --color-skeleton-base: #e2e8f0;
   --color-skeleton-glow: #cbd5e1;
 
+  /* rating stars (amber-500) */
+  --color-rating: #f59e0b;
+  --color-rating-surface: rgba(255, 193, 7, 0.1);
+
   /* focus (WCAG 2.4.7 — 2px ring, 2px offset) */
   --color-focus-ring: #0f766e;
 
@@ -116,6 +120,10 @@ html.dark {
   /* skeleton shimmer */
   --color-skeleton-base: #1e293b;
   --color-skeleton-glow: #334155;
+
+  /* rating stars — brighter on dark */
+  --color-rating: #fbbf24;
+  --color-rating-surface: rgba(251, 191, 36, 0.15);
 
   /* focus — brighter on dark surfaces */
   --color-focus-ring: #2dd4bf;

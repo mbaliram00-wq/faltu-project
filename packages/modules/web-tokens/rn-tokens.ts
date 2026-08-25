@@ -37,6 +37,8 @@ export interface FaltuColors {
   skeletonGlow: string;
   focusRing: string;
   scrim: string;
+  rating: string;
+  ratingSurface: string;
 }
 
 export interface FaltuSpacing {
@@ -109,6 +111,8 @@ export const light: FaltuTheme = {
     skeletonGlow: '#cbd5e1',
     focusRing: '#0f766e',
     scrim: 'rgba(9, 9, 11, 0.4)',
+    rating: '#f59e0b',
+    ratingSurface: 'rgba(255, 193, 7, 0.1)',
   },
   space: { '2xs': 4, xs: 8, sm: 12, md: 16, lg: 24, xl: 32, '2xl': 48, '3xl': 64 },
   radius: { none: 0, xs: 4, sm: 6, md: 10, lg: 14, xl: 20, full: 9999 },
@@ -147,6 +151,8 @@ export const dark: FaltuTheme = {
     skeletonGlow: '#334155',
     focusRing: '#2dd4bf',
     scrim: 'rgba(0, 0, 0, 0.6)',
+    rating: '#fbbf24',
+    ratingSurface: 'rgba(251, 191, 36, 0.15)',
   },
   space: { '2xs': 4, xs: 8, sm: 12, md: 16, lg: 24, xl: 32, '2xl': 48, '3xl': 64 },
   radius: { none: 0, xs: 4, sm: 6, md: 10, lg: 14, xl: 20, full: 9999 },

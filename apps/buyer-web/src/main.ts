@@ -177,12 +177,19 @@ function setStatus(msg: string, kind: 'success' | 'error' | 'info' = 'info') {
   clearTimeout(toastTimer);
   const el = document.createElement('div');
   el.className = `toast toast--${kind}`;
-  el.textContent = msg;
   el.setAttribute('role', 'status');
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+  // P4-19: close button for all toasts (errors 8s, others 4s auto-dismiss)
+  const close = document.createElement('button');
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '\u00d7';
+  close.addEventListener('click', () => { clearTimeout(toastTimer); el.remove(); });
+  el.appendChild(close);
   container.replaceChildren(el);
-  if (kind !== 'error') {
-    toastTimer = window.setTimeout(() => el.remove(), 4000);
-  }
+  toastTimer = window.setTimeout(() => el.remove(), kind === 'error' ? 8000 : 4000);
 }
 
 /**
@@ -1012,15 +1019,15 @@ function render() {
         </div>
         <div class="row" style="margin-top:.75rem;align-items:end;gap:.5rem;flex-wrap:wrap">
           <div>
-            <label>Lat</label>
+            <label for="pinLat">Lat</label>
             <input id="pinLat" value="${escapeHtml(pinLat)}" style="width:7rem" />
           </div>
           <div>
-            <label>Lng</label>
+            <label for="pinLng">Lng</label>
             <input id="pinLng" value="${escapeHtml(pinLng)}" style="width:7rem" />
           </div>
           <div>
-            <label>Label</label>
+            <label for="pinLabel">Label</label>
             <input id="pinLabel" value="${escapeHtml(pinLabel)}" placeholder="Home" style="width:8rem" maxlength="80" title="Stage 49 pin label" />
           </div>
           <button type="button" id="checkSvc" class="ghost" aria-label="Check delivery serviceability">Check delivery</button>
@@ -1324,7 +1331,7 @@ function render() {
                   `<button type="button" class="${tipPaisa === t ? '' : 'ghost'}" data-tip="${t}">${t === 0 ? 'None' : `₹${t / 100}`}</button>`,
               )
               .join('')}
-            <label class="muted" style="margin:0 0 0 .5rem">Custom ₹</label>
+            <label for="tipCustom" class="muted" style="margin:0 0 0 .5rem">Custom ₹</label>
             <input
               id="tipCustom"
               type="number"
@@ -1338,7 +1345,7 @@ function render() {
             />
           </div>
           <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
-            <label class="muted" style="margin:0">Promo</label>
+            <label for="promoCode" class="muted" style="margin:0">Promo</label>
             <input id="promoCode" value="${escapeHtml(promoCode)}" placeholder="FREEDEL" style="width:8rem" />
             ${['', 'FREEDEL', 'WELCOME20', 'SAVE50', 'PCT10']
               .map(
@@ -1348,7 +1355,7 @@ function render() {
               .join('')}
           </div>
           <div class="row" style="margin:0 0 .6rem;flex-wrap:wrap;gap:.35rem;align-items:center">
-            <label class="muted" style="margin:0">Note</label>
+            <label for="deliveryNote" class="muted" style="margin:0">Note</label>
             <input id="deliveryNote" value="${escapeHtml(deliveryNote)}" placeholder="Extra instruction" style="flex:1;min-width:12rem" maxlength="200" />
             ${['', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER']
               .map(
@@ -2039,14 +2046,35 @@ document.querySelector('#q')?.addEventListener('input', () => {
   searchDebounce = window.setTimeout(doSearch, 300);
 });
 document.querySelector('#q')?.addEventListener('keydown', (ev) => {
-  if ((ev as KeyboardEvent).key === 'Enter') { clearTimeout(searchDebounce); doSearch(); }
+  const e = ev as KeyboardEvent;
+  const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement | null;
+  const items = ac ? Array.from(ac.querySelectorAll('.search-autocomplete-item')) : [];
+  const activeIdx = items.findIndex((el) => el === document.activeElement);
+  if (e.key === 'Enter') {
+    if (activeIdx >= 0) { items[activeIdx]?.click(); e.preventDefault(); return; }
+    clearTimeout(searchDebounce); doSearch();
+  } else if (e.key === 'ArrowDown' && ac?.style.display !== 'none' && items.length) {
+    e.preventDefault();
+    const next = activeIdx < items.length - 1 ? activeIdx + 1 : 0;
+    (items[next] as HTMLElement)?.focus();
+    (items[next] as HTMLElement)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'ArrowUp' && ac?.style.display !== 'none' && items.length) {
+    e.preventDefault();
+    const prev = activeIdx > 0 ? activeIdx - 1 : items.length - 1;
+    (items[prev] as HTMLElement)?.focus();
+    (items[prev] as HTMLElement)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Escape' && ac) {
+    ac.style.display = 'none';
+  }
 });
+// P4-21: Search autocomplete with keyboard navigation
+let acSelected = -1;
 document.querySelector('#q')?.addEventListener('input', () => {
   const input = document.querySelector('#q') as HTMLInputElement;
   const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement;
   if (!input || !ac) return;
   const query = input.value.trim().toLowerCase();
-  if (query.length < 2) { ac.style.display = 'none'; return; }
+  if (query.length < 2) { ac.style.display = 'none'; acSelected = -1; return; }
   const suggestions: { type: 'category' | 'product'; label: string; value: string }[] = [];
   categories.forEach((c) => {
     if (c.value.toLowerCase().includes(query)) {
@@ -2058,12 +2086,13 @@ document.querySelector('#q')?.addEventListener('input', () => {
       suggestions.push({ type: 'product', label: p.name, value: p.name });
     }
   });
-  if (suggestions.length === 0) { ac.style.display = 'none'; return; }
+  if (suggestions.length === 0) { ac.style.display = 'none'; acSelected = -1; return; }
+  acSelected = -1;
   ac.innerHTML = suggestions
     .slice(0, 6)
     .map(
       (s) =>
-        `<div class="search-autocomplete-item search-autocomplete-item--${s.type}" data-ac-value="${escapeHtml(s.value)}" data-ac-type="${s.type}">
+        `<div class="search-autocomplete-item search-autocomplete-item--${s.type}" tabindex="0" data-ac-value="${escapeHtml(s.value)}" data-ac-type="${s.type}">
           ${s.type === 'category' ? '📂' : '🔍'} ${escapeHtml(s.label)}
         </div>`,
     )
@@ -2071,19 +2100,50 @@ document.querySelector('#q')?.addEventListener('input', () => {
   ac.style.display = 'block';
   ac.querySelectorAll('.search-autocomplete-item').forEach((item) => {
     item.addEventListener('click', () => {
-      const value = (item as HTMLElement).dataset['acValue'];
-      const type = (item as HTMLElement).dataset['acType'];
-      if (type === 'category') {
-        productCategory = value!;
-        void loadProducts();
-      } else {
-        input.value = value!;
-        doSearch();
-      }
-      ac.style.display = 'none';
+      selectAutocompleteItem(item as HTMLElement);
     });
   });
 });
+// Keyboard navigation for autocomplete (ArrowUp/Down/Enter/Escape)
+document.querySelector('#q')?.addEventListener('keydown', (e) => {
+  const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement | null;
+  if (!ac || ac.style.display === 'none') return;
+  const items = ac.querySelectorAll('.search-autocomplete-item') as NodeListOf<HTMLElement>;
+  if (items.length === 0) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    acSelected = Math.min(acSelected + 1, items.length - 1);
+    updateAcHighlight(items);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    acSelected = Math.max(acSelected - 1, -1);
+    updateAcHighlight(items);
+  } else if (e.key === 'Enter' && acSelected >= 0) {
+    e.preventDefault();
+    selectAutocompleteItem(items[acSelected]);
+  } else if (e.key === 'Escape') {
+    ac.style.display = 'none';
+    acSelected = -1;
+  }
+});
+function updateAcHighlight(items: NodeListOf<HTMLElement>) {
+  items.forEach((el, i) => el.classList.toggle('search-autocomplete-item--active', i === acSelected));
+}
+function selectAutocompleteItem(item: HTMLElement) {
+  const input = document.querySelector('#q') as HTMLInputElement;
+  const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement;
+  const value = item.dataset['acValue'];
+  const type = item.dataset['acType'];
+  if (type === 'category') {
+    productCategory = value!;
+    void loadProducts();
+  } else if (input && value) {
+    input.value = value;
+    doSearch();
+  }
+  if (ac) ac.style.display = 'none';
+  acSelected = -1;
+}
 document.addEventListener('click', (e) => {
   const ac = document.querySelector('#searchAutocomplete') as HTMLElement | null;
   const q = document.querySelector('#q');
@@ -2092,37 +2152,50 @@ document.addEventListener('click', (e) => {
   }
 });
 
-  on(document.querySelector('#voiceSearch'), 'click', async () => {
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-      setStatus('Voice search not supported in this browser');
-      return;
-    }
-    // @ts-ignore — SpeechRecognition API types vary by browser
-    const recognition: any = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.lang = 'en-IN';
-    recognition.start();
-
-    recognition.onresult = (event: any) => {
-      const transcript = event.results[0][0].transcript;
-      (document.querySelector('#q') as HTMLInputElement).value = transcript.trim();
-      productQuery = transcript.trim();
-      // Add to recent searches (dedup)
-      if (productQuery && !recentSearches.includes(productQuery)) {
-        recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
+  // P4-23: Voice search with recording visual feedback
+  const voiceBtn = document.querySelector('#voiceSearch');
+  if (voiceBtn) {
+    on(voiceBtn, 'click', async () => {
+      if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+        setStatus('Voice search not supported in this browser');
+        return;
       }
-      void loadProducts().catch((e) => setStatus(String(e)));
-    };
+      // @ts-ignore — SpeechRecognition API types vary by browser
+      const recognition: any = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-IN';
+      voiceBtn.classList.add('icon-btn--recording');
+      (voiceBtn as HTMLElement).setAttribute('aria-label', 'Listening…');
 
-    recognition.onerror = (event: any) => {
-      setStatus('Voice recognition error: ' + event.error);
-    };
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        (document.querySelector('#q') as HTMLInputElement).value = transcript.trim();
+        productQuery = transcript.trim();
+        if (productQuery && !recentSearches.includes(productQuery)) {
+          recentSearches = [productQuery, ...recentSearches.slice(0, 9)];
+        }
+        void loadProducts().catch((e) => setStatus(String(e)));
+      };
 
-    recognition.onspeechend = () => {
-      recognition.stop();
-    };
-  });
+      recognition.onerror = (event: any) => {
+        setStatus('Voice recognition error: ' + event.error);
+      };
+
+      recognition.onspeechend = () => {
+        recognition.stop();
+        voiceBtn.classList.remove('icon-btn--recording');
+        (voiceBtn as HTMLElement).setAttribute('aria-label', 'Voice search');
+      };
+
+      recognition.onend = () => {
+        voiceBtn.classList.remove('icon-btn--recording');
+        (voiceBtn as HTMLElement).setAttribute('aria-label', 'Voice search');
+      };
+
+      recognition.start();
+    });
+  }
 on(document.querySelector('#cycleSort'), 'click', () => {
     productSort =
       productSort === 'name'
@@ -2166,6 +2239,22 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       productCategory = '';
       setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
       render();
+    });
+    // P0-2: Arrow key navigation for tabs (WAI-ARIA Tabs pattern)
+    btn.addEventListener('keydown', (e) => {
+      const tabs = Array.from(document.querySelectorAll('[data-service-mode]')) as HTMLElement[];
+      const idx = tabs.indexOf(btn as HTMLElement);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = tabs[(idx + 1) % tabs.length];
+        next?.focus();
+        next?.click();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+        prev?.focus();
+        prev?.click();
+      }
     });
   });
   document.querySelectorAll('[data-mode]').forEach((btn) => {
@@ -2322,20 +2411,22 @@ on(document.querySelector('#clearFavs'), 'click', () => {
       const id = (btn as HTMLElement).dataset['qtyInc']!;
       const line = cart?.items?.find((i) => i.productId === id);
       const st = cartStock?.lines?.find((l) => l.productId === id);
-      // Stage 41: soft-block + when stock-check already shows maxed
       if (st && typeof st.available === 'number' && (line?.quantity ?? 0) >= st.available) {
         setStatus(`Max stock ${st.available} for ${short(id)}`);
         return;
       }
       const next = Math.min(99, (line?.quantity ?? 0) + 1);
+      // P4-20: Optimistic UI — update local state + render immediately
+      if (cart?.items) {
+        if (line) line.quantity = next;
+        else cart.items.push({ productId: id, quantity: next, unitPricePaisa: 0 } as any);
+      }
+      render();
       void client()
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
-        .then(() => {
-          setStatus(`Qty ${short(id)} → ${next}`);
-          render();
-        })
-        .catch((e) => setStatus(String(e)));
+        .then(() => { setStatus(`Qty ${short(id)} → ${next}`); render(); })
+        .catch((e) => { setStatus(String(e)); loadCart().then(() => render()); });
     });
   });
   document.querySelectorAll('[data-revoke]').forEach((btn) => {
@@ -2368,13 +2459,19 @@ on(document.querySelector('#clearFavs'), 'click', () => {
       const line = cart?.items?.find((i) => i.productId === id);
       const prevQty = line?.quantity ?? 1;
       const next = Math.max(0, prevQty - 1);
+      const productName = products.find((p) => p.id === id)?.name ?? short(id);
+      // P4-20: Optimistic UI — update local state + render immediately
+      if (cart?.items && line) {
+        if (next === 0) cart.items = cart.items.filter((i) => i.productId !== id);
+        else line.quantity = next;
+      }
+      render();
       void client()
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
         .then(() => {
           render();
           if (next === 0) {
-            const productName = products.find((p) => p.id === id)?.name ?? short(id);
             setStatus(`Removed ${productName} · Undo`, 'info');
             const toast = document.querySelector('.toast');
             if (toast) {
@@ -2394,7 +2491,7 @@ on(document.querySelector('#clearFavs'), 'click', () => {
             setStatus(`Qty ${short(id)} → ${next}`);
           }
         })
-        .catch((e) => setStatus(String(e), 'error'));
+        .catch((e) => { setStatus(String(e), 'error'); loadCart().then(() => render()); });
     });
   });
 on(document.querySelector('#trimStock'), 'click', () => {

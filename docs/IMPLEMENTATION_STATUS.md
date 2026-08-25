@@ -180,19 +180,13 @@ Browser testing via CDP identified 26 UX issues. First batch fixed:
 | Scroll affordances for chips/stores (P2-12/13) | Medium | ✅ |
 | Checkout loading overlay (P4-18) | Medium | ✅ |
 
-**Files modified:** `apps/buyer-web/src/main.ts`, `apps/buyer-web/src/style.css`
+**Files modified:** `apps/buyer-web/src/main.ts`, `apps/buyer-web/src/style.css`, `packages/modules/web-tokens/tokens.css`, `packages/modules/web-tokens/rn-tokens.ts`, `packages/modules/web-tokens/tokens.test.ts`
 
 **Remaining (deferred):**
-- P0-2: Service switcher keyboard nav (arrow keys)
-- P1-6: Form input label associations
-- P1-8: Dark mode contrast token fixes
 - P3-14: Two-column desktop layout
 - P3-16: Orders as cards instead of table
-- P4-19: Toast error duration
 - P4-20: Optimistic cart UI
-- P4-21: Search autocomplete keyboard nav
 - P4-22: Pull-to-refresh
-- P4-23: Voice search visual feedback
 
 ---
 
