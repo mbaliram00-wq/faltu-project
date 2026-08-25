@@ -714,6 +714,58 @@ function reorderHero(): string {
       </section>`;
 }
 
+/** Time-based food suggestion banner (Swiggy pattern). */
+function timeBanner(): string {
+  if (bootLoading || !stores.length) return '';
+  const h = new Date().getHours();
+  let emoji = '🍽️';
+  let text = 'What are you craving?';
+  let sub = 'Browse restaurants near you';
+  if (h >= 5 && h < 10) { emoji = '🌅'; text = 'Good morning!'; sub = 'Breakfast favourites to start your day'; }
+  else if (h >= 10 && h < 14) { emoji = '午餐'; text = 'Lunchtime specials'; sub = 'Quick bites & combo meals'; }
+  else if (h >= 14 && h < 17) { emoji = '☕'; text = 'Evening snacks & chai'; sub = 'Tea-time picks & light bites'; }
+  else if (h >= 17 && h < 21) { emoji = '🌙'; text = 'Dinner time'; sub = 'Delicious meals delivered hot'; }
+  else { emoji = '🍔'; text = 'Late night cravings?'; sub = 'Open restaurants near you'; }
+  return `<div class="time-banner">
+    <span class="time-banner-emoji">${emoji}</span>
+    <div><div class="time-banner-text">${text}</div><div class="time-banner-sub">${sub}</div></div>
+  </div>`;
+}
+
+/** Trust cues bar (Zomato pattern) — delivery guarantee, ratings, support. */
+function trustBar(): string {
+  if (!selectedStoreId) return '';
+  const city = selectedCity();
+  return `<div class="trust-bar">
+    <div class="trust-item"><span class="trust-icon">🔒</span> Secure checkout</div>
+    <div class="trust-item"><span class="trust-icon">⚡</span> ${city?.slaMinutes ?? '—'} min delivery</div>
+    <div class="trust-item"><span class="trust-icon">💬</span> 24/7 support</div>
+    <div class="trust-item"><span class="trust-icon">🛡️</span> Refund guaranteed</div>
+  </div>`;
+}
+
+/** Floating cart bar (Zomato pattern) — persistent bottom bar on mobile. */
+function floatingCartBar(): string {
+  if (!cart?.items?.length) return '';
+  const city = selectedCity();
+  const subtotal = cart.items.reduce((sum, i) => {
+    const p = products.find((pr) => pr.id === i.productId);
+    return sum + (p?.pricePaisa ?? 0) * i.quantity;
+  }, 0);
+  const fee = subtotal >= (city?.freeDeliveryAbovePaisa ?? Infinity) ? 0 : (city?.deliveryFeePaisa ?? 0);
+  const total = subtotal + fee + tipPaisa;
+  const count = cart.items.reduce((s, i) => s + i.quantity, 0);
+  return `<div class="floating-cart" id="floatingCart" role="button" tabindex="0" aria-label="View cart with ${count} items, total ${fmtPaisa(total)}">
+    <div class="floating-cart-count">
+      <span>${count} item${count > 1 ? 's' : ''}</span>
+      <span class="cart-items-text">${fmtPaisa(total)}</span>
+    </div>
+    <div>
+      View cart <span class="floating-cart-arrow">→</span>
+    </div>
+  </div>`;
+}
+
 function render() {
   const dark = document.documentElement.classList.contains('dark');
   root!.innerHTML = `
@@ -730,6 +782,8 @@ function render() {
       ${prototypesOn ? `<p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>on</strong></p>` : ''}
 
       ${reorderHero()}
+
+      ${timeBanner()}
 
       ${
         prototypesOn
@@ -951,6 +1005,8 @@ function render() {
         }
       </section>
 
+      ${trustBar()}
+
       <section class="card" id="products" aria-label="Products">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">Menu</h2>
@@ -1064,15 +1120,11 @@ function render() {
                           : p.available <= LOW_STOCK_NUDGE
                             ? ` · <span class="badge">only ${p.available} left</span>`
                             : ` · <span class="muted">${p.available} left</span>`;
-                    const ratingDisplay = p.rating
-                      ? `${p.rating}★`
-                      : '—';
-                    const deliveryDisplay = p.deliveryTime
-                      ? `· ${p.deliveryTime} min`
-                      : '—';
                     const ratingClass = p.rating ? ` rating-${p.rating}` : '';
                     const isBestseller = Number(p.rating) >= 4.5;
                     const isPopular = Number((p as any).ordersCount) >= 10;
+                    const savings = (p as any).savingsPaisa as number | undefined;
+                    const deliveryEta = p.deliveryTime ? `${p.deliveryTime} min` : null;
                     return `
             <li class="product-row${ratingClass}">
               ${
@@ -1089,11 +1141,13 @@ function render() {
                       : ''
                 }${isBestseller ? ' <span class="badge-bestseller" title="Top rated">🏆 Bestseller</span>' : ''}${isPopular ? ' <span class="badge-popular" title="Frequently ordered">🔥 Popular</span>' : ''}</div>
                 <div class="product-meta">
-                  ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
-                  <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>
+                  <span class="product-price">${fmtPaisa(p.pricePaisa)}${savings && savings > 0 ? `<span class="product-savings"> save ${fmtPaisa(savings)}</span>` : ''}</span>
                   ${stock}
-                  ${p.deliveryTime ? `<span class="product-eta">⚡ ${p.deliveryTime} min</span>` : ''}
-                  ${ratingDisplay && p.rating ? `<span class="product-rating">${p.rating}★</span>` : ''}
+                </div>
+                <div class="product-card-footer">
+                  ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
+                  ${deliveryEta ? `<span class="product-delivery-tag">⚡ ${deliveryEta}</span>` : ''}
+                  ${p.rating ? `<span class="product-rating">${p.rating}★</span>` : ''}
                 </div>
               </div>
               <div class="row" style="margin:0;gap:.35rem">
@@ -1612,6 +1666,8 @@ function render() {
         ${notifUnread > 0 ? `<span class="mobile-nav-badge">${notifUnread}</span>` : ''}
       </button>
     </nav>
+
+    ${floatingCartBar()}
   `;
 
 on(document.querySelector('#askAssistant'), 'click', () => {
@@ -2290,14 +2346,38 @@ on(document.querySelector('#trimStock'), 'click', () => {
       .catch((e) => setStatus(String(e)));
   });
 on(document.querySelector('#clearCart'), 'click', () => {
-    void client()
-      .clearCart()
-      .then(() => loadCart())
-      .then(() => {
-        setStatus('Cart cleared');
-        render();
-      })
-      .catch((e) => setStatus(String(e)));
+    if (!cart?.items?.length) return;
+    const count = cart.items.reduce((s, i) => s + i.quantity, 0);
+    const dialog = document.createElement('div');
+    dialog.className = 'cart-clear-confirm';
+    dialog.innerHTML = `<div class="cart-clear-dialog">
+      <h3>Clear cart?</h3>
+      <p>This will remove ${count} item${count > 1 ? 's' : ''} from your cart.</p>
+      <div class="row" style="gap:.5rem">
+        <button type="button" class="ghost" id="cancelClear">Cancel</button>
+        <button type="button" class="danger" id="confirmClear">Clear cart</button>
+      </div>
+    </div>`;
+    document.body.appendChild(dialog);
+    dialog.querySelector('#cancelClear')!.addEventListener('click', () => dialog.remove());
+    dialog.querySelector('#confirmClear')!.addEventListener('click', () => {
+      dialog.remove();
+      void client()
+        .clearCart()
+        .then(() => loadCart())
+        .then(() => {
+          setStatus('Cart cleared');
+          render();
+        })
+        .catch((e) => setStatus(String(e)));
+    });
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.remove(); });
+  });
+  on(document.querySelector('#floatingCart'), 'click', () => {
+    document.querySelector('#cart-section')?.scrollIntoView({ behavior: 'smooth' });
+  });
+  document.querySelector('#floatingCart')?.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') document.querySelector('#cart-section')?.scrollIntoView({ behavior: 'smooth' });
   });
 on(document.querySelector('#reorder'), 'click', () => {
     void reorderOrder().catch((e) => setStatus(String(e)));
