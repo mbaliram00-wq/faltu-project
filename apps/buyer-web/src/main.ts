@@ -197,17 +197,18 @@ function setStatus(msg: string, kind: 'success' | 'error' | 'info' = 'info') {
  * Call after appending overlay to DOM. Returns cleanup function.
  */
 function trapFocus(overlay: HTMLElement): () => void {
-  const focusable = overlay.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
+  const sel = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
   function handler(e: KeyboardEvent) {
     if (e.key === 'Escape') { overlay.remove(); return; }
     if (e.key !== 'Tab') return;
+    const focusable = overlay.querySelectorAll<HTMLElement>(sel);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
     if (e.shiftKey) { if (document.activeElement === first) { e.preventDefault(); last?.focus(); } }
     else { if (document.activeElement === last) { e.preventDefault(); first?.focus(); } }
   }
   overlay.addEventListener('keydown', handler);
-  first?.focus();
+  overlay.querySelector<HTMLElement>(sel)?.focus();
   return () => overlay.removeEventListener('keydown', handler);
 }
 
@@ -498,6 +499,8 @@ async function loadStores() {
   else render();
 }
 
+// ponytail: request counter for stale response guard
+let productsRequestId = 0;
 async function loadProducts() {
   if (!selectedStoreId) return;
   if (searchMode === 'restaurants' && productQuery) {
@@ -513,12 +516,14 @@ async function loadProducts() {
       render();
     }
   }
+  const reqId = ++productsRequestId;
   const result = await client().searchCatalog(selectedStoreId, {
     ...(productQuery && searchMode === 'dishes' ? { q: productQuery } : {}),
     ...(productCategory ? { category: productCategory } : {}),
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
   });
+  if (reqId !== productsRequestId) return; // stale — newer request in flight
   products = result.products;
   categories = result.categories ?? [];
   searchBackend = result.backend ?? '';
@@ -799,10 +804,12 @@ function floatingCartBar(): string {
   const fee = subtotal >= (city?.freeDeliveryAbovePaisa ?? Infinity) ? 0 : (city?.deliveryFeePaisa ?? 0);
   const total = subtotal + fee + tipPaisa;
   const count = cart.items.reduce((s, i) => s + i.quantity, 0);
+  // ponytail: show "before promo" qualifier when promo code is set (promo validated server-side)
+  const promoNote = promoCode ? ` <span class="muted" style="font-size:.7rem">before promo</span>` : '';
   return `<div class="floating-cart" id="floatingCart" role="button" tabindex="0" aria-label="View cart with ${count} items, total ${fmtPaisa(total)}">
     <div class="floating-cart-count">
       <span>${count} item${count > 1 ? 's' : ''}</span>
-      <span class="cart-items-text">${fmtPaisa(total)}</span>
+      <span class="cart-items-text">${fmtPaisa(total)}${promoNote}</span>
     </div>
     <div>
       View cart <span class="floating-cart-arrow">→</span>
@@ -2416,7 +2423,8 @@ on(document.querySelector('#clearFavs'), 'click', () => {
         return;
       }
       const next = Math.min(99, (line?.quantity ?? 0) + 1);
-      // P4-20: Optimistic UI — update local state + render immediately
+      // ponytail: snapshot for rollback on API failure
+      const prevCart = JSON.parse(JSON.stringify(cart));
       if (cart?.items) {
         if (line) line.quantity = next;
         else cart.items.push({ productId: id, quantity: next, unitPricePaisa: 0 } as any);
@@ -2426,7 +2434,7 @@ on(document.querySelector('#clearFavs'), 'click', () => {
         .setCartItemQuantity(id, next)
         .then(() => loadCart())
         .then(() => { setStatus(`Qty ${short(id)} → ${next}`); render(); })
-        .catch((e) => { setStatus(String(e)); loadCart().then(() => render()); });
+        .catch((e) => { cart = prevCart; setStatus(String(e), 'error'); render(); });
     });
   });
   document.querySelectorAll('[data-revoke]').forEach((btn) => {
@@ -2460,7 +2468,8 @@ on(document.querySelector('#clearFavs'), 'click', () => {
       const prevQty = line?.quantity ?? 1;
       const next = Math.max(0, prevQty - 1);
       const productName = products.find((p) => p.id === id)?.name ?? short(id);
-      // P4-20: Optimistic UI — update local state + render immediately
+      // ponytail: snapshot for rollback on API failure
+      const prevCart = JSON.parse(JSON.stringify(cart));
       if (cart?.items && line) {
         if (next === 0) cart.items = cart.items.filter((i) => i.productId !== id);
         else line.quantity = next;
@@ -2491,7 +2500,7 @@ on(document.querySelector('#clearFavs'), 'click', () => {
             setStatus(`Qty ${short(id)} → ${next}`);
           }
         })
-        .catch((e) => { setStatus(String(e), 'error'); loadCart().then(() => render()); });
+        .catch((e) => { cart = prevCart; setStatus(String(e), 'error'); render(); });
     });
   });
 on(document.querySelector('#trimStock'), 'click', () => {
@@ -3162,7 +3171,8 @@ function escapeHtml(s: string) {
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
 
 async function refreshHealth() {
@@ -3219,35 +3229,44 @@ function readCookie(name: string): string | null {
 }
 
 /** Live order-status pushes via ws-gateway (Redis pub/sub fan-out on the server side). */
+let wsRetries = 0;
+let wsHeartbeat: ReturnType<typeof setInterval> | undefined;
 function connectSocket(userId: string | null) {
   ws?.close();
   ws = null;
-  if (!userId) return;
-  if (!token) return;
-  const s = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
-  ws = s;
-  s.addEventListener('open', () => {
-    s.send(JSON.stringify({ type: 'subscribe', channel: `user:${userId}` }));
-  });
-  s.addEventListener('message', (ev) => {
-    let msg: unknown;
-    try {
-      msg = JSON.parse(String(ev.data));
-    } catch {
-      return;
-    }
-    const m = msg as { event?: string };
-    if (m.event === 'order.status' || m.event === 'order.substituted') {
-      setStatus('Live order update pushed — refreshing');
-      void loadOrders()
-        .then(() => loadNotifications())
-        .then(() => render())
-        .catch(() => undefined);
-    }
-  });
-  s.addEventListener('close', () => {
-    if (ws === s) ws = null;
-  });
+  clearInterval(wsHeartbeat);
+  wsRetries = 0;
+  if (!userId || !token) return;
+  function attempt() {
+    const s = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+    ws = s;
+    s.addEventListener('open', () => {
+      wsRetries = 0;
+      s.send(JSON.stringify({ type: 'subscribe', channel: `user:${userId}` }));
+      wsHeartbeat = setInterval(() => {
+        if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: 'ping' }));
+      }, 30_000);
+    });
+    s.addEventListener('message', (ev) => {
+      let msg: unknown;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      const m = msg as { event?: string };
+      if (m.event === 'order.status' || m.event === 'order.substituted') {
+        setStatus('Live order update pushed — refreshing');
+        void loadOrders().then(() => loadNotifications()).then(() => render()).catch(() => undefined);
+      }
+    });
+    s.addEventListener('close', () => {
+      clearInterval(wsHeartbeat);
+      if (ws === s) {
+        ws = null;
+        wsRetries++;
+        // ponytail: exponential backoff, max 30s reconnect
+        setTimeout(attempt, Math.min(1000 * 2 ** wsRetries, 30_000));
+      }
+    });
+  }
+  attempt();
 }
 
 /** Offline banner — shows when connectivity drops, hides on reconnect. */
