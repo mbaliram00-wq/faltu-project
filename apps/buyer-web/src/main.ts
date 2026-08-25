@@ -69,6 +69,8 @@ let productInStockOnly = false;
 /** Stage 63: name | price_asc | price_desc */
 let productSort = 'name';
 let productCategory = '';
+/** Veg/Non-Veg filter: null = all, true = veg only, false = non-veg only */
+let vegOnlyFilter: boolean | null = null;
 let lastOrder: Order | null = null;
 let recentOrders: Order[] = [];
 let notifications: Notification[] = [];
@@ -853,17 +855,22 @@ function render() {
             : ''
         }
         <label style="margin-top:.75rem">Store</label>
-        <select id="store">
+        <div class="store-cards">
           ${stores
             .map((s) => {
               const rate =
                 s.rating && s.rating.count > 0
-                  ? ` · ${s.rating.average}★ (${s.rating.count})`
-                  : '';
-              return `<option value="${s.id}" ${s.id === selectedStoreId ? 'selected' : ''}>${escapeHtml(String(s.name ?? s.id))}${rate}</option>`;
+                  ? `${s.rating.average}★ (${s.rating.count})`
+                  : 'No ratings';
+              const isSelected = s.id === selectedStoreId;
+              return `<button type="button" class="store-card ${isSelected ? 'store-card--active' : ''}" data-store-id="${escapeHtml(s.id)}">
+                <div class="store-card-name">${escapeHtml(String(s.name ?? s.id))}</div>
+                <div class="store-card-rating">${rate}</div>
+                ${s.location ? `<div class="store-card-location">${escapeHtml(s.location)}</div>` : ''}
+              </button>`;
             })
             .join('')}
-        </select>
+        </div>
         <div class="row" style="margin-top:.75rem;align-items:end;gap:.5rem;flex-wrap:wrap">
           <div>
             <label>Lat</label>
@@ -925,18 +932,22 @@ function render() {
           }
         </div>
         <div class="row" style="margin-bottom:.75rem">
-          <div style="position: relative; display: flex; align-items: center;">
-            <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" />
+          <div style="position: relative; display: flex; align-items: center; flex: 1;">
+            <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" autocomplete="off" />
             <button type="button" id="search" aria-label="Search products">Search</button>
             <button type="button" id="voiceSearch" class="icon-btn" aria-label="Voice search" title="Voice search">
               🎤
             </button>
+            <div id="searchAutocomplete" class="search-autocomplete" style="display:none"></div>
           </div>
           <button type="button" id="cycleSort" class="${productSort !== 'name' ? '' : 'ghost'}" aria-label="Sort products" title="Stage 63 sort">
             Sort: ${productSort === 'price_asc' ? '₹↑' : productSort === 'price_desc' ? '₹↓' : 'A–Z'}
           </button>
           <button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" aria-label="Toggle in-stock filter" title="Stage 35 in-stock filter">
             ${productInStockOnly ? 'In stock' : 'All stock'}
+          </button>
+          <button type="button" id="toggleVeg" class="${vegOnlyFilter !== null ? '' : 'ghost'}" aria-label="Toggle veg/non-veg filter" title="Filter by dietary preference">
+            ${vegOnlyFilter === true ? '🟢 Veg' : vegOnlyFilter === false ? '🔴 Non-veg' : 'All items'}
           </button>
         </div>
         ${
@@ -957,7 +968,26 @@ function render() {
           categories.length
             ? `<div class="category-bar">
             <button type="button" class="category-chip${!productCategory ? ' category-chip--active' : ''}" data-cat="">All</button>
+            ${[
+              { value: 'Dairy', emoji: '🥛' },
+              { value: 'Beverages', emoji: '🥤' },
+              { value: 'Snacks', emoji: '🍿' },
+              { value: 'Fruits', emoji: '🍎' },
+              { value: 'Vegetables', emoji: '🥦' },
+              { value: 'Bakery', emoji: '🍞' },
+              { value: 'Meat', emoji: '🥩' },
+              { value: 'Frozen', emoji: '🧊' },
+            ]
+              .filter((preset) => categories.some((c) => c.value.toLowerCase() === preset.value.toLowerCase()))
+              .map(
+                (preset) => {
+                  const cat = categories.find((c) => c.value.toLowerCase() === preset.value.toLowerCase());
+                  return `<button type="button" class="category-chip${productCategory === preset.value ? ' category-chip--active' : ''}" data-cat="${escapeHtml(preset.value)}">${preset.emoji} ${escapeHtml(preset.value)}${cat ? ` (${cat.count})` : ''}</button>`;
+                }
+              )
+              .join('')}
             ${categories
+              .filter((c) => !['Dairy', 'Beverages', 'Snacks', 'Fruits', 'Vegetables', 'Bakery', 'Meat', 'Frozen'].some((p) => p.toLowerCase() === c.value.toLowerCase()))
               .map(
                 (c) =>
                   `<button type="button" class="category-chip${productCategory === c.value ? ' category-chip--active' : ''}" data-cat="${escapeHtml(c.value)}">${escapeHtml(c.value)} (${c.count})</button>`,
@@ -970,6 +1000,11 @@ function render() {
           ${
             products.length
               ? products
+                  .filter((p) => {
+                    if (vegOnlyFilter === null) return true;
+                    const isVeg = (p as any).veg === true || (p as any).veg === 'true';
+                    return vegOnlyFilter ? isVeg : !isVeg;
+                  })
                   .map((p) => {
                     const isFav = favorites?.items?.some((f) => f.productId === p.id);
                     const stock =
@@ -994,8 +1029,14 @@ function render() {
                   ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" />`
                   : ''
               }
-              <div class="product-info">
-                <div class="product-name">${escapeHtml(p.name)}</div>
+              <div class="product-info" data-detail="${p.id}" style="cursor:pointer">
+                <div class="product-name">${escapeHtml(p.name)} ${
+                  (p as any).veg === true || (p as any).veg === 'true'
+                    ? '<span class="veg-badge" title="Vegetarian">🟢</span>'
+                    : (p as any).veg === false || (p as any).veg === 'false'
+                      ? '<span class="veg-badge" title="Non-vegetarian">🔴</span>'
+                      : ''
+                }</div>
                 <div class="product-meta">
                   ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
                   <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>
@@ -1046,7 +1087,7 @@ function render() {
         }
       </section>
 
-<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100);" aria-label="Cart">
+<section class="card" style="position: sticky; bottom: 0; z-index: var(--z-sticky, 100);" aria-label="Cart" id="cart-section">
           <div class="row-header">
             <h2 style="margin:0" aria-live="polite">
               Cart (${cart?.items?.length ?? 0})
@@ -1165,7 +1206,7 @@ function render() {
         </details>
       </section>
 
-      <section class="card" aria-label="Orders">
+      <section class="card" aria-label="Orders" id="orders-section">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">Orders (${recentOrders.length})</h2>
           <button type="button" id="reloadOrders" class="ghost" aria-label="Refresh orders list">Refresh</button>
@@ -1231,7 +1272,9 @@ function render() {
                   }
                   ${
                     canRate
-                      ? `<button type="button" class="ghost" data-rate="${o.id}">Rate</button>`
+                      ? `<div class="rate-btn-group">
+                          <button type="button" class="ghost rate-btn" data-rate="${o.id}" title="Rate this order">★ Rate</button>
+                        </div>`
                       : ''
                   }
                   ${
@@ -1417,7 +1460,7 @@ function render() {
         }
       </section>
 
-      <section class="card">
+      <section class="card" id="inbox-section">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
           <h2 style="margin:0">
             Inbox (${notifications.length})
@@ -1463,6 +1506,27 @@ function render() {
         </ul>
       </section>
     </main>
+
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      <button type="button" class="mobile-nav-item mobile-nav-item--active" data-scroll-to="products">
+        <span class="mobile-nav-icon">🏠</span>
+        <span class="mobile-nav-label">Home</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-scroll-to="cart-section">
+        <span class="mobile-nav-icon">🛒</span>
+        <span class="mobile-nav-label">Cart</span>
+        ${cart?.items?.length ? `<span class="mobile-nav-badge">${cart.items.length}</span>` : ''}
+      </button>
+      <button type="button" class="mobile-nav-item" data-scroll-to="orders-section">
+        <span class="mobile-nav-icon">📋</span>
+        <span class="mobile-nav-label">Orders</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-scroll-to="inbox-section">
+        <span class="mobile-nav-icon">🔔</span>
+        <span class="mobile-nav-label">Inbox</span>
+        ${notifUnread > 0 ? `<span class="mobile-nav-badge">${notifUnread}</span>` : ''}
+      </button>
+    </nav>
   `;
 
 on(document.querySelector('#askAssistant'), 'click', () => {
@@ -1753,9 +1817,11 @@ on(document.querySelector('#reload'), 'click', () => {
       .then(() => setStatus(`City ${selectedCitySlug} · fee ${city?.deliveryFeePaisa ?? '—'}p`))
       .catch((e) => setStatus(String(e)));
   });
-  document.querySelector('#store')?.addEventListener('change', (ev) => {
-    selectedStoreId = (ev.target as HTMLSelectElement).value;
-    void loadProducts().catch((e) => setStatus(String(e)));
+  document.querySelectorAll('[data-store-id]').forEach((btn) => {
+    on(btn, 'click', () => {
+      selectedStoreId = (btn as HTMLElement).dataset['storeId']!;
+      void loadProducts().catch((e) => setStatus(String(e)));
+    });
   });
 let searchDebounce = 0;
 function doSearch() {
@@ -1780,6 +1846,56 @@ document.querySelector('#q')?.addEventListener('input', () => {
 });
 document.querySelector('#q')?.addEventListener('keydown', (ev) => {
   if ((ev as KeyboardEvent).key === 'Enter') { clearTimeout(searchDebounce); doSearch(); }
+});
+document.querySelector('#q')?.addEventListener('input', () => {
+  const input = document.querySelector('#q') as HTMLInputElement;
+  const ac = document.querySelector('#searchAutocomplete') as HTMLDivElement;
+  if (!input || !ac) return;
+  const query = input.value.trim().toLowerCase();
+  if (query.length < 2) { ac.style.display = 'none'; return; }
+  const suggestions: { type: 'category' | 'product'; label: string; value: string }[] = [];
+  categories.forEach((c) => {
+    if (c.value.toLowerCase().includes(query)) {
+      suggestions.push({ type: 'category', label: `${c.value} (${c.count})`, value: c.value });
+    }
+  });
+  products.forEach((p) => {
+    if (p.name.toLowerCase().includes(query) && suggestions.length < 8) {
+      suggestions.push({ type: 'product', label: p.name, value: p.name });
+    }
+  });
+  if (suggestions.length === 0) { ac.style.display = 'none'; return; }
+  ac.innerHTML = suggestions
+    .slice(0, 6)
+    .map(
+      (s) =>
+        `<div class="search-autocomplete-item search-autocomplete-item--${s.type}" data-ac-value="${escapeHtml(s.value)}" data-ac-type="${s.type}">
+          ${s.type === 'category' ? '📂' : '🔍'} ${escapeHtml(s.label)}
+        </div>`,
+    )
+    .join('');
+  ac.style.display = 'block';
+  ac.querySelectorAll('.search-autocomplete-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      const value = (item as HTMLElement).dataset['acValue'];
+      const type = (item as HTMLElement).dataset['acType'];
+      if (type === 'category') {
+        productCategory = value!;
+        void loadProducts();
+      } else {
+        input.value = value!;
+        doSearch();
+      }
+      ac.style.display = 'none';
+    });
+  });
+});
+document.addEventListener('click', (e) => {
+  const ac = document.querySelector('#searchAutocomplete') as HTMLElement | null;
+  const q = document.querySelector('#q');
+  if (ac && q && !q.contains(e.target as Node) && !ac.contains(e.target as Node)) {
+    ac.style.display = 'none';
+  }
 });
 
   on(document.querySelector('#voiceSearch'), 'click', async () => {
@@ -1829,6 +1945,14 @@ on(document.querySelector('#toggleInStock'), 'click', () => {
     void loadProducts()
       .then(() => {
         setStatus(productInStockOnly ? 'Products · in stock only' : 'Products · all stock');
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+on(document.querySelector('#toggleVeg'), 'click', () => {
+    vegOnlyFilter = vegOnlyFilter === null ? true : vegOnlyFilter === true ? false : null;
+    void loadProducts()
+      .then(() => {
+        setStatus(vegOnlyFilter === true ? 'Products · veg only' : vegOnlyFilter === false ? 'Products · non-veg only' : 'Products · all items');
       })
       .catch((e) => setStatus(String(e)));
   });
@@ -1910,6 +2034,12 @@ on(document.querySelector('#toggleInStock'), 'click', () => {
           render();
         })
         .catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-detail]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['detail'];
+      if (id) showItemDetail(id);
     });
   });
 on(document.querySelector('#favsToCart'), 'click', () => {
@@ -2602,9 +2732,58 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
         .catch((e) => setStatus(String(e)));
     });
   });
+  document.querySelectorAll('[data-scroll-to]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const targetId = (btn as HTMLElement).dataset['scroll-to'];
+      if (!targetId) return;
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.querySelectorAll('.mobile-nav-item').forEach((item) => {
+          item.classList.toggle('mobile-nav-item--active', item === btn);
+        });
+      }
+    });
+  });
 }
 
 const LOW_STOCK_NUDGE = 3;
+
+/**
+ * Show item detail modal — displays full product information including
+ * description, category, price, and dietary indicators.
+ */
+function showItemDetail(productId: string) {
+  const product = products.find((p) => p.id === productId);
+  if (!product) return;
+
+  const isVeg = (product as any).veg === true || (product as any).veg === 'true';
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--z-modal,500);background:var(--color-scrim);display:flex;align-items:center;justify-content:center';
+  overlay.innerHTML = `
+    <div class="card" style="max-width:24rem;width:calc(100% - 2rem);margin:0;max-height:80vh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:1rem">
+        <h2 style="margin:0;font-size:1.125rem">${escapeHtml(product.name)}</h2>
+        <button type="button" class="ghost" id="closeItemDetail" aria-label="Close">×</button>
+      </div>
+      ${product.imageUrl ? `<img src="${escapeHtml(API_BASE + product.imageUrl)}" alt="${escapeHtml(product.name)}" style="width:100%;height:12rem;object-fit:cover;border-radius:var(--radius-md);margin-bottom:1rem" />` : ''}
+      <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem">
+        <span style="font-size:1.25rem;font-weight:800;color:var(--color-text-strong)">${fmtPaisa(product.pricePaisa)}</span>
+        ${isVeg ? '<span class="veg-badge" title="Vegetarian">🟢 Vegetarian</span>' : '<span class="veg-badge" title="Non-vegetarian">🔴 Non-vegetarian</span>'}
+      </div>
+      ${product.category ? `<div style="margin-bottom:0.75rem"><span class="badge">${escapeHtml(String(product.category))}</span></div>` : ''}
+      ${product.description ? `<p style="margin:0 0 0.75rem;color:var(--color-text-secondary);font-size:0.875rem;line-height:1.5">${escapeHtml(product.description)}</p>` : ''}
+      ${product.available != null ? `<div style="margin-bottom:0.75rem;font-size:0.8125rem;color:${product.available > 0 ? 'var(--color-status-success)' : 'var(--color-danger)'}">${product.available > 0 ? `${product.available} in stock` : 'Out of stock'}</div>` : ''}
+      <div style="display:flex;gap:0.5rem;margin-top:1rem">
+        ${cartControl(product)}
+        <button type="button" data-buy="${product.id}" ${product.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  overlay.querySelector('#closeItemDetail')?.addEventListener('click', () => overlay.remove());
+}
 
 /**
  * Catalog cart control (S1.3): plain `+ Cart` button when the product has no
