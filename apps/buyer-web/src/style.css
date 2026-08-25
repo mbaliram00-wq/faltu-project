@@ -391,6 +391,42 @@ h1 {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+/* Live countdown chip — ticks on active order timeline */
+.countdown {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-pale);
+  color: var(--color-accent);
+  margin-left: 0.3rem;
+  vertical-align: middle;
+  letter-spacing: 0.04em;
+  animation: countdownPulse 2s ease-in-out infinite;
+}
+html.dark .countdown {
+  background: rgba(255,160,0,0.12);
+  color: var(--color-accent);
+}
+@keyframes countdownPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+/* Per-item substitution badge */
+.badge-sub {
+  font-size: 0.65rem;
+  padding: 0 4px;
+  vertical-align: middle;
+  background: var(--color-accent-pale);
+  color: var(--color-accent);
+}
+html.dark .badge-sub {
+  background: rgba(255,160,0,0.12);
+  color: var(--color-accent);
+}
+
 /* ===== SEARCH INPUT POLISH ===== */
 input[type="text"],
 input:not([type]) {

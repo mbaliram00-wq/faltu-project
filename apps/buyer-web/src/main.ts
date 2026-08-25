@@ -147,6 +147,31 @@ let deliveryNote = '';
 /** Stage 38 structured note type */
 let deliveryNoteCode = '';
 
+/** Countdown timer state — ticks live on active order timeline. */
+let countdownInterval: ReturnType<typeof setInterval> | null = null;
+let countdownDeadline: number | null = null;
+
+function clearCountdown(): void {
+  if (countdownInterval != null) { clearInterval(countdownInterval); countdownInterval = null; }
+  countdownDeadline = null;
+}
+
+function tickCountdown(): void {
+  if (countdownDeadline == null) return;
+  const remaining = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000));
+  const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+  const ss = String(remaining % 60).padStart(2, '0');
+  document.querySelectorAll('.countdown').forEach((el) => { el.textContent = `${mm}:${ss}`; });
+  if (remaining <= 0) clearCountdown();
+}
+
+function startCountdown(etaMinutes: number): void {
+  clearCountdown();
+  countdownDeadline = Date.now() + etaMinutes * 60_000;
+  tickCountdown();
+  countdownInterval = setInterval(tickCountdown, 1000);
+}
+
 /** Read non-HttpOnly cookie value (for double-submit CSRF echo). */
 function readCookie(name: string): string | null {
   const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -203,6 +228,37 @@ function setStatus(msg: string, kind: 'success' | 'error' | 'info' = 'info') {
   el.appendChild(close);
   container.replaceChildren(el);
   toastTimer = window.setTimeout(() => el.remove(), kind === 'error' ? 8000 : 4000);
+}
+
+/** Toast with an action button (reorder after rating). */
+function toastWithAction(msg: string, actionLabel: string, actionFn: () => void, kind: 'success' | 'info' = 'success'): void {
+  statusMsg = msg;
+  const container = document.querySelector('#toast-container');
+  if (!container) return;
+  clearTimeout(toastTimer);
+  const el = document.createElement('div');
+  el.className = `toast toast--${kind}`;
+  el.setAttribute('role', 'status');
+  el.style.display = 'flex';
+  el.style.alignItems = 'center';
+  el.style.gap = '.5rem';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+  const btn = document.createElement('button');
+  btn.className = 'ghost';
+  btn.style.cssText = 'font-size:.75rem;padding:2px 8px;border:1px solid var(--color-accent);color:var(--color-accent);border-radius:var(--radius-sm);white-space:nowrap';
+  btn.textContent = actionLabel;
+  btn.addEventListener('click', () => { clearTimeout(toastTimer); el.remove(); actionFn(); });
+  el.appendChild(btn);
+  const close = document.createElement('button');
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '\u00d7';
+  close.addEventListener('click', () => { clearTimeout(toastTimer); el.remove(); });
+  el.appendChild(close);
+  container.replaceChildren(el);
+  toastTimer = window.setTimeout(() => el.remove(), 6000);
 }
 
 /**
@@ -447,6 +503,7 @@ async function reorderOrder(orderId?: string) {
   cart = r.cart;
   if (r.cart.storeId) selectedStoreId = String(r.cart.storeId);
   setStatus(`Reordered from ${short(r.sourceOrderId)} · ${r.cart.items.length} line(s)`, 'success');
+  render();
   await loadProducts();
 }
 
@@ -806,16 +863,49 @@ function trustBar(): string {
   </div>`;
 }
 
-/** Floating cart bar (Zomato pattern) — persistent bottom bar on mobile. */
-function floatingCartBar(): string {
-  if (!cart?.items?.length) return '';
+/** Shared cart totals — pure helper, replaces triplicated math. */
+function cartTotals() {
   const city = selectedCity();
-  const subtotal = cart.items.reduce((sum, i) => {
+  const subtotal = (cart?.items ?? []).reduce((sum, i) => {
     const p = products.find((pr) => pr.id === i.productId);
     return sum + (p?.pricePaisa ?? 0) * i.quantity;
   }, 0);
-  const fee = subtotal >= (city?.freeDeliveryAbovePaisa ?? Infinity) ? 0 : (city?.deliveryFeePaisa ?? 0);
-  const total = subtotal + fee + tipPaisa;
+  const freeAbove = city?.freeDeliveryAbovePaisa ?? 0;
+  const feePaisa = freeAbove > 0 && subtotal >= freeAbove ? 0 : (city?.deliveryFeePaisa ?? 0);
+  const totalPaisa = subtotal + feePaisa + tipPaisa;
+  const remaining = Math.max(0, freeAbove - subtotal);
+  const progress = freeAbove > 0 ? Math.min(1, subtotal / freeAbove) : 0;
+  return { subtotalPaisa: subtotal, feePaisa, totalPaisa, freeAbove, remaining, progress };
+}
+
+/** Meal-time category weight — higher = shown first for current time of day. */
+function mealWeight(name: string): number {
+  const h = new Date().getHours();
+  const n = name.toLowerCase();
+  // Morning (before 11): Dairy, Bakery, Fruits, Vegetables
+  // Lunch (11–17): Vegetables, Meat, Beverages
+  // Evening (≥17): Snacks, Frozen, Beverages
+  if (h < 11) {
+    if (n === 'dairy') return 8;
+    if (n === 'bakery') return 7;
+    if (n === 'fruits') return 6;
+    if (n === 'vegetables') return 5;
+  } else if (h < 17) {
+    if (n === 'vegetables') return 8;
+    if (n === 'meat') return 7;
+    if (n === 'beverages') return 6;
+  } else {
+    if (n === 'snacks') return 8;
+    if (n === 'frozen') return 7;
+    if (n === 'beverages') return 6;
+  }
+  return 0;
+}
+
+/** Floating cart bar (Zomato pattern) — persistent bottom bar on mobile. */
+function floatingCartBar(): string {
+  if (!cart?.items?.length) return '';
+  const { totalPaisa: total } = cartTotals();
   const count = cart.items.reduce((s, i) => s + i.quantity, 0);
   // ponytail: show "before promo" qualifier when promo code is set (promo validated server-side)
   const promoNote = promoCode ? ` <span class="muted" style="font-size:.7rem">before promo</span>` : '';
@@ -917,6 +1007,8 @@ function render() {
   // P0-1: Save scroll position and focused element before DOM replacement
   const scrollY = window.scrollY;
   const focusedId = document.activeElement?.id || (document.activeElement as HTMLElement)?.dataset?.['qtyInc'] || (document.activeElement as HTMLElement)?.dataset?.['qtyDec'] || null;
+  // Preserve active toast across DOM replacement
+  const savedToast = document.querySelector('#toast-container')?.firstElementChild as HTMLElement | null;
   root!.innerHTML = `
     <main class="wrap mode-${serviceMode}">
       <a href="#products" class="skip-link">Skip to products</a>
@@ -1252,6 +1344,7 @@ function render() {
               { value: 'Frozen', emoji: '🧊' },
             ]
               .filter((preset) => categories.some((c) => c.value.toLowerCase() === preset.value.toLowerCase()))
+              .sort((a, b) => mealWeight(b.value) - mealWeight(a.value))
               .map(
                 (preset) => {
                   const cat = categories.find((c) => c.value.toLowerCase() === preset.value.toLowerCase());
@@ -1363,32 +1456,29 @@ function render() {
                   : ''
               }
             </h2>
+          ${(() => {
+            const t = cartTotals();
+            if (!cart?.items?.length) return '';
+            const promoLine = promoCode ? `<div class="row" style="justify-content:space-between;margin:0"><span class="muted">Promo</span><span class="muted">applied at checkout</span></div>` : '';
+            return `<div style="font-size:.85rem;border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:.55rem .75rem;margin:.35rem 0;background:var(--glass-bg)">
+              <div class="row" style="justify-content:space-between;margin:0"><span class="muted">Items</span><span>${fmtPaisa(t.subtotalPaisa)}</span></div>
+              <div class="row" style="justify-content:space-between;margin:0"><span class="muted">Delivery</span><span>${t.feePaisa === 0 && t.freeAbove > 0 ? '<span style="color:var(--color-status-success)">Free</span>' : fmtPaisa(t.feePaisa)}</span></div>
+              ${tipPaisa > 0 ? `<div class="row" style="justify-content:space-between;margin:0"><span class="muted">Tip</span><span>${fmtPaisa(tipPaisa)}</span></div>` : ''}
+              ${promoLine}
+              <div class="row" style="justify-content:space-between;margin:0;border-top:1px solid var(--glass-border);padding-top:.35rem;font-weight:600"><span>Total</span><span>${fmtPaisa(t.totalPaisa)}</span></div>
+            </div>`;
+          })()}
           <div class="row" style="margin:0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
             <button type="button" id="clearCart" class="ghost danger" aria-label="Clear cart">Clear</button>
             <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
-              ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa((() => {
-                const city = selectedCity();
-                const subtotal = (cart?.items ?? []).reduce((sum, i) => {
-                  const p = products.find((pr) => pr.id === i.productId);
-                  return sum + (p?.pricePaisa ?? 0) * i.quantity;
-                }, 0);
-                const fee = subtotal >= (city?.freeDeliveryAbovePaisa ?? Infinity) ? 0 : (city?.deliveryFeePaisa ?? 0);
-                return subtotal + fee + tipPaisa;
-              })())} →`}
+              ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa(cartTotals().totalPaisa)} →`}
             </button>
           </div>
         </div>
         ${(() => {
-          const city = selectedCity();
-          const subtotal = (cart?.items ?? []).reduce((sum, i) => {
-            const p = products.find((pr) => pr.id === i.productId);
-            return sum + (p?.pricePaisa ?? 0) * i.quantity;
-          }, 0);
-          const freeAbove = city?.freeDeliveryAbovePaisa ?? 0;
-          const remaining = Math.max(0, freeAbove - subtotal);
+          const { remaining, progress, freeAbove } = cartTotals();
           if (!cart?.items?.length || freeAbove <= 0) return '';
-          const progress = Math.min(1, subtotal / freeAbove);
           return remaining > 0
             ? `<div class="free-delivery-progress">Add ${fmtPaisa(remaining)} more for <strong>free delivery</strong><div class="progress-track"><div class="progress-fill" style="width:${progress * 100}%"></div></div></div>`
             : `<div class="free-delivery-progress" style="color:var(--color-status-success);position:relative"><strong>✓ Free delivery unlocked!</strong><div class="confetti-container"><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div><div class="confetti-piece"></div></div></div>`;
@@ -1523,7 +1613,10 @@ function render() {
                 <td><span class="order-store-name" title="${escapeHtml(String(o.id))}">${escapeHtml(storeName)}</span></td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
                 <td>${fmtPaisa(o.totalPaisa)}</td>
-                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${
+                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${o.items?.map((it) => {
+                  const op = it.substituteOfProductId != null ? ` <span class="badge badge-sub" title="Substituted for ${escapeHtml(String(it.substituteOfProductId))}">🔁</span>` : '';
+                  return ` <span class="muted" title="${escapeHtml(String(it.productId))}${it.substituteOfProductId ? ` (was ${escapeHtml(String(it.substituteOfProductId))})` : ''}">×${it.quantity}</span>${op}`;
+                }).join('') ?? ''}${
                   canReturn && typeof o.returnWindowMsRemaining === 'number'
                     ? ` · window ${fmtWindow(o.returnWindowMsRemaining)}`
                     : ''
@@ -1577,11 +1670,12 @@ function render() {
               ${
                 (() => {
                   const tl = orderTimeline as OrderTimeline & { etaMin?: number | null; etaMax?: number | null };
+                  const isDelivering = ['IN_TRANSIT', 'PICKED_UP'].includes(orderTimeline.status);
                   if (tl.etaMin != null && tl.etaMax != null && tl.etaMin <= tl.etaMax) {
-                    return `ETA ~ <strong>${etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })}</strong>`;
+                    return `ETA ~ <strong>${etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })}</strong>${isDelivering ? ` <span class="countdown" data-eta-minutes="${orderTimeline.etaMinutes ?? ''}"></span>` : ''}`;
                   }
                   return orderTimeline.etaMinutes != null
-                    ? `ETA ~ <strong>${orderTimeline.etaMinutes}</strong> min`
+                    ? `ETA ~ <strong>${orderTimeline.etaMinutes}</strong> min${isDelivering ? ` <span class="countdown" data-eta-minutes="${orderTimeline.etaMinutes}"></span>` : ''}`
                     : 'No active ETA';
                 })()
               }
@@ -2775,6 +2869,7 @@ on(document.querySelector('#reloadOrders'), 'click', () => {
               ? ' · rate?'
               : '';
           setStatus(`Track ${short(id)} · ${tl.phase} · ${tl.status} · ${eta}${rateNote}`);
+          render();
         })
         .catch((e) => setStatus(String(e)));
     });
@@ -2938,7 +3033,7 @@ on(document.querySelector('#saveToBook'), 'click', () => {
       void client()
         .rateOrder(id, { stars, comment: 'buyer-web' })
         .then((r) => {
-          setStatus(`Rated ${short(id)} · ${r.stars}★`);
+          toastWithAction(`Rated ${short(id)} · ${r.stars}★`, 'Reorder → cart', () => { void reorderOrder(id).catch((e2) => setStatus(String(e2))); });
           return client().getOrderTimeline(id);
         })
         .then((tl) => {
@@ -3217,6 +3312,19 @@ on(document.querySelector('#clearAllNotifs'), 'click', () => {
     if (focusedId) {
       const el = document.getElementById(focusedId) || document.querySelector(`[data-qty-inc="${focusedId}"], [data-qty-dec="${focusedId}"]`);
       if (el) (el as HTMLElement).focus();
+    }
+    // Start live countdown on active order timeline
+    const cdEl = document.querySelector('.countdown[data-eta-minutes]');
+    if (cdEl) {
+      const etaMin = Number((cdEl as HTMLElement).dataset['etaMinutes']);
+      if (etaMin > 0) startCountdown(etaMin);
+    } else {
+      clearCountdown();
+    }
+    // Restore active toast that survived the DOM replacement
+    if (savedToast) {
+      const tc = document.querySelector('#toast-container');
+      if (tc && !tc.firstElementChild) tc.appendChild(savedToast);
     }
   });
 }
