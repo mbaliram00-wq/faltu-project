@@ -624,6 +624,15 @@ async function placeAndPay(productId: string) {
 
 async function addToCart(productId: string) {
   if (!selectedStoreId) return;
+  // ponytail: optimistic update for instant UI feedback
+  const prevCart = JSON.parse(JSON.stringify(cart));
+  const product = products.find((p) => p.id === productId);
+  const existingLine = cart?.items?.find((i) => i.productId === productId);
+  if (cart?.items) {
+    if (existingLine) existingLine.quantity += 1;
+    else cart.items.push({ productId, quantity: 1, unitPricePaisa: product?.pricePaisa ?? 0 } as any);
+  }
+  render();
   try {
     cart = await client().addCartItem(selectedStoreId, productId, 1);
     setStatus(`Cart · ${cart.items.length} line(s)`);
@@ -640,8 +649,11 @@ async function addToCart(productId: string) {
     // Cart count badge bounce (Swiggy pattern)
     const cartH2 = document.querySelector('[aria-label="Cart"] h2');
     if (cartH2) { cartH2.classList.add('cart-count--bump'); setTimeout(() => cartH2.classList.remove('cart-count--bump'), 300); }
+    render();
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e));
+    cart = prevCart;
+    setStatus(e instanceof Error ? e.message : String(e), 'error');
+    render();
   }
 }
 
