@@ -1573,9 +1573,7 @@ function render() {
             )
             .join('')}
         </div>
-        <table>
-          <thead><tr><th>Restaurant</th><th>Status</th><th>Total</th><th>Lines</th><th></th></tr></thead>
-          <tbody>
+        <div class="order-cards">
             ${
               recentOrders.length
                 ? recentOrders
@@ -1609,19 +1607,23 @@ function render() {
                         return store?.name ?? short(String(o.id));
                       })();
                       return `
-              <tr>
-                <td><span class="order-store-name" title="${escapeHtml(String(o.id))}">${escapeHtml(storeName)}</span></td>
-                <td><span class="badge">${escapeHtml(st)}</span></td>
-                <td>${fmtPaisa(o.totalPaisa)}</td>
-                <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${o.items?.map((it) => {
-                  const op = it.substituteOfProductId != null ? ` <span class="badge badge-sub" title="Substituted for ${escapeHtml(String(it.substituteOfProductId))}">🔁</span>` : '';
-                  return ` <span class="muted" title="${escapeHtml(String(it.productId))}${it.substituteOfProductId ? ` (was ${escapeHtml(String(it.substituteOfProductId))})` : ''}">×${it.quantity}</span>${op}`;
-                }).join('') ?? ''}${
-                  canReturn && typeof o.returnWindowMsRemaining === 'number'
-                    ? ` · window ${fmtWindow(o.returnWindowMsRemaining)}`
-                    : ''
-                }</td>
-                <td class="row">
+              <div class="order-card">
+                <div class="order-card-header">
+                  <span class="order-store-name" title="${escapeHtml(String(o.id))}">${escapeHtml(storeName)}</span>
+                  <span class="badge">${escapeHtml(st)}</span>
+                </div>
+                <div class="order-card-body">
+                  <span class="order-card-total">${fmtPaisa(o.totalPaisa)}</span>
+                  <span class="muted">${n} item${n !== 1 ? 's' : ''}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${o.items?.map((it) => {
+                    const op = it.substituteOfProductId != null ? ` <span class="badge badge-sub" title="Substituted for ${escapeHtml(String(it.substituteOfProductId))}">🔁</span>` : '';
+                    return ` <span class="muted" title="${escapeHtml(String(it.productId))}${it.substituteOfProductId ? ` (was ${escapeHtml(String(it.substituteOfProductId))})` : ''}">×${it.quantity}</span>${op}`;
+                  }).join('') ?? ''}${
+                    canReturn && typeof o.returnWindowMsRemaining === 'number'
+                      ? ` · window ${fmtWindow(o.returnWindowMsRemaining)}`
+                      : ''
+                  }</span>
+                </div>
+                <div class="order-card-actions row" style="margin:0;gap:.35rem;flex-wrap:wrap">
                   <button type="button" class="ghost" data-timeline="${o.id}">Track</button>
                   ${
                     canCancel
@@ -1645,16 +1647,15 @@ function render() {
                       ? `<button type="button" class="ghost" data-reorder="${o.id}">Order again</button>`
                       : ''
                   }
-                </td>
-              </tr>`;
+                </div>
+              </div>`;
                     })
                     .join('')
                 : bootLoading
-                  ? `<tr><td colspan="5">${skeletonRows(3, 'div')}</td></tr>`
-                  : '<tr><td colspan="5" class="muted">No orders yet — buy or checkout</td></tr>'
+                  ? skeletonRows(3, 'div')
+                  : '<div class="muted" style="padding:1rem">No orders yet — buy or checkout</div>'
             }
-          </tbody>
-        </table>
+        </div>
         ${
           orderTimeline
             ? `<div style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid var(--color-border)">

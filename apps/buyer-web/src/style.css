@@ -1933,6 +1933,15 @@ html.dark .floating-cart {
 @media (min-width: 769px) {
   .floating-cart { display: none; }
   main.wrap { padding-bottom: 0 !important; }
+  /* P3-14: two-column product grid on desktop */
+  #products > ul.list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  #products > ul.list > li.product-row {
+    margin-bottom: 0;
+  }
 }
 
 /* ===== TRUST CUES ===== */
@@ -2128,4 +2137,44 @@ html.dark .reorder-hero {
 }
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+/* ===== ORDER CARDS (P3-16) ===== */
+.order-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.order-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+.order-card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-color: var(--color-accent);
+}
+.order-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+.order-card-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+}
+.order-card-total {
+  font-weight: 700;
+  font-size: 0.9375rem;
+  color: var(--color-text-strong);
+}
+.order-card-actions {
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.5rem;
 }
