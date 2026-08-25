@@ -16,6 +16,10 @@ html { scroll-behavior: smooth; transition: background-color 300ms ease; }
 .card + .card {
   margin-top: 0.75rem;
 }
+/* Prevent sticky cart from overlapping last product */
+.card + section[aria-label="Cart"] {
+  margin-top: 1rem;
+}
 
 /* Section headers — bolder, more prominent */
 .row-header h2,
@@ -673,11 +677,11 @@ html.dark section[aria-label="Cart"] {
 /* Product cards — dark frosted glass with directional light borders */
 html.dark .list li.product-row {
   background: linear-gradient(180deg, rgba(30, 44, 68, 0.90) 0%, rgba(20, 32, 52, 0.88) 100%) !important;
-  border-top-color: rgba(255, 255, 255, 0.22) !important;
-  border-left-color: rgba(255, 255, 255, 0.18) !important;
-  border-bottom-color: rgba(0, 0, 0, 0.20) !important;
-  border-right-color: rgba(0, 0, 0, 0.16) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+  border-top-color: rgba(255, 255, 255, 0.25) !important;
+  border-left-color: rgba(255, 255, 255, 0.20) !important;
+  border-bottom-color: rgba(0, 0, 0, 0.25) !important;
+  border-right-color: rgba(0, 0, 0, 0.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 4px rgba(0, 0, 0, 0.30) !important;
 }
 html.dark .list li.product-row:hover {
   border-bottom-color: var(--color-accent) !important;
@@ -690,13 +694,14 @@ html.dark .toast {
 }
 /* Category chips — dark tinted glass; active gets accent glow */
 html.dark .category-chip {
-  background: linear-gradient(180deg, rgba(30, 44, 68, 0.88) 0%, rgba(20, 32, 52, 0.86) 100%);
+  background: rgba(30, 44, 68, 0.7);
   border-color: var(--glass-border) !important;
   color: var(--color-text-secondary) !important;
 }
 html.dark .category-chip:hover {
   border-color: var(--color-accent) !important;
-  background: linear-gradient(180deg, rgba(30, 44, 68, 0.90) 0%, rgba(20, 32, 52, 0.88) 100%) !important;
+  background: rgba(30, 44, 68, 0.85) !important;
+  color: var(--color-text) !important;
 }
 html.dark .category-chip--active {
   background: var(--color-accent) !important;
@@ -708,6 +713,21 @@ html.dark .category-chip--active {
 html.dark .card {
   background: linear-gradient(180deg, rgba(30, 44, 68, 0.90) 0%, rgba(20, 32, 52, 0.88) 100%);
   border-color: var(--glass-border) !important;
+}
+/* Stepper — dark mode: subtle glass bg for button visibility */
+html.dark .stepper {
+  background: rgba(30, 44, 68, 0.6);
+  border-color: rgba(45, 212, 191, 0.3);
+}
+html.dark .stepper button {
+  color: var(--color-accent);
+}
+html.dark .stepper button:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: white;
+}
+html.dark .stepper-qty {
+  color: var(--color-text);
 }
 
 /* ===== GLASS FALLBACK: browsers without backdrop-filter ===== */
