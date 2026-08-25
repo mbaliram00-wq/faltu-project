@@ -187,7 +187,7 @@ type FormData = Record<string, string>;
 function showInlineForm(title: string, fields: { name: string; label: string; type?: string; value?: string; options?: string[]; placeholder?: string }[]): Promise<FormData> {
   return new Promise((resolve, reject) => {
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--z-modal,500);background:var(--color-scrim);display:flex;align-items:center;justify-content:center';
     const form = document.createElement('form');
     form.className = 'card';
     form.style.cssText = 'max-width:24rem;width:calc(100% - 2rem);margin:0';
@@ -699,7 +699,7 @@ function render() {
   const dark = document.documentElement.classList.contains('dark');
   root!.innerHTML = `
     <main class="wrap">
-      <a href="#products" class="sr-only" style="position:absolute;top:-999px;left:0;z-index:999;background:var(--color-accent);color:var(--color-surface);padding:.5rem 1rem;text-decoration:none;font-weight:700">Skip to products</a>
+      <a href="#products" class="sr-only" style="position:absolute;top:-999px;left:0;z-index:var(--z-dev,900);background:var(--color-accent);color:var(--color-surface);padding:.5rem 1rem;text-decoration:none;font-weight:700">Skip to products</a>
       <div id="toast-container" aria-live="assertive"></div>
       <div class="row" style="justify-content:space-between;align-items:center">
         <h1>Faltu Buyer</h1>

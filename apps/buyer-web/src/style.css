@@ -327,7 +327,7 @@ button.ghost[class*="stock"],
 
 /* ===== DARK MODE POLISH (supplement — main overrides in DARK MODE GLASS section below) ===== */
 html.dark button.ghost:hover {
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--glass-bg) !important;
   color: var(--color-accent) !important;
 }
 
@@ -504,7 +504,6 @@ section[aria-label="Cart"] {
   border: 1px solid var(--glass-border) !important;
   padding: 1rem !important;
   margin-top: 1rem !important;
-  will-change: transform;
   transform: translateZ(0);
   contain: layout;
   position: relative;
@@ -608,8 +607,8 @@ section[aria-label="Cart"]::before {
   .toast,
   .category-chip,
   .card {
-    backdrop-filter: saturate(1);
-    -webkit-backdrop-filter: saturate(1);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   section[aria-label="Cart"] {
     background: var(--color-surface) !important;
@@ -663,13 +662,13 @@ html.dark .app-header,
 html.dark header[role="banner"],
 html.dark header {
   background: linear-gradient(180deg, rgba(26, 38, 60, 0.94) 0%, rgba(22, 33, 52, 0.88) 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.18) !important;
+  border-bottom-color: var(--glass-border) !important;
 }
 /* Cart — dark near-opaque, boosted shadow for floating depth */
 html.dark section[aria-label="Cart"] {
   background: var(--glass-bg-cart) !important;
   box-shadow: var(--glass-shadow) !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  border-color: var(--glass-border) !important;
 }
 /* Product cards — dark frosted glass with directional light borders */
 html.dark .list li.product-row {
@@ -692,7 +691,7 @@ html.dark .toast {
 /* Category chips — dark tinted glass; active gets accent glow */
 html.dark .category-chip {
   background: linear-gradient(180deg, rgba(30, 44, 68, 0.88) 0%, rgba(20, 32, 52, 0.86) 100%);
-  border-color: rgba(255, 255, 255, 0.18) !important;
+  border-color: var(--glass-border) !important;
   color: var(--color-text-secondary) !important;
 }
 html.dark .category-chip:hover {
@@ -708,7 +707,7 @@ html.dark .category-chip--active {
 /* Cards — dark frosted glass */
 html.dark .card {
   background: linear-gradient(180deg, rgba(30, 44, 68, 0.90) 0%, rgba(20, 32, 52, 0.88) 100%);
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: var(--glass-border) !important;
 }
 
 /* ===== GLASS FALLBACK: browsers without backdrop-filter ===== */
@@ -1081,19 +1080,6 @@ html.dark .eta-badge {
 }
 .free-delivery-progress strong {
   color: var(--color-accent);
-}
-.progress-track {
-  height: 4px;
-  background: var(--color-border);
-  border-radius: 2px;
-  margin-top: 4px;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--color-accent);
-  border-radius: 2px;
-  transition: width 300ms ease;
 }
 .progress-fill--done {
   background: var(--color-status-success);
