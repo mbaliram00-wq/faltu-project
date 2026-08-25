@@ -1414,7 +1414,7 @@ html.dark .rate-btn {
   color: #fbbf24 !important;
 }
 
-/* ===== STORE CARDS (visual store selection) ===== */
+/* ===== STORE CARDS (restaurant selection) ===== */
 .store-cards {
   display: flex;
   gap: 0.5rem;
@@ -1425,8 +1425,8 @@ html.dark .rate-btn {
 .store-cards::-webkit-scrollbar { display: none; }
 .store-card {
   flex: 0 0 auto;
-  min-width: 140px;
-  max-width: 180px;
+  min-width: 160px;
+  max-width: 200px;
   padding: 0.75rem;
   border: 1.5px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -1460,12 +1460,50 @@ html.dark .rate-btn {
   font-weight: 600;
   margin-bottom: 0.25rem;
 }
+.store-card-cuisine {
+  font-size: 0.6875rem;
+  color: var(--color-accent);
+  font-weight: 500;
+  margin-bottom: 0.25rem;
+  padding: 1px 6px;
+  background: var(--color-accent-pale);
+  border-radius: var(--radius-full);
+  display: inline-block;
+}
 .store-card-location {
   font-size: 0.6875rem;
   color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  margin-bottom: 0.35rem;
+}
+.store-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+}
+.store-meta-tag {
+  font-size: 0.625rem;
+  padding: 1px 6px;
+  background: var(--color-bg-raised);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.store-card-status {
+  font-size: 0.625rem;
+  font-weight: 600;
+  margin-top: 0.35rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.store-card-status--open {
+  color: var(--color-status-success, #22c55e);
+}
+.store-card-status--closed {
+  color: var(--color-status-danger, #ef4444);
 }
 html.dark .store-card {
   background: rgba(30, 44, 68, 0.8);
@@ -1474,4 +1512,175 @@ html.dark .store-card {
 html.dark .store-card:hover {
   border-color: var(--color-accent);
   background: rgba(30, 44, 68, 0.9);
+}
+html.dark .store-card-cuisine {
+  background: rgba(45, 212, 191, 0.12);
+}
+html.dark .store-meta-tag {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ===== ORDER STORE NAME ===== */
+.order-store-name {
+  font-weight: 600;
+  font-size: 0.8125rem;
+  color: var(--color-text-strong);
+  cursor: help;
+}
+
+/* ===== CUISINE FILTER BAR ===== */
+.cuisine-bar {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding: 0.25rem 0 0.5rem;
+  scrollbar-width: none;
+}
+.cuisine-bar::-webkit-scrollbar { display: none; }
+.cuisine-chip {
+  flex: 0 0 auto;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: all 150ms ease;
+  white-space: nowrap;
+}
+.cuisine-chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.cuisine-chip--active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-surface);
+}
+html.dark .cuisine-chip {
+  background: rgba(30, 44, 68, 0.6);
+  border-color: var(--glass-border);
+}
+html.dark .cuisine-chip:hover {
+  background: rgba(45, 212, 191, 0.12);
+  border-color: var(--color-accent);
+}
+html.dark .cuisine-chip--active {
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+
+/* ===== PREP TRACKER (Swiggy/Zomato style) ===== */
+.prep-tracker {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0.75rem 0;
+  margin: 0 0 0.5rem;
+  overflow-x: auto;
+}
+.prep-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 48px;
+  flex-shrink: 0;
+}
+.prep-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+  transition: all 200ms ease;
+}
+.prep-label {
+  font-size: 0.625rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  text-align: center;
+}
+.prep-step--done .prep-icon {
+  background: var(--color-status-success, #22c55e);
+  color: white;
+}
+.prep-step--done .prep-label {
+  color: var(--color-status-success, #22c55e);
+}
+.prep-step--active .prep-icon {
+  background: var(--color-accent);
+  color: var(--color-surface);
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.3);
+  animation: prep-pulse 1.5s ease-in-out infinite;
+}
+.prep-step--active .prep-label {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.prep-step--pending .prep-icon {
+  background: var(--color-bg-raised);
+  color: var(--color-text-muted);
+}
+.prep-connector {
+  flex: 1;
+  height: 2px;
+  min-width: 16px;
+  margin-bottom: 1rem;
+}
+.prep-connector--done {
+  background: var(--color-status-success, #22c55e);
+}
+.prep-connector--pending {
+  background: var(--color-border);
+}
+.prep-tracker-cancelled {
+  font-size: 0.8125rem;
+  color: var(--color-status-danger, #ef4444);
+  font-weight: 600;
+  padding: 0.5rem 0;
+}
+@keyframes prep-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.3); }
+  50% { box-shadow: 0 0 0 6px rgba(45, 212, 191, 0.1); }
+}
+html.dark .prep-step--pending .prep-icon {
+  background: rgba(30, 44, 68, 0.6);
+}
+
+/* ===== PRODUCT BADGES ===== */
+.badge-bestseller,
+.badge-popular {
+  font-size: 0.625rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.badge-bestseller {
+  background: rgba(251, 191, 36, 0.15);
+  color: #d97706;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+.badge-popular {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+html.dark .badge-bestseller {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+html.dark .badge-popular {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.35);
 }

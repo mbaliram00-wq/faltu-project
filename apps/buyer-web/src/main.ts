@@ -470,8 +470,21 @@ async function loadStores() {
 
 async function loadProducts() {
   if (!selectedStoreId) return;
+  if (searchMode === 'restaurants' && productQuery) {
+    const q = productQuery.toLowerCase();
+    const match = stores.find(
+      (s) =>
+        String(s.name ?? '').toLowerCase().includes(q) ||
+        String((s as any).cuisine ?? '').toLowerCase().includes(q) ||
+        String(s.location ?? '').toLowerCase().includes(q),
+    );
+    if (match && match.id !== selectedStoreId) {
+      selectedStoreId = match.id;
+      render();
+    }
+  }
   const result = await client().searchCatalog(selectedStoreId, {
-    ...(productQuery ? { q: productQuery } : {}),
+    ...(productQuery && searchMode === 'dishes' ? { q: productQuery } : {}),
     ...(productCategory ? { category: productCategory } : {}),
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
@@ -671,7 +684,11 @@ function reorderHero(): string {
   if (!src?.items?.length) return '';
   const card = buildReorderCard({
     storeId: String(src.storeId ?? src.id),
-    storeName: 'Your last order',
+    storeName: (() => {
+      const sid = String(src.storeId ?? src.id);
+      const store = stores.find((st) => st.id === sid);
+      return store?.name ?? 'Your last order';
+    })(),
     totalPaisa: src.totalPaisa ?? 0,
     items: src.items,
   });
@@ -685,7 +702,7 @@ function reorderHero(): string {
       <section class="card reorder-hero">
         <div class="row-header">
           <span>
-            <strong>Reorder your last order</strong>
+            <strong>Reorder from ${escapeHtml(card.storeName)}</strong>
             <span class="muted"> · ${card.itemCount} item(s) · ${(card.totalPaisa / 100).toFixed(2)}</span>
           </span>
           <div class="row" style="margin:0;gap:.35rem">
@@ -854,7 +871,7 @@ function render() {
              </p>`
             : ''
         }
-        <label style="margin-top:.75rem">Store</label>
+        <label style="margin-top:.75rem">Restaurants</label>
         <div class="store-cards">
           ${stores
             .map((s) => {
@@ -863,10 +880,22 @@ function render() {
                   ? `${s.rating.average}★ (${s.rating.count})`
                   : 'No ratings';
               const isSelected = s.id === selectedStoreId;
+              const cuisine = (s as any).cuisine as string | undefined;
+              const isOpen = (s as any).openNow as boolean | undefined;
+              const prepMin = (s as any).prepMinutes as number | undefined;
+              const minOrder = (s as any).minOrderPaisa as number | undefined;
+              const freeDeliveryAbove = (s as any).freeDeliveryAbovePaisa as number | undefined;
               return `<button type="button" class="store-card ${isSelected ? 'store-card--active' : ''}" data-store-id="${escapeHtml(s.id)}">
                 <div class="store-card-name">${escapeHtml(String(s.name ?? s.id))}</div>
                 <div class="store-card-rating">${rate}</div>
-                ${s.location ? `<div class="store-card-location">${escapeHtml(s.location)}</div>` : ''}
+                ${cuisine ? `<div class="store-card-cuisine">${escapeHtml(cuisine)}</div>` : ''}
+                ${s.location ? `<div class="store-card-location">📍 ${escapeHtml(s.location)}</div>` : ''}
+                <div class="store-card-meta">
+                  ${prepMin ? `<span class="store-meta-tag">⏱ ${prepMin} min</span>` : ''}
+                  ${minOrder ? `<span class="store-meta-tag">Min ₹${(minOrder / 100).toFixed(0)}</span>` : ''}
+                  ${freeDeliveryAbove ? `<span class="store-meta-tag">🚚 Free ₹${(freeDeliveryAbove / 100).toFixed(0)}+</span>` : ''}
+                </div>
+                ${isOpen === false ? `<div class="store-card-status store-card-status--closed">Closed</div>` : isOpen ? `<div class="store-card-status store-card-status--open">Open</div>` : ''}
               </button>`;
             })
             .join('')}
@@ -924,16 +953,20 @@ function render() {
 
       <section class="card" id="products" aria-label="Products">
         <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-          <h2 style="margin:0">Products</h2>
+          <h2 style="margin:0">Menu</h2>
           ${
             searchBackend
               ? `<span class="badge" title="search backend">${escapeHtml(searchBackend)}</span>`
               : ''
           }
         </div>
+        <div class="row" style="margin-bottom:.5rem;flex-wrap:wrap;gap:.35rem">
+          <button type="button" class="${searchMode === 'restaurants' ? '' : 'ghost'}" data-mode="restaurants">🍽️ Restaurants</button>
+          <button type="button" class="${searchMode === 'dishes' ? '' : 'ghost'}" data-mode="dishes">🔍 Dishes</button>
+        </div>
         <div class="row" style="margin-bottom:.75rem">
           <div style="position: relative; display: flex; align-items: center; flex: 1;">
-            <input id="q" type="search" placeholder="Search name…" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" autocomplete="off" />
+            <input id="q" type="search" placeholder="${searchMode === 'restaurants' ? 'Search restaurants or cuisines…' : 'Search dishes…'}" value="${escapeHtml(productQuery)}" style="flex:1;min-width:12rem" autocomplete="off" />
             <button type="button" id="search" aria-label="Search products">Search</button>
             <button type="button" id="voiceSearch" class="icon-btn" aria-label="Voice search" title="Voice search">
               🎤
@@ -962,6 +995,22 @@ function render() {
               )
               .join(' · ')}
             </div>`
+            : ''
+        }
+        ${
+          searchMode === 'restaurants'
+            ? `<div class="cuisine-bar">
+            <button type="button" class="cuisine-chip${!productQuery ? ' cuisine-chip--active' : ''}" data-cuisine="">All</button>
+            ${(() => {
+              const cuisines = [...new Set(stores.map((s) => String((s as any).cuisine ?? '')).filter(Boolean))];
+              return cuisines
+                .map(
+                  (c) =>
+                    `<button type="button" class="cuisine-chip${productQuery === c ? ' cuisine-chip--active' : ''}" data-cuisine="${escapeHtml(c)}">${escapeHtml(c)}</button>`,
+                )
+                .join('');
+            })()}
+          </div>`
             : ''
         }
         ${
@@ -1022,6 +1071,8 @@ function render() {
                       ? `· ${p.deliveryTime} min`
                       : '—';
                     const ratingClass = p.rating ? ` rating-${p.rating}` : '';
+                    const isBestseller = Number(p.rating) >= 4.5;
+                    const isPopular = Number((p as any).ordersCount) >= 10;
                     return `
             <li class="product-row${ratingClass}">
               ${
@@ -1036,7 +1087,7 @@ function render() {
                     : (p as any).veg === false || (p as any).veg === 'false'
                       ? '<span class="veg-badge" title="Non-vegetarian">🔴</span>'
                       : ''
-                }</div>
+                }${isBestseller ? ' <span class="badge-bestseller" title="Top rated">🏆 Bestseller</span>' : ''}${isPopular ? ' <span class="badge-popular" title="Frequently ordered">🔥 Popular</span>' : ''}</div>
                 <div class="product-meta">
                   ${p.category ? `<span>${escapeHtml(String(p.category))}</span>` : ''}
                   <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>
@@ -1220,7 +1271,7 @@ function render() {
             .join('')}
         </div>
         <table>
-          <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Lines</th><th></th></tr></thead>
+          <thead><tr><th>Restaurant</th><th>Status</th><th>Total</th><th>Lines</th><th></th></tr></thead>
           <tbody>
             ${
               recentOrders.length
@@ -1248,9 +1299,15 @@ function render() {
                         'PICKING',
                         'PACKED',
                       ].includes(st);
+                      const storeName = (() => {
+                        const sid = (o as any).storeId as string | undefined;
+                        if (!sid) return short(String(o.id));
+                        const store = stores.find((st) => st.id === sid);
+                        return store?.name ?? short(String(o.id));
+                      })();
                       return `
               <tr>
-                <td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td>
+                <td><span class="order-store-name" title="${escapeHtml(String(o.id))}">${escapeHtml(storeName)}</span></td>
                 <td><span class="badge">${escapeHtml(st)}</span></td>
                 <td>${fmtPaisa(o.totalPaisa)}</td>
                 <td class="muted">${n}${subCount > 0 ? ` · <span class="badge" title="Picker substituted during packing">${subCount} substituted</span>` : ''}${
@@ -1367,6 +1424,34 @@ function render() {
                     : ''
               }
             </p>
+            ${(() => {
+              const st = String(orderTimeline.status);
+              const stages = [
+                { key: 'CREATED', icon: '📋', label: 'Placed' },
+                { key: 'PAYMENT_CONFIRMED', icon: '💳', label: 'Paid' },
+                { key: 'STORE_ACCEPTED', icon: '✅', label: 'Accepted' },
+                { key: 'PICKING', icon: '🧑‍🍳', label: 'Preparing' },
+                { key: 'PACKED', icon: '📦', label: 'Ready' },
+                { key: 'ASSIGNED', icon: '🏍️', label: 'On the way' },
+                { key: 'DELIVERED', icon: '🎉', label: 'Delivered' },
+              ];
+              const cancelStates = ['CANCELLED', 'RETURN_REQUESTED', 'RETURNED'];
+              const isCancelled = cancelStates.includes(st);
+              const activeIdx = stages.findIndex((s) => s.key === st);
+              if (isCancelled) {
+                return `<div class="prep-tracker"><div class="prep-tracker-cancelled">❌ Order ${escapeHtml(st.toLowerCase().replace(/_/g, ' '))}</div></div>`;
+              }
+              if (activeIdx < 0) return '';
+              return `<div class="prep-tracker">
+                ${stages.map((s, i) => {
+                  const state = i < activeIdx ? 'done' : i === activeIdx ? 'active' : 'pending';
+                  return `<div class="prep-step prep-step--${state}">
+                    <div class="prep-icon">${s.icon}</div>
+                    <div class="prep-label">${s.label}</div>
+                  </div>${i < stages.length - 1 ? `<div class="prep-connector prep-connector--${i < activeIdx ? 'done' : 'pending'}"></div>` : ''}`;
+                }).join('')}
+              </div>`;
+            })()}
             ${
               orderTimeline.actions?.canEditNote
                 ? `<div class="row" style="margin:0 0 .5rem;gap:.35rem;flex-wrap:wrap">
@@ -1968,6 +2053,14 @@ on(document.querySelector('#toggleVeg'), 'click', () => {
       // Update active state
       document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('ghost', b !== btn));
       // Filter products by mode — for now, just reload with the same query in the new mode
+      void loadProducts().catch((e) => setStatus(String(e)));
+    });
+  });
+  document.querySelectorAll('[data-cuisine]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const cuisine = (btn as HTMLElement).dataset['cuisine'] ?? '';
+      productQuery = cuisine;
+      document.querySelectorAll('[data-cuisine]').forEach((b) => b.classList.toggle('cuisine-chip--active', b === btn));
       void loadProducts().catch((e) => setStatus(String(e)));
     });
   });
