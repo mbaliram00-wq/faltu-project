@@ -145,7 +145,7 @@ import { conflict } from '@faltu/utils/error';
 import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
-import { attachCookieAuth, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
+import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
 
 const env = getEnv();
 const isProd = env.NODE_ENV === 'production';
