@@ -1,28 +1,31 @@
 /**
  * Shared design tokens for all *-web apps (UI_UX_SYSTEM.md, Stage 1 runtime).
- * Single-accent teal strategy; everything else neutral slate. Import this
+ * Single-accent emerald strategy; everything else neutral slate. Import this
  * BEFORE the app's own style.css:
  *   import '@faltu/web-tokens/tokens.css';
+ *
+ * Source of truth: buyer-app/src/design-tokens.ts (runtime contrast assertions).
+ * CSS tokens align to TS tokens — do NOT use a different palette here.
  */
 :root {
-  /* surfaces */
+  /* surfaces (aligned to design-tokens.ts surfaceMuted / surfaceElevated / surface) */
   --color-bg: #f8fafc;
   --color-bg-raised: #f1f5f9;
   --color-surface: #ffffff;
   --color-card-overlay: rgba(15, 23, 42, 0.92); /* dark-theme elevated card — α ≥ 0.85 per glass legibility rule */
 
-  /* text (darkest → muted; muted meets WCAG AA 4.5:1 on white) */
+  /* text (darkest → muted; muted meets WCAG AA 4.5:1 on white — aligned to design-tokens.ts) */
   --color-text: #0f172a;
   --color-text-strong: #1e293b;
   --color-text-secondary: #334155;
   --color-text-tertiary: #475569;
   --color-text-muted: #64748b;
 
-  /* borders (hairline → strong) */
+  /* borders (hairline → strong — aligned to design-tokens.ts) */
   --color-border: #e2e8f0;
   --color-border-strong: #cbd5e1;
 
-  /* single accent — action buttons, active states, links only */
+  /* single accent — action buttons, active states, links only (emerald-600/700/100 from design-tokens.ts) */
   --color-accent: #0f766e;
   --color-accent-strong: #14b8a6;
   --color-accent-soft: #5eead4;
@@ -33,7 +36,7 @@
   --color-danger: #dc2626;
   --color-danger-hover: #b91c1c;
 
-  /* status (text-safe 600/700 shades; pair with *-surface for badges/banners) */
+  /* status (text-safe 600/700 shades; pair with *-surface for badges/banners — aligned to design-tokens.ts) */
   --color-status-success: #047857;
   --color-status-warning: #b45309;
   --color-status-error: #dc2626;
@@ -43,6 +46,16 @@
   --color-status-error-surface: #fef2f2;
   --color-status-info-surface: #f1f5f9;
 
+  /* text on colored backgrounds (guarantees 4.5:1+ contrast per WCAG AA) */
+  --color-text-inverse: #ffffff;
+  --color-text-on-success: #166534;
+  --color-text-on-error: #7f1d1d;
+  --color-text-on-warning: #92400e;
+
+  /* badge trust signals — amber for bestseller/offer, red for popular/trending */
+  --color-warning-bestseller: #d97706;
+  --color-error-popular: #dc2626;
+
   /* skeleton shimmer (LEE states) */
   --color-skeleton-base: #e2e8f0;
   --color-skeleton-glow: #cbd5e1;
@@ -51,10 +64,20 @@
   --color-rating: #f59e0b;
   --color-rating-surface: rgba(255, 193, 7, 0.1);
 
-  /* focus (WCAG 2.4.7 — 2px ring, 2px offset) */
+  /* focus (WCAG 2.4.7 — 2px ring, 2px offset; primary/700 from design-tokens.ts) */
   --color-focus-ring: #0f766e;
 
-  /* spacing scale (UI_UX_SYSTEM.md §2 — 4px base grid) */
+  /* type scale (Rubik display / Nunito body — aligns with design-tokens.ts TYPE.size) */
+  --text-xs: 0.75rem;   /* 12px */
+  --text-sm: 0.875rem;  /* 14px */
+  --text-base: 1rem;    /* 16px */
+  --text-lg: 1.125rem;  /* 18px */
+  --text-xl: 1.25rem;   /* 20px */
+  --text-2xl: 1.5rem;  /* 24px */
+  --text-display: 2rem; /* 32px */
+
+  /* spacing scale (UI_UX_SYSTEM.md §2 — 4px base grid; aligned to design-tokens.ts) */
+  --space-3xs: 2px;
   --space-2xs: 4px;
   --space-xs: 8px;
   --space-sm: 12px;
@@ -75,6 +98,18 @@
 
   /* overlay backdrop (modals, sheets, drawers) */
   --color-scrim: rgba(9, 9, 11, 0.4);
+  --color-overlay: rgba(9, 9, 11, 0.5);
+
+  /* text on accent backgrounds */
+  --color-text-on-accent: #ffffff;
+  --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
+
+  /* shadow (elevation shadows) */
+  --color-shadow: #0f172a;
+
+  /* network state (banner backgrounds) */
+  --color-network-slow: #b45309;
+  --color-network-offline: #dc2626;
 
   /* z-index scale (UI_UX_SYSTEM.md §5a — no more 9999 wars) */
   --z-sticky: 100;
@@ -86,7 +121,8 @@
   --z-dev: 900;
 }
 
-/* Dark theme — ops apps default to dark (UX_ACTION_PLAN S1.10). */
+/* Dark theme — ops apps default to dark (UX_ACTION_PLAN S1.10).
+   Aligned to buyer-app/src/design-tokens.ts dark palette. */
 html.dark {
   --color-bg: #0f172a;
   --color-bg-raised: #1e293b;
@@ -98,16 +134,13 @@ html.dark {
   --color-text-muted: #cbd5e1;
   --color-border: #334155;
   --color-border-strong: #475569;
-
-  /* interactive accent — primary/400, AA as text on dark (§7); not an Android
-     fill (needs dark text, white on it ≈1.9:1) */
   --color-accent: #2dd4bf;
-
-  /* destructive — error/400 shades; on-accent text is neutral/950 (§7 critical fix) */
+  --color-accent-strong: #5eead4;
+  --color-accent-soft: #042f2e;
+  --color-accent-deep: #042f2e;
+  --color-accent-pale: #ccfbf1;
   --color-danger: #f87171;
   --color-danger-hover: #fca5a5;
-
-  /* status — 400 shades, ≥4.5:1 on dark page */
   --color-status-success: #34d399;
   --color-status-warning: #fbbf24;
   --color-status-error: #f87171;
@@ -116,20 +149,38 @@ html.dark {
   --color-status-warning-surface: #451a03;
   --color-status-error-surface: #450a0a;
   --color-status-info-surface: #1e293b;
-
-  /* skeleton shimmer */
+  --color-text-inverse: #0f172a;
+  --color-text-on-success: #ffffff;
+  --color-text-on-error: #ffffff;
+  --color-text-on-warning: #1a1a1a;
+  --color-text-on-info: #e2e8f0;
+  --color-warning-bestseller: #fb923c;
+  --color-error-popular: #f87171;
+  --color-offer: #fb923c;
+  --color-offer-surface: #431407;
   --color-skeleton-base: #1e293b;
   --color-skeleton-glow: #334155;
-
-  /* rating stars — brighter on dark */
   --color-rating: #fbbf24;
   --color-rating-surface: rgba(251, 191, 36, 0.15);
-
-  /* focus — brighter on dark surfaces */
   --color-focus-ring: #2dd4bf;
-
-  /* deeper scrim — dark surfaces need more separation */
   --color-scrim: rgba(0, 0, 0, 0.6);
+  --color-overlay: rgba(0, 0, 0, 0.5);
+  --color-text-on-accent: #ffffff;
+  --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
+  --color-shadow: #000000;
+  --color-network-slow: #fbbf24;
+  --color-network-offline: #f87171;
+
+  /* text on accent — white stays white on dark accent */
+  --color-text-on-accent: #ffffff;
+  --color-text-on-accent-muted: rgba(255, 255, 255, 0.78);
+
+  /* shadow — pure black on dark */
+  --color-shadow: #000000;
+
+  /* network state — brighter on dark */
+  --color-network-slow: #F59E0B;
+  --color-network-offline: #EF4444;
 }
 
 /* ===== LIQUID GLASS DESIGN TOKENS (Apple Liquid Glass, rule 2 blur ≤12px) ===== */
@@ -176,4 +227,41 @@ html.dark {
 :focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+
+/* Mode accent personalities — grocery (Instamart-style blue) and restaurant (Swiggy-style orange) */
+:root {
+  --color-grocery-accent: #2563eb;
+  --color-restaurant-accent: #ea580c;
+  --color-accent-bg: rgba(5, 150, 105, 0.06);
+}
+html.dark {
+  --color-grocery-accent: #60a5fa;
+  --color-restaurant-accent: #fb923c;
+  --color-accent-bg: rgba(16, 185, 129, 0.08);
+}
+
+/* ===== SHADOW TOKENS ===== */
+:root {
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+
+/* ===== TRANSITION TOKENS ===== */
+:root {
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --ease-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ===== FONT TOKENS ===== */
+:root {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
 }
