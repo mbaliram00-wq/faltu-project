@@ -1,0 +1,176 @@
+/* @faltu/ui-design-system — CSS Custom Properties */
+/* Generated from tokens.json. Do not edit manually. */
+
+:root {
+  /* ─── Color: Primary ─── */
+  --f-primary-50: #FFF4ED;
+  --f-primary-100: #FFE4D4;
+  --f-primary-200: #FFC9A8;
+  --f-primary-300: #FFA872;
+  --f-primary-400: #FF8B47;
+  --f-primary-500: #FF6B35;
+  --f-primary-600: #E85520;
+  --f-primary-700: #C44418;
+  --f-primary-800: #9D3713;
+  --f-primary-900: #7A2D10;
+
+  /* ─── Color: Secondary ─── */
+  --f-secondary-50: #E6F0FA;
+  --f-secondary-100: #CCE0F5;
+  --f-secondary-200: #99C2EB;
+  --f-secondary-300: #66A3E0;
+  --f-secondary-400: #3385D6;
+  --f-secondary-500: #004E89;
+  --f-secondary-600: #003D6B;
+  --f-secondary-700: #002D4E;
+  --f-secondary-800: #001E33;
+  --f-secondary-900: #000F19;
+
+  /* ─── Color: Accent (Gold) ─── */
+  --f-accent-50: #FFF9EB;
+  --f-accent-100: #FFF0CC;
+  --f-accent-200: #FFE099;
+  --f-accent-300: #FFD166;
+  --f-accent-400: #FFC433;
+  --f-accent-500: #FFB800;
+  --f-accent-600: #E6A600;
+  --f-accent-700: #B38200;
+  --f-accent-800: #805C00;
+  --f-accent-900: #4D3700;
+
+  /* ─── Color: Semantic ─── */
+  --f-success: #06D6A0;
+  --f-success-light: #E6FAF3;
+  --f-error: #EF476F;
+  --f-error-light: #FDE8EE;
+  --f-warning: #FFD166;
+  --f-warning-light: #FFF9EB;
+  --f-info: #3385D6;
+  --f-info-light: #E6F0FA;
+
+  /* ─── Color: Grocery ─── */
+  --f-grocery: #2EC4B6;
+  --f-grocery-light: #E6F8F6;
+
+  /* ─── Color: Neutral ─── */
+  --f-neutral-0: #FFFFFF;
+  --f-neutral-50: #FAFAFA;
+  --f-neutral-100: #F5F5F5;
+  --f-neutral-200: #EEEEEE;
+  --f-neutral-300: #E0E0E0;
+  --f-neutral-400: #BDBDBD;
+  --f-neutral-500: #9E9E9E;
+  --f-neutral-600: #757575;
+  --f-neutral-700: #616161;
+  --f-neutral-800: #424242;
+  --f-neutral-900: #1A1A1A;
+
+  /* ─── Typography ─── */
+  --f-font-primary: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --f-font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  --f-text-xs: 0.625rem;    /* 10px */
+  --f-text-sm: 0.75rem;     /* 12px */
+  --f-text-base: 0.875rem;  /* 14px */
+  --f-text-md: 1rem;        /* 16px */
+  --f-text-lg: 1.25rem;     /* 20px */
+  --f-text-xl: 1.5rem;      /* 24px */
+  --f-text-2xl: 2rem;       /* 32px */
+
+  --f-leading-tight: 1.2;
+  --f-leading-snug: 1.375;
+  --f-leading-normal: 1.5;
+  --f-leading-relaxed: 1.625;
+
+  --f-weight-regular: 400;
+  --f-weight-medium: 500;
+  --f-weight-semibold: 600;
+  --f-weight-bold: 700;
+
+  /* ─── Spacing (4px base) ─── */
+  --f-space-0: 0;
+  --f-space-xxs: 0.125rem;  /* 2px */
+  --f-space-xs: 0.25rem;    /* 4px */
+  --f-space-sm: 0.5rem;     /* 8px */
+  --f-space-md: 0.75rem;    /* 12px */
+  --f-space-lg: 1rem;       /* 16px */
+  --f-space-xl: 1.5rem;     /* 24px */
+  --f-space-xxl: 2rem;      /* 32px */
+  --f-space-xxxl: 3rem;     /* 48px */
+  --f-space-4xl: 4rem;      /* 64px */
+
+  /* ─── Border Radius ─── */
+  --f-radius-sm: 0.25rem;   /* 4px */
+  --f-radius-md: 0.5rem;    /* 8px */
+  --f-radius-lg: 0.75rem;   /* 12px */
+  --f-radius-xl: 1rem;      /* 16px */
+  --f-radius-2xl: 1.5rem;   /* 24px */
+  --f-radius-full: 9999px;
+
+  /* ─── Shadows ─── */
+  --f-shadow-xs: 0 1px 2px rgba(0,0,0,0.05);
+  --f-shadow-sm: 0 1px 3px rgba(0,0,0,0.1);
+  --f-shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1);
+  --f-shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1);
+  --f-shadow-xl: 0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+
+  /* ─── Transitions ─── */
+  --f-duration-micro: 100ms;
+  --f-duration-quick: 200ms;
+  --f-duration-normal: 300ms;
+  --f-duration-slow: 500ms;
+
+  --f-ease-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --f-ease-in: cubic-bezier(0, 0, 0.2, 1);
+  --f-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --f-ease-bounce: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+
+  /* ─── Z-Index ─── */
+  --f-z-dropdown: 1000;
+  --f-z-sticky: 1100;
+  --f-z-overlay: 1300;
+  --f-z-modal: 1400;
+  --f-z-toast: 1500;
+  --f-z-tooltip: 1600;
+
+  /* ─── Semantic (Light Mode) ─── */
+  --f-bg: #FAFAFA;
+  --f-surface: #FFFFFF;
+  --f-surface-elevated: #FFFFFF;
+  --f-border: #E0E0E0;
+  --f-border-subtle: #EEEEEE;
+  --f-text: #1A1A1A;
+  --f-text-secondary: #616161;
+  --f-text-tertiary: #9E9E9E;
+  --f-text-inverse: #FFFFFF;
+  --f-text-link: #004E89;
+  --f-text-link-hover: #003D6B;
+}
+
+/* ─── Dark Mode ─── */
+[data-theme="dark"], .dark {
+  --f-primary-500: #FF8B47;
+  --f-primary-400: #FFA872;
+  --f-primary-600: #FF6B35;
+
+  --f-bg: #121212;
+  --f-surface: #1E1E1E;
+  --f-surface-elevated: #2A2A2A;
+  --f-border: #333333;
+  --f-border-subtle: #2A2A2A;
+  --f-text: #FFFFFF;
+  --f-text-secondary: #AAAAAA;
+  --f-text-tertiary: #777777;
+  --f-text-link: #66A3E0;
+  --f-text-link-hover: #99C2EB;
+
+  --f-shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
+  --f-shadow-md: 0 4px 6px -1px rgba(0,0,0,0.4);
+  --f-shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.5);
+}
+
+/* ─── Food Mode (default) ─── */
+.mode-food { --f-mode-accent: var(--f-primary-500); }
+
+/* ─── Grocery Mode ─── */
+.mode-grocery { --f-mode-accent: var(--f-grocery); }

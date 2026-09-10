@@ -1,0 +1,8 @@
+{
+  "name": "Faltu",
+  "short_name": "Faltu",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0F19",
+  "theme_color": "#059669"
+}

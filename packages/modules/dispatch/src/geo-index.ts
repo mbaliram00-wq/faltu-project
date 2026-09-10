@@ -4,8 +4,10 @@
  * without PostGIS/Redis-Geo — dispatch hot path stops scanning every rider key.
  */
 
-import { haversineKm, type RiderLocation } from './location.js';
+import { haversineKm } from '@faltu/utils/geo';
+import type { RiderLocation } from './location.js';
 import { geohashCells, geohashEncode } from '@faltu/utils/geo';
+import type { HashStringKv } from '@faltu/utils/kv';
 
 export const GEO_CELL_PRECISION = 4; // ~19km × 39km cells — 25km query → ≤9 buckets
 // ponytail: read-time freshness filter — TTL alone can't drop stale riders from a
@@ -19,14 +21,7 @@ const bucketKey = (cell: string) => `faltu:geo:${cell}`;
 const trackKey = (riderId: string) => `faltu:geo:idx:${riderId}`;
 
 /** Plain hash-KV surface (Redis HASH in monolith). `expire` optional TTL refresh. */
-export interface GeoBucketKv {
-  hgetall(key: string): Promise<Record<string, string>>;
-  hset(key: string, field: string, value: string): Promise<void>;
-  hdel(key: string, field: string): Promise<void>;
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-  expire?(key: string, ttlSec: number): Promise<void>;
-}
+export type GeoBucketKv = HashStringKv;
 
 /** Insert/refresh a rider location in the geohash buckets (moves cells on drift). */
 export async function geoIndexUpsert(loc: RiderLocation, kv: GeoBucketKv): Promise<void> {

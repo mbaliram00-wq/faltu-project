@@ -54,8 +54,6 @@ export function computeDynamicWeights(
   ) as typeof BASE_RIDER_SCORE_WEIGHTS;
 }
 
-export const RIDER_SCORE_WEIGHTS = BASE_RIDER_SCORE_WEIGHTS;
-
 /** Lower value = better match. */
 const LOWER_IS_BETTER = new Set<keyof typeof BASE_RIDER_SCORE_WEIGHTS>([
   'etaToStoreMin',

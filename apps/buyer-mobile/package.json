@@ -13,8 +13,22 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@expo/vector-icons": "^14.0.4",
     "@faltu/api-client": "workspace:*",
-    "@faltu/web-tokens": "workspace:*"
+    "@faltu/utils": "workspace:*",
+    "@faltu/web-tokens": "workspace:*",
+    "@react-native-async-storage/async-storage": "^3.1.1",
+    "@react-navigation/bottom-tabs": "^7.18.18",
+    "@react-navigation/native": "^7.3.18",
+    "@sentry/react-native": "^8.25.0",
+    "expo-image": "^57.0.4",
+    "expo-linking": "^57.0.9",
+    "expo-local-authentication": "^57.0.2",
+    "expo-notifications": "^57.0.17",
+    "expo-secure-store": "^57.0.3",
+    "expo-updates": "^57.0.21",
+    "react-native-safe-area-context": "^5.9.1",
+    "react-native-screens": "^4.27.0"
   },
   "optionalDependencies": {
     "expo": "~52.0.46",
@@ -23,7 +37,12 @@
     "react-native": "0.76.9"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/react-native": "^14.0.1",
     "@types/react": "~18.3.12",
+    "dependency-cruiser": "^18.2.0",
+    "happy-dom": "^20.14.0",
+    "jsdom": "^30.0.1",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10"
   }

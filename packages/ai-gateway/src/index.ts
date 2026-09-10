@@ -7,6 +7,7 @@
  */
 
 import { DEGRADED_OUTPUTS, type FeatureName, pickReorderOrder } from './degraded.js';
+import type { TtlStringKv } from '@faltu/utils/kv';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -21,10 +22,7 @@ export interface LlmProvider {
   complete(messages: ChatMessage[]): Promise<ProviderComplete>;
 }
 
-export interface CacheKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSeconds: number): Promise<void>;
-}
+export type CacheKv = TtlStringKv;
 
 export type BreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
@@ -443,30 +441,4 @@ ${orderSummaries}
 export { MockProvider, OllamaProvider, OpenAiCompatibleProvider } from './providers.js';
 export { DEGRADED_OUTPUTS } from './degraded.js';
 export type { FeatureName } from './degraded.js';
-export { runAssistantGraph, sanitizeInput, STAGES, PIPELINE_BUDGET_MS } from './assistant-graph.js';
-export type { GraphDeps, GraphResult, GraphProduct, GraphLineItem, StageName } from './assistant-graph.js';
-export { createConsumerAgent, resolveTier, validateParams, TOOL_SCHEMAS } from './consumer-tools.js';
-export type { AgentTier, ToolName, AgentImpls, AgentCallResult, AuditEntry, ConsumerAgent } from './consumer-tools.js';
-export { scoreSite, SITE_TIERS } from './site-selection.js';
-export type { SiteSignals, SiteScore } from './site-selection.js';
-export { createMcpSession, handleJsonRpc, MCP_VERSION } from './mcp-rpc.js';
-export type { McpRequest, McpResponse, McpSession } from './mcp-rpc.js';
-export { handleMcpHttp, memMcpSessions } from './mcp-http.js';
-export type { McpHttpDeps, McpHttpInput, McpHttpOutput } from './mcp-http.js';
-export { buildAgentCard, handleA2a, memA2aTasks, A2A_VERSION } from './a2a.js';
-export type { A2aAgentCard, A2aDeps, A2aTask, A2aTaskStore } from './a2a.js';
-export { createSocialMonitor, draftReply, SUBS_PER_DAY_CAP } from './social-listen.js';
-export type { Mention, DraftReply, MentionOutcome, MonitorState, SocialMonitor } from './social-listen.js';
-export {
-  runExperimentPipeline,
-  assignVariant,
-  significanceTest,
-  VARIANT_BUCKETS,
-  MIN_CONFIDENCE,
-  MAX_REGEN,
-  MAX_DEPLOY_RETRIES,
-  SIGNIFICANCE_Z,
-} from './experiment-pipeline.js';
-export type { Signal, Hypothesis, Variant, PipelineAgents, PipelineInput, PipelineOutput, PipelineStage } from './experiment-pipeline.js';
-export { evaluateExperiment, MAX_EXTENSIONS } from './experiment-pipeline.js';
 export type { MonitorInput, MonitorOutput } from './experiment-pipeline.js';

@@ -8,19 +8,23 @@ datasource db {
 }
 
 model Store {
-  id        String    @id @default(uuid())
+  id        String           @id @default(uuid())
   name      String
   location  String?
-  state     String    @default("KARNATAKA")
-  /** Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set. */
+  state     String           @default("KARNATAKA")
+  /**
+   * Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set.
+   */
   lat       Float?
   lng       Float?
   radiusKm  Float?
-  /** Owning partner (User role=partner) — weekly partner payout leg. */
+  /**
+   * Owning partner (User role=partner) — weekly partner payout leg.
+   */
   partnerId String?
-  partner   User?     @relation("StorePartner", fields: [partnerId], references: [id])
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  partner   User?            @relation("StorePartner", fields: [partnerId], references: [id])
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
   products  Product[]
   orders    Order[]
   slots     StockSlot[]
@@ -29,67 +33,73 @@ model Store {
 }
 
 model Product {
-  id          String   @id @default(uuid())
+  id          String      @id @default(uuid())
   storeId     String
   name        String
   description String?
   pricePaisa  Int
   category    String?
   imageUrl    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  store       Store    @relation(fields: [storeId], references: [id])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  store       Store       @relation(fields: [storeId], references: [id])
   orderItems  OrderItem[]
 
-  @@index([storeId])
   @@index([category])
   @@index([storeId, category])
 }
 
 model User {
-  id             String              @id @default(uuid())
-  role           String              @default("buyer")
-  phone          String?
-  email          String?
-  accountAgeDays Int                 @default(0)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  orders         Order[]
-  payments       Payment[]
-  notifications  Notification[]
-  deviceTokens   DeviceToken[]
+  id                     String                  @id @default(uuid())
+  role                   String                  @default("buyer")
+  phone                  String?
+  email                  String?
+  accountAgeDays         Int                     @default(0)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  orders                 Order[]
+  payments               Payment[]
+  notifications          Notification[]
+  deviceTokens           DeviceToken[]
   notificationPreference NotificationPreference?
-  /** Stores operated by this partner (role=partner) — weekly payout leg. */
-  stores         Store[]          @relation("StorePartner")
+  /**
+   * Stores operated by this partner (role=partner) — weekly payout leg.
+   */
+  stores                 Store[]                 @relation("StorePartner")
 }
 
 model Order {
-  id         String      @id @default(uuid())
-  buyerId    String
-  storeId    String
-  status     String      @default("CREATED")
-  totalPaisa Int         @default(0)
-  /** Fee itemization (DYNAMIC_PRICING.md) — base city fee × surge, persisted at checkout. */
-  deliveryFeePaisa Int   @default(0)
-  surgeMultiplier Float  @default(1)
-  surgeFeePaisa   Int    @default(0)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-  /** First time the order reached DELIVERED — weekly settlement keying (payouts). */
-  deliveredAt DateTime?
-  /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */
+  id               String              @id @default(uuid())
+  buyerId          String
+  storeId          String
+  status           String              @default("CREATED")
+  totalPaisa       Int                 @default(0)
+  /**
+   * Fee itemization (DYNAMIC_PRICING.md) — base city fee × surge, persisted at checkout.
+   */
+  deliveryFeePaisa Int                 @default(0)
+  surgeMultiplier  Float               @default(1)
+  surgeFeePaisa    Int                 @default(0)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  /**
+   * First time the order reached DELIVERED — weekly settlement keying (payouts).
+   */
+  deliveredAt      DateTime?
+  /**
+   * Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1).
+   */
   deviceId         String?
   deliveryAddress  String?
-  buyer      User        @relation(fields: [buyerId], references: [id])
-  store      Store       @relation(fields: [storeId], references: [id])
-  items      OrderItem[]
-  payment    Payment?
-  dispatch   DispatchAssignment?
-  offers     DispatchOffer[]
-  picklist   Picklist?
-  events     OrderEvent[]
+  buyer            User                @relation(fields: [buyerId], references: [id])
+  store            Store               @relation(fields: [storeId], references: [id])
+  items            OrderItem[]
+  payment          Payment?
+  dispatch         DispatchAssignment?
+  offers           DispatchOffer[]
+  picklist         Picklist?
+  events           OrderEvent[]
 
-  @@index([buyerId])
   @@index([storeId])
   @@index([status])
   @@index([buyerId, status])
@@ -103,7 +113,9 @@ model OrderEvent {
   fromStatus String
   toStatus   String
   actorId    String
-  /** Free-text annotation (e.g. substitution detail) — null for plain transitions. */
+  /**
+   * Free-text annotation (e.g. substitution detail) — null for plain transitions.
+   */
   note       String?
   createdAt  DateTime @default(now())
   order      Order    @relation(fields: [orderId], references: [id])
@@ -113,15 +125,22 @@ model OrderEvent {
 }
 
 model OrderItem {
-  id             String  @id @default(uuid())
-  orderId        String
-  productId      String
-  quantity       Int
-  unitPricePaisa Int
-  /** Original product id when this item was substituted during picking (null = original). */
+  id                    String  @id @default(uuid())
+  orderId               String
+  productId             String
+  quantity              Int
+  unitPricePaisa        Int
+  /**
+   * Original product id when this item was substituted during picking (null = original).
+   */
   substituteOfProductId String?
-  order          Order   @relation(fields: [orderId], references: [id])
-  product        Product @relation(fields: [productId], references: [id])
+  /**
+   * Food customizations selected by buyer (e.g. "Extra cheese", "No onions").
+   * Stored as JSON array: [{name, value, pricePaisa?}]
+   */
+  customizations        Json?
+  order                 Order   @relation(fields: [orderId], references: [id])
+  product               Product @relation(fields: [productId], references: [id])
 
   @@index([orderId])
   @@index([productId])
@@ -129,24 +148,30 @@ model OrderItem {
 }
 
 model Payment {
-  id          String   @id @default(uuid())
-  orderId     String   @unique
-  userId      String
-  amountPaisa Int
-  status      String   @default("PENDING")
+  id                  String   @id @default(uuid())
+  orderId             String   @unique
+  userId              String
+  amountPaisa         Int
+  status              String   @default("PENDING")
   refundedAmountPaisa Int?
-  /** Refund retries that hit REFUND_PENDING (PSP accepted, not processed yet). */
-  refundRetryCount Int  @default(0)
-  provider    String   @default("razorpay")
-  gatewayTxId String? @unique
-  /** Mock-PSP/PSP card fingerprint (FRAUD_DETECTION.md card velocity); null for non-card. */
-  cardFingerprint String?
-  /** Caller-supplied Idempotency-Key for POST /payments/checkout; unique → race guard. */
-  idempotencyKey String? @unique
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  order       Order    @relation(fields: [orderId], references: [id])
-  user        User     @relation(fields: [userId], references: [id])
+  /**
+   * Refund retries that hit REFUND_PENDING (PSP accepted, not processed yet).
+   */
+  refundRetryCount    Int      @default(0)
+  provider            String   @default("razorpay")
+  gatewayTxId         String?  @unique
+  /**
+   * Mock-PSP/PSP card fingerprint (FRAUD_DETECTION.md card velocity); null for non-card.
+   */
+  cardFingerprint     String?
+  /**
+   * Caller-supplied Idempotency-Key for POST /payments/checkout; unique → race guard.
+   */
+  idempotencyKey      String?  @unique
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  order               Order    @relation(fields: [orderId], references: [id])
+  user                User     @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([status])
@@ -154,9 +179,9 @@ model Payment {
 }
 
 model ProcessedWebhook {
-  id           String   @id @default(uuid())
-  gatewayTxId  String   @unique
-  processedAt  DateTime @default(now())
+  id          String   @id @default(uuid())
+  gatewayTxId String   @unique
+  processedAt DateTime @default(now())
 }
 
 model DispatchAssignment {
@@ -172,15 +197,21 @@ model DispatchAssignment {
   @@index([riderId])
 }
 
-/** Rider acceptance for a delivery (CONTEXT §6 DispatchOffer). */
+/**
+ * Rider acceptance for a delivery (CONTEXT §6 DispatchOffer).
+ */
 model DispatchOffer {
   id        String   @id @default(uuid())
   orderId   String
   riderId   String
   status    String   @default("OFFERED") // OFFERED | ACCEPTED | DECLINED | EXPIRED | WITHDRAWN
-  /** Delivery Matching: final RiderScore at offer time (audit, DELIVERY_MATCHING.md). */
+  /**
+   * Delivery Matching: final RiderScore at offer time (audit, DELIVERY_MATCHING.md).
+   */
   score     Float?
-  /** Delivery Matching: raw factor values behind `score` (JSONB assignment log). */
+  /**
+   * Delivery Matching: raw factor values behind `score` (JSONB assignment log).
+   */
   factors   Json?
   expiresAt DateTime
   createdAt DateTime @default(now())
@@ -192,7 +223,9 @@ model DispatchOffer {
   @@index([status])
 }
 
-/** Tier-1 order fraud decision audit (FRAUD_DETECTION.md). Append-only. */
+/**
+ * Tier-1 order fraud decision audit (FRAUD_DETECTION.md). Append-only.
+ */
 model FraudScore {
   id             String   @id @default(uuid())
   orderId        String   @unique
@@ -201,7 +234,9 @@ model FraudScore {
   finalScore     Float
   decision       String // ALLOW | REVIEW | BLOCK
   triggeredRules Json
-  /** Tier-3 LLM advisory (FRAUD_DETECTION.md) — logged, never used in decision. */
+  /**
+   * Tier-3 LLM advisory (FRAUD_DETECTION.md) — logged, never used in decision.
+   */
   llmScore       Float?
   llmReasoning   String?
   llmSuggestion  String?
@@ -212,10 +247,10 @@ model FraudScore {
 }
 
 model StockSlot {
-  id        String   @id @default(uuid())
-  storeId   String
-  productId String
-  quantity  Int      @default(0)
+  id            String    @id @default(uuid())
+  storeId       String
+  productId     String
+  quantity      Int       @default(0)
   // AVAILABLE | SOFT | HARD | CONSUMED — SOFT rows carry a TTL hold
   // (cart add → SOFT w/ reservedUntil; checkout → HARD; expiry/abandon → AVAILABLE)
   status        String    @default("AVAILABLE")
@@ -225,9 +260,9 @@ model StockSlot {
   updatedAt     DateTime  @updatedAt
   store         Store     @relation(fields: [storeId], references: [id])
 
+  @@unique([storeId, productId, status])
   @@index([storeId, productId])
   @@index([status, reservedUntil])
-  @@unique([storeId, productId, status])
 }
 
 model Picklist {
@@ -257,15 +292,15 @@ model PicklistItem {
 }
 
 model Notification {
-  id        String   @id @default(uuid())
+  id        String    @id @default(uuid())
   userId    String
   type      String
   channel   String
   content   Json
-  status    String   @default("PENDING")
-  createdAt DateTime @default(now())
+  status    String    @default("PENDING")
+  createdAt DateTime  @default(now())
   sentAt    DateTime?
-  user      User     @relation(fields: [userId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
 
   @@index([userId, status])
   @@index([status])
@@ -323,23 +358,23 @@ model WelfareFiling {
 }
 
 model ReturnRequest {
-  id                     String    @id @default(uuid())
-  orderId                String    @unique
-  buyerId                String
-  reasonCode             String
-  description            String?
-  evidenceUrls           Json?
-  orderItemIds           String[]  @default([])
-  status                 String    @default("PENDING")
-  verified               Boolean?
-  inspectorNotes         String?
-  fssaiFlag              Boolean   @default(false)
-  resolutionType         String?
-  resolutionAmountPaisa  Int?
-  resolutionNotes        String?
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
-  resolvedAt             DateTime?
+  id                    String    @id @default(uuid())
+  orderId               String    @unique
+  buyerId               String
+  reasonCode            String
+  description           String?
+  evidenceUrls          Json?
+  orderItemIds          String[]  @default([])
+  status                String    @default("PENDING")
+  verified              Boolean?
+  inspectorNotes        String?
+  fssaiFlag             Boolean   @default(false)
+  resolutionType        String?
+  resolutionAmountPaisa Int?
+  resolutionNotes       String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  resolvedAt            DateTime?
 
   @@index([buyerId])
   @@index([status])
@@ -353,7 +388,7 @@ model FeatureFlag {
   rolloutPercentage Int       @default(100)
   userIds           String[]
   cohorts           String[]
-  devices           String[]        @default([])
+  devices           String[]  @default([])
   geoAreas          Json?
   afterDate         DateTime?
   createdAt         DateTime  @default(now())
@@ -361,18 +396,18 @@ model FeatureFlag {
 }
 
 model PartnerWebhook {
-  id            String    @id @default(uuid())
+  id            String            @id @default(uuid())
   storeId       String
   url           String
   secret        String
-  enabled       Boolean   @default(true)
-  failureCount  Int       @default(0)
+  enabled       Boolean           @default(true)
+  failureCount  Int               @default(0)
   lastFailureAt DateTime?
   lastSuccessAt DateTime?
   disabledAt    DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  store         Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
   deliveries    WebhookDelivery[]
 
   @@index([storeId])
@@ -397,8 +432,8 @@ model WebhookDelivery {
 }
 
 model ModerationResult {
-  id          String   @id @default(uuid())
-  contentId   String   @unique
+  id          String    @id @default(uuid())
+  contentId   String    @unique
   contentType String
   decision    String
   rule        String?
@@ -406,7 +441,7 @@ model ModerationResult {
   scores      Json?
   reviewerId  String?
   reviewedAt  DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   @@index([contentType, decision])
   @@index([createdAt])
@@ -439,46 +474,66 @@ model ModerationRule {
 }
 
 model ModerationReview {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   contentId   String
   contentType String
-  priority    String   @default("P2")
-  status      String   @default("PENDING")
+  priority    String    @default("P2")
+  status      String    @default("PENDING")
   rule        String?
   reasons     String[]
   assignedTo  String?
   reviewedBy  String?
   reviewedAt  DateTime?
   escalatedAt DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   @@index([status, priority])
   @@index([contentId])
 }
 
-/** C1.1: Payout Settlement — calculation phase per rider/partner per week. */
+/**
+ * C1.1: Payout Settlement — calculation phase per rider/partner per week.
+ */
 model PayoutSettlement {
-  id            String   @id @default(uuid())
-  /** rider or partner UUID */
-  payeeId       String
-  /** rider or partner */
-  payeeType     String
-  /** ISO week: YYYY-Www (e.g. 2026-W31) */
-  week          String
-  /** Total gross amount owed (sum of delivered orders in week) */
-  grossPaisa    Int      @default(0)
-  /** Platform fee / welfare deductions */
-  deductionsPaisa Int   @default(0)
-  /** Net payable (gross - deductions) */
-  netPaisa      Int      @default(0)
-  /** Status: CALCULATING | READY | PAYOUT_CREATED | FAILED */
-  status        String   @default("CALCULATING")
-  /** Last time the settlement entered READY (stale-attention keying; null = never). */
-  readiedAt     DateTime?
-  /** Orders included in this settlement (JSON array of orderIds) */
-  orderIds      Json?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id              String    @id @default(uuid())
+  /**
+   * rider or partner UUID
+   */
+  payeeId         String
+  /**
+   * rider or partner
+   */
+  payeeType       String
+  /**
+   * ISO week: YYYY-Www (e.g. 2026-W31)
+   */
+  week            String
+  /**
+   * Total gross amount owed (sum of delivered orders in week)
+   */
+  grossPaisa      Int       @default(0)
+  /**
+   * Platform fee / welfare deductions
+   */
+  deductionsPaisa Int       @default(0)
+  /**
+   * Net payable (gross - deductions)
+   */
+  netPaisa        Int       @default(0)
+  /**
+   * Status: CALCULATING | READY | PAYOUT_CREATED | FAILED
+   */
+  status          String    @default("CALCULATING")
+  /**
+   * Last time the settlement entered READY (stale-attention keying; null = never).
+   */
+  readiedAt       DateTime?
+  /**
+   * Orders included in this settlement (JSON array of orderIds)
+   */
+  orderIds        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([payeeId, payeeType, week])
   @@index([payeeId, payeeType])
@@ -486,51 +541,85 @@ model PayoutSettlement {
   @@index([status])
 }
 
-/** C1.1: Payout — actual money transfer to payee account. */
+/**
+ * C1.1: Payout — actual money transfer to payee account.
+ */
 model Payout {
-  id                String   @id @default(uuid())
-  /** rider or partner UUID */
-  payeeId           String
-  /** rider or partner */
-  payeeType         String
-  /** Settlement this payout originated from (1:1 or 1:many) */
-  settlementId      String?  @unique
-  /** Razorpay payout ID (when using PSP payout role) */
-  gatewayPayoutId   String?  @unique
-  amountPaisa       Int
-  /** bank, upi, wallet, cash */
-  method            String
-  /** Account details snapshot at payout time */
-  accountSnapshot   Json?
-  /** Status: PENDING | PROCESSING | SUCCESS | FAILED | REVERSED */
-  status            String   @default("PENDING")
-  /** Idempotency key for create (userId:week:attempt) */
-  idempotencyKey    String   @unique
-  /** Failure reason if FAILED */
-  failureReason     String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  processedAt       DateTime?
+  id              String    @id @default(uuid())
+  /**
+   * rider or partner UUID
+   */
+  payeeId         String
+  /**
+   * rider or partner
+   */
+  payeeType       String
+  /**
+   * Settlement this payout originated from (1:1 or 1:many)
+   */
+  settlementId    String?   @unique
+  /**
+   * Razorpay payout ID (when using PSP payout role)
+   */
+  gatewayPayoutId String?   @unique
+  amountPaisa     Int
+  /**
+   * bank, upi, wallet, cash
+   */
+  method          String
+  /**
+   * Account details snapshot at payout time
+   */
+  accountSnapshot Json?
+  /**
+   * Status: PENDING | PROCESSING | SUCCESS | FAILED | REVERSED
+   */
+  status          String    @default("PENDING")
+  /**
+   * Idempotency key for create (userId:week:attempt)
+   */
+  idempotencyKey  String    @unique
+  /**
+   * Failure reason if FAILED
+   */
+  failureReason   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  processedAt     DateTime?
 
   @@index([payeeId, payeeType])
   @@index([status])
   @@index([createdAt])
 }
 
-/** C1.5: Clawback — fraud deduction from next payout (original payout immutable). */
+/**
+ * C1.5: Clawback — fraud deduction from next payout (original payout immutable).
+ */
 model PayoutClawback {
   id                String   @id @default(uuid())
-  /** The original payout being clawed back (immutable audit) */
+  /**
+   * The original payout being clawed back (immutable audit)
+   */
   payoutId          String   @unique
-  /** Amount deducted from next payout */
+  /**
+   * Amount deducted from next payout
+   */
   amountPaisa       Int
-  /** Reason: FRAUD_DELIVERY | COLLUSION | FAKE_ORDERS | OTHER */
+  /**
+   * Reason: FRAUD_DELIVERY | COLLUSION | FAKE_ORDERS | OTHER
+   */
   reason            String
-  /** Reference for the demand/legal notice required for clawbacks > Rs 10,000. */
+  /**
+   * Reference for the demand/legal notice required for clawbacks > Rs 10,000.
+   */
   demandNoticeRef   String?
-  /** Status: PENDING | APPLIED | WAIVED */
+  /**
+   * Status: PENDING | APPLIED | WAIVED
+   */
   status            String   @default("PENDING")
-  /** The payout this was applied against (when APPLIED) */
+  /**
+   * The payout this was applied against (when APPLIED)
+   */
   appliedToPayoutId String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -539,34 +628,58 @@ model PayoutClawback {
   @@index([status])
 }
 
-/** C2.1: Financial Settlement — PSP report reconciliation row. */
+/**
+ * C2.1: Financial Settlement — PSP report reconciliation row.
+ */
 model FinancialSettlement {
-  id              String   @id @default(uuid())
-  /** Date of PSP settlement report (YYYY-MM-DD) */
-  reportDate      String
-  /** PSP identifier (razorpay) */
-  provider        String
-  /** PSP settlement batch/reference ID */
-  pspBatchId      String
-  /** Total amount per PSP report */
-  pspGrossPaisa   Int
-  /** Total fees per PSP report */
-  pspFeesPaisa    Int
-  /** Net amount per PSP report */
-  pspNetPaisa     Int
-  /** Matched internal transaction total */
-  internalGrossPaisa Int @default(0)
-  /** Difference (PSP - internal) */
-  variancePaisa   Int      @default(0)
-  /** Status: MATCHED | MISMATCH_OVER | MISMATCH_UNDER | PENDING_REVIEW */
-  status          String   @default("PENDING_REVIEW")
-  /** Raw PSP report row (JSON) */
-  rawReport       Json?
-  /** Per-transaction reconciliation detail when beyond tolerance:
-   *  { internalCount, pspCount, unmatchedInternal[], unmatchedPsp[] } */
-  discrepancies   Json?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  /**
+   * Date of PSP settlement report (YYYY-MM-DD)
+   */
+  reportDate         String
+  /**
+   * PSP identifier (razorpay)
+   */
+  provider           String
+  /**
+   * PSP settlement batch/reference ID
+   */
+  pspBatchId         String
+  /**
+   * Total amount per PSP report
+   */
+  pspGrossPaisa      Int
+  /**
+   * Total fees per PSP report
+   */
+  pspFeesPaisa       Int
+  /**
+   * Net amount per PSP report
+   */
+  pspNetPaisa        Int
+  /**
+   * Matched internal transaction total
+   */
+  internalGrossPaisa Int      @default(0)
+  /**
+   * Difference (PSP - internal)
+   */
+  variancePaisa      Int      @default(0)
+  /**
+   * Status: MATCHED | MISMATCH_OVER | MISMATCH_UNDER | PENDING_REVIEW
+   */
+  status             String   @default("PENDING_REVIEW")
+  /**
+   * Raw PSP report row (JSON)
+   */
+  rawReport          Json?
+  /**
+   * Per-transaction reconciliation detail when beyond tolerance:
+   * { internalCount, pspCount, unmatchedInternal[], unmatchedPsp[] }
+   */
+  discrepancies      Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   @@unique([provider, pspBatchId])
   @@index([reportDate])

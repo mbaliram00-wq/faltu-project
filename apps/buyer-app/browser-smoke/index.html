@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faltu Buyer App — browser smoke</title>
+  <style>
+    body { font-family: 'Nunito', system-ui, sans-serif; margin: 0; padding: 24px; background: #fff; color: #111827; }
+    h1 { font-family: 'Rubik', system-ui, sans-serif; font-size: 32px; margin: 0 0 8px; }
+    h2 { font-family: 'Rubik', system-ui, sans-serif; font-size: 20px; margin: 24px 0 8px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .card { border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; min-width: 240px; }
+    .label { font-size: 12px; color: #6B7280; text-transform: uppercase; letter-spacing: 0.5px; }
+    .value { font-size: 16px; font-weight: 600; margin-top: 4px; }
+    button { background: #059669; color: #fff; border: 0; border-radius: 8px; padding: 12px 16px; font: inherit; cursor: pointer; min-height: 44px; }
+    button:focus-visible { outline: 2px solid #0EA5E9; outline-offset: 2px; }
+    .tablist { display: flex; gap: 4px; border-bottom: 1px solid #E5E7EB; }
+    [role="tab"] { background: transparent; color: #111827; border: 0; padding: 12px 16px; min-height: 44px; cursor: pointer; }
+    [role="tab"][aria-selected="true"] { border-bottom: 2px solid #059669; color: #059669; }
+    [role="tabpanel"] { padding: 16px 0; }
+    [role="tabpanel"][hidden] { display: none; }
+    .live { padding: 8px 12px; background: #D1FAE5; border-radius: 4px; margin-top: 12px; }
+    .toast { padding: 12px 16px; border-radius: 8px; margin: 8px 0; }
+    .toast.error { background: #FEE2E2; color: #B91C1C; }
+    .toast.success { background: #D1FAE5; color: #047857; }
+  </style>
+</head>
+<body>
+  <h1>Faltu Buyer App</h1>
+  <p class="label">Browser smoke test — pure-TS view-models rendered to a real DOM</p>
+
+  <h2>Live region (aria-live=polite)</h2>
+  <div id="live" role="status" aria-live="polite" aria-atomic="true" class="live">Idle</div>
+
+  <h2>Order tracking tabs (Orders — Upcoming / Delivered / Returned)</h2>
+  <div id="tabs-host"></div>
+
+  <h2>Form field (Checkout email — required, validates on blur)</h2>
+  <div id="form-host"></div>
+
+  <h2>Focus ring + button (44pt hit area)</h2>
+  <div class="row">
+    <button>Continue</button>
+    <button aria-label="Close">×</button>
+  </div>
+
+  <h2>Toast (success = status, error = alert)</h2>
+  <div id="toast-host"></div>
+
+  <h2>Design tokens</h2>
+  <div class="row">
+    <div class="card"><div class="label">brand</div><div class="value" id="t-brand">-</div></div>
+    <div class="card"><div class="label">text on surface (contrast)</div><div class="value" id="t-contrast">-</div></div>
+    <div class="card"><div class="label">AA pairs guaranteed</div><div class="value" id="t-pairs">-</div></div>
+    <div class="card"><div class="label">page title (Home)</div><div class="value" id="t-title">-</div></div>
+  </div>
+
+  <script>
+  (function () {
+    // ---- Inlined, browser-safe reimplementation of the view-model logic ----
+    // (Mirrors apps/buyer-app/src; no bundler available here, so the
+    // pure-TS functions are duplicated to keep this harness dependency-free.)
+
+    const COLOR = {
+      brand: '#059669', brandPressed: '#047857', brandSubtle: '#D1FAE5',
+      surface: '#FFFFFF', surfaceMuted: '#F9FAFB', surfaceElevated: '#FFFFFF',
+      text: '#111827', textMuted: '#6B7280', textInverse: '#FFFFFF',
+      border: '#E5E7EB', borderStrong: '#D1D5DB',
+      success: '#059669', warning: '#D97706', error: '#DC2626',
+      info: '#2563EB', focus: '#0EA5E9',
+    };
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-fA-F0-9]{6})$/.exec(hex);
+      if (!m) throw new Error('Invalid hex color: ' + hex);
+      const v = m[1];
+      return { r: parseInt(v.slice(0, 2), 16), g: parseInt(v.slice(2, 4), 16), b: parseInt(v.slice(4, 6), 16) };
+    }
+    function srgbToLinear(c) { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); }
+    function relativeLuminance(hex) {
+      const c = hexToRgb(hex);
+      return 0.2126 * srgbToLinear(c.r) + 0.7152 * srgbToLinear(c.g) + 0.0722 * srgbToLinear(c.b);
+    }
+    function contrastRatio(fg, bg) {
+      const l1 = relativeLuminance(fg), l2 = relativeLuminance(bg);
+      const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1];
+      return (hi + 0.05) / (lo + 0.05);
+    }
+    function passesAA(fg, bg, largeText) {
+      return contrastRatio(fg, bg) >= (largeText ? 3.0 : 4.5);
+    }
+
+    const PALETTE_AA_PAIRS = [
+      { fg: COLOR.text,        bg: COLOR.surface },
+      { fg: COLOR.text,        bg: COLOR.surfaceMuted },
+      { fg: COLOR.text,        bg: COLOR.surfaceElevated },
+      { fg: COLOR.textMuted,   bg: COLOR.surface },
+      { fg: COLOR.textMuted,   bg: COLOR.surfaceMuted },
+      { fg: COLOR.textInverse, bg: COLOR.brand, largeOnly: true },
+      { fg: COLOR.brand,       bg: COLOR.surface, largeOnly: true },
+      { fg: COLOR.brandPressed, bg: COLOR.surface },
+      { fg: COLOR.success,     bg: COLOR.brandSubtle, largeOnly: true },
+      { fg: '#B45309',         bg: '#FEF3C7', largeOnly: true },
+    ];
+    for (const p of PALETTE_AA_PAIRS) {
+      if (!passesAA(p.fg, p.bg, p.largeOnly || false)) throw new Error('AA drift in harness: ' + JSON.stringify(p));
+    }
+
+    function liveRegion(text, urgent) {
+      return {
+        attrs: { role: 'status', 'aria-live': urgent ? 'assertive' : 'polite', 'aria-atomic': 'true', 'aria-label': text },
+        text: text,
+      };
+    }
+
+    function nextId(items, from, delta) {
+      if (items.length === 0) return from;
+      const idx = items.findIndex(function (i) { return i.id === from; });
+      const start = idx === -1 ? 0 : idx;
+      for (let step = 1; step <= items.length; step++) {
+        const i = (start + delta * step + items.length * 2) % items.length;
+        if (!items[i].disabled) return items[i].id;
+      }
+      return from;
+    }
+    function tabs(items, activeId, opts) {
+      opts = opts || {};
+      if (items.length === 0) throw new Error('Tabs requires at least one item');
+      if (!items.some(function (i) { return i.id === activeId; })) throw new Error('activeId not in items');
+      const orientation = opts.orientation || 'horizontal';
+      const list = {
+        role: 'tablist',
+        'aria-orientation': orientation,
+        items: items.map(function (it) {
+          return {
+            id: it.id, role: 'tab',
+            'aria-selected': it.id === activeId,
+            'aria-controls': 'tabpanel-' + it.id,
+            tabindex: it.id === activeId ? 0 : -1,
+            'aria-disabled': it.disabled,
+            label: it.label,
+          };
+        }),
+      };
+      const panels = items.map(function (it) {
+        return {
+          id: 'tabpanel-' + it.id, role: 'tabpanel',
+          'aria-labelledby': it.id, tabindex: 0,
+          hidden: it.id !== activeId,
+        };
+      });
+      return {
+        list: list, panels: panels, currentId: activeId,
+        statusText: 'Tab ' + items.find(function (i) { return i.id === activeId; }).label + ' selected',
+        onKey: function (all, cid, key) {
+          switch (key) {
+            case 'ArrowLeft': case 'ArrowUp': return nextId(all, cid, -1);
+            case 'ArrowRight': case 'ArrowDown': return nextId(all, cid, 1);
+            case 'Home': return all.find(function (i) { return !i.disabled; }).id;
+            case 'End': return all.slice().reverse().find(function (i) { return !i.disabled; }).id;
+          }
+        },
+      };
+    }
+
+    function textField(id, label, value, opts) {
+      opts = opts || {};
+      if (label.length === 0) throw new Error('Form field label cannot be empty');
+      return {
+        id: id, kind: opts.kind || 'text', label: label, value: value,
+        placeholder: opts.placeholder || '',
+        required: opts.required || false,
+        invalid: opts.invalid || false,
+        errorText: opts.errorText || '',
+        hintText: opts.hintText || '',
+        options: [],
+        describedById: id + '-msg',
+        validateOn: opts.validateOn || 'blur',
+      };
+    }
+
+    let tCounter = 0;
+    function toast(kind, title, opts) {
+      opts = opts || {};
+      tCounter += 1;
+      return {
+        id: 't_' + Date.now() + '_' + tCounter,
+        kind: kind, title: title, body: opts.body || '',
+        durationMs: opts.durationMs || (kind === 'success' ? 2000 : kind === 'error' ? 5000 : 3000),
+        statusText: kind === 'error' ? 'Error: ' + title : title,
+        role: (kind === 'error' || kind === 'warning') ? 'alert' : 'status',
+      };
+    }
+
+    function pageMeta(screenId) {
+      const TITLES = {
+        Home: { title: 'Faltu — quick grocery delivery', description: 'Order groceries and essentials delivered in 10 minutes.' },
+        Search: { title: 'Search — Faltu', description: 'Find restaurants and dishes near you.' },
+        Cart: { title: 'Your cart — Faltu', description: 'Review items and checkout.' },
+        Checkout: { title: 'Checkout — Faltu', description: 'Delivery address, payment, and order review.' },
+        OrderTracking: { title: 'Order tracking — Faltu', description: 'Live status of your order.' },
+        Orders: { title: 'Your orders — Faltu', description: 'Past orders and reorders.' },
+        Returns: { title: 'Returns — Faltu', description: 'Return items from recent orders.' },
+        Profile: { title: 'Profile — Faltu', description: 'Account, addresses, and preferences.' },
+        Help: { title: 'Help — Faltu', description: 'FAQ, contact support, and safety.' },
+        Notifications: { title: 'Notifications — Faltu', description: 'Order updates, streak, and challenges.' },
+      };
+      return { screenId: screenId, title: TITLES[screenId].title, description: TITLES[screenId].description };
+    }
+
+    // ---- Render the page using these view-models ----
+
+    // 1. Live region
+    const live = liveRegion('Smoke test loaded');
+    document.getElementById('live').textContent = live.text;
+    document.getElementById('live').setAttribute('aria-label', live.attrs['aria-label']);
+
+    // 2. Tabs
+    const tabView = tabs([
+      { id: 'upcoming', label: 'Upcoming', disabled: false },
+      { id: 'delivered', label: 'Delivered', disabled: false },
+      { id: 'returned', label: 'Returned', disabled: false },
+    ], 'upcoming');
+    const tabsHost = document.getElementById('tabs-host');
+    const tablist = document.createElement('div');
+    tablist.setAttribute('role', tabView.list.role);
+    tablist.setAttribute('aria-orientation', tabView.list['aria-orientation']);
+    tablist.className = 'tablist';
+    for (let i = 0; i < tabView.list.items.length; i++) {
+      const t = tabView.list.items[i];
+      const b = document.createElement('button');
+      b.id = t.id;
+      b.setAttribute('role', t.role);
+      b.setAttribute('aria-selected', String(t['aria-selected']));
+      b.setAttribute('aria-controls', t['aria-controls']);
+      b.setAttribute('tabindex', String(t.tabindex));
+      b.textContent = t.label;
+      tablist.appendChild(b);
+    }
+    tabsHost.appendChild(tablist);
+    for (let i = 0; i < tabView.panels.length; i++) {
+      const p = tabView.panels[i];
+      const panel = document.createElement('div');
+      panel.id = p.id;
+      panel.setAttribute('role', p.role);
+      panel.setAttribute('aria-labelledby', p['aria-labelledby']);
+      panel.setAttribute('tabindex', String(p.tabindex));
+      if (p.hidden) panel.setAttribute('hidden', '');
+      panel.textContent = 'Panel for ' + p['aria-labelledby'];
+      tabsHost.appendChild(panel);
+    }
+
+    // 3. Form
+    const f = textField('email', 'Email', '', { required: true, validateOn: 'blur', hintText: 'We never share your email' });
+    const formHost = document.getElementById('form-host');
+    const label = document.createElement('label');
+    label.htmlFor = f.id;
+    label.textContent = f.label;
+    formHost.appendChild(label);
+    const input = document.createElement('input');
+    input.id = f.id;
+    input.type = 'email';
+    input.placeholder = 'you@example.com';
+    input.setAttribute('aria-describedby', f.describedById);
+    if (f.required) input.setAttribute('required', '');
+    formHost.appendChild(input);
+    const hint = document.createElement('div');
+    hint.id = f.describedById;
+    hint.textContent = f.hintText;
+    formHost.appendChild(hint);
+
+    // 4. Toast
+    const success = toast('success', 'Item added to cart');
+    const err = toast('error', 'Payment failed');
+    const toastHost = document.getElementById('toast-host');
+    [success, err].forEach(function (t) {
+      const el = document.createElement('div');
+      el.setAttribute('role', t.role);
+      el.setAttribute('aria-live', t.role === 'alert' ? 'assertive' : 'polite');
+      el.setAttribute('aria-atomic', 'true');
+      el.className = 'toast ' + t.kind;
+      el.textContent = t.title;
+      toastHost.appendChild(el);
+    });
+
+    // 5. Tokens
+    document.getElementById('t-brand').textContent = COLOR.brand;
+    const r = contrastRatio(COLOR.text, COLOR.surface);
+    document.getElementById('t-contrast').textContent = r.toFixed(2) + ':1 — ' + (passesAA(COLOR.text, COLOR.surface) ? 'AA' : 'FAIL');
+    document.getElementById('t-pairs').textContent = PALETTE_AA_PAIRS.length + ' pairs verified';
+
+    // 6. Page meta
+    document.getElementById('t-title').textContent = pageMeta('Home').title;
+
+    // 7. Smoke flag
+    document.body.setAttribute('data-smoke', 'ready');
+  })();
+  </script>
+</body>
+</html>

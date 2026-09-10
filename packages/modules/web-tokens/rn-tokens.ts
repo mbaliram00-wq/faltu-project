@@ -1,30 +1,46 @@
 /**
- * React Native design tokens — exact parity with tokens.css (single source of
- * truth is the CSS file; rn-tokens.test.ts enforces the values match).
- * Light = buyer surfaces, dark = ops apps (same split as web components.css
- * html.dark block). All keys are camelCase of the CSS --color-* tokens.
- * Node-safe (no react-native import) — the hook lives in rn-hook.ts.
+ * React Native design tokens — semantic colour system for the buyer mobile app.
+ * Light = buyer surfaces, dark = dark-mode buyer surfaces.
+ * All keys are camelCase. Node-safe (no react-native import).
  */
 
 export interface FaltuColors {
+  /* ── Background ─────────────────────────────────────────── */
   bg: string;
   bgRaised: string;
+
+  /* ── Surface hierarchy (low → high) ─────────────────────── */
   surface: string;
+  surfaceLow: string;
+  surfaceHigh: string;
+  surfaceHighest: string;
   cardOverlay: string;
+
+  /* ── Content ────────────────────────────────────────────── */
   text: string;
   textStrong: string;
   textSecondary: string;
   textTertiary: string;
   textMuted: string;
+  textDisabled: string;
+
+  /* ── Border ─────────────────────────────────────────────── */
   border: string;
   borderStrong: string;
+  borderSubtle: string;
+
+  /* ── Brand accent ───────────────────────────────────────── */
   accent: string;
   accentStrong: string;
   accentSoft: string;
   accentDeep: string;
   accentPale: string;
+
+  /* ── Danger (destructive actions) ───────────────────────── */
   danger: string;
   dangerHover: string;
+
+  /* ── Semantic status ────────────────────────────────────── */
   statusSuccess: string;
   statusWarning: string;
   statusError: string;
@@ -33,12 +49,39 @@ export interface FaltuColors {
   statusWarningSurface: string;
   statusErrorSurface: string;
   statusInfoSurface: string;
+
+  /* ── On-status text (accessible contrast on status bgs) ── */
+  textOnSuccess: string;
+  textOnWarning: string;
+  textOnError: string;
+  textOnInfo: string;
+
+  /* ── On-accent text ─────────────────────────────────────── */
+  textOnAccent: string;
+  textOnAccentMuted: string;
+
+  /* ── Commerce ───────────────────────────────────────────── */
+  offer: string;
+  offerSurface: string;
+  price: string;
+  priceOld: string;
+  priceSavings: string;
+  stockAvailable: string;
+  stockUnavailable: string;
+
+  /* ── Rating ─────────────────────────────────────────────── */
+  rating: string;
+  ratingSurface: string;
+
+  /* ── Utility ────────────────────────────────────────────── */
   skeletonBase: string;
   skeletonGlow: string;
   focusRing: string;
   scrim: string;
-  rating: string;
-  ratingSurface: string;
+  overlay: string;
+  shadow: string;
+  networkSlow: string;
+  networkOffline: string;
 }
 
 export interface FaltuSpacing {
@@ -81,24 +124,42 @@ export interface FaltuTheme {
 
 export const light: FaltuTheme = {
   colors: {
+    /* Background */
     bg: '#f8fafc',
     bgRaised: '#f1f5f9',
+
+    /* Surface hierarchy */
     surface: '#ffffff',
+    surfaceLow: '#f1f5f9',
+    surfaceHigh: '#f8fafc',
+    surfaceHighest: '#ffffff',
     cardOverlay: 'rgba(15, 23, 42, 0.92)',
+
+    /* Content */
     text: '#0f172a',
     textStrong: '#1e293b',
     textSecondary: '#334155',
     textTertiary: '#475569',
     textMuted: '#64748b',
+    textDisabled: '#94a3b8',
+
+    /* Border */
     border: '#e2e8f0',
     borderStrong: '#cbd5e1',
+    borderSubtle: '#f1f5f9',
+
+    /* Brand accent */
     accent: '#0f766e',
     accentStrong: '#14b8a6',
     accentSoft: '#5eead4',
     accentDeep: '#042f2e',
     accentPale: '#ccfbf1',
+
+    /* Danger */
     danger: '#dc2626',
     dangerHover: '#b91c1c',
+
+    /* Status */
     statusSuccess: '#047857',
     statusWarning: '#b45309',
     statusError: '#dc2626',
@@ -107,12 +168,39 @@ export const light: FaltuTheme = {
     statusWarningSurface: '#fffbeb',
     statusErrorSurface: '#fef2f2',
     statusInfoSurface: '#f1f5f9',
+
+    /* On-status text */
+    textOnSuccess: '#ffffff',
+    textOnWarning: '#ffffff',
+    textOnError: '#ffffff',
+    textOnInfo: '#0f172a',
+
+    /* On-accent text */
+    textOnAccent: '#ffffff',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+
+    /* Commerce */
+    offer: '#ea580c',
+    offerSurface: '#fff7ed',
+    price: '#0f172a',
+    priceOld: '#94a3b8',
+    priceSavings: '#047857',
+    stockAvailable: '#047857',
+    stockUnavailable: '#dc2626',
+
+    /* Rating */
+    rating: '#f59e0b',
+    ratingSurface: 'rgba(255, 193, 7, 0.1)',
+
+    /* Utility */
     skeletonBase: '#e2e8f0',
     skeletonGlow: '#cbd5e1',
     focusRing: '#0f766e',
     scrim: 'rgba(9, 9, 11, 0.4)',
-    rating: '#f59e0b',
-    ratingSurface: 'rgba(255, 193, 7, 0.1)',
+    overlay: 'rgba(9, 9, 11, 0.5)',
+    shadow: '#0f172a',
+    networkSlow: '#b45309',
+    networkOffline: '#dc2626',
   },
   space: { '2xs': 4, xs: 8, sm: 12, md: 16, lg: 24, xl: 32, '2xl': 48, '3xl': 64 },
   radius: { none: 0, xs: 4, sm: 6, md: 10, lg: 14, xl: 20, full: 9999 },
@@ -121,24 +209,42 @@ export const light: FaltuTheme = {
 
 export const dark: FaltuTheme = {
   colors: {
+    /* Background */
     bg: '#0f172a',
     bgRaised: '#1e293b',
+
+    /* Surface hierarchy */
     surface: '#1e293b',
+    surfaceLow: '#162032',
+    surfaceHigh: '#253347',
+    surfaceHighest: '#2d3d52',
     cardOverlay: 'rgba(15, 23, 42, 0.92)',
+
+    /* Content — distinct hierarchy (not all #cbd5e1) */
     text: '#e2e8f0',
     textStrong: '#f1f5f9',
     textSecondary: '#cbd5e1',
     textTertiary: '#cbd5e1',
     textMuted: '#cbd5e1',
+    textDisabled: '#334155',
+
+    /* Border */
     border: '#334155',
     borderStrong: '#475569',
+    borderSubtle: '#1e293b',
+
+    /* Brand accent */
     accent: '#2dd4bf',
-    accentStrong: '#14b8a6',
-    accentSoft: '#5eead4',
+    accentStrong: '#5eead4',
+    accentSoft: '#042f2e',
     accentDeep: '#042f2e',
     accentPale: '#ccfbf1',
+
+    /* Danger */
     danger: '#f87171',
     dangerHover: '#fca5a5',
+
+    /* Status */
     statusSuccess: '#34d399',
     statusWarning: '#fbbf24',
     statusError: '#f87171',
@@ -147,14 +253,44 @@ export const dark: FaltuTheme = {
     statusWarningSurface: '#451a03',
     statusErrorSurface: '#450a0a',
     statusInfoSurface: '#1e293b',
+
+    /* On-status text */
+    textOnSuccess: '#ffffff',
+    textOnWarning: '#1a1a1a',
+    textOnError: '#ffffff',
+    textOnInfo: '#e2e8f0',
+
+    /* On-accent text */
+    textOnAccent: '#ffffff',
+    textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
+
+    /* Commerce */
+    offer: '#fb923c',
+    offerSurface: '#431407',
+    price: '#f1f5f9',
+    priceOld: '#64748b',
+    priceSavings: '#34d399',
+    stockAvailable: '#34d399',
+    stockUnavailable: '#f87171',
+
+    /* Rating */
+    rating: '#fbbf24',
+    ratingSurface: 'rgba(251, 191, 36, 0.15)',
+
+    /* Utility */
     skeletonBase: '#1e293b',
     skeletonGlow: '#334155',
     focusRing: '#2dd4bf',
     scrim: 'rgba(0, 0, 0, 0.6)',
-    rating: '#fbbf24',
-    ratingSurface: 'rgba(251, 191, 36, 0.15)',
+    overlay: 'rgba(0, 0, 0, 0.5)',
+    shadow: '#000000',
+    networkSlow: '#fbbf24',
+    networkOffline: '#f87171',
   },
   space: { '2xs': 4, xs: 8, sm: 12, md: 16, lg: 24, xl: 32, '2xl': 48, '3xl': 64 },
   radius: { none: 0, xs: 4, sm: 6, md: 10, lg: 14, xl: 20, full: 9999 },
   z: { sticky: 100, header: 200, overlay: 300, sheet: 400, modal: 500, toast: 600, dev: 900 },
 };
+
+/** Shared opacity for disabled interactive elements (§31). */
+export const DISABLED_OPACITY = 0.5;

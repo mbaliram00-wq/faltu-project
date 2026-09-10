@@ -6,12 +6,55 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android", "web"],
+    "scheme": "faltu",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.faltu.buyer"
+      "bundleIdentifier": "app.faltu.buyer",
+      "associatedDomains": ["applinks:faltu.com", "applinks:www.faltu.com"],
+      "infoPlist": {
+        "UIBackgroundModes": ["remote-notification"]
+      }
     },
     "android": {
-      "package": "app.faltu.buyer"
-    }
+      "package": "app.faltu.buyer",
+      "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE"],
+      "useNextNotificationsApi": true,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "faltu.com" },
+            { "scheme": "https", "host": "www.faltu.com" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#6366f1",
+          "sounds": []
+        }
+      ],
+      [
+        "expo-updates",
+        {
+          "url": "https://u.expo.dev/faltu-buyer",
+          "username": "faltu"
+        }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "dsn": "https://examplePublicKey@o0.ingest.sentry.io/0",
+          "environment": "production",
+          "enableAutoSessionTracking": true
+        }
+      ]
+    ]
   }
 }

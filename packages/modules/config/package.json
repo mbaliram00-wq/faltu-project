@@ -20,6 +20,7 @@
     "dist"
   ],
   "dependencies": {
+    "zod": "^4.4.3",
     "@faltu/utils": "workspace:*",
     "express": "^5.1.0",
     "@faltu/types": "workspace:*"

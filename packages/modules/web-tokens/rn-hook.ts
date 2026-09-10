@@ -7,7 +7,7 @@ import { useColorScheme } from 'react-native';
 import { dark, light, type FaltuTheme } from './rn-tokens.js';
 
 export type { FaltuTheme, FaltuColors, FaltuSpacing, FaltuRadius, FaltuZIndex } from './rn-tokens.js';
-export { light, dark } from './rn-tokens.js';
+export { light, dark, DISABLED_OPACITY } from './rn-tokens.js';
 
 export function useFaltuTheme(opts?: { dark?: boolean }): FaltuTheme & { isDark: boolean } {
   const scheme = useColorScheme();

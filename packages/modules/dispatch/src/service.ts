@@ -1,11 +1,11 @@
 import { prisma } from '@faltu/db';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
 import { localHours } from '@faltu/utils/time';
 import { randomUUID } from 'node:crypto';
 import type { DispatchAssignment, DispatchOffer, QueueOrder } from './types.js';
 import {
   MAX_RIDER_SPEED_KMH,
-  haversineKm,
   pickBestRider,
   readRiderLocation,
   readRiderLocations,
@@ -35,18 +35,13 @@ import {
 } from './matching.js';
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
 import type { WeatherProvider, WeatherReading } from './weather.js';
+import type { TtlStringKv } from '@faltu/utils/kv';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
-export interface SurgeCacheKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-}
+export type SurgeCacheKv = TtlStringKv;
 
 /** KV for rider surge acceptance history (rolling window of recent offers). */
-export interface SurgeAcceptanceKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-}
+export type SurgeAcceptanceKv = TtlStringKv;
 import { createBatchCollector, type BatchCollector } from './collector.js';
 import { solveBatchAssignment } from './batch.js';
 

@@ -11,9 +11,7 @@ import {
   searchTypesenseProducts,
   upsertProducts,
   ensureProductsCollection,
-  hybridSearchTypesense,
 } from './typesense.js';
-import { embedText, embeddingConfigured } from './embeddings.js';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -908,14 +906,7 @@ export async function searchProducts(
     !deps.isFeatureEnabled || (await deps.isFeatureEnabled('typesense_search'));
 
   if (cfg && typesenseAllowed) {
-    // Hybrid needs a real query (blank q is browse/wildcard → BM25) plus Ollama env.
-    const hybridEligible =
-      !!opts.q?.trim() &&
-      (!deps.isFeatureEnabled || (await deps.isFeatureEnabled('hybrid_search'))) &&
-      embeddingConfigured();
-    const hits = hybridEligible
-      ? await hybridSearchTypesense(storeId, opts, cfg)
-      : await searchTypesenseProducts(storeId, opts, cfg);
+    const hits = await searchTypesenseProducts(storeId, opts, cfg);
     if (hits !== null) {
       const withStock = await attachAvailableStock(
         storeId,
@@ -1194,11 +1185,9 @@ export async function listStoreProducts(
   return products;
 }
 
-/** Index all (or one store's) products into Typesense. No-op if TYPESENSE_URL unset.
- * `skipEmbeddings` skips Ollama embedding fetch (--no-embeddings in the script). */
+/** Index all (or one store's) products into Typesense. No-op if TYPESENSE_URL unset. */
 export async function reindexProductsToTypesense(
   storeId?: string,
-  opts: { skipEmbeddings?: boolean } = {},
 ): Promise<{
   indexed: number;
   skipped: boolean;
@@ -1220,14 +1209,6 @@ export async function reindexProductsToTypesense(
     },
     take: 10_000,
   });
-  // ponytail: sequential — bounded Ollama load over 10k docs; parallelize if reindex volume grows
-  const embeddings: Record<string, number[]> = {};
-  if (!opts.skipEmbeddings) {
-    for (const p of products) {
-      const vec = await embedText(`${p.name} ${p.description ?? ''}`.trim());
-      if (vec) embeddings[p.id] = vec;
-    }
-  }
-  const indexed = await upsertProducts(cfg, products as StoreProduct[], embeddings);
+  const indexed = await upsertProducts(cfg, products as StoreProduct[]);
   return { indexed, skipped: false };
 }

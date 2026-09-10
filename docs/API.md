@@ -556,6 +556,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `DELETE` | `/favorites` | Yes | Stage 30: clear all favorites (`cleared` count) |
 | `POST` | `/favorites/to-cart` | Yes | Stage 23/42/45/48: → cart (`productId?`, `clear?`, `storeId?`, `quantity?`) |
 | `DELETE` | `/favorites/:productId` | Yes | Stage 19: unsave product |
+| `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
 | `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation |
 | `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory |
@@ -573,8 +574,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `DELETE` | `/cart/pins/:addressId` | Yes | Stage 54: remove address |
 | `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
-| `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` |
-| `POST` | `/cart/items` | Yes | Add/merge line; Stage 44 stock cap 409 |
+| `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
+| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]`; Stage 44 stock cap 409 |
 | `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities |
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
@@ -585,6 +586,16 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
 | `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
+| `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
+| `GET` | `/addresses` | Yes | List user addresses |
+| `POST` | `/addresses` | Yes | Create address (address, lat, lng required) |
+| `PATCH` | `/addresses/:addressId` | Yes | Update address fields |
+| `DELETE` | `/addresses/:addressId` | Yes | Delete address |
+| `PUT` | `/addresses/:addressId/default` | Yes | Set default address |
+| `GET` | `/wallet/balance` | Yes | Get wallet balance |
+| `POST` | `/wallet/topup` | Yes | Top up wallet (amountPaisa required) |
+| `GET` | `/wallet/transactions` | Yes | List wallet transactions |
+| `POST` | `/wallet/deduct` | Yes | Deduct from wallet (internal use) |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |

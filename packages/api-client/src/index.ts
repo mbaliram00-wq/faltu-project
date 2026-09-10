@@ -9,6 +9,8 @@ export interface ApiClientOptions {
   /** Bearer JWT; omit for public routes only */
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
+  /** Called on 401 — use to refresh token before retry. */
+  onUnauthorized?: () => void | Promise<void>;
 }
 
 export interface ApiErrorBody {
@@ -88,6 +90,22 @@ export interface StoreProduct {
   category?: string | null;
   /** Stage 24: AVAILABLE stock (null if unknown). */
   available?: number | null;
+  /** Stage 24: vegetarian flag (boolean or string from API). */
+  veg?: boolean | string;
+  /** Stage 24: product image URL. */
+  imageUrl?: string | null;
+  /** Stage 24: delivery time in minutes. */
+  deliveryTime?: number | null;
+  /** Stage 24: aggregate rating (0-5). */
+  rating?: number | null;
+  /** Stage 24: total orders count for popularity badge. */
+  ordersCount?: number;
+  /** Stage 24: savings in paisa (null if none). */
+  savingsPaisa?: number;
+  /** Stage 24: product weight string (e.g. "500g"). */
+  weight?: string;
+  /** Stage 24: brand name. */
+  brand?: string;
   [key: string]: unknown;
 }
 
@@ -104,6 +122,20 @@ export interface Store {
   updatedAt?: string;
   /** Stage 18: aggregate from order ratings; null when none. */
   rating?: StoreRating | null;
+  /** Stage 126: cuisine type (e.g. "north-indian"). */
+  cuisine?: string | null;
+  /** Stage 126: whether store is currently open. */
+  openNow?: boolean;
+  /** Stage 126: average prep time in minutes. */
+  prepMinutes?: number;
+  /** Stage 126: minimum order in paisa. */
+  minOrderPaisa?: number;
+  /** Stage 126: free delivery above this amount in paisa. */
+  freeDeliveryAbovePaisa?: number;
+  /** Stage 126: delivery fee in paisa. */
+  deliveryFeePaisa?: number;
+  /** Stage 169: SLA minutes for this store. */
+  slaMinutes?: number;
   [key: string]: unknown;
 }
 
@@ -182,6 +214,13 @@ export interface OrderTimeline {
   returnReason: string | null;
   /** Stage 32: structured return code if set. */
   returnCode: string | null;
+  /** Stage 169: delivery partner info if assigned. */
+  rider?: {
+    name?: string;
+    phone?: string;
+    vehicle?: string;
+    [key: string]: unknown;
+  };
 }
 
 export const CANCEL_REASON_CODES = [
@@ -210,7 +249,7 @@ export interface AuthUser {
 export interface Cart {
   userId: string;
   storeId: string | null;
-  items: { productId: string; quantity: number }[];
+  items: { productId: string; quantity: number; unitPricePaisa?: number }[];
   updatedAt: string;
   [key: string]: unknown;
 }
@@ -688,6 +727,34 @@ export interface FaltuApiClient {
       /** Stage 521 */
       excludeDescription?: string;
 }) => Promise<StoreProduct[]>;
+  getHomeFeed: () => Promise<{
+    sections: {
+      id: string;
+      type: string;
+      title: string;
+      emoji: string;
+      items: {
+        id: string;
+        name: string;
+        imageUrl: string | null;
+        rating: number | null;
+        ratingCount: number;
+        cuisine: string | null;
+        etaMinutes: number;
+        priceLevel: number;
+        tags: string[];
+      }[];
+    }[];
+    banners: {
+      id: string;
+      title: string;
+      subtitle: string;
+      gradient: string;
+      cta: string;
+      target: string;
+    }[];
+    updatedAt: string;
+  }>;
   listStores: (opts?: {
     q?: string;
     limit?: number;
@@ -1572,6 +1639,11 @@ export interface FaltuApiClient {
   markAllNotificationsRead: () => Promise<{ updated: number }>;
   /** Stage 65: delete all notifications for caller. */
   clearAllNotifications: () => Promise<{ deleted: number }>;
+  /** Notification preferences: channel toggles + quiet hours. */
+  getNotificationPreferences: () => Promise<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>;
+  updateNotificationPreferences: (prefs: { channels?: { push?: boolean; sms?: boolean; email?: boolean }; quietStart?: string | null; quietEnd?: string | null }) => Promise<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>;
+  /** Register FCM/APNs device token for push notifications. */
+  registerDeviceToken: (token: string, platform?: string) => Promise<unknown>;
   listDispatchQueue: (opts?: {
     limit?: number;
     status?: string;
@@ -2015,6 +2087,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     path: string,
     body?: unknown,
     headers?: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<T> {
     const allHeaders: Record<string, string> = {
       Accept: 'application/json',
@@ -2039,6 +2112,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       method,
       headers: allHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
 
     const text = await res.text();
@@ -2055,6 +2129,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const err = data as ApiErrorBody | null;
       const code = err?.error?.code ?? 'HTTP_ERROR';
       const message = err?.error?.message ?? (res.statusText || `HTTP ${res.status}`);
+      // 401: notify caller (token refresh) then retry once
+      if (res.status === 401 && options.onUnauthorized) {
+        await options.onUnauthorized();
+        const retryToken = options.getToken ? await options.getToken() : null;
+        const retryHeaders: Record<string, string> = { ...allHeaders };
+        if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        const retryRes = await fetchImpl(`${baseUrl}${path}`, { method, headers: retryHeaders, body: body === undefined ? undefined : JSON.stringify(body), signal });
+        if (retryRes.ok) {
+          const retryText = await retryRes.text();
+          return (retryText ? JSON.parse(retryText) : null) as T;
+        }
+      }
       throw new ApiError(res.status, code, message, err?.error?.details);
     }
 
@@ -2399,6 +2485,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<StoreProduct[]>('GET', `/stores/${storeId}/products${q}`);
     },
+    getHomeFeed: () => request('GET', '/feed/home'),
     listStores: (opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
@@ -3049,6 +3136,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<{ updated: number }>('POST', '/notifications/read-all'),
     clearAllNotifications: () =>
       request<{ deleted: number }>('DELETE', '/notifications'),
+    getNotificationPreferences: () =>
+      request<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>('GET', '/notifications/preferences'),
+    updateNotificationPreferences: (prefs) =>
+      request<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null }>('PUT', '/notifications/preferences', prefs),
+    registerDeviceToken: (token, platform) =>
+      request<unknown>('PUT', '/notifications/devices', { token, platform }),
     listDispatchQueue: (opts) => {
       const params = new URLSearchParams();
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));

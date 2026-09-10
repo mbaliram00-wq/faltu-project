@@ -8,8 +8,25 @@ declare module 'react-native' {
   export const FlatList: ComponentType<Record<string, unknown>>;
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
-  export const StyleSheet: { create: <T>(s: T) => T; hairlineWidth: number };
+  export const ScrollView: ComponentType<Record<string, unknown>>;
+  export const TouchableOpacity: ComponentType<Record<string, unknown>>;
+  export const TouchableWithoutFeedback: ComponentType<Record<string, unknown>>;
+  export const Modal: ComponentType<Record<string, unknown>>;
+  export const Animated: {
+    Value: new (v: number) => { interpolate: (o: Record<string, unknown>) => number };
+    View: ComponentType<Record<string, unknown>>;
+    loop: (anim: unknown) => { start: () => void; stop: () => void };
+    sequence: (anims: unknown[]) => unknown;
+    timing: (val: unknown, opts: Record<string, unknown>) => unknown;
+    spring: (val: unknown, opts: Record<string, unknown>) => unknown;
+  };
+  export const Dimensions: { get: (dim: string) => { width: number; height: number } };
+  export const StyleSheet: {
+    create: <T>(s: T) => T;
+    hairlineWidth: number;
+  };
   export const RefreshControl: ComponentType<Record<string, unknown>>;
+  export const Platform: { OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native'; select: <T>(defs: Record<string, T>) => T };
   export const Alert: {
     alert: (
       title: string,

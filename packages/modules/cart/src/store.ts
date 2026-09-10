@@ -1,11 +1,8 @@
-import type { Cart, CartLine } from './types.js';
+import type { Cart, CartLine, CartItemCustomization } from './types.js';
+import type { TtlStringKvWithDel } from '@faltu/utils/kv';
 
 /** Minimal KV so cart does not depend on ioredis. Wired to Redis at composition root. */
-export interface CartKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSeconds: number): Promise<void>;
-  del(key: string): Promise<void>;
-}
+export type CartKv = TtlStringKvWithDel;
 
 const PREFIX = 'faltu:cart:';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -44,7 +41,14 @@ function parseCart(userId: string, raw: string | null): Cart | null {
         ? data.items.map((i) => ({
             productId: String(i.productId),
             quantity: Number(i.quantity) || 0,
-          })).filter((i) => i.productId && i.quantity > 0)
+            customizations: Array.isArray(i.customizations)
+              ? i.customizations.map((c) => ({
+                  name: String(c.name),
+                  value: String(c.value),
+                  pricePaisa: c.pricePaisa != null ? Number(c.pricePaisa) : undefined,
+                }))
+              : undefined,
+          }))
         : [],
       updatedAt: data.updatedAt ?? new Date().toISOString(),
     };
@@ -76,7 +80,11 @@ export async function setCart(
   const cart: Cart = {
     userId,
     storeId,
-    items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+    items: items.map((i) => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      customizations: i.customizations,
+    })),
     updatedAt: new Date().toISOString(),
   };
   memory.set(userId, cart);
@@ -95,6 +103,7 @@ export async function addItem(
   storeId: string,
   productId: string,
   quantity: number,
+  customizations?: CartItemCustomization[],
 ): Promise<Cart> {
   const cur = await getCart(userId);
   const base: Cart =
@@ -107,7 +116,7 @@ export async function addItem(
     const line = base.items[idx]!;
     line.quantity += quantity;
   } else {
-    base.items.push({ productId, quantity });
+    base.items.push({ productId, quantity, customizations });
   }
   return setCart(userId, storeId, base.items);
 }
@@ -136,7 +145,7 @@ export async function setItemQuantity(
   const idx = cur.items.findIndex((i) => i.productId === productId);
   if (idx < 0) return null;
   const items = cur.items.map((i, n) =>
-    n === idx ? { productId: i.productId, quantity } : { ...i },
+    n === idx ? { productId: i.productId, quantity, customizations: i.customizations } : { ...i },
   );
   return setCart(userId, cur.storeId, items);
 }

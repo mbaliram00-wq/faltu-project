@@ -1,6 +1,13 @@
+export interface CartItemCustomization {
+  name: string;
+  value: string;
+  pricePaisa?: number;
+}
+
 export interface CartLine {
   productId: string;
   quantity: number;
+  customizations?: CartItemCustomization[];
 }
 
 export interface Cart {

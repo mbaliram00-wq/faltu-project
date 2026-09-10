@@ -1,14 +1,27 @@
 import { z } from 'zod';
 
+const customizationSchema = z.object({
+  name: z.string().min(1).max(64),
+  value: z.string().min(1).max(256),
+  pricePaisa: z.number().int().nonnegative().optional(),
+});
+
 export const addItemBodySchema = z.object({
   storeId: z.string().uuid(),
   productId: z.string().uuid(),
   quantity: z.number().int().positive().max(99).default(1),
+  customizations: z.array(customizationSchema).max(20).optional(),
 });
 
 /** Stage 22 lite — set absolute line qty (0 removes). */
 export const setItemQuantityBodySchema = z.object({
   quantity: z.number().int().min(0).max(99),
+});
+
+const cartLineItemSchema = z.object({
+  productId: z.string().uuid(),
+  quantity: z.number().int().positive().max(99),
+  customizations: z.array(customizationSchema).max(20).optional(),
 });
 
 /** Stage 27/49 lite — saved delivery pin (+ optional label). */
@@ -35,14 +48,7 @@ export const setItemQuantitiesBodySchema = z.object({
 
 export const replaceCartBodySchema = z.object({
   storeId: z.string().uuid(),
-  items: z
-    .array(
-      z.object({
-        productId: z.string().uuid(),
-        quantity: z.number().int().positive().max(99),
-      }),
-    )
-    .max(50),
+  items: z.array(cartLineItemSchema).max(50),
 });
 
 /** Empty body ok; optional orderId (default = last DELIVERED for buyer). */
@@ -52,7 +58,10 @@ export const reorderBodySchema = z
   })
   .default({});
 
-/** Optional city, pin (Stage 8), tip (Stage 14). */
+/** Stage 15 lite promo apply (preview discount before checkout). */
+export const applyPromoBodySchema = z.object({
+  code: z.string().trim().min(1).max(32),
+});
 export const checkoutBodySchema = z
   .object({
     citySlug: z.string().min(1).max(48).optional(),

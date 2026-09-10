@@ -102,118 +102,50 @@ export function createFavoritesRoutes(
         }
         sort = s;
       }
-      // Stage 151/254/274: productId / productIdPrefix / productIdSuffix
+      // Stage 151/254/274: productId
       const productId =
         req.query['productId'] !== undefined && req.query['productId'] !== ''
           ? String(req.query['productId']).slice(0, 64)
           : undefined;
-      const productIdPrefix =
-        !productId &&
-        req.query['productIdPrefix'] !== undefined &&
-        req.query['productIdPrefix'] !== ''
-          ? String(req.query['productIdPrefix']).slice(0, 64)
-          : undefined;
-      const productIdSuffix =
-        !productId &&
-        !productIdPrefix &&
-        req.query['productIdSuffix'] !== undefined &&
-        req.query['productIdSuffix'] !== ''
-          ? String(req.query['productIdSuffix']).slice(0, 64)
-          : undefined;
-      // Stage 294
-      const excludeProductId =
-        !productId &&
-        req.query['excludeProductId'] !== undefined &&
-        req.query['excludeProductId'] !== ''
-          ? String(req.query['excludeProductId']).slice(0, 64)
-          : undefined;
-      // Stage 314
-      const excludeStoreId =
-        !storeId &&
-        req.query['excludeStoreId'] !== undefined &&
-        req.query['excludeStoreId'] !== ''
-          ? String(req.query['excludeStoreId']).slice(0, 64)
-          : undefined;
-      // Stage 334
-      const excludeStoreIdPrefix =
-        !storeId &&
-        !excludeStoreId &&
-        req.query['excludeStoreIdPrefix'] !== undefined &&
-        req.query['excludeStoreIdPrefix'] !== ''
-          ? String(req.query['excludeStoreIdPrefix']).slice(0, 64)
-          : undefined;
-      // Stage 354
-      const excludeStoreIdSuffix =
-        !storeId &&
-        !excludeStoreId &&
-        !excludeStoreIdPrefix &&
-        req.query['excludeStoreIdSuffix'] !== undefined &&
-        req.query['excludeStoreIdSuffix'] !== ''
-          ? String(req.query['excludeStoreIdSuffix']).slice(0, 64)
-          : undefined;
-      // Stage 374
-      const excludeStoreIdContains =
-        !storeId &&
-        !excludeStoreId &&
-        !excludeStoreIdPrefix &&
-        !excludeStoreIdSuffix &&
-        req.query['excludeStoreIdContains'] !== undefined &&
-        req.query['excludeStoreIdContains'] !== ''
-          ? String(req.query['excludeStoreIdContains']).slice(0, 64)
-          : undefined;
-      // Stage 394
-      const excludeProductIdContains =
-        !productId &&
-        !excludeProductId &&
-        req.query['excludeProductIdContains'] !== undefined &&
-        req.query['excludeProductIdContains'] !== ''
-          ? String(req.query['excludeProductIdContains']).slice(0, 64)
-          : undefined;
-      // Stage 472/473
-      const excludeProductIdPrefix =
-        !productId &&
-        !excludeProductId &&
-        req.query['excludeProductIdPrefix'] !== undefined &&
-        req.query['excludeProductIdPrefix'] !== ''
-          ? String(req.query['excludeProductIdPrefix']).slice(0, 64)
-          : undefined;
-      const excludeProductIdSuffix =
-        !productId &&
-        !excludeProductId &&
-        !excludeProductIdPrefix &&
-        req.query['excludeProductIdSuffix'] !== undefined &&
-        req.query['excludeProductIdSuffix'] !== ''
-          ? String(req.query['excludeProductIdSuffix']).slice(0, 64)
-          : undefined;
-      // Stage 414
-      const productIdContains =
-        !productId &&
-        !excludeProductId &&
-        !excludeProductIdContains &&
-        req.query['productIdContains'] !== undefined &&
-        req.query['productIdContains'] !== ''
-          ? String(req.query['productIdContains']).slice(0, 64)
-          : undefined;
-      // Stage 434
-      const storeIdContains =
-        !storeId &&
-        req.query['storeIdContains'] !== undefined &&
-        req.query['storeIdContains'] !== ''
-          ? String(req.query['storeIdContains']).slice(0, 64)
-          : undefined;
-      // Stage 174/234: storeIdPrefix / storeIdSuffix
+      // Stage 174: storeIdPrefix
       const storeIdPrefix =
         !storeId &&
         req.query['storeIdPrefix'] !== undefined &&
         req.query['storeIdPrefix'] !== ''
           ? String(req.query['storeIdPrefix']).slice(0, 64)
           : undefined;
-      const storeIdSuffix =
-        !storeId &&
-        !storeIdPrefix &&
-        req.query['storeIdSuffix'] !== undefined &&
-        req.query['storeIdSuffix'] !== ''
-          ? String(req.query['storeIdSuffix']).slice(0, 64)
+      // Exclude filters
+      const excludeProductId =
+        req.query['excludeProductId'] !== undefined && req.query['excludeProductId'] !== ''
+          ? String(req.query['excludeProductId']).slice(0, 64)
+          : undefined;
+      const excludeStoreId =
+        req.query['excludeStoreId'] !== undefined && req.query['excludeStoreId'] !== ''
+          ? String(req.query['excludeStoreId']).slice(0, 64)
+          : undefined;
+      const excludeStoreIdPrefix =
+        req.query['excludeStoreIdPrefix'] !== undefined && req.query['excludeStoreIdPrefix'] !== ''
+          ? String(req.query['excludeStoreIdPrefix']).slice(0, 64)
+          : undefined;
+      const excludeStoreIdSuffix =
+        req.query['excludeStoreIdSuffix'] !== undefined && req.query['excludeStoreIdSuffix'] !== ''
+          ? String(req.query['excludeStoreIdSuffix']).slice(0, 64)
+          : undefined;
+      const excludeStoreIdContains =
+        req.query['excludeStoreIdContains'] !== undefined && req.query['excludeStoreIdContains'] !== ''
+          ? String(req.query['excludeStoreIdContains']).slice(0, 64)
+          : undefined;
+      const excludeProductIdPrefix =
+        req.query['excludeProductIdPrefix'] !== undefined && req.query['excludeProductIdPrefix'] !== ''
+          ? String(req.query['excludeProductIdPrefix']).slice(0, 64)
+          : undefined;
+      const excludeProductIdSuffix =
+        req.query['excludeProductIdSuffix'] !== undefined && req.query['excludeProductIdSuffix'] !== ''
+          ? String(req.query['excludeProductIdSuffix']).slice(0, 64)
+          : undefined;
+      const excludeProductIdContains =
+        req.query['excludeProductIdContains'] !== undefined && req.query['excludeProductIdContains'] !== ''
+          ? String(req.query['excludeProductIdContains']).slice(0, 64)
           : undefined;
       res.json(
         await favorites.listFavoritesWithNames(user.sub, deps.resolveProductNames, {
@@ -223,20 +155,15 @@ export function createFavoritesRoutes(
           q,
           sort,
           productId,
-          productIdPrefix,
-          productIdSuffix,
+          storeIdPrefix,
           excludeProductId,
           excludeStoreId,
           excludeStoreIdPrefix,
           excludeStoreIdSuffix,
           excludeStoreIdContains,
-          excludeProductIdContains,
           excludeProductIdPrefix,
           excludeProductIdSuffix,
-          productIdContains,
-          storeIdContains,
-          storeIdPrefix,
-          storeIdSuffix,
+          excludeProductIdContains,
         }),
       );
     }),

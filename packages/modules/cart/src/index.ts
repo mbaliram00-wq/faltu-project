@@ -33,7 +33,7 @@ export type {
   CartStockLine,
   TrimCartStockResult,
 } from './service.js';
-export type { Cart, CartLine } from './types.js';
+export type { Cart, CartLine, CartItemCustomization } from './types.js';
 export type {
   FavoriteLine,
   FavoritesList,
@@ -48,7 +48,6 @@ export {
   removeFavorite,
   clearFavorites,
   configureFavoritesKv,
-  _resetFavoritesForTests,
   MAX_FAVORITES,
 } from './favorites.js';
 export {
@@ -59,8 +58,9 @@ export {
   reorderBodySchema,
   checkoutBodySchema,
   deliveryPinBodySchema,
+  applyPromoBodySchema,
 } from './validators.js';
-export { configureCartKv, _resetCartsForTests } from './store.js';
+export { configureCartKv } from './store.js';
 export type { CartKv } from './store.js';
 export type { DeliveryPin, PinKv } from './pin.js';
 export {
@@ -68,7 +68,6 @@ export {
   setDeliveryPin,
   clearDeliveryPin,
   configurePinKv,
-  _resetPinsForTests,
   MAX_PIN_LABEL_LEN,
 } from './pin.js';
 export type { SavedAddress, AddressBook } from './pin-book.js';
@@ -80,6 +79,5 @@ export {
   clearAddresses,
   useAddress,
   configurePinBookKv,
-  _resetPinBookForTests,
   MAX_SAVED_ADDRESSES,
 } from './pin-book.js';

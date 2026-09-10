@@ -6,6 +6,7 @@ export default defineConfig({
     // colocated tests from any cwd; root runs match the same set.
     include: ['**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+    setupFiles: ['./vitest.setup.ts'],
     retry: 1,
     coverage: {
       provider: 'v8',

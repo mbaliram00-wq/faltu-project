@@ -358,10 +358,20 @@ html.dark .badge {
 
 /* ======================================================================
  * TOUCH TARGETS — 44px minimum (WCAG 2.5.8)
- * All interactive elements on glass surfaces must meet 44×44px minimum.
+ * All interactive elements must meet 44×44px minimum touch target.
  * ====================================================================== */
-.glass-raised button,
-.glass-floating button {
+button {
   min-height: 44px;
-  min-width: 44px;
+}
+
+a[href] {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Tab buttons need explicit height — they're often the smallest interactive elements */
+.tab-btn,
+[data-tab] {
+  min-height: 44px;
 }

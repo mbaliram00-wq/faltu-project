@@ -18,4 +18,10 @@ describe('buyer-web boot', () => {
     expect(html).toContain('Faltu');
     expect(html.length).toBeGreaterThan(100);
   });
+
+  it('renders structural elements', async () => {
+    const html = document.querySelector('#app')?.innerHTML ?? '';
+    expect(html).toContain('showDevTools');
+    expect(html).toContain('app-layout');
+  });
 });

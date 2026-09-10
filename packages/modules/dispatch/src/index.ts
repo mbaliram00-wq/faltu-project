@@ -42,7 +42,7 @@ export type {
   LocationKv,
   RiderLocation,
 } from './service.js';
-export { haversineKm, pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
+export { pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 export type { LocationExtra } from './location.js';
 export {
   scoreCandidates,
@@ -51,10 +51,8 @@ export {
   CITY_SPEED_KMH,
   MIN_DISPATCH_SCORE,
   GOOD_MATCH_SCORE,
-  RIDER_SCORE_WEIGHTS,
 } from './matching.js';
 export type { RiderFactorInput, RiderScore, RiderScoreFactors } from './matching.js';
-export { geohashEncode, geohashDecode, geohashCells } from '@faltu/utils/geo';
 export {
   geoIndexUpsert,
   findNearbyRiders,

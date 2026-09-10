@@ -13,8 +13,14 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@expo/vector-icons": "^14.0.4",
     "@faltu/api-client": "workspace:*",
-    "@faltu/web-tokens": "workspace:*"
+    "@faltu/utils": "workspace:*",
+    "@faltu/web-tokens": "workspace:*",
+    "@react-navigation/bottom-tabs": "^7.18.18",
+    "@react-navigation/native": "^7.3.18",
+    "react-native-safe-area-context": "^5.9.1",
+    "react-native-screens": "^4.27.0"
   },
   "optionalDependencies": {
     "expo": "~52.0.46",

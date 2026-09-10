@@ -1,5 +1,7 @@
 /** Stage 19 lite: buyer favorites — Redis `faltu:favorites:{userId}` + memory fallback. */
 
+import type { TtlStringKvWithDel } from '@faltu/utils/kv';
+
 export interface FavoriteLine {
   productId: string;
   storeId: string;
@@ -15,11 +17,7 @@ export interface FavoritesList {
 }
 
 /** Same surface as cart KV (get/set/del). */
-export interface FavoritesKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSeconds: number): Promise<void>;
-  del(key: string): Promise<void>;
-}
+export type FavoritesKv = TtlStringKvWithDel;
 
 const PREFIX = 'faltu:favorites:';
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
@@ -83,36 +81,16 @@ export async function listFavorites(
       | 'storeId_desc'
       | 'addedAt_asc'
       | 'addedAt_desc';
-    /** Stage 151 */
-    productIdPrefix?: string;
-    /** Stage 174 */
-    storeIdPrefix?: string;
-    /** Stage 234 */
-    storeIdSuffix?: string;
-    /** Stage 254 */
-    productIdSuffix?: string;
-    /** Stage 274 */
     productId?: string;
-    /** Stage 294 */
+    storeIdPrefix?: string;
     excludeProductId?: string;
-    /** Stage 314 */
     excludeStoreId?: string;
-    /** Stage 334 */
     excludeStoreIdPrefix?: string;
-    /** Stage 354 */
     excludeStoreIdSuffix?: string;
-    /** Stage 374 */
     excludeStoreIdContains?: string;
-    /** Stage 394 */
-    excludeProductIdContains?: string;
-    /** Stage 414 */
-    productIdContains?: string;
-    /** Stage 434 */
-    storeIdContains?: string;
-    /** Stage 472 */
     excludeProductIdPrefix?: string;
-    /** Stage 473 */
     excludeProductIdSuffix?: string;
+    excludeProductIdContains?: string;
   } = {},
 ): Promise<FavoritesList> {
   let list: FavoritesList;
@@ -132,111 +110,50 @@ export async function listFavorites(
     list = memory.get(userId) ?? empty(userId);
   }
   let items = list.items;
-  // Stage 47: optional store filter
   if (opts.storeId) {
-    const storeId = opts.storeId;
-    items = items.filter((i) => i.storeId === storeId);
+    items = items.filter((i) => i.storeId === opts.storeId);
   }
-  // Stage 174: storeId prefix
   if (!opts.storeId && opts.storeIdPrefix) {
     const pref = opts.storeIdPrefix.trim();
-    if (pref) {
-      items = items.filter((i) => i.storeId.startsWith(pref));
-    }
+    if (pref) items = items.filter((i) => i.storeId.startsWith(pref));
   }
-  // Stage 234
-  if (!opts.storeId && !opts.storeIdPrefix && opts.storeIdSuffix) {
-    const suf = opts.storeIdSuffix.trim();
-    if (suf) {
-      items = items.filter((i) => i.storeId.endsWith(suf));
-    }
-  }
-  // Stage 97: productId substring (pre-name; names filtered after join)
   if (opts.q) {
     const q = opts.q.trim().toLowerCase();
-    if (q) {
-      items = items.filter((i) => i.productId.toLowerCase().includes(q));
-    }
+    if (q) items = items.filter((i) => i.productId.toLowerCase().includes(q));
   }
-  // Stage 274 exact productId
   if (opts.productId) {
     items = items.filter((i) => i.productId === opts.productId);
   }
-  // Stage 294
-  if (!opts.productId && opts.excludeProductId) {
-    const ex = opts.excludeProductId.trim();
-    if (ex) items = items.filter((i) => i.productId !== ex);
+  if (opts.excludeProductId) {
+    items = items.filter((i) => i.productId !== opts.excludeProductId);
   }
-  // Stage 314
   if (opts.excludeStoreId) {
-    const ex = opts.excludeStoreId.trim();
-    if (ex) items = items.filter((i) => i.storeId !== ex);
+    items = items.filter((i) => i.storeId !== opts.excludeStoreId);
   }
-  // Stage 334
-  if (!opts.excludeStoreId && opts.excludeStoreIdPrefix) {
+  if (opts.excludeStoreIdPrefix) {
     const pref = opts.excludeStoreIdPrefix.trim();
     if (pref) items = items.filter((i) => !i.storeId.startsWith(pref));
   }
-  // Stage 354
-  if (!opts.excludeStoreId && !opts.excludeStoreIdPrefix && opts.excludeStoreIdSuffix) {
+  if (opts.excludeStoreIdSuffix) {
     const suf = opts.excludeStoreIdSuffix.trim();
     if (suf) items = items.filter((i) => !i.storeId.endsWith(suf));
   }
-  // Stage 374
-  if (
-    !opts.excludeStoreId &&
-    !opts.excludeStoreIdPrefix &&
-    !opts.excludeStoreIdSuffix &&
-    opts.excludeStoreIdContains
-  ) {
+  if (opts.excludeStoreIdContains) {
     const sub = opts.excludeStoreIdContains.trim().toLowerCase();
     if (sub) items = items.filter((i) => !i.storeId.toLowerCase().includes(sub));
   }
-  // Stage 394
-  if (!opts.productId && !opts.excludeProductId && opts.excludeProductIdContains) {
-    const sub = opts.excludeProductIdContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => !i.productId.toLowerCase().includes(sub));
-  }
-  // Stage 472
-  if (!opts.productId && !opts.excludeProductId && opts.excludeProductIdPrefix) {
+  if (opts.excludeProductIdPrefix) {
     const pref = opts.excludeProductIdPrefix.trim();
     if (pref) items = items.filter((i) => !i.productId.startsWith(pref));
   }
-  // Stage 473
-  if (
-    !opts.productId &&
-    !opts.excludeProductId &&
-    !opts.excludeProductIdPrefix &&
-    opts.excludeProductIdSuffix
-  ) {
+  if (opts.excludeProductIdSuffix) {
     const suf = opts.excludeProductIdSuffix.trim();
     if (suf) items = items.filter((i) => !i.productId.endsWith(suf));
   }
-  // Stage 414
-  if (!opts.productId && opts.productIdContains) {
-    const sub = opts.productIdContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => i.productId.toLowerCase().includes(sub));
+  if (opts.excludeProductIdContains) {
+    const sub = opts.excludeProductIdContains.trim().toLowerCase();
+    if (sub) items = items.filter((i) => !i.productId.toLowerCase().includes(sub));
   }
-  // Stage 434
-  if (!opts.storeId && opts.storeIdContains) {
-    const sub = opts.storeIdContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => i.storeId.toLowerCase().includes(sub));
-  }
-  // Stage 151: productId prefix
-  if (!opts.productId && opts.productIdPrefix) {
-    const pref = opts.productIdPrefix.trim();
-    if (pref) {
-      items = items.filter((i) => i.productId.startsWith(pref));
-    }
-  }
-  // Stage 254
-  if (!opts.productId && !opts.productIdPrefix && opts.productIdSuffix) {
-    const suf = opts.productIdSuffix.trim();
-    if (suf) {
-      items = items.filter((i) => i.productId.endsWith(suf));
-    }
-  }
-  // Stage 113/133/194: sort (default newest = existing order)
   if (opts.sort === 'productId_asc') {
     items = [...items].sort((a, b) =>
       a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
@@ -262,14 +179,12 @@ export async function listFavorites(
       a.addedAt > b.addedAt ? -1 : a.addedAt < b.addedAt ? 1 : 0,
     );
   }
-  // Stage 69: optional offset skip
   if (opts.offset !== undefined) {
     const off = Math.floor(Number(opts.offset));
     if (Number.isFinite(off) && off > 0) {
       items = items.slice(Math.min(10_000, off));
     }
   }
-  // Stage 61: optional limit (newest-first order already in list)
   if (opts.limit !== undefined) {
     const n = Math.floor(Number(opts.limit));
     if (Number.isFinite(n) && n >= 1) {
@@ -304,36 +219,16 @@ export async function listFavoritesWithNames(
       | 'storeId_desc'
       | 'addedAt_asc'
       | 'addedAt_desc';
-    /** Stage 151 */
-    productIdPrefix?: string;
-    /** Stage 174 */
-    storeIdPrefix?: string;
-    /** Stage 234 */
-    storeIdSuffix?: string;
-    /** Stage 254 */
-    productIdSuffix?: string;
-    /** Stage 274 */
     productId?: string;
-    /** Stage 294 */
+    storeIdPrefix?: string;
     excludeProductId?: string;
-    /** Stage 314 */
     excludeStoreId?: string;
-    /** Stage 334 */
     excludeStoreIdPrefix?: string;
-    /** Stage 354 */
     excludeStoreIdSuffix?: string;
-    /** Stage 374 */
     excludeStoreIdContains?: string;
-    /** Stage 394 */
-    excludeProductIdContains?: string;
-    /** Stage 414 */
-    productIdContains?: string;
-    /** Stage 434 */
-    storeIdContains?: string;
-    /** Stage 472 */
     excludeProductIdPrefix?: string;
-    /** Stage 473 */
     excludeProductIdSuffix?: string;
+    excludeProductIdContains?: string;
   } = {},
 ): Promise<FavoritesList> {
   // Stage 97: when q set, load full list (store only), resolve names, filter, then page

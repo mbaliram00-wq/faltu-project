@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { trackingTimeline } from '../utils/trackingTimeline';
+
+describe('trackingTimeline', () => {
+  it('STORE_ACCEPTED → step 0 current', () => {
+    const t = trackingTimeline('STORE_ACCEPTED', '12 min');
+    expect(t.steps[0].current).toBe(true);
+    expect(t.steps[0].done).toBe(false);
+    expect(t.currentIndex).toBe(0);
+    expect(t.statusText).toContain('Store accepted');
+  });
+
+  it('PICKING → step 1 current, step 0 done', () => {
+    const t = trackingTimeline('PICKING', '10 min');
+    expect(t.steps[1].current).toBe(true);
+    expect(t.steps[0].done).toBe(true);
+    expect(t.currentIndex).toBe(1);
+  });
+
+  it('PACKED → step 2 current, steps 0-1 done', () => {
+    const t = trackingTimeline('PACKED', '8 min');
+    expect(t.steps[2].current).toBe(true);
+    expect(t.steps[0].done).toBe(true);
+    expect(t.steps[1].done).toBe(true);
+    expect(t.currentIndex).toBe(2);
+  });
+
+  it('IN_TRANSIT → maps to OUT_FOR_DELIVERY step 3 current', () => {
+    const t = trackingTimeline('IN_TRANSIT', '5 min');
+    expect(t.steps[3].current).toBe(true);
+    expect(t.steps[3].id).toBe('OUT_FOR_DELIVERY');
+    expect(t.steps[2].done).toBe(true);
+    expect(t.currentIndex).toBe(3);
+    expect(t.statusText).toContain('Out for delivery');
+  });
+
+  it('ASSIGNED → maps to OUT_FOR_DELIVERY step 3', () => {
+    const t = trackingTimeline('ASSIGNED', '7 min');
+    expect(t.steps[3].current).toBe(true);
+    expect(t.currentIndex).toBe(3);
+  });
+
+  it('PICKED_UP → maps to OUT_FOR_DELIVERY step 3', () => {
+    const t = trackingTimeline('PICKED_UP', '6 min');
+    expect(t.steps[3].current).toBe(true);
+    expect(t.currentIndex).toBe(3);
+  });
+
+  it('DELIVERED → step 4 current, all prior done, status "Delivered"', () => {
+    const t = trackingTimeline('DELIVERED', '');
+    expect(t.steps[4].current).toBe(true);
+    expect(t.steps[4].done).toBe(false);
+    expect(t.steps[3].done).toBe(true);
+    expect(t.currentIndex).toBe(4);
+    expect(t.statusText).toBe('Delivered');
+  });
+
+  it('CREATED → no current step, "Awaiting confirmation"', () => {
+    const t = trackingTimeline('CREATED', '');
+    expect(t.currentIndex).toBe(-1);
+    expect(t.statusText).toBe('Awaiting confirmation');
+    expect(t.steps.every((s) => !s.current && !s.done)).toBe(true);
+  });
+
+  it('PENDING_PAYMENT → no current step', () => {
+    const t = trackingTimeline('PENDING_PAYMENT', '');
+    expect(t.currentIndex).toBe(-1);
+    expect(t.statusText).toBe('Awaiting confirmation');
+  });
+
+  it('RETURN_REQUESTED → no current step', () => {
+    const t = trackingTimeline('RETURN_REQUESTED', '');
+    expect(t.currentIndex).toBe(-1);
+  });
+
+  it('CANCELLED → no current step', () => {
+    const t = trackingTimeline('CANCELLED', '');
+    expect(t.currentIndex).toBe(-1);
+  });
+
+  it('unknown status → no current step', () => {
+    const t = trackingTimeline('RANDOM_STATUS', '');
+    expect(t.currentIndex).toBe(-1);
+    expect(t.statusText).toBe('Awaiting confirmation');
+  });
+});

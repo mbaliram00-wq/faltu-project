@@ -118,186 +118,32 @@ export async function listAddresses(
   opts: {
     sort?: 'label_asc' | 'label_desc' | 'updated_desc' | 'citySlug_asc' | 'citySlug_desc';
     citySlug?: string;
-    /** Stage 143 */
     limit?: number;
-    /** Stage 153 */
     offset?: number;
-    /** Stage 163: label startsWith (case-insensitive) */
     labelPrefix?: string;
-    /** Stage 183 */
     hasLabel?: boolean;
-    /** Stage 204 */
     citySlugPrefix?: string;
-    /** Stage 224 */
-    labelSuffix?: string;
-    /** Stage 244 */
-    citySlugSuffix?: string;
-    /** Stage 283 */
     hasCitySlug?: boolean;
-    /** Stage 303: exclude exact citySlug */
-    excludeCitySlug?: string;
-    /** Stage 323 */
-    excludeLabelPrefix?: string;
-    /** Stage 343 */
-    excludeLabelSuffix?: string;
-    /** Stage 363 */
-    excludeCitySlugPrefix?: string;
-    /** Stage 383 */
-    excludeCitySlugSuffix?: string;
-    /** Stage 403 */
-    excludeLabelContains?: string;
-    /** Stage 423 */
-    labelContains?: string;
-    /** Stage 423 */
-    citySlugContains?: string;
-    /** Stage 443 */
-    excludeCitySlugContains?: string;
-    /** Stage 481: exact label (case-insensitive) */
-    label?: string;
-    /** Stage 500 */
-    excludeLabel?: string;
   } = {},
 ): Promise<AddressBook> {
   const book = await load(userId);
   let items = book.items;
-  // Stage 119: filter by citySlug
   if (opts.citySlug) {
     const slug = opts.citySlug.trim().toLowerCase();
-    if (slug) {
-      items = items.filter((i) => (i.citySlug ?? '').toLowerCase() === slug);
-    }
+    if (slug) items = items.filter((i) => (i.citySlug ?? '').toLowerCase() === slug);
   }
-  // Stage 303
-  if (!opts.citySlug && opts.excludeCitySlug) {
-    const slug = opts.excludeCitySlug.trim().toLowerCase();
-    if (slug) {
-      items = items.filter((i) => (i.citySlug ?? '').toLowerCase() !== slug);
-    }
-  }
-  // Stage 363
-  if (!opts.citySlug && !opts.excludeCitySlug && opts.excludeCitySlugPrefix) {
-    const pref = opts.excludeCitySlugPrefix.trim().toLowerCase();
-    if (pref) {
-      items = items.filter((i) => !(i.citySlug ?? '').toLowerCase().startsWith(pref));
-    }
-  }
-  // Stage 383
-  if (
-    !opts.citySlug &&
-    !opts.excludeCitySlug &&
-    !opts.excludeCitySlugPrefix &&
-    opts.excludeCitySlugSuffix
-  ) {
-    const suf = opts.excludeCitySlugSuffix.trim().toLowerCase();
-    if (suf) {
-      items = items.filter((i) => !(i.citySlug ?? '').toLowerCase().endsWith(suf));
-    }
-  }
-  // Stage 204
   if (!opts.citySlug && opts.citySlugPrefix) {
     const pref = opts.citySlugPrefix.trim().toLowerCase();
-    if (pref) {
-      items = items.filter((i) => (i.citySlug ?? '').toLowerCase().startsWith(pref));
-    }
+    if (pref) items = items.filter((i) => (i.citySlug ?? '').toLowerCase().startsWith(pref));
   }
-  // Stage 244
-  if (!opts.citySlug && !opts.citySlugPrefix && opts.citySlugSuffix) {
-    const suf = opts.citySlugSuffix.trim().toLowerCase();
-    if (suf) {
-      items = items.filter((i) => (i.citySlug ?? '').toLowerCase().endsWith(suf));
-    }
-  }
-  // Stage 163
   if (opts.labelPrefix) {
     const pref = opts.labelPrefix.trim().toLowerCase();
-    if (pref) {
-      items = items.filter((i) => (i.label ?? '').toLowerCase().startsWith(pref));
-    }
+    if (pref) items = items.filter((i) => (i.label ?? '').toLowerCase().startsWith(pref));
   }
-  // Stage 323
-  if (!opts.labelPrefix && opts.excludeLabelPrefix) {
-    const pref = opts.excludeLabelPrefix.trim().toLowerCase();
-    if (pref) {
-      items = items.filter((i) => !(i.label ?? '').toLowerCase().startsWith(pref));
-    }
-  }
-  // Stage 343
-  if (!opts.labelSuffix && opts.excludeLabelSuffix) {
-    const suf = opts.excludeLabelSuffix.trim().toLowerCase();
-    if (suf) {
-      items = items.filter((i) => !(i.label ?? '').toLowerCase().endsWith(suf));
-    }
-  }
-  // Stage 403
-  if (
-    !opts.labelPrefix &&
-    !opts.labelSuffix &&
-    !opts.excludeLabelPrefix &&
-    !opts.excludeLabelSuffix &&
-    opts.excludeLabelContains
-  ) {
-    const sub = opts.excludeLabelContains.trim().toLowerCase();
-    if (sub) {
-      items = items.filter((i) => !(i.label ?? '').toLowerCase().includes(sub));
-    }
-  }
-  // Stage 423
-  if (!opts.labelPrefix && !opts.labelSuffix && opts.labelContains) {
-    const sub = opts.labelContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => (i.label ?? '').toLowerCase().includes(sub));
-  }
-  // Stage 481
-  if (
-    !opts.labelPrefix &&
-    !opts.labelSuffix &&
-    !opts.labelContains &&
-    opts.label
-  ) {
-    const d = opts.label.trim().toLowerCase();
-    if (d) items = items.filter((i) => (i.label ?? '').toLowerCase() === d);
-  }
-  // Stage 500
-  if (opts.excludeLabel) {
-    const d = opts.excludeLabel.trim().toLowerCase();
-    if (d) items = items.filter((i) => (i.label ?? '').toLowerCase() !== d);
-  }
-  if (!opts.citySlug && !opts.citySlugPrefix && !opts.citySlugSuffix && opts.citySlugContains) {
-    const sub = opts.citySlugContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => (i.citySlug ?? '').toLowerCase().includes(sub));
-  }
-  // Stage 443
-  if (
-    !opts.citySlug &&
-    !opts.citySlugPrefix &&
-    !opts.citySlugSuffix &&
-    !opts.excludeCitySlug &&
-    !opts.excludeCitySlugPrefix &&
-    !opts.excludeCitySlugSuffix &&
-    opts.excludeCitySlugContains
-  ) {
-    const sub = opts.excludeCitySlugContains.trim().toLowerCase();
-    if (sub) items = items.filter((i) => !(i.citySlug ?? '').toLowerCase().includes(sub));
-  }
-  // Stage 224
-  if (opts.labelSuffix) {
-    const suf = opts.labelSuffix.trim().toLowerCase();
-    if (suf) {
-      items = items.filter((i) => (i.label ?? '').toLowerCase().endsWith(suf));
-    }
-  }
-  // Stage 183
-  if (opts.hasLabel === true) {
-    items = items.filter((i) => !!(i.label && String(i.label).trim()));
-  } else if (opts.hasLabel === false) {
-    items = items.filter((i) => !(i.label && String(i.label).trim()));
-  }
-  // Stage 283
-  if (opts.hasCitySlug === true) {
-    items = items.filter((i) => !!(i.citySlug && String(i.citySlug).trim()));
-  } else if (opts.hasCitySlug === false) {
-    items = items.filter((i) => !(i.citySlug && String(i.citySlug).trim()));
-  }
-  // Stage 106/264: optional sort
+  if (opts.hasLabel === true) items = items.filter((i) => !!(i.label && String(i.label).trim()));
+  else if (opts.hasLabel === false) items = items.filter((i) => !(i.label && String(i.label).trim()));
+  if (opts.hasCitySlug === true) items = items.filter((i) => !!(i.citySlug && String(i.citySlug).trim()));
+  else if (opts.hasCitySlug === false) items = items.filter((i) => !(i.citySlug && String(i.citySlug).trim()));
   if (opts.sort === 'label_asc' || opts.sort === 'label_desc') {
     const dir = opts.sort === 'label_asc' ? 1 : -1;
     items = [...items].sort((a, b) => {
@@ -317,19 +163,13 @@ export async function listAddresses(
       return ca < cb ? -dir : ca > cb ? dir : 0;
     });
   }
-  // Stage 153: offset then limit
   if (opts.offset !== undefined) {
     const off = Math.floor(Number(opts.offset));
-    if (Number.isFinite(off) && off > 0) {
-      items = items.slice(Math.min(100, off));
-    }
+    if (Number.isFinite(off) && off > 0) items = items.slice(Math.min(100, off));
   }
-  // Stage 143: optional limit
   if (opts.limit !== undefined) {
     const n = Math.floor(Number(opts.limit));
-    if (Number.isFinite(n) && n >= 1) {
-      items = items.slice(0, Math.min(20, n));
-    }
+    if (Number.isFinite(n) && n >= 1) items = items.slice(0, Math.min(20, n));
   }
   return { ...book, items };
 }

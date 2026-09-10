@@ -1,12 +1,10 @@
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import { calculateJwkThumbprint } from 'jose';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,17 +79,7 @@ import {
 import { createReturnRoutes } from '@faltu/modules/returns';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes } from '@faltu/modules/catalog';
-import { PasskeyService, passkeyRoutes } from '@faltu/modules/passkey';
-import { SupplierService, supplierRoutes } from '@faltu/modules/supplier';
-import { KitchenService, kitchenRoutes } from '@faltu/modules/kitchen';
-import { PharmacyService, pharmacyRoutes } from '@faltu/modules/pharmacy';
-import { SubscriptionService, subscriptionRoutes } from '@faltu/modules/subscriptions';
-import { GourmetService, gourmetRoutes } from '@faltu/modules/gourmet';
-import { PrivateLabelService, privateLabelRoutes, salesMixFromItems } from '@faltu/modules/private-labels';
-import { RetailMediaService, retailMediaRoutes, defaultProjectedDelivery } from '@faltu/modules/retail-media';
-import { BnplService, bnplRoutes } from '@faltu/modules/bnpl';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
-import { ShoppingAssistantGraph, assistantRoutes } from '@faltu/modules/shopping-assistant';
 import {
   IMAGE_UUID_RE,
   ImageService,
@@ -99,10 +87,6 @@ import {
   imageRoutes,
   type ImageEncoder,
 } from '@faltu/modules/images';
-import { pickpathRoutes, AmrFleetService, roboticsRoutes } from '@faltu/modules/pickpath';
-import { DrController, drRoutes } from '@faltu/modules/dr';
-import { ExperimentationPipeline, experimentsRoutes } from '@faltu/modules/experiments';
-import { ScimProvisioning, scimRoutes } from '@faltu/modules/scim';
 import {
   createBusProducer,
   createBusConsumer,
@@ -111,15 +95,11 @@ import {
   BUS_TOPIC,
   ANALYTICS_TOPIC,
 } from '@faltu/modules/event-bus';
-import { issueOtp, verifyOtp, OtpError, type OtpKv } from '@faltu/modules/trusted-otp';
-import { RiskEngine, cardVelocityScore, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
+import { cardVelocityScore, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory, type Tier3Context, type LlmAdvisoryOutput } from '@faltu/modules/risk-engine';
 import { pushWindowItem, windowItems, windowItemsSince } from '@faltu/utils/window-kv';
 import type { DeviceEvent, VelocityKv } from '@faltu/modules/risk-engine';
 import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
 import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
-import { createAiRoutes, a2aPublicBaseUrl } from './ai-routes.js';
-import { buildAgentCard } from '@faltu/ai-gateway';
-import { SessionManager } from '@faltu/session-manager';
 import {
   createCartRoutes,
   createFavoritesRoutes,
@@ -167,6 +147,14 @@ async function bcast(channel: string, event: string, data: unknown): Promise<voi
     await busProducer.publish(BUS_TOPIC, { channel, event, data });
   }
 }
+// ponytail: shared helper — was duplicated as getAvailableByProduct + getAvailableForCart
+async function storeAvailableMap(storeId: string, productIds: string[]): Promise<Record<string, number>> {
+  const levels = await listStoreLevels(storeId);
+  const byId = new Map(levels.map((l) => [l.productId, l.available]));
+  const out: Record<string, number> = {};
+  for (const id of productIds) out[id] = byId.get(id) ?? 0;
+  return out;
+}
 // Redpanda integration (roadmap Phase 3): domain-event sink handed to modules
 // (location.ping, notification.created, fraud.verdict). Undefined without a
 // broker → modules stay silent; Redis/Postgres stay authoritative either way.
@@ -180,13 +168,17 @@ function analyticsEvent(name: string, data: unknown): void {
     logger.error({ err }, `[analytics] ${name} failed`);
   });
 }
-/** One Ollama-backed gateway per feature/budget — shared by the LLM seams below. */
-const llmGateway = (feature: string, budgetPaisa: number) =>
-  new AiGateway({
-    providers: [new OllamaProvider('ollama')],
-    budgetPaisa: { [feature]: budgetPaisa },
-    onCall: recordAiCall,
-  });
+/** ponytail: one shared gateway, all LLM features share the budget map. */
+const llmGateway = new AiGateway({
+  providers: [new OllamaProvider('ollama')],
+  budgetPaisa: {
+    'fraud-advisory': 5_000,
+    'subst-rerank': 2_000,
+    'cx-reply': 3_000,
+    'reply-suggestions': 3_000,
+  },
+  onCall: recordAiCall,
+});
 // Bus monitor (roadmap Phase 3): own consumer group on faltu.events so every
 // produced event is observable in the monolith log without touching ws fanout.
 if (env.KAFKA_BROKER) {
@@ -256,10 +248,7 @@ if (env.KAFKA_BROKER) {
   });
   // ponytail: subscriber connection only ever subscribes; never put commands on it
 }
-// ponytail: nothing experimental mounts in prod, even if the flag is set by accident
-const enablePrototypes = isProd ? false : env.ENABLE_PROTOTYPES;
-
-// Shared Redis KV (cart/config always; prototype modules when enabled)
+// Shared Redis KV — ponytail: 1 adapter covers get/set(ttl?)/del
 const redisKv = {
   get: (k: string) => redis.get(k),
   set: async (k: string, v: string, ttlSec?: number) => {
@@ -271,58 +260,6 @@ const redisKv = {
   },
 };
 
-// ---- Prototype stack (B2B / AI / DR / passkey) — off unless ENABLE_PROTOTYPES ----
-const sessions = enablePrototypes ? new SessionManager(redisKv) : null;
-const riskHistoryKv = enablePrototypes
-  ? {
-      push: async (
-        userId: string,
-        entry: { deviceId: string; ip: string; at: string; lat?: number; lng?: number },
-      ) => {
-        await pushWindowItem(velocityKv(redis), `faltu:risk:hist:${userId}`, entry, {
-          ttlSec: 90 * 86_400,
-          cap: 20,
-        });
-      },
-      recent: async (userId: string, limit = 10) => {
-        const list = await windowItems<{
-          deviceId: string;
-          ip: string;
-          at: string;
-          lat?: number;
-          lng?: number;
-        }>(velocityKv(redis), `faltu:risk:hist:${userId}`);
-        return list.slice(-limit);
-      },
-    }
-  : null;
-const badIps = new Set(
-  env.RISK_BAD_IPS
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean),
-);
-const riskEngine = enablePrototypes && riskHistoryKv ? new RiskEngine(riskHistoryKv, {
-  knownBad: async (ip) => badIps.has(ip.toLowerCase()),
-}) : null;
-/** OTP step-up store (Adaptive Risk): hashed codes, 10-min TTL, 5 attempts. */
-const otpKv: OtpKv = {
-  get: async (k) => {
-    const v = await redis.get(k);
-    return v;
-  },
-  set: async (k, v, opts) => {
-    await redis.set(k, v, 'EX', opts?.ttlSec ?? 600);
-  },
-  del: async (k) => {
-    await redis.del(k);
-  },
-};
-const subscriptionService = enablePrototypes ? new SubscriptionService(redisKv) : null;
-const gourmetService = enablePrototypes ? new GourmetService(redisKv) : null;
-const privateLabelService = enablePrototypes ? new PrivateLabelService(redisKv) : null;
-const retailMediaService = enablePrototypes ? new RetailMediaService(redisKv) : null;
-const bnplService = enablePrototypes ? new BnplService(redisKv) : null;
 // Map-match daemon (DELIVERY_MATCHING.md): Valhalla /trace_route seam, fail-open
 // without VALHALLA_URL (matches nothing, stores nothing). KV windows per rider.
 const mapMatchService = new MapMatchService({
@@ -364,14 +301,6 @@ function loadWebpEncoder(): Promise<ImageEncoder | undefined> {
   })();
   return webpEncoderPromise;
 }
-const drController = enablePrototypes
-  ? new DrController(redisKv, {
-      probePrimary: async () => redis.status === 'ready' && (await redis.ping()) === 'PONG',
-      fencePrimary: async () => true,
-      promoteSecondary: async () => undefined,
-      replay: async (from, _limit) => ({ offset: from ?? 'e0', replayed: 0 }),
-    })
-  : null;
 /**
  * City timezone resolve shared by kitchen hours + surge anchoring (multi-city
  * config): the city's zone on success; caller's fallback + warn log on failure.
@@ -388,25 +317,6 @@ const cityTimeZoneOr = async <T extends null | undefined>(
     return fallback;
   }
 };
-
-const supplierService = enablePrototypes ? new SupplierService(redisKv) : null;
-const kitchenService = enablePrototypes
-  ? new KitchenService(redisKv, {
-      // Kitchen hours are local to the kitchen's city (multi-city config);
-      // unknown slug → null → UTC wall-clock fallback inside the module.
-      cityTimezone: (slug: string) =>
-        cityTimeZoneOr(slug, null, 'kitchen city timezone resolve failed; UTC fallback'),
-    })
-  : null;
-const pharmacyService = enablePrototypes ? new PharmacyService(redisKv) : null;
-const passkeyService = enablePrototypes
-  ? new PasskeyService(redisKv, {
-      rpId: process.env['RP_ID'] ?? 'localhost',
-      rpName: process.env['RP_NAME'] ?? 'Faltu',
-      origin: process.env['ORIGIN'] ?? 'http://localhost:3000',
-      requireResidentKey: true,
-    })
-  : null;
 
 /** Resolve OpenAPI artifacts from monorepo, package cwd, or Docker image layout. */
 function resolveOpenApiFile(name: 'openapi.json' | 'openapi.yml'): string | null {
@@ -473,14 +383,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.use(apiVersionMiddleware());
 
 /** TTL counter KV for fraud velocity windows (Redis). */
-function velocityKv(redis: Redis): VelocityKv {
-  return {
-    get: (k) => redis.get(k),
-    set: async (k, v, ttl) => {
-      await redis.set(k, v, 'EX', ttl);
-    },
-  };
-}
+const velocityKv: VelocityKv = redisKv;
 
 /** Tier-2 device window: recent order fingerprints per device (24h, best-effort). */
 const FRAUD_EVENT_WINDOW_SEC = 86_400;
@@ -496,7 +399,7 @@ const CARD_WINDOW_MAX_USES = 50;
 
 async function recordCardUse(fp: string, orderId: string): Promise<void> {
   try {
-    const kv = velocityKv(redis);
+    const kv = velocityKv;
     const key = `faltu:fraud:cards:${fp}`;
     await pushWindowItem(kv, key, new Date().toISOString(), {
       ttlSec: CARD_WINDOW_SEC,
@@ -544,7 +447,7 @@ async function deviceEventsFor(
 ): Promise<DeviceEvent[]> {
   if (!o.deviceId) return [];
   try {
-    const kv = velocityKv(redis);
+    const kv = velocityKv;
     const key = `faltu:fraud:events:${o.deviceId}`;
     await pushWindowItem(
       kv,
@@ -565,8 +468,7 @@ async function deviceEventsFor(
 const fraudLlmReasoner: ((ctx: Tier3Context) => Promise<LlmAdvisoryOutput | null>) | undefined =
   env.LLM_ENABLED === '1'
     ? async (ctx) => {
-        const gateway = llmGateway('fraud-advisory', 5_000); // 5₹ per run ceiling
-        const res = await gateway.generate({
+        const res = await llmGateway.generate({
           feature: 'fraud-advisory',
           messages: buildTier3Prompt(ctx),
         });
@@ -737,7 +639,7 @@ app.get('/readyz', async (_req: Request, res: Response) => {
 app.get('/health', async (_req: Request, res: Response) => {
   const { checks, healthy } = await dependencyChecks();
   checks['uptime'] = String(process.uptime());
-  checks['prototypes'] = enablePrototypes ? 'on' : 'off';
+  checks['prototypes'] = 'off';
 
   if (!healthy) {
     res.status(503).json({ status: 'degraded', checks });
@@ -766,7 +668,7 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
 
 // ponytail: placeholder SVGs for products without uploaded images — uuid ids
 // fall through to imageRoutes (registered below) which serves stored bytes.
-import { CATEGORY_COLORS, categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
+import { categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
 
 app.get(
   '/images/:productId',
@@ -829,30 +731,21 @@ app.use(
 );
 
 /** Shared Redis for city config + feature flags (`faltu:city:*`, `faltu:flags`). */
-const configKv = {
-  get: (k: string) => redis.get(k),
-  set: async (k: string, v: string) => {
-    await redis.set(k, v);
-  },
-};
+const configKv = redisKv;
 
-/**
- * Redis KV adapter factories for the dispatch/surge seams — one shape per
- * seam so call sites stop hand-writing identical literals.
- * Named redisTtlKv to avoid colliding with the shared session `redisKv` above.
- */
-const redisGeoKv = () => ({
+/** ponytail: stateless KV adapters — one singleton each, not per-call factories. */
+const redisGeoKv = {
   hgetall: (k: string) => redis.hgetall(k),
   hset: async (k: string, f: string, v: string) => { await redis.hset(k, f, v); },
   hdel: async (k: string, f: string) => { await redis.hdel(k, f); },
   get: (k: string) => redis.get(k),
   set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); },
   expire: async (k: string, ttl: number) => { await redis.expire(k, ttl); },
-});
-const redisTtlKv = () => ({ get: (k: string) => redis.get(k), set: async (k: string, v: string, ttl: number) => { await redis.set(k, v, 'EX', ttl); } });
+};
+const redisTtlKv = redisKv;
 
 /** Store coverage GeoHash index KV (SERVICEABILITY.md) — Redis HASH buckets. */
-const storeGeoKv = redisGeoKv();
+const storeGeoKv = redisGeoKv;
 
 /** Store lat/lng for dispatch/surge seams — fail-open to null on geo lookup errors. */
 const dispatchStoreLocation = async (storeId: string) => {
@@ -865,15 +758,7 @@ const dispatchStoreLocation = async (storeId: string) => {
 };
 
 /** Stage 17 lite: order ratings (`faltu:order:rating:{orderId}`). Stage 37: del. */
-const ratingKv = {
-  get: (k: string) => redis.get(k),
-  set: async (k: string, v: string, ttl: number) => {
-    await redis.set(k, v, 'EX', ttl);
-  },
-  del: async (k: string) => {
-    await redis.del(k);
-  },
-};
+const ratingKv = redisKv;
 
 /** Stage 5 lite — kill switches via GET /config/flags overlay. */
 const isFeatureEnabled = (key: string) => isFlagEnabled(key, { kv: configKv });
@@ -957,8 +842,7 @@ const orderStock: OrderServiceDeps = {
   rerankCandidates:
     env.LLM_ENABLED === '1'
       ? async (ranked, orig) => {
-          const gateway = llmGateway('subst-rerank', 2_000);
-          const res = await gateway.generate({
+          const res = await llmGateway.generate({
             feature: 'subst-rerank',
             messages: [
               {
@@ -984,7 +868,7 @@ const orderStock: OrderServiceDeps = {
   recordFraudScore: async (o) => {
     await evaluateOrderFraud({
       ...o,
-      velocityKv: velocityKv(redis),
+      velocityKv: velocityKv,
       llmReasoner: fraudLlmReasoner,
       deviceEvents: await deviceEventsFor(redis, o),
       busEvents,
@@ -997,8 +881,7 @@ const orderStock: OrderServiceDeps = {
   cxLlm:
     env.LLM_ENABLED === '1'
       ? async (query: string, context: string) => {
-          const gateway = llmGateway('cx-reply', 3_000);
-          const res = await gateway.generate({
+          const res = await llmGateway.generate({
             feature: 'cx-reply',
             messages: [
               {
@@ -1105,7 +988,7 @@ const orderStock: OrderServiceDeps = {
     notifier,
     analytics: analyticsEvent,
     prisma,
-    getRiderLocation: (riderId) => getRiderLocation(riderId, { locationKv: redisTtlKv() }),
+    getRiderLocation: (riderId) => getRiderLocation(riderId, { locationKv: redisTtlKv }),
     getStoreState,
     accrueDelivery,
     enqueueWebhookDelivery: (wh, payload) => enqueueWebhookDelivery({ prisma }, wh, payload),
@@ -1122,411 +1005,28 @@ const ALLOW_ROLES: Record<string, true> = Object.fromEntries(
   ['buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]),
 );
 
-if (
-  enablePrototypes &&
-  supplierService &&
-  kitchenService &&
-  pharmacyService &&
-  subscriptionService &&
-  gourmetService &&
-  privateLabelService &&
-  retailMediaService &&
-  bnplService &&
-  drController &&
-  passkeyService &&
-  riskEngine &&
-  sessions &&
-  riskHistoryKv
-) {
-  app.use('/supplier', supplierRoutes({ service: supplierService, allowRoles: ALLOW_ROLES, actor }));
-  app.use('/kitchen', kitchenRoutes({ service: kitchenService, actor }));
-  app.use('/pharmacy', pharmacyRoutes({ service: pharmacyService, actor }));
-  app.use('/subscriptions', subscriptionRoutes({ service: subscriptionService, actor }));
-  app.use(
-    '/gourmet',
-    gourmetRoutes({
-      service: gourmetService,
-      catalogForSection: async () => {
-        const products = await prisma.product.findMany({
-          take: 100,
-          select: { id: true, name: true, pricePaisa: true, category: true },
-        });
-        return products.map((p) => ({
-          id: p.id,
-          name: p.name,
-          pricePaisa: p.pricePaisa,
-          category: p.category,
-        }));
-      },
-    }),
-  );
-  app.use(
-    '/private-labels',
-    privateLabelRoutes({
-      service: privateLabelService,
-      actor,
-      // Live sales mix: delivered order lines over 30d, brand flag from the
-      // PL overlay KV. Prototype-scale single query; split per-store or
-      // precompute if the report grows a dashboard.
-      provideSales: async () => {
-        const since = new Date(Date.now() - 30 * 86_400_000);
-        const items = await prisma.orderItem.findMany({
-          where: { order: { status: 'DELIVERED', createdAt: { gte: since } } },
-          select: {
-            productId: true,
-            quantity: true,
-            unitPricePaisa: true,
-            product: { select: { category: true } },
-          },
-        });
-        const ids = [...new Set(items.map((i) => i.productId))];
-        const overlays = await Promise.all(ids.map((id) => privateLabelService.getOverlay(id)));
-        const plSet = new Set<string>();
-        ids.forEach((id, i) => {
-          if (overlays[i]) plSet.add(id);
-        });
-        return salesMixFromItems(
-          items.map((i) => ({
-            productId: i.productId,
-            category: i.product?.category ?? null,
-            quantity: i.quantity,
-            unitPricePaisa: i.unitPricePaisa,
-          })),
-          (productId) => plSet.has(productId),
-        );
-      },
-    }),
-  );
-  app.use(
-    '/retail-media',
-    retailMediaRoutes({
-      service: retailMediaService,
-      actor,
-      projectedDelivery: defaultProjectedDelivery,
-    }),
-  );
-  app.use(
-    '/assistant',
-    assistantRoutes({
-      graph: new ShoppingAssistantGraph({
-        retrieveCandidates: async (query) => {
-          const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-          const rows = await prisma.product.findMany({
-            take: 50,
-            where: tokens.length > 0 ? { OR: tokens.map((t) => ({ name: { contains: t, mode: 'insensitive' as const } })) } : {},
-          });
-          return rows.map((p) => ({
-            id: p.id,
-            name: p.name,
-            pricePaisa: p.pricePaisa,
-            category: p.category,
-            available: 5,
-          }));
-        },
-      }),
-      searchProducts: async (query) => {
-        const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-        const rows = await prisma.product.findMany({
-          take: 50,
-          where: tokens.length > 0 ? { OR: tokens.map((t) => ({ name: { contains: t, mode: 'insensitive' as const } })) } : {},
-        });
-        return rows.map((p) => ({
-          id: p.id,
-          name: p.name,
-          pricePaisa: p.pricePaisa,
-          category: p.category,
-          available: 5,
-        }));
-      },
-    }),
-  );
-  if (process.env.SCIM_TOKEN) {
-    app.use(
-      '/scim/v2',
-      scimRoutes({
-        provisioning: new ScimProvisioning(redisKv, {
-          onProvisioned: async (record) => {
-            const email =
-              record.emails.find((e) => e.primary)?.value ?? record.emails[0]?.value ?? null;
-            const existing = email ? await prisma.user.findFirst({ where: { email } }) : null;
-            const user =
-              existing ?? (await prisma.user.create({ data: { email, role: 'buyer' } }));
-            return { userId: user.id };
-          },
-        }),
-        token: process.env.SCIM_TOKEN,
-      }),
-    );
-  }
-  app.use(
-    '/pickpath',
-    pickpathRoutes({
-      layout: {
-        zoneOrigin: { ambient: { x: 0, y: 0 }, chilled: { x: 20, y: 0 }, frozen: { x: 40, y: 0 } },
-      },
-      ordersForBatch: async () => [],
-    }),
-  );
-  app.use('/robotics', roboticsRoutes({ service: new AmrFleetService(redisKv), actor }));
-  app.use(
-    '/map-match',
-    mapMatchRoutes({
-      service: mapMatchService,
-      valhallaUrl: process.env['VALHALLA_URL'],
-      brokerConfigured: Boolean(env.KAFKA_BROKER),
-      actor,
-    }),
-  );
-  app.use(
-    '/bnpl',
-    bnplRoutes({
-      service: bnplService,
-      actor,
-      accountAgeDays: async (userId: string) => {
-        const u = await prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } });
-        if (!u) return 0;
-        return Math.floor((Date.now() - u.createdAt.getTime()) / (24 * 3600 * 1000));
-      },
-    }),
-  );
-  app.use('/dr', drRoutes({ controller: drController }));
-  app.use(
-    '/darkstore',
-    createDarkStoreRoutes({
-      zones: async () => {
-        const cells = await darkStoreDemandByCell();
-        return [...cells.entries()].map(([cell, d]) => ({ cell, demand: d.orders }));
-      },
-      zoneDemand: async (cell) => (await darkStoreDemandByCell()).get(cell) ?? null,
-      // ponytail: population density / purchasing power / competitor density
-      // provider is the injectable seam — neutral defaults until a geo
-      // demographics source (e.g. census tiles, competitor census) is wired.
-      meta: async () => ({}),
-    }),
-  );
-  app.use(
-    '/ai',
-    createAiRoutes({ requireAdmin: false }),
-  );
-  // A2A discovery: the spec serves the card at root well-known (prototype-gated
-  // like the /ai/a2a endpoint it points at).
-  app.get(
-    '/.well-known/agent.json',
-    (_req: Request, res: Response) => {
-      res.json(buildAgentCard({ url: `${a2aPublicBaseUrl()}/ai/a2a` }));
+// Map-match routes (always mounted — bus consumer needs them)
+app.use(
+  '/map-match',
+  mapMatchRoutes({
+    service: mapMatchService,
+    valhallaUrl: process.env['VALHALLA_URL'],
+    brokerConfigured: Boolean(env.KAFKA_BROKER),
+    actor,
+  }),
+);
+// Dark store routes (always mounted — demand helper used by dispatch)
+app.use(
+  '/darkstore',
+  createDarkStoreRoutes({
+    zones: async () => {
+      const cells = await darkStoreDemandByCell();
+      return [...cells.entries()].map(([cell, d]) => ({ cell, demand: d.orders }));
     },
-  );
-  app.use(
-    '/experiments',
-    experimentsRoutes({
-      pipeline: new ExperimentationPipeline({
-        // ponytail: ops wires real metric series; flat = no signal
-        getSeries: async (_metric) => [0],
-      }),
-    }),
-  );
-  app.use(
-    '/auth/passkey',
-    passkeyRoutes({
-      service: passkeyService,
-      issueToken: async (input: { userId: string; credentialId: string; ip: string; res: Response }) => {
-        const { userId, credentialId, ip, res } = input;
-        const verdict = await riskEngine.evaluate({
-          userId,
-          deviceId: credentialId,
-          ip,
-          at: new Date().toISOString(),
-        });
-        if (verdict.action === 'block-kill') {
-          incCounter('risk_blocks_total', { level: verdict.level });
-          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: login blocked');
-          throw new AppError(403, 'RISK_BLOCKED', 'Login blocked by risk engine');
-        }
-        if (await sessions.isLocked(userId)) {
-          throw new AppError(403, 'ACCOUNT_LOCKED', 'Account locked; use a recovery code');
-        }
-        if (verdict.action === 'step-up') {
-          incCounter('risk_otp_issued_total', { level: verdict.level });
-          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: OTP step-up required');
-          await issueOtp(otpKv, { userId, purpose: 'login-step-up' }, async (code) => {
-            // ponytail: ops wires SMS/WhatsApp gateway; code logged for dev
-            logger.info({ userId }, `step-up OTP for ${userId}: ${code}`);
-          });
-          return { token: null, stepUpRequired: true };
-        }
-        const restricted = verdict.action === 'block-flag';
-        if (restricted) {
-          incCounter('risk_restricted_total', { level: verdict.level });
-          logger.warn({ userId, reasons: verdict.reasons }, 'risk engine: session restricted');
-        }
-        await sessions.create({
-          userId,
-          role: 'buyer',
-          deviceType: 'web',
-          deviceId: credentialId,
-        });
-        const token = await signToken({ sub: userId, role: 'buyer', ...(restricted ? { restricted: true } : {}) });
-        setAuthCookies(res, token);
-        return {
-          token,
-          stepUpRequired: false,
-        };
-      },
-    }),
-  );
-  app.post(
-    '/auth/step-up/verify',
-    authLimiter,
-    asyncHandler(async (req: Request, res: Response) => {
-      const { userId, code } = req.body as { userId?: string; code?: string };
-      if (!userId || !code) {
-        throw new AppError(400, 'BAD_REQUEST', 'userId and code required');
-      }
-      try {
-        await verifyOtp(otpKv, { userId, purpose: 'login-step-up', code });
-      } catch (e) {
-        if (e instanceof OtpError) {
-          throw new AppError(401, e.code, e.message);
-        }
-        throw e;
-      }
-      await sessions.create({
-        userId,
-        role: 'buyer',
-        deviceType: 'web',
-        deviceId: 'step-up',
-      });
-      const token = await signToken({ sub: userId, role: 'buyer' });
-      setAuthCookies(res, token);
-      res.json({ token });
-    }),
-  );
-  app.get(
-    '/auth/sessions',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json(await sessions.listActive(user.sub));
-    }),
-  );
-  app.delete(
-    '/auth/sessions/:id',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const sessionId = req.params['id'] as string;
-      const ok = await sessions.terminate(sessionId);
-      res.status(ok ? 204 : 404).end();
-    }),
-  );
-  app.get(
-    '/auth/history',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json(await riskHistoryKv.recent(user.sub, 20));
-    }),
-  );
-  app.get(
-    '/auth/passkey/credentials',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const creds = await passkeyService.listCredentials(user.sub);
-      res.json(
-        creds.map((c) => ({
-          credentialId: c.credentialId,
-          userId: c.userId,
-          counter: c.counter,
-          createdAt: c.createdAt,
-        })),
-      );
-    }),
-  );  app.delete(
-    '/auth/passkey/credentials/:id',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const credentialId = req.params['id'] as string;
-      const ok = await passkeyService.deleteCredential(credentialId);
-      res.status(ok ? 204 : 404).end();
-    }),
-  );
-  /** ADR-025: bind a client DPoP key to the access token (cnf.jkt). */
-  app.post(
-    '/auth/dpop/bind',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const body = (req.body ?? {}) as { publicKey?: Record<string, unknown> };
-      if (!body.publicKey || typeof body.publicKey !== 'object') {
-        throw badRequest('publicKey (RFC 7517 JWK) required');
-      }
-      const jkt = await calculateJwkThumbprint(body.publicKey as JsonWebKey);
-      const token = await signToken(user, { cnf: { jkt } });
-      res.json({ token, cnf: { jkt } });
-    }),
-  );
-  /** Security Center: recovery codes (one-time, shown once) + emergency lock. */
-  app.post(
-    '/auth/recovery-codes',
-    requireAuth,
-    requireUnrestricted,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json({ codes: await sessions.generateRecoveryCodes(user.sub) });
-    }),
-  );
-  app.post(
-    '/auth/recovery/use',
-    asyncHandler(async (req: Request, res: Response) => {
-      const code = ((req.body ?? {}) as { code?: string }).code;
-      if (!code) throw badRequest('code required');
-      const userId = await sessions.redeemRecoveryCode(code);
-      if (!userId) throw badRequest('invalid recovery code', { code: 'BAD_RECOVERY_CODE' });
-      await sessions.unlock(userId);
-      await sessions.create({ userId, role: 'buyer', deviceType: 'web', deviceId: 'recovery' });
-      const token = await signToken({ sub: userId, role: 'buyer' });
-      setAuthCookies(res, token);
-      res.json({ token });
-    }),
-  );
-  app.post(
-    '/auth/lock',
-    requireAuth,
-    requireUnrestricted,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const revoked = await sessions.lock(user.sub);
-      res.json({ revoked });
-    }),
-  );
-  app.get(
-    '/auth/passkeys',
-    requireAuth,
-    requireUnrestricted,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json({ passkeys: await passkeyService.listCredentials(user.sub) });
-    }),
-  );
-  app.delete(
-    '/auth/passkeys/:credentialId',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const { credentialId } = req.params as { credentialId: string };
-      const ok = await passkeyService.deleteCredential(credentialId);
-      if (!ok) throw notFound('passkey credential');
-      res.status(204).end();
-    }),
-  );
-  app.get(
-    '/auth/login-history',
-    requireAuth,
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json({ history: await riskHistoryKv.recent(user.sub, 20) });
-    }),
-  );
-}
+    zoneDemand: async (cell) => (await darkStoreDemandByCell()).get(cell) ?? null,
+    meta: async () => ({}),
+  }),
+);
 
 // Versioned handler fork for GET /orders (2026-08-01 meta shape); legacy
 // versions fall through to the module router below (API_VERSIONING.md).
@@ -1862,11 +1362,11 @@ app.use(
     etaProvider: createEtaProvider({
       valhallaUrl: process.env['VALHALLA_URL'],
     }),
-    locationKv: redisTtlKv(),
-    geoIndexKv: redisGeoKv(),
-    h3IndexKv: redisGeoKv(),
-    surgeCacheKv: redisTtlKv(),
-    surgeAcceptanceKv: redisTtlKv(),
+    locationKv: redisTtlKv,
+    geoIndexKv: redisGeoKv,
+    h3IndexKv: redisGeoKv,
+    surgeCacheKv: redisTtlKv,
+    surgeAcceptanceKv: redisTtlKv,
     escalateToOps: async (orderId: string, reason: string, bestScore: number) => {
       incCounter('dispatch_escalations_total', { reason });
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
@@ -1992,28 +1492,12 @@ app.use(
       if (!s) return null;
       return { average: s.average, count: s.count };
     },
-    getAvailableByProduct: async (storeId, productIds) => {
-      const levels = await listStoreLevels(storeId);
-      const byId = new Map(levels.map((l) => [l.productId, l.available]));
-      const out: Record<string, number> = {};
-      for (const id of productIds) {
-        out[id] = byId.get(id) ?? 0;
-      }
-      return out;
-    },
+    getAvailableByProduct: storeAvailableMap,
   }),
 );
 
 // Cart + favorites: Redis-backed when REDIS_URL is up; in-process fallback if Redis fails
-const cartRedisKv = {
-  get: (k: string) => redis.get(k),
-  set: async (k: string, v: string, ttl: number) => {
-    await redis.set(k, v, 'EX', ttl);
-  },
-  del: async (k: string) => {
-    await redis.del(k);
-  },
-};
+const cartRedisKv = redisKv;
 configureCartKv(cartRedisKv);
 configureFavoritesKv(cartRedisKv);
 configurePinKv(cartRedisKv);
@@ -2053,8 +1537,7 @@ app.use(
     llm:
       env.LLM_ENABLED === '1'
         ? async (text: string) => {
-            const gateway = llmGateway('reply-suggestions', 3_000);
-            const res = await gateway.generate({
+            const res = await llmGateway.generate({
               feature: 'reply-suggestions',
               messages: [
                 {
@@ -2074,16 +1557,7 @@ app.use(
 const cartDeps = {
   defaultCitySlug: 'gurgaon',
   isFeatureEnabled,
-  /** Stage 25: pre-checkout AVAILABLE stock vs cart qty */
-  getAvailableForCart: async (storeId: string, productIds: string[]) => {
-    const levels = await listStoreLevels(storeId);
-    const byId = new Map(levels.map((l) => [l.productId, l.available]));
-    const out: Record<string, number> = {};
-    for (const id of productIds) {
-      out[id] = byId.get(id) ?? 0;
-    }
-    return out;
-  },
+  getAvailableForCart: storeAvailableMap,
   /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → SOFT w/ 60s TTL. */
   softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => softReserveLines(storeId, lines),
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
@@ -2219,6 +1693,15 @@ const cartDeps = {
       })),
     };
   },
+  // ponytail: checkout idempotency — prevent double-tap creating duplicate orders.
+  idempotencyKv: {
+    get: (key: string) => redis.get(key),
+    set: (key: string, value: string, ttlSec: number) =>
+      redis.set(key, value, 'EX', ttlSec).then(() => undefined),
+    setNx: async (key: string, value: string, ttlSec: number) =>
+      (await redis.set(key, value, 'EX', ttlSec, 'NX')) === 'OK',
+    del: (key: string) => redis.del(key).then(() => undefined),
+  },
 };
 
 app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
@@ -2297,7 +1780,7 @@ function startSurgePrecompute() {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
-        surgeCacheKv: redisTtlKv(),
+        surgeCacheKv: redisTtlKv,
       });
       if (cached > 0) {
         logger.debug({ cached }, 'Zone surge cache updated');
@@ -2419,7 +1902,7 @@ setImmediate(() => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
-        surgeCacheKv: redisTtlKv(),
+        surgeCacheKv: redisTtlKv,
       });
       if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
     } catch { /* ignore startup failure */ }

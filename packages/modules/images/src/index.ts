@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { StringKv } from '@faltu/utils/kv';
 
 export interface ImageVariant {
   width: number;
@@ -26,10 +27,7 @@ export interface ImageMeta {
   updatedAt: string;
 }
 
-export interface ImagesKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-}
+export type ImagesKv = StringKv;
 
 /** Standard responsive ladder (mobile → desktop). */
 export const VARIANT_LADDER: ImageVariant[] = [

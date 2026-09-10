@@ -7,6 +7,7 @@ import {
   setItemQuantities,
   favoritesToCart,
   clearCart,
+  replaceCart,
   checkout,
   reorderFromOrder,
   reorderBest,
@@ -15,20 +16,17 @@ import {
   evaluateCartStock,
   trimCartToStock,
   configureCartKv,
-  _resetCartsForTests,
   listFavorites,
   listFavoritesWithNames,
   addFavorite,
   removeFavorite,
   clearFavorites,
   configureFavoritesKv,
-  _resetFavoritesForTests,
   MAX_FAVORITES,
   getDeliveryPin,
   setDeliveryPin,
   clearDeliveryPin,
   configurePinKv,
-  _resetPinsForTests,
   listAddresses,
   addAddress,
   removeAddress,
@@ -36,9 +34,12 @@ import {
   clearAddresses,
   useAddress,
   configurePinBookKv,
-  _resetPinBookForTests,
   MAX_SAVED_ADDRESSES,
 } from './index.js';
+import { _resetCartsForTests } from './store.js';
+import { _resetFavoritesForTests } from './favorites.js';
+import { _resetPinsForTests } from './pin.js';
+import { _resetPinBookForTests } from './pin-book.js';
 import type { CartKv } from './store.js';
 
 function memoryKv(): CartKv & { data: Map<string, string> } {
@@ -1044,5 +1045,258 @@ describe('address book (Stage 54)', () => {
     const cleared = await clearAddresses('u1');
     expect(cleared.items).toHaveLength(0);
     expect((await listAddresses('u1')).items).toHaveLength(0);
+  });
+});
+
+describe('replaceCart', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    _resetCartsForTests();
+  });
+
+  it('replaces entire cart contents', async () => {
+    await addItem('u1', storeId, productId, 3);
+    const c = await replaceCart('u1', storeId, [
+      { productId: 'aaaa', quantity: 1 },
+      { productId: 'bbbb', quantity: 2 },
+    ]);
+    expect(c.items).toHaveLength(2);
+    expect(c.storeId).toBe(storeId);
+    expect(c.items.find((i) => i.productId === 'aaaa')?.quantity).toBe(1);
+    expect(c.items.find((i) => i.productId === 'bbbb')?.quantity).toBe(2);
+    expect(c.items.find((i) => i.productId === productId)).toBeUndefined();
+  });
+
+  it('empty items clears cart', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const c = await replaceCart('u1', storeId, []);
+    expect(c.items).toHaveLength(0);
+  });
+
+  it('switches store on replace', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const s2 = '22222222-2222-4222-8222-222222222221';
+    const c = await replaceCart('u1', s2, [{ productId: 'xxxx', quantity: 5 }]);
+    expect(c.storeId).toBe(s2);
+    expect(c.items).toHaveLength(1);
+  });
+});
+
+describe('soft stock hold', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    _resetCartsForTests();
+  });
+
+  it('addItem reserves stock before mutating cart', async () => {
+    const softReserveStock = vi.fn().mockResolvedValue(true);
+    await addItem('u1', storeId, productId, 2, { softReserveStock });
+    expect(softReserveStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+  });
+
+  it('addItem throws when soft hold fails (stock vanished)', async () => {
+    const softReserveStock = vi.fn().mockResolvedValue(false);
+    await expect(
+      addItem('u1', storeId, productId, 1, { softReserveStock }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CART_INSUFFICIENT_STOCK' },
+    });
+  });
+
+  it('addItem releases old holds on store switch', async () => {
+    const s2 = '22222222-2222-4222-8222-222222222221';
+    await addItem('u1', storeId, productId, 1);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    const softReserveStock = vi.fn().mockResolvedValue(true);
+    await addItem('u1', s2, productId, 2, { softReserveStock, releaseSoftStock });
+    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
+  it('addItem soft hold skipped when feature flag off', async () => {
+    const softReserveStock = vi.fn().mockResolvedValue(true);
+    await addItem('u1', storeId, productId, 1, {
+      softReserveStock,
+      isFeatureEnabled: async (k) => k !== 'soft_stock_hold',
+    });
+    expect(softReserveStock).not.toHaveBeenCalled();
+  });
+
+  it('removeItem releases soft hold', async () => {
+    await addItem('u1', storeId, productId, 3);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    await removeItem('u1', productId, { releaseSoftStock });
+    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 3 }]);
+  });
+
+  it('removeItem best-effort: releaseSoftStock failure swallowed', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const releaseSoftStock = vi.fn().mockRejectedValue(new Error('redis down'));
+    const c = await removeItem('u1', productId, { releaseSoftStock });
+    expect(c.items).toHaveLength(0);
+  });
+
+  it('setItemQuantity releases delta on decrease', async () => {
+    await addItem('u1', storeId, productId, 5);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    await setItemQuantity('u1', productId, 2, { releaseSoftStock });
+    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 3 }]);
+  });
+
+  it('setItemQuantity no release when quantity increases', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    await setItemQuantity('u1', productId, 5, { releaseSoftStock });
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+  });
+
+  it('clearCart releases all soft holds', async () => {
+    await addItem('u1', storeId, productId, 2);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    await clearCart('u1', { releaseSoftStock });
+    expect(releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+  });
+
+  it('clearCart best-effort: releaseSoftStock failure swallowed', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const releaseSoftStock = vi.fn().mockRejectedValue(new Error('down'));
+    const c = await clearCart('u1', { releaseSoftStock });
+    expect(c.items).toHaveLength(0);
+  });
+});
+
+describe('setItemQuantities validation', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    _resetCartsForTests();
+  });
+
+  it('rejects empty array', async () => {
+    await expect(setItemQuantities('u1', [])).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('rejects > 50 items', async () => {
+    const items = Array.from({ length: 51 }, (_, i) => ({
+      productId: `p${String(i).padStart(3, '0')}`,
+      quantity: 1,
+    }));
+    await expect(setItemQuantities('u1', items)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('rejects invalid quantity in batch', async () => {
+    await addItem('u1', storeId, productId, 1);
+    await expect(
+      setItemQuantities('u1', [{ productId, quantity: -1 }]),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('skips items not in cart (no error)', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const c = await setItemQuantities('u1', [
+      { productId, quantity: 3 },
+      { productId: 'nonexistent', quantity: 1 },
+    ]);
+    expect(c.items).toHaveLength(1);
+    expect(c.items[0]?.quantity).toBe(3);
+  });
+});
+
+describe('checkout promo edge cases', () => {
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const productId = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    _resetCartsForTests();
+  });
+
+  it('checkout rejects promo below minSubtotal', async () => {
+    await addItem('u1', storeId, productId, 1); // 4500 paisa
+    const resolvePromo = vi.fn().mockResolvedValue({
+      code: 'BIG',
+      freeDelivery: false,
+      discountPaisa: 500,
+      minSubtotalPaisa: 10_000,
+    });
+    const createOrder = vi.fn().mockImplementation((input) => {
+      if (input.promoMinSubtotalPaisa && input.promoMinSubtotalPaisa > 4500) {
+        throw Object.assign(new Error('min subtotal not met'), {
+          statusCode: 409,
+          details: { code: 'PROMO_MIN_SUBTOTAL', minSubtotalPaisa: input.promoMinSubtotalPaisa },
+        });
+      }
+      return Promise.resolve({ id: 'o1', status: 'CREATED', totalPaisa: 4500 });
+    });
+    await expect(
+      checkout('u1', { createOrder, resolvePromo }, { promoCode: 'BIG' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'PROMO_MIN_SUBTOTAL' },
+    });
+  });
+
+  it('checkout accepts promo meeting minSubtotal', async () => {
+    await addItem('u1', storeId, productId, 3); // 3 × 4500 = 13500
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-promo-ok',
+      status: 'CREATED',
+      totalPaisa: 13_000,
+      subtotalPaisa: 13_500,
+      appliedDeliveryFeePaisa: 0,
+      discountPaisa: 500,
+    });
+    const resolvePromo = vi.fn().mockResolvedValue({
+      code: 'BIG',
+      freeDelivery: false,
+      discountPaisa: 500,
+      minSubtotalPaisa: 10_000,
+    });
+    const r = await checkout(
+      'u1',
+      { createOrder, resolvePromo },
+      { promoCode: 'BIG' },
+    );
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ discountPaisa: 500, promoCode: 'BIG' }),
+    );
+    expect(r.pricing.discountPaisa).toBe(500);
+  });
+
+  it('checkout passes deliveryNote and deliveryNoteCode', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-note',
+      status: 'CREATED',
+      totalPaisa: 4500,
+    });
+    await checkout(
+      'u1',
+      { createOrder },
+      { deliveryNote: 'Leave at door', deliveryNoteCode: 'LEAVE_AT_DOOR' },
+    );
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryNote: 'Leave at door',
+        deliveryNoteCode: 'LEAVE_AT_DOOR',
+      }),
+    );
+  });
+
+  it('checkout defaults citySlug to gurgaon when omitted', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'o-default',
+      status: 'CREATED',
+      totalPaisa: 4500,
+    });
+    await checkout('u1', { createOrder });
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ citySlug: 'gurgaon' }),
+    );
   });
 });

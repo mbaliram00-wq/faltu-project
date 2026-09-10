@@ -13,6 +13,16 @@ export { urgencyBorder, URGENCY_WARNING, URGENCY_ERROR } from './urgency.js';
 export type { Urgency } from './urgency.js';
 export { dndReply, DND_SPEED_KMH } from './dnd.js';
 export { arrivingSoonLabel, ARRIVING_SOON_METERS } from './arriving.js';
+export { formatOrderForRider, orderStatusText, orderTotalDisplay } from './order-details.js';
+export type { OrderDetail } from './order-details.js';
+export { formatShiftDuration, shiftStatsDisplay, isShiftActive } from './shift.js';
+export type { ShiftStats } from './shift.js';
+export { unreadCount, sortMessagesByTime, messagePreview } from './inbox.js';
+export type { InboxMessage } from './inbox.js';
+export { RIDER_FAQ, SUPPORT_EMAIL, faqSearch } from './help.js';
+export type { FaqItem } from './help.js';
+export { DEFAULT_SETTINGS, settingsDisplay } from './settings.js';
+export type { RiderSettings } from './settings.js';
 
 export interface CreateAppOptions {
   baseUrl?: string;

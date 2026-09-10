@@ -7,7 +7,16 @@ declare module 'react-native' {
   export const FlatList: ComponentType<Record<string, unknown>>;
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
+  export const TouchableOpacity: ComponentType<Record<string, unknown>>;
   export const ScrollView: ComponentType<Record<string, unknown>>;
+  export const RefreshControl: ComponentType<Record<string, unknown>>;
+  export const Alert: {
+    alert: (
+      title: string,
+      message?: string,
+      buttons?: { text: string; onPress?: () => void; style?: string }[],
+    ) => void;
+  };
   export const StyleSheet: { create: <T>(s: T) => T; hairlineWidth: number };
 }
 declare module 'expo-status-bar' {

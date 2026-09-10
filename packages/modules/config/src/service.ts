@@ -1,7 +1,6 @@
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
 import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
-export { haversineKm };
 import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
 import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
 import type { StoreCoverage, StoreGeoKv } from './store-geo.js';
@@ -1428,8 +1427,6 @@ export async function updatePromo(
   return mergePromo({ ...base }, overlay[k]);
 }
 
-/** Local HH:MM in city timezone (24h). Shared impl lives in @faltu/utils/time. */
-export { localTimeHm } from '@faltu/utils/time';
 
 /** Inclusive open, exclusive close; handles overnight windows (close < open). */
 export function isOpenAt(

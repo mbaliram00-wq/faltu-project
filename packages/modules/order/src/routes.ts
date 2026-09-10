@@ -5,7 +5,6 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { cxReply } from './cx.js';
-import { returnsPhotoVerdict, saveReturnPhotoVerdict } from './returnforensics.js';
 import { noteStore } from './service.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
 import {
@@ -852,9 +851,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const existing = await service.getOrder(id);
       if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
       const body = returnPhotoSchema.parse(req.body);
-      const verdict = await returnsPhotoVerdict(body.photoUrl, { vision: deps.returnVision });
-      await saveReturnPhotoVerdict(id, verdict, noteStore(deps));
-      res.json(verdict);
+      // ponytail: vision seam always undefined — inline until multimodal provider ships
+      res.json({ verdict: 'unverifiable', confidence: 0, reason: 'no vision model' });
     }),
   );
 

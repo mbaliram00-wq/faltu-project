@@ -49,17 +49,21 @@ services:
       - REDIS_URL=redis://redis-state:6379
       - JWT_SECRET=development-docker-secret-at-least-32-chars!!
       - LOG_LEVEL=info
-      - NODE_ENV=production
+      - NODE_ENV=development
       - PORT=3000
-      - RATE_LIMIT_MAX=200
+      - RATE_LIMIT_MAX=100000
       - API_URL=http://localhost:3000
+      - PAYMENT_WEBHOOK_SECRET=dev-webhook-secret-change-me
+      - AUTH_DEV_LOGIN=1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
       redis-state:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', r => {process.exit(r.statusCode===200?0:1)})"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -78,6 +82,7 @@ services:
       - "3001:3001"
     environment:
       - REDIS_URL=redis://redis-state:6379
+      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
       - PORT=3001
     depends_on:
       redis-state:
@@ -88,7 +93,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "require('http').get('http://localhost:3001/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+          "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
         ]
       interval: 10s
       timeout: 5s

@@ -195,3 +195,11 @@
 - **Fix:** pin `vi.spyOn(Math, 'random').mockReturnValue(0)` (restore in finally) in the two timing-dependent tests so delays are exactly base and 2×base.
 - **Prevention rule:** when asserting on fake-timer advances against a delay that includes jitter, either pin Math.random or advance ≥ max possible delay (base*1.3 + slack).
 - **Promoted:** not yet.
+
+### 2026-08-26 — "implemented" UI claims that never rendered; browser testing caught them
+
+- **Symptom:** Swiggy-UX session summary claimed home feed API, discovery rails, `html[data-mode]` accents, and a search overlay were ✅. Browser verification (puppeteer) showed: `/feed/home` → 404 (feed.ts orphaned — written but never exported/mounted), zero rails, `data-mode=null`, no overlay in DOM, and a desktop viewport that rendered fully dark.
+- **Root cause:** three stacked issues. (1) Feature code written but never wired (module export → route → docs) — static grep for "feed" in source "confirmed" it. (2) `#toast-container` was an in-flow grid item stretched to 963px by the row-spanning 100vh cart sidebar, pushing all content below the fold. (3) `html.dark button { background: var(--color-accent-strong) }` (specificity 0,1,1) silently beat single-class overrides (0,1,0) — switcher/rail-card styling never applied.
+- **Fix:** wire feed end-to-end (index export → `GET /feed/home` route → api-client → rails UI + docs); toast host → fixed overlay; two-column cart → fixed right panel (grid `1 / -1` span collapses on implicit grids and inflates shared rows — abandoned grid approach); bump selectors to `.discovery-rail .rail-card` / `.service-switcher .service-switcher-btn`.
+- **Prevention rule:** any UI claim requires a runtime check (browser screenshot or DOM probe) before marking ✅ — grep-only verification is how phantom features survive three review rounds. Watch `html.<class> element` dark-mode overrides: they out-spec single-class rules and need (0,2,0)+ counters.
+- **Promoted:** not yet.

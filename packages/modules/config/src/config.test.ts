@@ -18,11 +18,11 @@ import {
   checkServiceability,
   rebuildServiceabilityIndex,
   setStoreGeo,
-  haversineKm,
   isOpenAt,
   defaultFlagKeys,
   REDIS_FLAGS_KEY,
 } from './service.js';
+import { haversineKm } from '@faltu/utils/geo';
 import { geoIndexStoreCoverages, findCoveredStoreIds, memStoreGeoKv } from './store-geo.js';
 import type { CityConfigKv } from './types.js';
 import type { ConfigServiceDeps } from './service.js';

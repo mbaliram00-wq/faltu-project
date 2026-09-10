@@ -367,10 +367,8 @@ export async function evaluateOrderFraud(input: {
 }
 
 /** TTL counter KV — Redis in monolith, memory Map in tests. */
-export interface VelocityKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-}
+import type { TtlStringKv } from '@faltu/utils/kv';
+export type VelocityKv = TtlStringKv;
 
 const ADDRESS_WINDOW_SEC = 3_600; // doc: 1h
 const DEVICE_WINDOW_SEC = 86_400; // doc: 24h

@@ -11,6 +11,7 @@
  * drops edge cells; this one cannot).
  */
 import { geohashDecode, geohashEncode, geohashNeighbors, haversineKm } from '@faltu/utils/geo';
+import type { HashStringKv } from '@faltu/utils/kv';
 
 /** Default tile resolution (doc default 7). */
 export const STORE_GEO_PRECISION = 7;
@@ -34,14 +35,7 @@ export interface StoreCoverage {
 }
 
 /** Plain hash-KV surface (Redis HASH in monolith). `expire` optional TTL refresh. */
-export interface StoreGeoKv {
-  hgetall(key: string): Promise<Record<string, string>>;
-  hset(key: string, field: string, value: string): Promise<void>;
-  hdel(key: string, field: string): Promise<void>;
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-  expire?(key: string, ttlSec: number): Promise<void>;
-}
+export type StoreGeoKv = HashStringKv;
 
 const bucketKey = (cell: string) => `faltu:geo:store:${cell}`;
 const BUCKET_TTL_SEC = 86_400; // 24h

@@ -1,0 +1,352 @@
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import type { Cart, Order } from '@faltu/api-client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
+import { getApiClient } from '../infrastructure/apiClient';
+import { useAuth } from '../hooks/useAuth';
+import { logEvent } from '../observability/logger';
+import { enqueueCartOp, dequeueCartOps } from '../infrastructure/cartQueue';
+import { runCheckoutCart } from '../domain/checkout';
+import type { CheckoutOptions } from '../domain/checkout';
+
+// P2-07: AsyncStorage cart cache key
+const CART_CACHE_KEY = 'faltu_cart_cache';
+// G2: persist pending order for recovery after app kill
+const PENDING_ORDER_KEY = 'faltu_pending_order';
+
+// PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
+let _firstCartAddLogged = false;
+const _appStartTime = Date.now();
+
+function isNetworkError(e: unknown): boolean {
+  const msg = String((e as Error)?.message ?? e).toLowerCase();
+  return msg.includes('network') || msg.includes('fetch') || msg.includes('econnrefused') || msg.includes('timeout') || msg.includes('aborted');
+}
+
+export type CheckoutPhase =
+  | 'IDLE'
+  | 'CHECKING_OUT'
+  | 'PAYMENT_PENDING'
+  | 'CONFIRMING'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'UNKNOWN';
+
+export interface CheckoutState {
+  phase: CheckoutPhase;
+  orderId: string | null;
+  error: string | null;
+}
+
+export interface CartContextValue {
+  cart: Cart | null;
+  cartCount: number;
+  cartItems: Record<string, number>;
+  cartSubtotalPaisa: number;
+  pendingOrderId: string | null;
+  checkoutState: CheckoutState;
+  loadCart: () => Promise<void>;
+  addToCart: (storeId: string, productId: string) => Promise<void>;
+  setQty: (productId: string, next: number) => Promise<void>;
+  removeFromCart: (productId: string) => Promise<void>;
+  clearCart: () => Promise<void>;
+  reorder: (orderId?: string) => Promise<void>;
+  checkout: (opts: CheckoutOptions) => Promise<Order>;
+}
+
+const CartCtx = createContext<CartContextValue | null>(null);
+
+const IDLE: CheckoutState = { phase: 'IDLE', orderId: null, error: null };
+
+export function CartProvider({ children }: { children: React.ReactNode }) {
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [checkoutState, setCheckoutState] = useState<CheckoutState>(IDLE);
+  const { token } = useAuth();
+
+  const api = getApiClient();
+
+  // G7: AbortController for checkout — released on completion or unmount
+  const checkoutAbortRef = useRef<AbortController | null>(null);
+
+  // Offline cart queue replay
+  const replayingRef = useRef(false);
+  const replayQueue = useCallback(async () => {
+    if (replayingRef.current) return;
+    replayingRef.current = true;
+    try {
+      const ops = await dequeueCartOps();
+      if (ops.length === 0) return;
+      for (const op of ops) {
+        try {
+          if (op.type === 'add' && op.storeId && op.productId) {
+            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1);
+            setCart(c);
+          } else if (op.type === 'setQty' && op.productId) {
+            const c = await api.setCartItemQuantity(op.productId, op.quantity ?? 0);
+            setCart(c);
+          } else if (op.type === 'remove' && op.productId) {
+            const c = await api.removeCartItem(op.productId);
+            setCart(c);
+          } else if (op.type === 'clear') {
+            const c = await api.clearCart();
+            setCart(c);
+          }
+        } catch {
+          // Re-queue failed replay
+          await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity });
+        }
+      }
+    } finally {
+      replayingRef.current = false;
+    }
+  }, [api]);
+
+  // Replay queued cart ops on mount and after each successful online operation
+  useEffect(() => { void replayQueue(); }, [replayQueue]);
+
+  // In-flight mutation guards — prevent double-fire on rapid tap
+  const addToCartInFlight = useRef<Set<string>>(new Set());
+  const setQtyRef = useRef<Record<string, boolean>>({});
+  const removeFromCartRef = useRef<boolean>(false);
+  const clearCartRef = useRef<boolean>(false);
+  const checkoutRef = useRef<boolean>(false);
+
+  const cartCount = (cart?.items ?? []).reduce((s, i) => s + i.quantity, 0);
+  const cartSubtotalPaisa = (cart?.items ?? []).reduce((s, i) => s + (i.unitPricePaisa ?? 0) * i.quantity, 0);
+  const cartItems: Record<string, number> = {};
+  for (const item of cart?.items ?? []) {
+    cartItems[String(item.productId)] = item.quantity;
+  }
+
+  // AD-04: stale-response guard
+  const loadCartReqId = useRef(0);
+  const loadCart = useCallback(async () => {
+    const reqId = ++loadCartReqId.current;
+    try {
+      const c = await api.getCart();
+      if (reqId === loadCartReqId.current) {
+        setCart(c);
+        // P2-07: persist to cache after successful fetch
+        try { await AsyncStorage.setItem(CART_CACHE_KEY, JSON.stringify(c)); } catch { /* non-fatal */ }
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logEvent('cart.load_error', { error: msg });
+      if (reqId === loadCartReqId.current) setCart(null);
+    }
+  }, [api]);
+
+  // P2-07: load cached cart on boot for instant UI
+  // G2: also recover pending order from last session
+  useEffect(() => {
+    if (!token) return;
+    void AsyncStorage.getItem(CART_CACHE_KEY).then((cached) => {
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached) as Cart;
+          setCart(parsed);
+        } catch { /* corrupt cache — ignore */ }
+      }
+      void loadCart();
+    });
+    // G2: recover pending order
+    void AsyncStorage.getItem(PENDING_ORDER_KEY).then((orderId) => {
+      if (orderId) {
+        void api.getOrder(orderId).then((order) => {
+          if (order.status === 'PENDING_PAYMENT') {
+            setPendingOrderId(orderId);
+            setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
+          } else {
+            // Order progressed or cancelled — clear pending
+            void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+          }
+        }).catch(() => {
+          // Order not found — clear pending
+          void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+        });
+      }
+    });
+  }, [token, loadCart, api]);
+
+  // Revalidate cart when Cart tab gains focus (stale if another device modified it)
+  useFocusEffect(useCallback(() => {
+    if (token) void loadCart();
+  }, [token, loadCart]));
+
+  const addToCart = useCallback(async (storeId: string, productId: string) => {
+    if (addToCartInFlight.current.has(productId)) return;
+    addToCartInFlight.current.add(productId);
+    try {
+      const c = await api.addCartItem(storeId, productId, 1);
+      setCart(c);
+      if (!_firstCartAddLogged) {
+        _firstCartAddLogged = true;
+        const durationMs = Date.now() - _appStartTime;
+        logEvent('app.time_to_cart_add', { durationMs });
+      }
+      logEvent('cart.add', { productId, storeId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
+    } catch (e) {
+      // Offline: queue for replay
+      if (isNetworkError(e)) {
+        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1 });
+        logEvent('cart.add_offline', { productId, storeId });
+        // Optimistic local update
+        setCart((prev) => {
+          if (!prev) return prev;
+          const items = [...prev.items];
+          const idx = items.findIndex((i) => String(i.productId) === productId);
+          if (idx >= 0) {
+            items[idx] = { ...items[idx], quantity: items[idx].quantity + 1 };
+          } else {
+            items.push({ productId, quantity: 1 });
+          }
+          return { ...prev, items };
+        });
+        return;
+      }
+      throw e;
+    } finally {
+      addToCartInFlight.current.delete(productId);
+    }
+  }, [api]);
+
+  const setQty = useCallback(async (productId: string, next: number) => {
+    if (setQtyRef.current[productId]) return;
+    setQtyRef.current[productId] = true;
+    try {
+      const c = await api.setCartItemQuantity(productId, Math.min(Math.max(next, 0), 99));
+      setCart(c);
+      logEvent('cart.qty_change', { productId, next, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
+    } catch (e) {
+      if (isNetworkError(e)) {
+        await enqueueCartOp({ type: 'setQty', productId, quantity: next });
+        setCart((prev) => {
+          if (!prev) return prev;
+          const items = prev.items
+            .map((i) => (String(i.productId) === productId ? { ...i, quantity: next } : i))
+            .filter((i) => i.quantity > 0);
+          return { ...prev, items };
+        });
+        return;
+      }
+      throw e;
+    } finally {
+      setQtyRef.current[productId] = false;
+    }
+  }, [api]);
+
+  const removeFromCart = useCallback(async (productId: string) => {
+    if (removeFromCartRef.current) return;
+    removeFromCartRef.current = true;
+    try {
+      const c = await api.removeCartItem(productId);
+      setCart(c);
+      logEvent('cart.remove', { productId, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
+    } catch (e) {
+      if (isNetworkError(e)) {
+        await enqueueCartOp({ type: 'remove', productId });
+        setCart((prev) => {
+          if (!prev) return prev;
+          return { ...prev, items: prev.items.filter((i) => String(i.productId) !== productId) };
+        });
+        return;
+      }
+      throw e;
+    } finally {
+      removeFromCartRef.current = false;
+    }
+  }, [api]);
+
+  const clearCart = useCallback(async () => {
+    if (clearCartRef.current) return;
+    clearCartRef.current = true;
+    try {
+      const c = await api.clearCart();
+      setCart(c);
+      logEvent('cart.clear', {});
+    } catch (e) {
+      if (isNetworkError(e)) {
+        await enqueueCartOp({ type: 'clear' });
+        setCart((prev) => (prev ? { ...prev, items: [] } : prev));
+        return;
+      }
+      throw e;
+    } finally {
+      clearCartRef.current = false;
+    }
+  }, [api]);
+
+  const reorder = useCallback(async (orderId?: string) => {
+    const r = await api.reorderCart(orderId);
+    setCart(r.cart);
+  }, [api]);
+
+  const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
+    if (checkoutRef.current) throw new Error('checkout already in flight');
+    if (pendingOrderId) {
+      const existing = await api.getOrder(pendingOrderId).catch(() => null);
+      if (existing) {
+        setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
+        return existing;
+      }
+      // G2: stale pending order — clear it
+      void AsyncStorage.removeItem(PENDING_ORDER_KEY);
+    }
+    checkoutRef.current = true;
+    // G7: create fresh AbortController for this checkout
+    const abort = new AbortController();
+    checkoutAbortRef.current = abort;
+    // G7: 30s timeout — release ref if checkout hangs
+    const timeout = setTimeout(() => abort.abort(), 30_000);
+    setPendingOrderId(null);
+    setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
+    const startTime = Date.now();
+    logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
+    try {
+      const { order } = await runCheckoutCart(
+        {
+          checkoutCart: async (o) => {
+            const result = await api.checkoutCart(o);
+            return { order: result.order as Order };
+          },
+          createPaymentCheckout: api.createPaymentCheckout.bind(api),
+          confirmPayment: api.confirmPayment.bind(api),
+        },
+        opts,
+        abort.signal,
+      );
+      // G2: persist pending order for recovery
+      setPendingOrderId(order.id);
+      void AsyncStorage.setItem(PENDING_ORDER_KEY, order.id);
+      setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
+      setCart(await api.getCart().catch(() => null));
+      logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
+      return order;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const phase = abort.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
+        ? 'UNKNOWN'
+        : 'FAILED';
+      setCheckoutState({ phase, orderId: null, error: msg });
+      logEvent('cart.checkout_fail', { error: msg, phase, durationMs: Date.now() - startTime });
+      throw e;
+    } finally {
+      clearTimeout(timeout);
+      checkoutAbortRef.current = null;
+      checkoutRef.current = false;
+    }
+  }, [api, pendingOrderId]);
+
+  return (
+    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
+      {children}
+    </CartCtx.Provider>
+  );
+}
+
+export function useCart(): CartContextValue {
+  const ctx = useContext(CartCtx);
+  if (!ctx) throw new Error('useCart must be used inside CartProvider');
+  return ctx;
+}

@@ -1,7 +1,9 @@
 # Cart Module
 
 **Last Updated:** 2026-07-25  
-**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback  
+**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback
+
+**Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.  
 **Package:** `@faltu/modules/cart` · **Mount:** `/cart`
 
 ## HTTP
@@ -14,8 +16,8 @@
 | `GET` | `/cart/pin` | JWT | Stage 27/49 saved pin + optional `label` |
 | `PUT` | `/cart/pin` | JWT | Stage 27/49 save lat/lng/citySlug/label |
 | `DELETE` | `/cart/pin` | JWT | Stage 27 clear pin |
-| `PUT` | `/cart` | JWT | Replace `{ storeId, items[] }` |
-| `POST` | `/cart/items` | JWT | Add/merge line (Stage 44 stock cap) |
+| `PUT` | `/cart` | JWT | Replace `{ storeId, items[] }` — items support `customizations[]` |
+| `POST` | `/cart/items` | JWT | Add/merge line (Stage 44 stock cap); optional `customizations[]` |
 | `PATCH` | `/cart/items` | JWT | Stage 50 bulk set quantities |
 | `PATCH` | `/cart/items/:productId` | JWT | Stage 22/41 set qty (0 removes; stock cap) |
 | `DELETE` | `/cart/items/:productId` | JWT | Remove line |

@@ -169,6 +169,7 @@ export async function addItem(
   productId: string,
   quantity: number,
   deps: CartServiceDeps = {},
+  customizations?: { name: string; value: string; pricePaisa?: number }[],
 ): Promise<Cart> {
   if (quantity < 1) throw badRequest('quantity must be positive');
 
@@ -223,7 +224,7 @@ export async function addItem(
     }
   }
 
-  return store.addItem(userId, storeId, productId, quantity);
+  return store.addItem(userId, storeId, productId, quantity, customizations);
 }
 
 export async function removeItem(
@@ -430,7 +431,7 @@ export async function setItemQuantities(
 export async function replaceCart(
   userId: string,
   storeId: string,
-  items: { productId: string; quantity: number }[],
+  items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[],
 ): Promise<Cart> {
   return store.setCart(userId, storeId, items);
 }

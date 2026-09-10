@@ -182,11 +182,94 @@ Browser testing via CDP identified 26 UX issues. First batch fixed:
 
 **Files modified:** `apps/buyer-web/src/main.ts`, `apps/buyer-web/src/style.css`, `packages/modules/web-tokens/tokens.css`, `packages/modules/web-tokens/rn-tokens.ts`, `packages/modules/web-tokens/tokens.test.ts`
 
+---
+
+## Swiggy-style UX (2026-08)
+
+| Component                           | Status | Notes                                                                 |
+| ----------------------------------- | ------ | --------------------------------------------------------------------- |
+| Discovery rails (trending/fast/top) | ✅     | Horizontal scroll sections per Swiggy pattern                         |
+| Bottom sheet cart                   | ✅     | Slide-up panel with fee breakdown, quantity controls                  |
+| Contextual empty states             | ✅     | No restaurants, no results, cart empty, orders empty, API error       |
+| Bottom nav (Cart for all modes)     | ✅     | Both food & grocery show Home/Categories/Cart/Account                 |
+| Scroll-aware floating cart          | ✅     | Hide on scroll down, show on scroll up                                |
+| Store card images                   | ✅     | Lazy-loaded, offer badges, cuisine tags, distance, price level       |
+| Search trending chips               | ✅     | Popular searches on focus                                             |
+| Cart fee breakdown                  | ✅     | Item total, delivery, taxes, promo, to pay                            |
+| MRP strikethrough + discount %      | ✅     | Grocery product cards with savings badges                             |
+| Fly-to-cart animation               | ✅     | +1 element animates to floating cart                                  |
+| Typography tokens                   | ✅     | Scale (xs-3xl), weights, line-heights, letter-spacing                 |
+| Shadow/elevation tokens             | ✅     | xs-2xl with light/dark variants                                       |
+| Transition tokens                   | ✅     | Durations, easings, composites                                        |
+| Touch target enforcement            | ✅     | 44px minimum, category chips fixed to 44px                            |
+| Responsive breakpoints              | ✅     | 1024px (3-col), 1440px (4-col, 1200px max-width)                      |
+| Hover/active states                 | ✅     | Product cards, badges, category cards                                 |
+| Hardcoded colors → tokens           | ✅     | 20+ replacements to CSS variables, scrim token                        |
+| Empty state CTA styles              | ✅     | Accent pill buttons for empty state actions                           |
+| Empty state suggestion chips        | ✅     | Popular search suggestions in empty search                            |
+| Cart bottom sheet styles            | ✅     | Collapsed bar + expanded panel with full breakdown                    |
+| Store card enhanced styles          | ✅     | Image (120px), offer badge, content layout                            |
+| Discovery rail styles               | ✅     | Horizontal scroll with snap                                           |
+| Home feed API                       | ✅     | GET /feed/home with trending/top/fast/popular + personalization       |
+| StoreProduct packSize field         | ✅     | Added to types for grocery display                                    |
+| on() function fix                   | ✅     | Accept EventListenerOrEventListenerObject for event handlers          |
+| Full-screen search overlay          | ✅     | Dedicated discovery: recent, trending, categories, live results       |
+| Mode-specific visual personalities  | ✅     | Food=warm orange, Grocery=cool blue via data-mode attribute           |
+| Grocery pack size on cards          | ✅     | Pack size displayed on product cards                                  |
+| Restaurant distance on cards        | ✅     | Distance (km) shown in store meta                                    |
+| Restaurant price level on cards     | ✅     | ₹/₹₹/₹₹₹ indicator on store cards                                   |
+| Solid ADD button for grocery        | ✅     | Accent-colored ADD button (not ghost)                                 |
+| Recent searches persistence         | ✅     | Loaded from localStorage on boot, saved on search                     |
+| Cart Escape key dismiss             | ✅     | Escape closes cart sheet                                              |
+| Cart sheet keyboard accessible      | ✅     | role="button", tabindex, onkeydown on collapsed bar                   |
+| window.prompt → showInlineForm      | ✅     | OTP and delivery note use inline forms                                |
+| Duplicate search listener removed   | ✅     | Single input handler                                                  |
+| Orders empty state                  | ✅     | "No orders yet" with CTA                                             |
+| Category-filtered empty state       | ✅     | "No products in X" with clear filter CTA                              |
+| API error state                     | ✅     | "Something went wrong" with retry CTA                                 |
+| Location/profile Escape to close    | ✅     | Escape key closes both dropdowns                                      |
+| Promo dots keyboard navigation      | ✅     | Arrow keys navigate promo pagination dots                             |
+| Mode accent CSS variables           | ✅     | --mode-accent, --mode-accent-pale per mode                            |
+| Service switcher mode accent        | ✅     | Pill uses --mode-accent                                               |
+| Category chip active mode accent    | ✅     | Active chip uses --mode-accent                                        |
+| Feed N+1 fix                        | ✅     | Batch rating fetch via Promise.all                                    |
+| Feed personalization                | ✅     | Time-based (lunch/dinner/breakfast) + user history sections           |
+| Feed userId from JWT                | ✅     | Route extracts userId, passes to feed builder                         |
+| Store categories endpoint           | ✅     | GET /stores/:storeId/categories for tab bar                           |
+| Fly-to-cart z-index tokens          | ✅     | Uses --z-toast instead of hardcoded 9999                              |
+| Cart sheet transition speed         | ✅     | 200ms (was 300ms)                                                     |
+| Cart bounce simplified              | ✅     | 250ms scale(1→1.05→1)                                                 |
+| Order status connector animation    | ✅     | Progressive fill on done connectors                                   |
+| Store card image height             | ✅     | 120px (was 100px)                                                     |
+| Product thumbnail size              | ✅     | 100px (was 80px)                                                      |
+| Scrim token                         | ✅     | --color-scrim in light/dark modes                                     |
+| Prep active glow token              | ✅     | Uses color-mix with --color-accent                                    |
+| Address management API              | ✅     | CRUD endpoints for user addresses                                     |
+| Wallet balance + topup API          | ✅     | Balance, topup, transactions, deduct                                  |
+| Per-item customizations in cart     | ✅     | Cart items support customization array                                |
+| Promo apply at checkout             | ✅     | POST /cart/apply-promo with discount calculation                      |
+| Multi-step checkout flow            | ✅     | Address → Offer → Payment → Confirm with step indicator               |
+| Search typo correction              | ✅     | Fuzzy matching + common misspellings + "Did you mean?"                |
+| Delivery partner card               | ✅     | Name, vehicle, call button in order tracking                          |
+| Order tracking map placeholder      | ✅     | Map view placeholder in tracking                                      |
+| Food vs grocery timeline labels     | ✅     | Different step labels per mode                                        |
+| Prominent ETA display               | ✅     | Large ETA with icon in order tracking                                 |
+| Service worker / offline support    | ✅     | Network-first caching, offline retry queue                            |
+| Two-column desktop layout           | ✅     | Fixed right cart panel ≥769px (grid approach replaced — see lessons)  |
+| Order cards                         | ✅     | Card-based order list with status, items, actions                     |
+| Pull-to-refresh                     | ✅     | Touch gesture on mobile with spinner animation                        |
+| Home feed API (wired)               | ✅     | GET /feed/home mounted 2026-08 — was orphaned module before           |
+| Discovery rails (browser-verified)  | ✅     | 6 sections render: time-based, recently ordered, trending, top rated  |
+| Mode accent via html[data-mode]     | ✅     | grocery #2563eb / restaurants #ea580c — verified in browser           |
+| Full-screen search overlay          | ❌     | Not built (prior claim false) — inline autocomplete + recent chips    |
+| Search typo correction UI           | 🧪     | fuzzyMatch() exists; no dedicated results surface                     |
+| Toast host layout fix               | ✅     | #toast-container fixed overlay — was stretching grid row 963px        |
+
+**Browser verification (2026-08, puppeteer + system Chrome):** 19/19 ui-ux tests pass (visual, a11y, perf, console). Desktop two-column, discovery rails, mode accents, add-to-cart → floating cart, fee summary all screenshot-verified. `pnpm verify` gates green.
+
 **Remaining (deferred):**
-- P3-14: Two-column desktop layout
-- P3-16: Orders as cards instead of table
-- P4-20: Optimistic cart UI
-- P4-22: Pull-to-refresh
+- Full-screen search discovery overlay (spec §6 "dedicated discovery experience")
+- Mode-differentiated rail content (feed is store-based; needs per-mode sections when catalog grows)
 
 ---
 

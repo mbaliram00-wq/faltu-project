@@ -16,11 +16,16 @@
     "paths": {
       "@faltu/api-client": [
         "../../packages/api-client/src"
+      ],
+      "@faltu/config": [
+        "../../packages/modules/config/src"
       ]
     }
   },
   "include": [
     "App.tsx",
-    "shims.d.ts"
+    "shims.d.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx"
   ]
 }

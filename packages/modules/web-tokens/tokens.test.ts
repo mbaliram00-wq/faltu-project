@@ -41,6 +41,12 @@ const VARS = [
   '--color-status-info-surface',
   '--color-skeleton-base',
   '--color-skeleton-glow',
+  '--color-overlay',
+  '--color-text-on-accent',
+  '--color-text-on-accent-muted',
+  '--color-shadow',
+  '--color-network-slow',
+  '--color-network-offline',
   '--z-sticky',
   '--z-header',
   '--z-overlay',
@@ -264,8 +270,14 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-skeleton-glow', light.colors.skeletonGlow],
       ['--color-focus-ring', light.colors.focusRing],
       ['--color-scrim', light.colors.scrim],
+      ['--color-overlay', light.colors.overlay],
       ['--color-rating', light.colors.rating],
       ['--color-rating-surface', light.colors.ratingSurface],
+      ['--color-text-on-accent', light.colors.textOnAccent],
+      ['--color-text-on-accent-muted', light.colors.textOnAccentMuted],
+      ['--color-shadow', light.colors.shadow],
+      ['--color-network-slow', light.colors.networkSlow],
+      ['--color-network-offline', light.colors.networkOffline],
     ];
     for (const [varName, value] of map) {
       expect(css).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));
@@ -301,8 +313,14 @@ describe('web design tokens (@faltu/web-tokens)', () => {
       ['--color-skeleton-glow', dark.colors.skeletonGlow],
       ['--color-focus-ring', dark.colors.focusRing],
       ['--color-scrim', dark.colors.scrim],
+      ['--color-overlay', dark.colors.overlay],
       ['--color-rating', dark.colors.rating],
       ['--color-rating-surface', dark.colors.ratingSurface],
+      ['--color-text-on-accent', dark.colors.textOnAccent],
+      ['--color-text-on-accent-muted', dark.colors.textOnAccentMuted],
+      ['--color-shadow', dark.colors.shadow],
+      ['--color-network-slow', dark.colors.networkSlow],
+      ['--color-network-offline', dark.colors.networkOffline],
     ];
     for (const [varName, value] of map) {
       expect(darkBlock).toMatch(new RegExp(`${varName}:\\s*${value.replace(/[.()]/g, '\\$&')}`));

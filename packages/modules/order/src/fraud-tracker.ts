@@ -1,20 +1,17 @@
-import { BLACKLIST_FRAUD_COUNT } from './return-fraud-guard.js';
-
 /** D.1 — per-buyer fraud history feeding the return-fraud-guard blacklist
  *  input. Redis keyspace `faltu:fraud:*` per repo convention; kv injected. */
 
-export interface FraudTrackerKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-}
+import type { StringKv } from '@faltu/utils/kv';
+
+export const BLACKLIST_FRAUD_COUNT = 3;
+
+export type FraudTrackerKv = StringKv;
 
 export interface FraudTracker {
   recordFraudEvent: (buyerId: string, event: string) => Promise<void>;
   fraudCount: (buyerId: string) => Promise<number>;
   isBlacklisted: (buyerId: string) => Promise<boolean>;
 }
-
-export { BLACKLIST_FRAUD_COUNT };
 
 const keyFor = (buyerId: string) => `faltu:fraud:buyer:${buyerId}`;
 

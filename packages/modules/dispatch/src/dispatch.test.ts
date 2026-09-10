@@ -24,8 +24,8 @@ import {
   getRiderLocation,
   precomputeZoneSurgeCache,
 } from './service.js';
+import { haversineKm } from '@faltu/utils/geo';
 import {
-  haversineKm,
   pickBestRider,
   scoreRider,
   clearMemoryLocations,

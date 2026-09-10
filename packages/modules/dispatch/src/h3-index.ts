@@ -7,7 +7,8 @@
  */
 
 import { latLngToCell, gridDiskDistances } from 'h3-js';
-import { haversineKm, type RiderLocation } from './location.js';
+import { haversineKm } from '@faltu/utils/geo';
+import type { RiderLocation } from './location.js';
 import { STALE_MS, type GeoBucketKv } from './geo-index.js';
 
 /** GEO_INDEXING.md: dispatch nearest-rider resolution. Hex edge ≈ 170m. */

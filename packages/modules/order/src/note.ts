@@ -1,9 +1,8 @@
 /** Stage 20 lite: delivery notes — Redis `faltu:order:note:{orderId}` + memory fallback. */
 
-export interface NoteKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSec: number): Promise<void>;
-}
+import type { TtlStringKv } from '@faltu/utils/kv';
+
+export type NoteKv = TtlStringKv;
 
 const KEY = (orderId: string) => `faltu:order:note:${orderId}`;
 const CANCEL_KEY = (orderId: string) => `faltu:order:cancel-reason:${orderId}`;

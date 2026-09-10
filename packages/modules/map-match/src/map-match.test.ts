@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   tracePayload,
   snapShapes,
-  haversineM,
   matchSummary,
   MatchWindow,
   MapMatchService,

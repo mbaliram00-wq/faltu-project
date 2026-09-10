@@ -1,5 +1,7 @@
 export { createCatalogRoutes, catalogRoutes } from './routes.js';
 export type { CatalogRouteDeps } from './routes.js';
+export { getHomeFeed } from './feed.js';
+export type { FeedStore, HomeSection, FeedBanner, HomeFeed } from './feed.js';
 export {
   listStores,
   getStore,

@@ -3,7 +3,7 @@ import {
   scoreCandidates,
   rankCandidates,
   kmToEtaMin,
-  RIDER_SCORE_WEIGHTS,
+  BASE_RIDER_SCORE_WEIGHTS,
   type RiderFactorInput,
 } from './matching.js';
 
@@ -17,9 +17,9 @@ const NEUTRAL: Omit<RiderFactorInput, 'riderId'> = {
   surgeAcceptanceRate: null,
 };
 
-describe('RIDER_SCORE_WEIGHTS', () => {
+describe('BASE_RIDER_SCORE_WEIGHTS', () => {
   it('sum to 1.0 (DELIVERY_MATCHING.md model)', () => {
-    const sum = Object.values(RIDER_SCORE_WEIGHTS).reduce((a, b) => a + b, 0);
+    const sum = Object.values(BASE_RIDER_SCORE_WEIGHTS).reduce((a: number, b) => a + b, 0);
     expect(sum).toBeCloseTo(1, 10);
   });
 });

@@ -1,6 +1,7 @@
 /** Stage 27 lite: saved buyer delivery pin — Redis `faltu:buyer:pin:{userId}`. */
 
 import { badRequest } from '@faltu/utils/error';
+import type { TtlStringKvWithDel } from '@faltu/utils/kv';
 
 export interface DeliveryPin {
   userId: string;
@@ -14,11 +15,7 @@ export interface DeliveryPin {
 
 export const MAX_PIN_LABEL_LEN = 80;
 
-export interface PinKv {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttlSeconds: number): Promise<void>;
-  del(key: string): Promise<void>;
-}
+export type PinKv = TtlStringKvWithDel;
 
 const PREFIX = 'faltu:buyer:pin:';
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days

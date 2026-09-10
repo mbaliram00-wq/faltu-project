@@ -6,6 +6,8 @@
  * VALHALLA_URL (straight-line reality, no road network).
  */
 
+import { haversineKm } from '@faltu/utils/geo';
+
 export interface MapPoint {
   lat: number;
   lng: number;
@@ -66,15 +68,8 @@ const WINDOW_KEY = (riderId: string) => `faltu:mm:window:${riderId}`;
 export const SNAP_MIN_DISTANCE_M = 15;
 export const WINDOW_MIN_FIXES = 4;
 
-export function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6_371_000;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
+// ponytail: haversineKm × 1000 — no need to reimplement the formula
+const haversineM = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => haversineKm(a, b) * 1000;
 
 /** MapPoint → Valhalla /trace_route shape entry (lon, not lng). */
 function toShape(p: MapPoint): { lat: number; lon: number; time?: number; accuracy?: number } {

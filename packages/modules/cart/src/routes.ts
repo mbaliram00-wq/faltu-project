@@ -12,6 +12,7 @@ import {
   reorderBodySchema,
   checkoutBodySchema,
   deliveryPinBodySchema,
+  applyPromoBodySchema,
 } from './validators.js';
 import type { CartServiceDeps } from './service.js';
 import * as pin from './pin.js';
@@ -20,7 +21,16 @@ import * as pinBook from './pin-book.js';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export type CartRouteDeps = CartServiceDeps;
+export interface IdempotencyKv {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSec: number): Promise<void>;
+  setNx(key: string, value: string, ttlSec: number): Promise<boolean>;
+  del(key: string): Promise<void>;
+}
+
+export interface CartRouteDeps extends CartServiceDeps {
+  idempotencyKv?: IdempotencyKv;
+}
 
 export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `cartRoutes.*` for docs/scripts/check-api-contract.mjs markers.
@@ -177,16 +187,10 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         }
         offset = n;
       }
-      // Stage 163/224: labelPrefix / labelSuffix
       const labelPrefix =
         req.query['labelPrefix'] !== undefined && req.query['labelPrefix'] !== ''
           ? String(req.query['labelPrefix']).slice(0, 64)
           : undefined;
-      const labelSuffix =
-        req.query['labelSuffix'] !== undefined && req.query['labelSuffix'] !== ''
-          ? String(req.query['labelSuffix']).slice(0, 64)
-          : undefined;
-      // Stage 183/283
       const rawLab = String(req.query['hasLabel'] ?? '').toLowerCase();
       let hasLabel: boolean | undefined;
       if (rawLab === 'true' || rawLab === '1' || rawLab === 'yes') hasLabel = true;
@@ -195,117 +199,11 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       let hasCitySlug: boolean | undefined;
       if (rawCity === 'true' || rawCity === '1' || rawCity === 'yes') hasCitySlug = true;
       else if (rawCity === 'false' || rawCity === '0' || rawCity === 'no') hasCitySlug = false;
-      // Stage 204/244
       const citySlugPrefix =
         !citySlug &&
         req.query['citySlugPrefix'] !== undefined &&
         req.query['citySlugPrefix'] !== ''
           ? String(req.query['citySlugPrefix']).slice(0, 48)
-          : undefined;
-      const citySlugSuffix =
-        !citySlug &&
-        !citySlugPrefix &&
-        req.query['citySlugSuffix'] !== undefined &&
-        req.query['citySlugSuffix'] !== ''
-          ? String(req.query['citySlugSuffix']).slice(0, 48)
-          : undefined;
-      // Stage 303
-      const excludeCitySlug =
-        !citySlug &&
-        req.query['excludeCitySlug'] !== undefined &&
-        req.query['excludeCitySlug'] !== ''
-          ? String(req.query['excludeCitySlug']).slice(0, 48)
-          : undefined;
-      // Stage 363
-      const excludeCitySlugPrefix =
-        !citySlug &&
-        !excludeCitySlug &&
-        !citySlugPrefix &&
-        req.query['excludeCitySlugPrefix'] !== undefined &&
-        req.query['excludeCitySlugPrefix'] !== ''
-          ? String(req.query['excludeCitySlugPrefix']).slice(0, 48)
-          : undefined;
-      // Stage 383
-      const excludeCitySlugSuffix =
-        !citySlug &&
-        !excludeCitySlug &&
-        !citySlugPrefix &&
-        !citySlugSuffix &&
-        !excludeCitySlugPrefix &&
-        req.query['excludeCitySlugSuffix'] !== undefined &&
-        req.query['excludeCitySlugSuffix'] !== ''
-          ? String(req.query['excludeCitySlugSuffix']).slice(0, 48)
-          : undefined;
-      // Stage 323
-      const excludeLabelPrefix =
-        !labelPrefix &&
-        req.query['excludeLabelPrefix'] !== undefined &&
-        req.query['excludeLabelPrefix'] !== ''
-          ? String(req.query['excludeLabelPrefix']).slice(0, 64)
-          : undefined;
-      // Stage 343
-      const excludeLabelSuffix =
-        !labelSuffix &&
-        !excludeLabelPrefix &&
-        req.query['excludeLabelSuffix'] !== undefined &&
-        req.query['excludeLabelSuffix'] !== ''
-          ? String(req.query['excludeLabelSuffix']).slice(0, 64)
-          : undefined;
-      // Stage 403
-      const excludeLabelContains =
-        !labelPrefix &&
-        !labelSuffix &&
-        !excludeLabelPrefix &&
-        !excludeLabelSuffix &&
-        req.query['excludeLabelContains'] !== undefined &&
-        req.query['excludeLabelContains'] !== ''
-          ? String(req.query['excludeLabelContains']).slice(0, 64)
-          : undefined;
-      // Stage 423
-      const labelContains =
-        !labelPrefix &&
-        !labelSuffix &&
-        !excludeLabelContains &&
-        req.query['labelContains'] !== undefined &&
-        req.query['labelContains'] !== ''
-          ? String(req.query['labelContains']).slice(0, 64)
-          : undefined;
-      // Stage 481
-      const label =
-        !labelPrefix &&
-        !labelSuffix &&
-        !labelContains &&
-        req.query['label'] !== undefined &&
-        req.query['label'] !== ''
-          ? String(req.query['label']).slice(0, 64)
-          : undefined;
-      // Stage 500
-      const excludeLabel =
-        !label &&
-        req.query['excludeLabel'] !== undefined &&
-        req.query['excludeLabel'] !== ''
-          ? String(req.query['excludeLabel']).slice(0, 64)
-          : undefined;
-      const citySlugContains =
-        !citySlug &&
-        !citySlugPrefix &&
-        !citySlugSuffix &&
-        req.query['citySlugContains'] !== undefined &&
-        req.query['citySlugContains'] !== ''
-          ? String(req.query['citySlugContains']).slice(0, 48)
-          : undefined;
-      // Stage 443
-      const excludeCitySlugContains =
-        !citySlug &&
-        !citySlugPrefix &&
-        !citySlugSuffix &&
-        !excludeCitySlug &&
-        !excludeCitySlugPrefix &&
-        !excludeCitySlugSuffix &&
-        !citySlugContains &&
-        req.query['excludeCitySlugContains'] !== undefined &&
-        req.query['excludeCitySlugContains'] !== ''
-          ? String(req.query['excludeCitySlugContains']).slice(0, 48)
           : undefined;
       res.json(
         await pinBook.listAddresses(user.sub, {
@@ -314,22 +212,9 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           limit,
           offset,
           labelPrefix,
-          labelSuffix,
           hasLabel,
           hasCitySlug,
           citySlugPrefix,
-          citySlugSuffix,
-          excludeCitySlug,
-          excludeCitySlugPrefix,
-          excludeCitySlugSuffix,
-          excludeLabelPrefix,
-          excludeLabelSuffix,
-          excludeLabelContains,
-          labelContains,
-          label,
-          excludeLabel,
-          citySlugContains,
-          excludeCitySlugContains,
         }),
       );
     }),
@@ -430,7 +315,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const { storeId, items } = req.body as {
         storeId: string;
-        items: { productId: string; quantity: number }[];
+        items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
       };
       res.json(await service.replaceCart(user.sub, storeId, items));
     }),
@@ -442,14 +327,15 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     validate(addItemBodySchema),
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const { storeId, productId, quantity } = req.body as {
+      const { storeId, productId, quantity, customizations } = req.body as {
         storeId: string;
         productId: string;
         quantity: number;
+        customizations?: { name: string; value: string; pricePaisa?: number }[];
       };
       res
         .status(201)
-        .json(await service.addItem(user.sub, storeId, productId, quantity ?? 1, deps));
+        .json(await service.addItem(user.sub, storeId, productId, quantity ?? 1, deps, customizations));
     }),
   );
 
@@ -501,6 +387,33 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
+  /** Stage 15: preview promo discount before checkout. */
+  cartRoutes.post(
+    '/apply-promo',
+    requireAuth,
+    validate(applyPromoBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const { code } = req.body as { code: string };
+      if (!deps.resolvePromo) {
+        throw badRequest('Promo not configured');
+      }
+      const resolved = await deps.resolvePromo({ code });
+      if (!resolved) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Promo not found or expired' } });
+        return;
+      }
+      res.json({
+        code: resolved.code,
+        discountPaisa: resolved.discountPaisa,
+        discountPercent: resolved.discountPercent ?? 0,
+        minSubtotalPaisa: resolved.minSubtotalPaisa,
+        freeDelivery: resolved.freeDelivery,
+        description: resolved.description,
+      });
+    }),
+  );
+
   cartRoutes.post(
     '/checkout',
     requireAuth,
@@ -517,17 +430,54 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         deliveryNoteCode?: string;
         trimStock?: boolean;
       };
-      const result = await service.checkout(user.sub, deps, {
-        citySlug: body.citySlug,
-        lat: body.lat,
-        lng: body.lng,
-        tipPaisa: body.tipPaisa,
-        promoCode: body.promoCode,
-        deliveryNote: body.deliveryNote,
-        deliveryNoteCode: body.deliveryNoteCode,
-        trimStock: body.trimStock,
-      });
-      res.status(201).json(result);
+      // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
+      // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
+      const idemKey = `faltu:idem:cart-checkout:${user.sub}`;
+      const kv = deps.idempotencyKv;
+      if (kv) {
+        const existing = await kv.get(idemKey);
+        if (existing && existing !== 'pending') {
+          res.status(409).json({
+            error: {
+              code: 'CHECKOUT_IN_FLIGHT',
+              message: 'Checkout already in progress — retry shortly',
+              orderId: existing,
+            },
+          });
+          return;
+        }
+        const claimed = await kv.setNx(idemKey, 'pending', 30);
+        if (!claimed) {
+          res.status(409).json({
+            error: {
+              code: 'CHECKOUT_IN_FLIGHT',
+              message: 'Checkout already in progress — retry shortly',
+            },
+          });
+          return;
+        }
+      }
+      try {
+        const result = await service.checkout(user.sub, deps, {
+          citySlug: body.citySlug,
+          lat: body.lat,
+          lng: body.lng,
+          tipPaisa: body.tipPaisa,
+          promoCode: body.promoCode,
+          deliveryNote: body.deliveryNote,
+          deliveryNoteCode: body.deliveryNoteCode,
+          trimStock: body.trimStock,
+        });
+        // Store orderId under idem key so concurrent requests can find it
+        if (kv) {
+          await kv.set(idemKey, result.order.id, 30);
+        }
+        res.status(201).json(result);
+      } catch (err) {
+        // On failure, remove key so user can retry (don't block on a failed attempt)
+        if (kv) { kv.del(idemKey).catch(() => { /* best-effort */ }); }
+        throw err;
+      }
     }),
   );
 

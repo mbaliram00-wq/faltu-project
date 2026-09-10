@@ -1,8 +1,7 @@
 /** Stage 2 lite location helpers — no H3 / map-match. */
 
 import { AppError } from '@faltu/utils/error';
-import { haversineKm } from '@faltu/utils/geo';
-export { haversineKm };
+import type { TtlStringKv } from '@faltu/utils/kv';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -67,10 +66,7 @@ export async function assertPingAllowed(
   await kv.set(RATE_KEY(riderId), '1', intervalSec);
 }
 
-export interface LocationKv {
-  get: (key: string) => Promise<string | null>;
-  set: (key: string, value: string, ttlSec: number) => Promise<void>;
-}
+export type LocationKv = TtlStringKv;
 
 /**
  * Score for auto-assign: load primary, distance secondary when known.

@@ -3,6 +3,7 @@ import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
+import { getHomeFeed } from './feed.js';
 import type { CatalogServiceDeps } from './service.js';
 
 export type CatalogRouteDeps = CatalogServiceDeps;
@@ -68,6 +69,22 @@ function parseProductQueryExtras(req: {
 export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `catalogRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const catalogRoutes: ReturnType<typeof Router> = Router();
+
+  catalogRoutes.get(
+    '/feed/home',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as { sub?: string } | undefined;
+      const lat = req.query['lat'] !== undefined ? Number(req.query['lat']) : undefined;
+      const lng = req.query['lng'] !== undefined ? Number(req.query['lng']) : undefined;
+      const feed = await getHomeFeed(deps, {
+        ...(Number.isFinite(lat) ? { lat } : {}),
+        ...(Number.isFinite(lng) ? { lng } : {}),
+        userId: user?.sub,
+      });
+      res.json(feed);
+    }),
+  );
 
   catalogRoutes.get(
     '/stores',

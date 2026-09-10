@@ -1,5 +1,4 @@
 export type { Paisa } from './paisa.js';
-export { fromRupees, toRupees, format } from './paisa.js';
 
 export type { PeakBand } from './surge.js';
 

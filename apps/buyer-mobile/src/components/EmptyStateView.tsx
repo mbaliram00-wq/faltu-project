@@ -1,0 +1,113 @@
+/**
+ * EmptyStateView — renders a contextual empty state with icon, title, body, CTA.
+ * Mirrors emptyState() from @faltu/buyer-app but renders with Feather icons.
+ */
+import React from 'react';
+import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeProvider';
+
+type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search';
+
+interface EmptyStateViewProps {
+  kind: EmptyKind;
+  onCTA?: () => void;
+}
+
+const CONFIG: Record<
+  EmptyKind,
+  { icon: React.ComponentProps<typeof Feather>['name']; title: string; body: string; cta: string }
+> = {
+  orders: {
+    icon: 'package',
+    title: 'No orders yet',
+    body: 'Your past orders will show up here. Reorder any of them with one tap.',
+    cta: 'Browse stores',
+  },
+  cart: {
+    icon: 'shopping-cart',
+    title: 'Your cart is empty',
+    body: 'Add items from any store to start an order.',
+    cta: 'Start shopping',
+  },
+  address: {
+    icon: 'map-pin',
+    title: 'No saved addresses',
+    body: 'Add a delivery address to checkout faster next time.',
+    cta: 'Add address',
+  },
+  offline: {
+    icon: 'wifi-off',
+    title: "You're offline",
+    body: 'Check your connection and try again. We saved your cart.',
+    cta: 'Retry',
+  },
+  search: {
+    icon: 'search',
+    title: 'Nothing matched that',
+    body: 'Try a different spelling or browse categories.',
+    cta: 'Browse categories',
+  },
+};
+
+export function EmptyStateView({ kind, onCTA }: EmptyStateViewProps) {
+  const { colors } = useTheme();
+  const c = CONFIG[kind];
+
+  return (
+    <View style={styles.wrap} accessibilityRole="text">
+      <View style={[styles.iconWrap, { backgroundColor: colors.surfaceHigh }]}>
+        <Feather name={c.icon} size={36} color={colors.textMuted} />
+      </View>
+      <Text style={[styles.title, { color: colors.text }]}>{c.title}</Text>
+      <Text style={[styles.body, { color: colors.textMuted }]}>{c.body}</Text>
+      {onCTA ? (
+        <TouchableOpacity
+          style={[styles.cta, { backgroundColor: colors.accent }]}
+          activeOpacity={0.7}
+          onPress={onCTA}
+        >
+          <Text style={[styles.ctaText, { color: colors.textOnAccent }]}>{c.cta}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 24,
+    gap: 8,
+  },
+  iconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  title: {
+    fontWeight: '700',
+    fontSize: 18,
+    textAlign: 'center',
+  },
+  body: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  cta: {
+    marginTop: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  ctaText: {
+    fontWeight: '600',
+    fontSize: 14,
+  },
+});

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { geohashEncode, geohashDecode, geohashCells } from '@faltu/utils/geo';
 import { geoIndexUpsert, findNearbyRiders, memGeoBucketKv, GEO_CELL_PRECISION } from './geo-index.js';
-import { haversineKm } from './location.js';
+import { haversineKm } from '@faltu/utils/geo';
 
 describe('geohash', () => {
   it('round-trips a known cell (Gurgaon Sector 29)', () => {

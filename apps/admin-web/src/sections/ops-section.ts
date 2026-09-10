@@ -4,7 +4,7 @@
  * main.ts behind explicit deps — HTML output identical to the inline original.
  */
 import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
-import { escapeHtml, short } from '../format.js';
+import { escapeHtml, short } from '@faltu/utils/ui';
 import { STALE_MS, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
 
 export type { OpsMetrics, SlaBreach } from '@faltu/api-client';

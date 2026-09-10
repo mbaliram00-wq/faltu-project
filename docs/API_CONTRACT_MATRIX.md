@@ -181,17 +181,41 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useAddress` | Stage 54 → primary pin |
 | `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Replace lines |
 | `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `clearCart` | Empty |
-| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; store switch clears |
+| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; store switch clears; customizations supported |
 | `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Stage 1 merge; Stage 44 stock cap |
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
 | `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback |
+| `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
 | `config-promo-update` | PATCH | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | admin | `updatePromo` | Stage 16 Redis overlay |
 | `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Past order lines → cart |
 | `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | JWT | `reorderAi` | Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
+
+---
+
+## Domain: Addresses
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `addresses-list` | GET | `/addresses` | `packages/modules/cart/src/address-routes.ts` | JWT | `listUserAddresses` | List user addresses |
+| `addresses-create` | POST | `/addresses` | `packages/modules/cart/src/address-routes.ts` | JWT | `createAddress` | Create address (address, lat, lng required) |
+| `addresses-update` | PATCH | `/addresses/:addressId` | `packages/modules/cart/src/address-routes.ts` | JWT | `updateAddress` | Update address fields |
+| `addresses-delete` | DELETE | `/addresses/:addressId` | `packages/modules/cart/src/address-routes.ts` | JWT | `deleteAddress` | Delete address |
+| `addresses-set-default` | PUT | `/addresses/:addressId/default` | `packages/modules/cart/src/address-routes.ts` | JWT | `setDefaultAddress` | Set default address |
+
+---
+
+## Domain: Wallet
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `wallet-balance` | GET | `/wallet/balance` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `getWalletBalance` | Get wallet balance |
+| `wallet-topup` | POST | `/wallet/topup` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `topUpWallet` | Top up wallet (amountPaisa required) |
+| `wallet-transactions` | GET | `/wallet/transactions` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `listWalletTransactions` | List wallet transactions |
+| `wallet-deduct` | POST | `/wallet/deduct` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `deductWallet` | Deduct from wallet (internal use) |
 
 ---
 
@@ -237,6 +261,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `favorites-clear` | DELETE | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `clearFavorites` | Stage 30 clear all |
 | `favorites-to-cart` | POST | `/favorites/to-cart` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `favoritesToCart` | Stage 23/42/45/48 clear + storeId + qty |
 | `favorites-remove` | DELETE | `/favorites/:productId` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `removeFavorite` | Stage 19 unsave |
+| `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | JWT | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
 | `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed |
 | `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating` |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock` |

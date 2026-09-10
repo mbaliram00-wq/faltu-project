@@ -5462,8 +5462,9 @@ async function main() {
       });
     });
     hookServer.on('error', reject);
-    hookServer.listen(0, '127.0.0.1', () => {
-      hookUrl = `http://127.0.0.1:${hookServer.address().port}/hook`;
+    hookServer.listen(0, '0.0.0.0', () => {
+      const host = process.env.WEBHOOK_HOST || '127.0.0.1';
+      hookUrl = `http://${host}:${hookServer.address().port}/hook`;
     });
   });
   await new Promise((res, rej) => {

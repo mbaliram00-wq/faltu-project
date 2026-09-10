@@ -14,13 +14,16 @@ import {
   type FeatureFlag,
   type WelfareSummary,
   type CityConfig,
+  type Store,
+  type InventoryLevel,
+  type PromoCode,
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
-import { escapeHtml, short } from './format.js';
+import { escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { createOpsSection } from './sections/ops-section.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -37,9 +40,9 @@ let notifications: Notification[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let featureFlags: FeatureFlag[] = [];
-const drState: string | null = null;
-const drStreak: number | null = null;
-const drReason: string | null = null;
+let drStateVal: string | null = null;
+let drStreakVal: number | null = null;
+let drReasonVal: string | null = null;
 const platformMsg = '';
 let prescriptions: { id: string; userId: string; issuedBy: string; status: string }[] = [];
 let statusFilter = '';
@@ -48,6 +51,48 @@ let statusMsg = '';
 let welfare: WelfareSummary | null = null;
 let welfareQuarter = currentQuarter();
 let cities: CityConfig[] = [];
+let stores: Store[] = [];
+let inventoryByStore = new Map<string, InventoryLevel[]>();
+let inventoryStoreId = '';
+let promos: PromoCode[] = [];
+let returnRequests: ReturnRequest[] = [];
+let svcLat = '';
+let svcLng = '';
+
+let modalHtml = '';
+let modalResolve: ((value: string | null) => void) | null = null;
+
+function showModal(title: string, fields: { label: string; placeholder?: string; defaultValue?: string }[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    modalResolve = resolve;
+    modalHtml = `
+      <div class="modal-overlay" style="position:fixed;inset:0;background:var(--color-scrim,#000c);display:flex;align-items:center;justify-content:center;z-index:9999">
+        <div class="card" style="max-width:24rem;width:90%">
+          <h3 style="margin:0 0 .6rem">${escapeHtml(title)}</h3>
+          ${fields.map((f, i) => `
+            <label>${escapeHtml(f.label)}</label>
+            <input id="modal-field-${i}" value="${escapeHtml(f.defaultValue ?? '')}" placeholder="${escapeHtml(f.placeholder ?? '')}" />
+          `).join('')}
+          <div class="row" style="justify-content:flex-end;gap:.5rem;margin-top:.8rem">
+            <button type="button" class="ghost" id="modal-cancel">Cancel</button>
+            <button type="button" id="modal-ok">OK</button>
+          </div>
+        </div>
+      </div>`;
+    render();
+    bindEvent(document.querySelector('#modal-cancel'), 'click', () => {
+      modalHtml = '';
+      modalResolve?.(null);
+      render();
+    });
+    bindEvent(document.querySelector('#modal-ok'), 'click', () => {
+      const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
+      modalHtml = '';
+      modalResolve?.(values.join('\n'));
+      render();
+    });
+  });
+}
 
 function client() {
   return createApiClient({
@@ -61,20 +106,7 @@ const opsSection = createOpsSection({
   fetchAlerts: () => client().getOpsAlerts(),
 });
 
-function __boundHandlers() {
-  return new WeakMap<EventTarget, Map<string, () => void>>();
-}
-const _bound = __boundHandlers();
-/** Re-render rebinds listeners — dedupe per node+type so 30s polls don't stack handlers. */
-function on(el: EventTarget | null, type: string, fn: () => void) {
-  if (!el) return;
-  const m = _bound.get(el) ?? new Map();
-  const prev = m.get(type);
-  if (prev) el.removeEventListener(type, prev);
-  el.addEventListener(type, fn);
-  m.set(type, fn);
-  _bound.set(el, m);
-}
+
 
 function setStatus(msg: string) {
   statusMsg = msg;
@@ -126,6 +158,39 @@ async function refresh() {
     cities = await api.listCities({});
   } catch {
     cities = [];
+  }
+  try {
+    stores = await api.listStores({ limit: 100 });
+  } catch {
+    stores = [];
+  }
+  try {
+    promos = await api.listPromos({ limit: 100 });
+  } catch {
+    promos = [];
+  }
+  try {
+    const dr = await api.drStatus();
+    drStateVal = dr.state;
+    drStreakVal = dr.failureStreak;
+    drReasonVal = dr.reason ?? null;
+  } catch {
+    drStateVal = null;
+    drStreakVal = null;
+    drReasonVal = null;
+  }
+  try {
+    returnRequests = await api.listReturnRequests({ limit: 200 });
+  } catch {
+    returnRequests = [];
+  }
+  try {
+    if (inventoryStoreId) {
+      const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
+      inventoryByStore.set(inventoryStoreId, inv);
+    }
+  } catch {
+    if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
   }
   render();
 }
@@ -355,8 +420,8 @@ function render() {
         <p class="muted" style="margin:0 0 .5rem">
           Active-passive failover · quorum of 3 probes · fencing before promotion
         </p>
-        <p class="muted">State <span class="badge">${escapeHtml(drState ?? '—')}</span> · streak ${escapeHtml(String(drStreak ?? '—'))}</p>
-        <p class="muted">${escapeHtml(drReason ?? '')}</p>
+        <p class="muted">State <span class="badge">${escapeHtml(drStateVal ?? '—')}</span> · streak ${escapeHtml(String(drStreakVal ?? '—'))}</p>
+        <p class="muted">${escapeHtml(drReasonVal ?? '')}</p>
         <div class="row">
           <button type="button" id="drStatus" class="ghost">Status</button>
           <button type="button" id="drTick" class="ghost">Tick</button>
@@ -574,11 +639,154 @@ function render() {
         }
       </section>
 
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Stores (${stores.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">All registered stores</p>
+        <table>
+          <thead>
+            <tr><th>Id</th><th>Name</th><th>Rating</th><th>Cuisine</th><th>Open</th><th>Prep</th><th>Min</th></tr>
+          </thead>
+          <tbody>
+            ${
+              stores.length
+                ? stores.map((s) => `
+              <tr>
+                <td><code title="${s.id}">${short(String(s.id))}</code></td>
+                <td><strong>${escapeHtml(s.name)}</strong><br/><code class="muted">${escapeHtml(s.location ?? '—')}</code></td>
+                <td>${s.rating ? `${s.rating.average.toFixed(1)} (${s.rating.count})` : '—'}</td>
+                <td class="muted">${escapeHtml(s.cuisine ?? '—')}</td>
+                <td><span class="badge">${s.openNow ? 'open' : 'closed'}</span></td>
+                <td class="muted">${s.prepMinutes ?? '—'}m</td>
+                <td class="muted">${s.minOrderPaisa ?? '—'}p</td>
+              </tr>`).join('')
+                : '<tr><td colspan="7" class="muted">No stores</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Inventory</h2>
+        <div class="row" style="gap:.35rem;align-items:end">
+          <div style="flex:1">
+            <label>Store ID</label>
+            <input id="invStoreId" value="${escapeHtml(inventoryStoreId)}" placeholder="store uuid" />
+          </div>
+          <button type="button" id="loadInv" class="ghost">Load</button>
+        </div>
+        ${
+          inventoryStoreId && inventoryByStore.has(inventoryStoreId)
+            ? (() => {
+                const inv = inventoryByStore.get(inventoryStoreId)!;
+                return `
+                <p class="muted" style="margin:.5rem 0">${inv.length} products</p>
+                <table>
+                  <thead>
+                    <tr><th>Product</th><th>Available</th><th>Reserved</th><th>Consumed</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    ${inv.length ? inv.map((i) => `
+                      <tr>
+                        <td><code title="${i.productId}">${short(String(i.productId))}</code></td>
+                        <td><span class="badge">${i.available}</span></td>
+                        <td class="muted">${i.reserved}</td>
+                        <td class="muted">${i.consumed ?? '—'}</td>
+                        <td>
+                          <button type="button" class="ghost" data-restock="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}">+10</button>
+                          <button type="button" class="ghost" data-restock50="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}">+50</button>
+                        </td>
+                      </tr>`).join('') : '<tr><td colspan="5" class="muted">No inventory</td></tr>'}
+                  </tbody>
+                </table>`;
+              })()
+            : '<p class="muted" style="margin:.5rem 0">Enter a store ID to view inventory</p>'
+        }
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Promos (${promos.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">Promo codes — toggle enabled/disabled</p>
+        <table>
+          <thead>
+            <tr><th>Code</th><th>Type</th><th>Discount</th><th>Min</th><th>On</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              promos.length
+                ? promos.map((p) => `
+              <tr>
+                <td><code>${escapeHtml(p.code)}</code></td>
+                <td class="muted">${escapeHtml(p.kind)}</td>
+                <td>${p.kind === 'percent_discount' ? `${p.discountPercent ?? 0}%` : `${p.discountPaisa}p`}</td>
+                <td class="muted">${p.minSubtotalPaisa}p</td>
+                <td><span class="badge">${p.enabled ? 'on' : 'off'}</span></td>
+                <td>
+                  <button type="button" class="ghost" data-promo-on="${escapeHtml(p.code)}">On</button>
+                  <button type="button" class="ghost" data-promo-off="${escapeHtml(p.code)}">Off</button>
+                </td>
+              </tr>`).join('')
+                : '<tr><td colspan="6" class="muted">No promos</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Returns (${returnRequests.length})</h2>
+        <p class="muted" style="margin:0 0 .5rem">Return requests — inspect and resolve</p>
+        <table>
+          <thead>
+            <tr><th>Id</th><th>Order</th><th>Reason</th><th>Status</th><th>Resolution</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${
+              returnRequests.length
+                ? returnRequests.map((r) => `
+              <tr>
+                <td><code title="${r.id}">${short(String(r.id))}</code></td>
+                <td><code title="${r.orderId}">${short(String(r.orderId))}</code></td>
+                <td class="muted">${escapeHtml(r.reasonCode)}</td>
+                <td><span class="badge">${escapeHtml(r.status)}</span></td>
+                <td class="muted">${r.resolutionType ? `${escapeHtml(r.resolutionType)} ${r.resolutionAmountPaisa ?? ''}p` : '—'}</td>
+                <td class="row">
+                  ${
+                    r.status === 'PENDING'
+                      ? `<button type="button" class="ghost" data-inspect-return="${r.id}">Inspect</button>
+                         <button type="button" data-resolve-return="${r.id}" data-resolve-type="REFUND">Refund</button>
+                         <button type="button" class="danger" data-resolve-return="${r.id}" data-resolve-type="REJECTED">Reject</button>`
+                      : ''
+                  }
+                </td>
+              </tr>`).join('')
+                : '<tr><td colspan="6" class="muted">No return requests</td></tr>'
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Serviceability checker</h2>
+        <p class="muted" style="margin:0 0 .5rem">Test coordinates against city coverage</p>
+        <div class="row" style="gap:.35rem;align-items:end">
+          <div style="flex:1">
+            <label>Latitude</label>
+            <input id="svcLat" type="number" step="any" value="${escapeHtml(svcLat)}" placeholder="12.9716" />
+          </div>
+          <div style="flex:1">
+            <label>Longitude</label>
+            <input id="svcLng" type="number" step="any" value="${escapeHtml(svcLng)}" placeholder="77.5946" />
+          </div>
+          <button type="button" id="checkSvc" class="ghost">Check</button>
+        </div>
+        <div id="svcResult" style="margin-top:.5rem"></div>
+      </section>
+
       <p class="status" role="status">${escapeHtml(statusMsg)}</p>
     </main>
   `;
+  if (modalHtml) root!.insertAdjacentHTML('beforeend', modalHtml);
 
-on(document.querySelector('#save'), 'click', () => {
+bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     localStorage.setItem('faltu_admin_token', token);
     setStatus('Loading…');
@@ -586,12 +794,12 @@ on(document.querySelector('#save'), 'click', () => {
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#reload'), 'click', () => {
+bindEvent(document.querySelector('#reload'), 'click', () => {
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#applyWelfareQuarter'), 'click', () => {
+bindEvent(document.querySelector('#applyWelfareQuarter'), 'click', () => {
     welfareQuarter =
       (document.querySelector('#welfareQuarter') as HTMLSelectElement | null)?.value ??
       welfareQuarter;
@@ -599,24 +807,24 @@ on(document.querySelector('#applyWelfareQuarter'), 'click', () => {
       .then(() => setStatus(`Welfare ${welfareQuarter}`))
       .catch((e) => setStatus(String(e)));
   });
-  on(document.querySelector('#markFiled'), 'click', () => {
+  bindEvent(document.querySelector('#markFiled'), 'click', () => {
     void client()
       .markWelfareFilingDeposited('KARNATAKA', welfareQuarter, {})
       .then(() => refresh())
       .then(() => setStatus('Filing marked deposited'))
       .catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#applyBuyer'), 'click', () => {
+bindEvent(document.querySelector('#applyBuyer'), 'click', () => {
     buyerFilter = (document.querySelector('#buyerFilter') as HTMLInputElement | null)?.value.trim() ?? '';
     void refresh()
       .then(() => setStatus(buyerFilter ? `Orders for buyer ${short(buyerFilter)}` : 'All orders'))
       .catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)));
   });
-on(document.querySelector('#applyFilter'), 'click', () => {
+bindEvent(document.querySelector('#applyFilter'), 'click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
     void refresh().catch((e) => setStatus(String(e)));
   });
-on(document.querySelector('#lookupBtn'), 'click', () => {
+bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
     const id = (document.querySelector('#lookupId') as HTMLInputElement).value.trim();
     if (!id) return;
     void client()
@@ -631,16 +839,16 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
 
   const lookupClearBtn = document.querySelector('#lookupClear');
   if (lookupClearBtn) {
-    on(lookupClearBtn, 'click', () => {
+    bindEvent(lookupClearBtn, 'click', () => {
       lookupOrder = null;
       render();
     });
   }
 
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', async () => {
       const id = (btn as HTMLElement).dataset['cancel']!;
-      const reason = window.prompt('Cancel reason (annotated on event)', 'ops-initiated')?.trim();
+      const reason = (await showModal('Cancel reason (annotated on event)', [{ label: 'Reason', placeholder: 'ops-initiated', defaultValue: 'ops-initiated' }]))?.trim();
       void client()
         .cancelOrder(id, reason ? { reason } : undefined)
         .then((o) => refresh().then(() => o))
@@ -655,7 +863,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-complete-return]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['completeReturn']!;
       void client()
         .completeOrderReturn(id)
@@ -665,7 +873,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-settle]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['settle']!;
       void client()
         .settleOrder(id)
@@ -675,7 +883,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-events]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['events']!;
       void client()
         .getOrderTimeline(id)
@@ -688,7 +896,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-advance]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['advance']!;
       void advanceToDelivered(id)
         .then(() => refresh())
@@ -697,7 +905,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['refund']!;
       void client()
         .refundPayment(id)
@@ -706,7 +914,7 @@ on(document.querySelector('#lookupBtn'), 'click', () => {
         .catch((e) => setStatus(String(e)));
     });
   });
-on(document.querySelector('#auto-assign'), 'click', () => {
+bindEvent(document.querySelector('#auto-assign'), 'click', () => {
     void client()
       .autoAssignDispatch()
       .then((r) => refresh().then(() => r))
@@ -715,7 +923,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
   });
 
   document.querySelectorAll('[data-rx]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['rx']!;
       const status = (btn as HTMLElement).dataset['rxS'] as 'APPROVED' | 'REJECTED';
       void client()
@@ -729,7 +937,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-city-save]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const slug = (btn as HTMLElement).dataset['citySave']!;
       const patch: Record<string, number | string> = {};
       document
@@ -750,7 +958,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-flag-on]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagOn']!;
       void client()
         .updateFlag(key, { enabled: true, killSwitch: false })
@@ -760,7 +968,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-flag-off]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagOff']!;
       void client()
         .updateFlag(key, { enabled: false })
@@ -770,7 +978,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-flag-kill]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagKill']!;
       void client()
         .updateFlag(key, { killSwitch: true })
@@ -780,7 +988,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
     });
   });
   document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const key = (btn as HTMLElement).dataset['flagUnkill']!;
       void client()
         .updateFlag(key, { killSwitch: false, enabled: true })
@@ -791,7 +999,7 @@ on(document.querySelector('#auto-assign'), 'click', () => {
   });
 
   document.querySelectorAll('[data-dispatch]').forEach((btn) => {
-    on(btn, 'click', () => {
+    bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['dispatch']!;
       void client()
         .assignDispatch(id)
@@ -801,6 +1009,140 @@ on(document.querySelector('#auto-assign'), 'click', () => {
         )
         .catch((e) => setStatus(String(e)));
     });
+  });
+
+  bindEvent(document.querySelector('#loadInv'), 'click', () => {
+    inventoryStoreId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
+    void refresh()
+      .then(() => setStatus(inventoryStoreId ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Enter a store ID'))
+      .catch((e) => setStatus(String(e)));
+  });
+
+  document.querySelectorAll('[data-restock]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const productId = (btn as HTMLElement).dataset['restock']!;
+      const storeId = (btn as HTMLElement).dataset['store']!;
+      void client()
+        .restockInventory(storeId, productId, 10)
+        .then(() => refresh())
+        .then(() => setStatus(`Restocked ${short(productId)} +10`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-restock50]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const productId = (btn as HTMLElement).dataset['restock50']!;
+      const storeId = (btn as HTMLElement).dataset['store']!;
+      void client()
+        .restockInventory(storeId, productId, 50)
+        .then(() => refresh())
+        .then(() => setStatus(`Restocked ${short(productId)} +50`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-promo-on]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const code = (btn as HTMLElement).dataset['promoOn']!;
+      void client()
+        .updatePromo(code, { enabled: true })
+        .then(() => refresh())
+        .then(() => setStatus(`Promo ${code} → on`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-promo-off]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const code = (btn as HTMLElement).dataset['promoOff']!;
+      void client()
+        .updatePromo(code, { enabled: false })
+        .then(() => refresh())
+        .then(() => setStatus(`Promo ${code} → off`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  document.querySelectorAll('[data-inspect-return]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['inspectReturn']!;
+      const r = returnRequests.find((x) => x.id === id);
+      if (r) {
+        setStatus(`Return ${short(id)} · ${r.reasonCode} · ${r.description ?? 'no desc'} · evidence: ${r.evidenceUrls.length} file(s) · FSSAI: ${r.fssaiFlag ? 'yes' : 'no'}`);
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-resolve-return]').forEach((btn) => {
+    bindEvent(btn, 'click', async () => {
+      const id = (btn as HTMLElement).dataset['resolveReturn']!;
+      const type = (btn as HTMLElement).dataset['resolveType'] as 'REFUND' | 'REJECTED';
+      const fields: { label: string; placeholder?: string; defaultValue?: string }[] = [
+        { label: `Resolution notes (${type})`, placeholder: 'Optional notes', defaultValue: '' },
+      ];
+      if (type === 'REFUND') {
+        fields.push({ label: 'Refund amount in paisa', placeholder: '0', defaultValue: '0' });
+      }
+      const result = await showModal(`Resolve return: ${type}`, fields);
+      if (result === null) return;
+      const parts = result.split('\n');
+      const notes = parts[0]?.trim() ?? '';
+      const amountPaisa = type === 'REFUND' ? (Number(parts[1]) || 0) : 0;
+      void client()
+        .resolveReturnRequest(id, { type, notes, amountPaisa })
+        .then(() => refresh())
+        .then(() => setStatus(`Return ${short(id)} resolved: ${type}`))
+        .catch((e) => setStatus(String(e)));
+    });
+  });
+
+  bindEvent(document.querySelector('#checkSvc'), 'click', () => {
+    svcLat = (document.querySelector('#svcLat') as HTMLInputElement | null)?.value.trim() ?? '';
+    svcLng = (document.querySelector('#svcLng') as HTMLInputElement | null)?.value.trim() ?? '';
+    const lat = parseFloat(svcLat);
+    const lng = parseFloat(svcLng);
+    if (isNaN(lat) || isNaN(lng)) { setStatus('Enter valid lat/lng'); return; }
+    void client()
+      .checkServiceability({ lat, lng })
+      .then((r) => {
+        const el = document.querySelector('#svcResult');
+        if (!el) return;
+        if (!r.serviceable) {
+          el.innerHTML = '<p class="muted">Not serviceable at this location</p>';
+        } else {
+          const b = r.best!;
+          el.innerHTML = `<p><span class="badge">serviceable</span> ${escapeHtml(b.cityName)} · ${b.distanceKm.toFixed(1)}km away · ETA ${b.etaMinutes ?? '—'}m · store <code>${short(String(b.storeId ?? '—'))}</code></p>`;
+        }
+        setStatus(`Serviceability: ${r.serviceable ? 'yes' : 'no'} (${r.hits.length} city hit(s))`);
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+
+  bindEvent(document.querySelector('#drStatus'), 'click', () => {
+    void client()
+      .drStatus()
+      .then((r) => {
+        drStateVal = r.state;
+        drStreakVal = r.failureStreak;
+        drReasonVal = r.reason ?? null;
+        setStatus(`DR: ${r.state} · streak ${r.failureStreak}${r.reason ? ` · ${r.reason}` : ''}`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
+  });
+
+  bindEvent(document.querySelector('#drTick'), 'click', () => {
+    void client()
+      .drTick()
+      .then((r) => {
+        drStateVal = r.state;
+        drStreakVal = r.failureStreak;
+        drReasonVal = r.reason ?? null;
+        setStatus(`DR tick → ${r.state} · streak ${r.failureStreak}`);
+        render();
+      })
+      .catch((e) => setStatus(String(e)));
   });
 }
 

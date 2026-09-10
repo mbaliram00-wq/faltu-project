@@ -13,7 +13,8 @@ import {
   acceptOfferBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
-import { haversineKm, assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
+import { haversineKm } from '@faltu/utils/geo';
+import { assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 import { latLngToCell } from 'h3-js';
 import {
   findNearestRidersH3WithFallback,
