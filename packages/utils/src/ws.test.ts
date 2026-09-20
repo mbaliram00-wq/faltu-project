@@ -94,6 +94,24 @@ describe('connectOpsSocket', () => {
     }
   });
 
+  it('reports connection lifecycle via onStatus', () => {
+    FakeSocket.instances.length = 0;
+    const onStatus = vi.fn();
+    const sock = connectOpsSocket({
+      url: 'ws://gw',
+      getToken: () => 'tok',
+      onEvent: () => undefined,
+      onStatus,
+      socketCtor: FakeSocket,
+    });
+    const s = FakeSocket.instances[0]!;
+    s.emit('open');
+    expect(onStatus).toHaveBeenLastCalledWith('open');
+    s.emit('close');
+    expect(onStatus).toHaveBeenLastCalledWith('closed');
+    sock.close();
+  });
+
   it('reconnects after unexpected close; close() stops the loop', async () => {
     vi.useFakeTimers();
     // Pin jitter (ws.ts adds Math.random()*base*0.3) so 6s always covers the 5s
