@@ -140,12 +140,16 @@ All routes are `PascalCase` strings used with `react-navigation` native stack + 
 
 ### partner-app
 
+> **Status: Partial — dark-store ops console.** Shipped `partner-web`/`partner-mobile` surface store
+> ops (Orders, Dispatch, Inventory, Supply, Statements, Notifications, Profile), not a restaurant
+> menu OS. Menu/Modifiers/Promotions/Staff rows below are **Planned**, not live.
+
 | Route | Type | Navigates To |
 |-------|------|-------------|
 | `Dashboard` | Tab root | Sales KPIs, quick actions |
 | `Orders` | Tab root | Incoming orders, accept/reject |
-| `Menu` | Tab root | Catalog management, items, categories |
-| `Sales` | Stack | Sales reports, period filter |
+| `Menu` *(Planned)* | Tab root | Catalog management, items, categories |
+| `Sales` *(Planned)* | Stack | Sales reports, period filter |
 | `Settlements` | Tab root | Payout history, disputes |
 | `Profile` | Tab root | Settings, store info, documents |
 

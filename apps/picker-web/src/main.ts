@@ -32,6 +32,28 @@ let activeTab = 'queue';
 let expandedOrder: string | null = null;
 let loading = false;
 let notifications: Notification[] = [];
+let loadedAt: string | null = null;
+let queueQuery = '';
+/** Open substitution resolution: which order line the picker is resolving. */
+let subTarget: { orderId: string; productId: string } | null = null;
+/** Server-ranked candidates (null = loading, [] = none available). */
+let subCandidates:
+  | { productId: string; pricePaisa: number; category: string | null; name?: string | null; score: number; acceptanceRate: number }[]
+  | null = null;
+let subError = '';
+
+/** Awaiting store acceptance — visible but not picker-actionable. */
+const AWAITING_ACCEPT = ['PAYMENT_CONFIRMED'];
+
+function elapsedSince(iso: string | undefined): string {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return '';
+  const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m}m`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
 
 function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
@@ -51,12 +73,42 @@ async function refresh() {
   const api = client();
   me = await api.me();
   const sid = me?.storeId ?? '';
-  orders = await api.listOrders();
-  if (sid) {
-    products = await api.listStoreProducts(sid).catch((e) => { statusMsg = `Products: ${String(e)}`; return []; });
-    inventory = await api.listStoreInventory(sid).catch((e) => { statusMsg = `Inventory: ${String(e)}`; return []; });
+  if (!sid) {
+    // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    orders = [];
+    products = [];
+    inventory = [];
+    statusMsg = 'Token has no storeId — mint a store-scoped picker token';
+    render();
+    return;
   }
+  orders = await api.listOrders();
+  products = await api.listStoreProducts(sid).catch((e) => { statusMsg = `Products: ${String(e)}`; return []; });
+  inventory = await api.listStoreInventory(sid).catch((e) => { statusMsg = `Inventory: ${String(e)}`; return []; });
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  loadedAt = new Date().toLocaleTimeString();
+  render();
+}
+
+/** Fetch server-ranked substitution candidates for the open target. */
+async function openSubstitution(orderId: string, productId: string) {
+  subTarget = { orderId, productId };
+  subCandidates = null;
+  subError = '';
+  render();
+  try {
+    subCandidates = await client().suggestSubstituteCandidates(orderId, productId);
+  } catch (e) {
+    subCandidates = [];
+    subError = String(e);
+  }
+  render();
+}
+
+function closeSubstitution() {
+  subTarget = null;
+  subCandidates = null;
+  subError = '';
   render();
 }
 
@@ -107,6 +159,19 @@ function render() {
   bindEvent(document.querySelector('#reload'), 'click', () => {
     void refresh().then(() => setStatus('Reloaded')).catch((e) => setStatus(String(e)));
   });
+  const qInput = document.querySelector('#queueQuery') as HTMLInputElement | null;
+  if (qInput) {
+    qInput.addEventListener('input', () => {
+      queueQuery = qInput.value.trim().toLowerCase();
+      render();
+      // Full innerHTML re-render drops focus — restore it so typing continues.
+      const next = document.querySelector('#queueQuery') as HTMLInputElement | null;
+      if (next) {
+        next.focus();
+        next.setSelectionRange(next.value.length, next.value.length);
+      }
+    });
+  }
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       activeTab = (btn as HTMLElement).dataset['tab']!;
@@ -127,18 +192,27 @@ function render() {
       void client().transitionOrderStatus(id, 'PACKED').then(() => refresh()).then(() => setStatus(`Packed ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
     });
   });
-  document.querySelectorAll('[data-sub]').forEach((btn) => {
+  document.querySelectorAll('[data-sub-open]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const from = (btn as HTMLElement).dataset['sub']!;
       const orderId = (btn as HTMLElement).dataset['order']!;
-      const sel = document.querySelector(`[data-sub-from="${from}"][data-order="${orderId}"]`) as HTMLSelectElement | null;
+      const productId = (btn as HTMLElement).dataset['subOpen']!;
+      void openSubstitution(orderId, productId);
+    });
+  });
+  document.querySelectorAll('[data-sub-cancel]').forEach((btn) => {
+    bindEvent(btn, 'click', () => closeSubstitution());
+  });
+  document.querySelectorAll('[data-sub-confirm]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      if (!subTarget) return;
+      const sel = document.querySelector('[data-sub-choice]:checked') as HTMLInputElement | null;
       const to = sel?.value ?? '';
-      if (!to) { setStatus('Choose a substitute product'); return; }
+      if (!to) { setStatus('Choose a replacement'); return; }
+      const { orderId, productId } = subTarget;
       loading = true; render();
-      void client().substituteOrderItem(orderId, { productId: from, substituteProductId: to })
-        .then((r) => refresh().then(() => setStatus(`Swapped ${short(from)} → ${short(to)} (delta ${r.substitutionDeltaPaisa}p)`)))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; render(); });
+      void client().substituteOrderItem(orderId, { productId, substituteProductId: to })
+        .then((r) => { closeSubstitution(); return refresh().then(() => setStatus(`Swapped ${short(productId)} → ${short(to)} (delta ${r.substitutionDeltaPaisa}p)`)); })
+        .catch((e) => { setStatus(String(e)); loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-expand]').forEach((btn) => {
@@ -184,72 +258,130 @@ function render() {
   });
 }
 
+/** Item detail row for an expanded order, including the substitution affordance. */
+function renderOrderItems(o: Order): string {
+  if (!Array.isArray(o.items) || o.items.length === 0) return '<div class="muted">No line items</div>';
+  return o.items.map((it) => {
+    const productId = String(it.productId);
+    const p = products.find((x) => x.id === productId);
+    const inv = invFor(productId);
+    const open = subTarget?.orderId === String(o.id) && subTarget.productId === productId;
+    const canSub = String(o.status) === 'PICKING' && !it.substituteOfProductId;
+    const row = `
+      <div class="item-row">
+        <span class="grow">${escapeHtml(String(p?.name ?? short(productId)))}</span>
+        <span>×${it.quantity}</span>
+        <span class="muted">${p?.pricePaisa != null ? `₹${(p.pricePaisa / 100).toFixed(2)}` : '—'}</span>
+        <span class="muted">stock ${inv?.available ?? '—'}</span>
+        ${it.substituteOfProductId ? '<span class="badge">substituted</span>' : ''}
+        ${canSub ? `<button type="button" class="ghost" data-sub-open="${productId}" data-order="${o.id}"${loading ? ' disabled' : ''}>Substitute</button>` : ''}
+      </div>`;
+    return row + (open ? renderSubstitutionPanel(p?.name ?? short(productId), p?.pricePaisa ?? 0) : '');
+  }).join('');
+}
+
+/** Server-ranked candidates + price delta. Never ranks locally. */
+function renderSubstitutionPanel(originalName: string, originalPricePaisa: number): string {
+  if (subCandidates === null) {
+    return `<div class="swap-panel"><span class="muted">Loading candidates…</span></div>`;
+  }
+  const body = subCandidates.length
+    ? subCandidates.map((c, i) => {
+        const delta = c.pricePaisa - originalPricePaisa;
+        const deltaCls = delta > 0 ? 'delta-up' : delta < 0 ? 'delta-down' : 'muted';
+        const deltaTxt = delta === 0 ? 'same price' : `${delta > 0 ? '+' : '−'}₹${(Math.abs(delta) / 100).toFixed(2)}`;
+        return `<label class="swap-cand">
+          <input type="radio" name="sub-choice" data-sub-choice value="${escapeHtml(c.productId)}"${i === 0 ? ' checked' : ''} />
+          <span class="grow">${escapeHtml(String(c.name ?? short(c.productId)))}</span>
+          <span>₹${(c.pricePaisa / 100).toFixed(2)}</span>
+          <span class="${deltaCls}">${deltaTxt}</span>
+        </label>`;
+      }).join('')
+    : `<div class="muted">No replacement in this category under the price cap${subError ? ` · ${escapeHtml(subError)}` : ''}</div>`;
+  return `<div class="swap-panel">
+    <div class="orig">Replace <strong>${escapeHtml(originalName)}</strong> (₹${(originalPricePaisa / 100).toFixed(2)})</div>
+    ${body}
+    <div class="row" style="margin-top:.4rem">
+      <button type="button" data-sub-confirm${loading || !subCandidates.length ? ' disabled' : ''}>Confirm swap</button>
+      <button type="button" class="ghost" data-sub-cancel>Cancel</button>
+    </div>
+  </div>`;
+}
+
+/** One operational row: id · status · elapsed · items · action. */
+function renderQueueRow(o: Order): string {
+  const st = String(o.status);
+  const items = Array.isArray(o.items) && o.items.length
+    ? o.items.map((it) => {
+        const p = products.find((x) => x.id === it.productId);
+        return `${it.quantity}× ${escapeHtml(String(p?.name ?? short(it.productId)))}`;
+      }).join(' · ')
+    : '—';
+  let action = '';
+  if (st === 'STORE_ACCEPTED') {
+    action = `<button type="button" data-pick="${o.id}"${loading ? ' disabled' : ''}>Start picking</button>`;
+  } else if (st === 'PICKING') {
+    action = `<button type="button" data-pack="${o.id}"${loading ? ' disabled' : ''}>Mark packed</button>`;
+  } else if (st === 'PACKED') {
+    action = '<span class="badge">ready</span>';
+  } else if (AWAITING_ACCEPT.includes(st)) {
+    action = '<span class="muted">awaiting store accept</span>';
+  }
+  const isExpanded = expandedOrder === o.id;
+  const elapsed = elapsedSince(o.createdAt);
+  return `
+    <tr>
+      <td><code title="${o.id}" style="cursor:pointer" data-expand="${o.id}">${short(String(o.id))}${isExpanded ? ' ▾' : ' ▸'}</code></td>
+      <td><span class="badge">${escapeHtml(st)}</span></td>
+      <td class="muted">${escapeHtml(elapsed)}</td>
+      <td>${items}</td>
+      <td>${action}</td>
+    </tr>
+    ${isExpanded ? `<tr><td colspan="5" style="padding:.5rem">${renderOrderItems(o)}</td></tr>` : ''}`;
+}
+
+function renderQueueGroup(title: string, list: Order[]): string {
+  if (list.length === 0) return '';
+  const rows = list
+    .slice()
+    .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
+    .map(renderQueueRow)
+    .join('');
+  return `<div class="q-group">
+    <h3>${escapeHtml(title)} (${list.length})</h3>
+    <table>
+      <thead><tr><th>Id</th><th>Status</th><th>Age</th><th>Items</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
 function renderQueue(): string {
-  const actionable = orders.filter((o) =>
-    ['STORE_ACCEPTED', 'PICKING', 'PACKED', 'PAYMENT_CONFIRMED'].includes(String(o.status)),
-  );
+  const q = queueQuery;
+  const visible = q ? orders.filter((o) => String(o.id).toLowerCase().includes(q)) : orders;
+  const action = visible.filter((o) => o.status === 'STORE_ACCEPTED');
+  const inProgress = visible.filter((o) => o.status === 'PICKING');
+  const ready = visible.filter((o) => o.status === 'PACKED');
+  const awaiting = visible.filter((o) => AWAITING_ACCEPT.includes(String(o.status)));
+  const empty = visible.length === 0;
   return `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Queue (${actionable.length} actionable / ${orders.length} total)</h2>
-      <style>.swap-row { display:flex; gap:.35rem; align-items:center; margin-top:.35rem; font-size:.8rem; } .swap-row select { max-width:14rem; } .item-row { display:flex; gap:.5rem; padding:.25rem 0; border-bottom:1px solid var(--border, #333); font-size:.85rem; }</style>
-      <table>
-        <thead><tr><th>Id</th><th>Status</th><th>Items</th><th></th></tr></thead>
-        <tbody>
-          ${orders.length ? orders.map((o) => {
-            const st = String(o.status);
-            const items = Array.isArray(o.items) ? o.items.map((it) => {
-              const p = products.find((x) => x.id === it.productId);
-              return `${it.quantity}× ${escapeHtml(String(p?.name ?? short(it.productId)))}`;
-            }).join(' · ') : '—';
-            let actions = '';
-            if (st === 'STORE_ACCEPTED') {
-              actions = `<button type="button" data-pick="${o.id}"${loading ? ' disabled' : ''}>Start picking</button>`;
-            } else if (st === 'PICKING') {
-              const swapLines = (Array.isArray(o.items) ? o.items : []).map((it) => {
-                const from = String(it.productId);
-                const cur = products.find((p) => p.id === from);
-                const opts = products.filter((p) => p.id !== from && p.category === (cur?.category ?? '') && p.available !== 0)
-                  .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0) !== 0
-                    ? (Number(b.score) || 0) - (Number(a.score) || 0)
-                    : Math.abs((a.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)) - Math.abs((b.pricePaisa ?? 0) - (cur?.pricePaisa ?? 0)));
-                if (opts.length === 0) return '';
-                return `<div class="swap-row">
-                  <span class="muted">${escapeHtml(String(cur?.name ?? short(from)))} ×${it.quantity}</span>
-                  <select data-sub-from="${from}" data-order="${o.id}">
-                    ${opts.map((p, i) => `<option value="${escapeHtml(p.id)}"${i === 0 ? ' selected' : ''}>${escapeHtml(String(p.name ?? short(p.id)))} · ₹${((p.pricePaisa ?? 0) / 100).toFixed(2)} · ${p.available ?? 0} left${(p.available ?? 0) <= 5 ? ' · LOW' : ''}</option>`).join('')}
-                  </select>
-                  <button type="button" data-sub="${from}" data-order="${o.id}"${loading ? ' disabled' : ''}>Swap</button>
-                </div>`;
-              }).join('');
-              actions = `<button type="button" data-pack="${o.id}"${loading ? ' disabled' : ''}>Mark packed</button>${swapLines}`;
-            } else if (st === 'PACKED') {
-              actions = `<span class="badge">ready</span>`;
-            }
-            const isExpanded = expandedOrder === o.id;
-            const detailRows = isExpanded && Array.isArray(o.items) ? o.items.map((it) => {
-              const p = products.find((x) => x.id === it.productId);
-              const inv = invFor(String(it.productId));
-              return `<div class="item-row">
-                <span style="flex:1">${escapeHtml(String(p?.name ?? short(it.productId)))}</span>
-                <span>×${it.quantity}</span>
-                <span class="muted">${p?.pricePaisa ?? '—'}p</span>
-                <span>stock: ${inv?.available ?? 0}</span>
-                ${it.substituteOfProductId ? `<span class="badge">sub</span>` : ''}
-              </div>`;
-            }).join('') : '';
-            return `
-            <tr>
-              <td>
-                <code title="${o.id}" style="cursor:pointer" data-expand="${o.id}">${short(String(o.id))}${isExpanded ? ' ▾' : ' ▸'}</code>
-              </td>
-              <td><span class="badge">${escapeHtml(st)}</span></td>
-              <td>${items}</td>
-              <td>${actions}</td>
-            </tr>
-            ${isExpanded && detailRows ? `<tr><td colspan="4" style="padding:.5rem">${detailRows}</td></tr>` : ''}`;
-          }).join('') : '<tr><td colspan="4" class="muted">No store orders</td></tr>'}
-        </tbody>
-      </table>
+      <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+        <h2 style="margin:0;font-size:1rem">Queue</h2>
+        <span class="muted" style="font-size:.75rem">${loadedAt ? `loaded ${escapeHtml(loadedAt)}` : ''}</span>
+      </div>
+      <div class="row" style="margin:0 0 .6rem">
+        <input id="queueQuery" value="${escapeHtml(queueQuery)}" placeholder="Filter by order id…" style="flex:1;min-width:12rem" autocomplete="off" />
+      </div>
+      <p class="muted" style="margin:0 0 .6rem;font-size:.8rem">
+        ${action.length} to start · ${inProgress.length} picking · ${ready.length} ready
+      </p>
+      ${empty ? '<p class="muted">No orders match</p>' : `
+        ${renderQueueGroup('Action required', action)}
+        ${renderQueueGroup('In progress', inProgress)}
+        ${renderQueueGroup('Ready for handoff', ready)}
+        ${renderQueueGroup('Awaiting store accept', awaiting)}
+      `}
     </section>`;
 }
 

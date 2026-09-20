@@ -36,7 +36,6 @@ import { useFaltuTheme } from '@faltu/web-tokens/rn';
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
-const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 
 type Tab = 'dashboard' | 'orders' | 'dispatch' | 'inventory' | 'supply' | 'statements' | 'profile';
 
@@ -53,9 +52,9 @@ const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather
 function paisa(n: number): string { return `₹${(n / 100).toFixed(0)}`; }
 function short(id: string): string { return id.slice(0, 8); }
 
+// Rider assignment is owned by Dispatch — not exposed on the partner Orders tab.
 function orderAction(status: string): { label: string; to: string } | null {
   if (status === 'PAYMENT_CONFIRMED') return { label: 'Accept', to: 'STORE_ACCEPTED' };
-  if (status === 'PACKED' || status === 'STORE_ACCEPTED') return { label: 'Assign', to: 'ASSIGNED' };
   return null;
 }
 
@@ -162,7 +161,7 @@ export default function App() {
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [storeId, setStoreId] = useState(DEMO_STORE);
+  const [storeId, setStoreId] = useState('');
   const [me, setMe] = useState<AuthUser | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -200,8 +199,15 @@ export default function App() {
     try {
       const u = await api.me();
       setMe(u);
-      const sid = (u.storeId as string | undefined) || DEMO_STORE;
+      const sid = (u.storeId as string | undefined) || '';
       setStoreId(sid);
+      if (!sid) {
+        // No store claim on the JWT → refuse store-scoped reads rather than guess.
+        setProducts([]);
+        setInventory([]);
+        setStatus('Token has no storeId — mint a store-scoped partner token');
+        return;
+      }
       setStatus(`role=${u.role} store=${short(sid)}…`);
       const [o, p, inv, q, loads] = await Promise.all([
         api.listOrders(),
@@ -234,24 +240,8 @@ export default function App() {
     async (orderId: string, to: string) => {
       setLoading(true);
       try {
-        let target = to;
-        if (to === 'ASSIGNED') {
-          let o = await api.getOrder(orderId);
-          const walk: string[] = [];
-          if (String(o.status) === 'STORE_ACCEPTED') walk.push('PICKING', 'PACKED');
-          else if (String(o.status) === 'PICKING') walk.push('PACKED');
-          for (const step of walk) {
-            o = await api.transitionOrderStatus(orderId, step);
-          }
-          if (String(o.status) === 'PACKED' || String(o.status) === 'ASSIGNED') {
-            const a = await api.assignDispatch(orderId);
-            target = `ASSIGNED · rider ${String(a.riderId ?? '—').slice(0, 8)}`;
-          } else {
-            target = String(o.status);
-          }
-        } else {
-          await api.transitionOrderStatus(orderId, to);
-        }
+        const target = to;
+        await api.transitionOrderStatus(orderId, to);
         const [o, q] = await Promise.all([
           api.listOrders(),
           api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),

@@ -74,6 +74,8 @@ model Order {
   storeId          String
   status           String              @default("CREATED")
   totalPaisa       Int                 @default(0)
+  /** Optimistic concurrency for status transitions (CAS). */
+  version          Int                 @default(0)
   /**
    * Fee itemization (DYNAMIC_PRICING.md) — base city fee × surge, persisted at checkout.
    */
@@ -86,6 +88,10 @@ model Order {
    * First time the order reached DELIVERED — weekly settlement keying (payouts).
    */
   deliveredAt      DateTime?
+  /**
+   * First time the order entered PICKING — server-authoritative prep timer.
+   */
+  prepStartedAt    DateTime?
   /**
    * Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1).
    */

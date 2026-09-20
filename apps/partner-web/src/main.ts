@@ -22,7 +22,6 @@ import { escapeHtml, short, darkModeDefault, bindEvent } from '@faltu/utils/ui';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
-const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
@@ -49,8 +48,9 @@ function client() {
 
 
 
+/** Store scope comes from the JWT only — never a client fallback. */
 function storeId(): string {
-  return (me?.storeId as string | undefined) || DEMO_STORE;
+  return (me?.storeId as string | undefined) || '';
 }
 
 function setStatus(msg: string) {
@@ -78,6 +78,16 @@ async function refresh() {
       const returns = await api.listReturnRequests({ limit: 200 });
       returnsById = new Map(returns.map((r) => [r.orderId, r]));
     } catch { returnsById = new Map(); }
+  }
+  if (!sid) {
+    // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    products = [];
+    inventory = [];
+    dispatchQueue = [];
+    riderLoads = [];
+    setStatus('Token has no storeId — mint a store-scoped partner token');
+    render();
+    return;
   }
   products = await api.listStoreProducts(sid);
   inventory = await api.listStoreInventory(sid);
@@ -153,7 +163,12 @@ function render() {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['accept']!;
       loading = true;
-      void client().transitionOrderStatus(id, 'STORE_ACCEPTED').then(() => refresh()).then(() => setStatus(`Accepted ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+      void client().transitionOrderStatus(id, 'STORE_ACCEPTED').then(() => refresh()).then(() => setStatus(`Accepted ${short(id)}`)).catch((e) => {
+        // Another staff member already transitioned this order (CAS conflict).
+        const details = (e as { details?: { code?: string } })?.details;
+        setStatus(details?.code === 'STALE_ORDER_VERSION' ? `Order ${short(id)} already updated by someone else — reloaded` : String(e));
+        return refresh().catch(() => undefined);
+      }).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-complete-return]').forEach((btn) => {
@@ -166,28 +181,9 @@ function render() {
       }).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
     });
   });
-  document.querySelectorAll('[data-assign]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['assign']!;
-      loading = true;
-      void (async () => {
-        const api = client();
-        let o = await api.getOrder(id);
-        for (const s of ['PICKING', 'PACKED'] as const) {
-          if (o.status === 'PACKED' || o.status === 'ASSIGNED') break;
-          try { o = await api.transitionOrderStatus(id, s); } catch { /* skip */ }
-        }
-        if (String(o.status) === 'PACKED' || String(o.status) === 'ASSIGNED') {
-          const a = await api.assignDispatch(id);
-          await refresh();
-          setStatus(`Dispatched · rider ${short(String(a.riderId ?? '—'))}`);
-          return;
-        }
-        await refresh();
-        setStatus(`Cannot dispatch from ${String(o.status)}`);
-      })().catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
-    });
-  });
+  // NOTE: rider assignment is owned by Dispatch (rider/dispatch surfaces), not the
+  // partner console — see the Dispatch tab for the ops queue. Removed the inline
+  // "Assign" action that walked PICKING→PACKED→assign from the Orders tab.
   document.querySelectorAll('[data-restock]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const productId = (btn as HTMLElement).dataset['restock']!;
@@ -294,7 +290,6 @@ function renderOrders(): string {
               <td>${o.totalPaisa ?? '—'}</td>
               <td class="row">
                 ${o.status === 'PAYMENT_CONFIRMED' ? `<button type="button" data-accept="${o.id}"${loading ? ' disabled' : ''}>Accept</button>` : ''}
-                ${o.status === 'STORE_ACCEPTED' || o.status === 'PACKED' ? `<button type="button" class="ghost" data-assign="${o.id}"${loading ? ' disabled' : ''}>Assign</button>` : ''}
                 ${o.status === 'RETURN_REQUESTED' ? `${evidenceThumb(returnsById.get(String(o.id)))}<button type="button" data-complete-return="${o.id}"${loading ? ' disabled' : ''}>Complete return</button>` : ''}
                 <button type="button" class="ghost" data-timeline="${o.id}"${loading ? ' disabled' : ''}>Timeline</button>
               </td>
@@ -382,7 +377,7 @@ function renderStore(): string {
         <tbody>
           ${products.length ? `<tr>
             <td><code title="${storeId()}">${short(storeId())}</code></td>
-            <td class="muted">${me?.storeId ? 'Your store' : DEMO_STORE.slice(0, 8) + '…'}</td>
+            <td class="muted">${me?.storeId ? 'Your store' : '—'}</td>
             <td class="muted">—</td>
             <td class="muted">—</td>
             <td class="muted">—</td>

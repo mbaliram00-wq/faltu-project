@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canAccessOrder, canRequestTransition, listsStoreOrders } from './access.js';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, riderOwnsAssignment } from './access.js';
 
 describe('canAccessOrder', () => {
   const order = { buyerId: 'buyer-1', storeId: 'store-1' };
@@ -34,6 +34,21 @@ describe('listsStoreOrders', () => {
     expect(listsStoreOrders('kitchen')).toBe(true);
     expect(listsStoreOrders('manager')).toBe(true);
     expect(listsStoreOrders('buyer')).toBe(false);
+  });
+});
+
+describe('riderOwnsAssignment', () => {
+  it('allows the assigned rider only', () => {
+    expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, 'r1')).toBe(true);
+    expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, 'r2')).toBe(false);
+    expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, null)).toBe(false);
+  });
+
+  it('passes non-riders through (their role matrix gates them)', () => {
+    for (const role of ['admin', 'support', 'partner', 'manager', 'kitchen'] as const) {
+      expect(riderOwnsAssignment({ sub: 'x', role }, null)).toBe(true);
+      expect(riderOwnsAssignment({ sub: 'x', role }, 'someone-else')).toBe(true);
+    }
   });
 });
 

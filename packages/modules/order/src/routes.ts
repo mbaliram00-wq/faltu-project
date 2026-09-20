@@ -6,7 +6,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/
 import * as service from './service.js';
 import { cxReply } from './cx.js';
 import { noteStore } from './service.js';
-import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders } from './access.js';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment } from './access.js';
 import {
   createOrderSchema,
   updateStatusSchema,
@@ -25,6 +25,13 @@ import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
+  /**
+   * Delivery-transition guard for `role=rider`: resolve the rider currently
+   * assigned to `orderId` (null when unassigned). Without this a rider could
+   * transition any order of their store (invariant: rider acts only on own
+   * assignment). Injected at the composition root (order must not import dispatch).
+   */
+  assignedRiderOf?: (orderId: string) => Promise<string | null>;
   /** Order-create idempotency (architecture §9.2): `Idempotency-Key` → orderId, 24h TTL. */
   idempotencyKv?: {
     get: (key: string) => Promise<string | null>;
@@ -945,6 +952,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       throw forbidden('Transition not allowed for this role');
+    }
+    // Rider may act only on their own active assignment — store scope alone is
+    // not ownership (two riders share a store). Fail closed if the seam is absent.
+    if (user.role === 'rider') {
+      if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
+      const assignedRiderId = await deps.assignedRiderOf(id);
+      if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
     const order = await service.transitionOrder(id, req.body.status, user.sub, deps);
     if (!order) throw notFound('Order');

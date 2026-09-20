@@ -1395,18 +1395,34 @@ export async function acceptOffer(
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
   }
+  // Claim own offer with a status CAS so a duplicate tap cannot double-accept.
+  const claim = await prisma.dispatchOffer.updateMany({
+    where: { id: offer.id, status: 'OFFERED' },
+    data: { status: 'ACCEPTED' },
+  });
+  if (claim.count === 0) {
+    throw conflict('Offer already taken', { code: 'OFFER_TAKEN' });
+  }
+  // First acceptance wins via the unique `DispatchAssignment.orderId`. `create`
+  // (not upsert) is what makes the loser fail instead of overwriting the winner.
+  try {
+    await prisma.dispatchAssignment.create({
+      data: { orderId, riderId, status: 'ASSIGNED' },
+    });
+  } catch (e) {
+    // Another rider already holds this order — revert our claim, leave rivals.
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'ACCEPTED' },
+      data: { status: 'WITHDRAWN' },
+    });
+    if ((e as { code?: string }).code === 'P2002') {
+      throw conflict('Offer already taken by another rider', { code: 'OFFER_TAKEN' });
+    }
+    throw e;
+  }
   await prisma.dispatchOffer.updateMany({
     where: { orderId, status: 'OFFERED', riderId: { not: riderId } },
     data: { status: 'WITHDRAWN' },
-  });
-  await prisma.dispatchOffer.update({
-    where: { id: offer.id },
-    data: { status: 'ACCEPTED' },
-  });
-  await prisma.dispatchAssignment.upsert({
-    where: { orderId },
-    create: { orderId, riderId, status: 'ASSIGNED' },
-    update: { riderId, status: 'ASSIGNED' },
   });
   // Record acceptance for surge acceptance rate (rolling window of last 20 offers).
   if (deps.surgeAcceptanceKv) {

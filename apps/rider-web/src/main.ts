@@ -79,7 +79,6 @@ async function apiEarnings() {
 }
 
 function render() {
-  const active = orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status)));
   root!.innerHTML = `
     <main class="wrap">
       <h1>Faltu Rider</h1>
@@ -120,7 +119,7 @@ function render() {
   const tc = document.getElementById('tab-content')!;
   if (activeTab === 'offers') renderOffers(tc);
   else if (activeTab === 'jobs') renderJobs(tc);
-  else if (activeTab === 'deliver') renderDeliver(tc, active);
+  else if (activeTab === 'deliver') renderDeliver(tc);
   else if (activeTab === 'earnings') renderEarnings(tc);
   else if (activeTab === 'welfare') renderWelfare(tc);
   else if (activeTab === 'notifications') renderNotifications(tc);
@@ -231,14 +230,18 @@ function renderJobs(tc: HTMLElement) {
     </section>`;
 }
 
-function renderDeliver(tc: HTMLElement, active: Order[]) {
+function renderDeliver(tc: HTMLElement) {
+  // Only the rider's own assigned deliveries are actionable. Store scope alone
+  // is not ownership — the server enforces this too (order route `isAssignedRider`).
+  const mine = new Set(myJobs.map((j) => String(j.id)));
+  const myOrders = orders.filter((o) => mine.has(String(o.id)));
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Active (${active.length}) · all store (${orders.length})</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">My deliveries (${myOrders.length})</h2>
       <table>
         <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Items</th><th>Asg</th><th>Note</th><th></th></tr></thead>
         <tbody>
-          ${orders.length ? orders.map((o) => {
+          ${myOrders.length ? myOrders.map((o) => {
             const st = String(o.status);
             const asg = assignmentFor(String(o.id));
             const asgLabel = asg?.assignment?.riderId ? short(String(asg.assignment.riderId)) : '—';
@@ -251,7 +254,7 @@ function renderDeliver(tc: HTMLElement, active: Order[]) {
             else if (st === 'FAILED_DELIVERY') actions = `<button type="button" data-return="${o.id}" ${loading ? 'disabled' : ''}>Returned</button> <button type="button" class="ghost" data-reattempt="${o.id}" ${loading ? 'disabled' : ''}>Re-attempt</button>`;
             else if (st === 'DELIVERED' || st === 'RETURNED') actions = `<span class="badge">done</span>`;
             return `<tr><td><code title="${o.id}">${short(String(o.id))}</code></td><td><span class="badge">${escapeHtml(st)}</span></td><td>${o.totalPaisa ?? '—'}</td><td class="muted">${escapeHtml(items)}</td><td class="muted">${escapeHtml(asgLabel)}</td><td>${escapeHtml(note)}</td><td class="row">${actions}</td></tr>`;
-          }).join('') : '<tr><td colspan="7" class="muted">No store orders</td></tr>'}
+          }).join('') : '<tr><td colspan="7" class="muted">No active deliveries assigned to you</td></tr>'}
         </tbody>
       </table>
     </section>`;

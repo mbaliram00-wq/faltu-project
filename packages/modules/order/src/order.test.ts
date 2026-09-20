@@ -9,6 +9,7 @@ vi.mock('@faltu/db', () => {
     findUnique: vi.fn(),
     findMany: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
@@ -140,6 +141,7 @@ describe('createOrder (service)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
     clearMemoryNotes();
   });
 
@@ -435,6 +437,7 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('releases stock on CANCELLED', async () => {
@@ -465,8 +468,8 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
 
     await transitionOrder(orderId, 'DELIVERED', buyerId, {});
-    const updateCall = vi.mocked(prisma.order.update).mock.calls[0]?.[0] as {
-      data: { status: string; deliveredAt?: Date };
+    const updateCall = vi.mocked(prisma.order.updateMany).mock.calls[0]?.[0] as {
+      data: { status: string; deliveredAt?: Date; version: unknown };
     };
     expect(updateCall.data.status).toBe('DELIVERED');
     expect(updateCall.data.deliveredAt).toBeInstanceOf(Date);
@@ -501,14 +504,21 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
       .mockResolvedValueOnce(orderRow('CREATED') as never)
       .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never)
       .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never);
-    vi.mocked(prisma.order.update)
-      .mockResolvedValueOnce(orderRow('PENDING_PAYMENT') as never)
-      .mockResolvedValueOnce(orderRow('PAYMENT_CONFIRMED') as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
 
     const order = await advanceToPaymentConfirmed(orderId, buyerId);
     expect(order?.status).toBe('PAYMENT_CONFIRMED');
-    expect(prisma.order.update).toHaveBeenCalledTimes(2);
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects stale version (concurrent transition)', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 0 });
+    await expect(transitionOrder(orderId, 'CANCELLED', buyerId, {})).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFLICT',
+      details: { code: 'STALE_ORDER_VERSION', orderId },
+    });
   });
 });
 
@@ -520,6 +530,7 @@ describe('addItemsToPaidOrder', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('adds item when PAYMENT_CONFIRMED within window', async () => {
@@ -626,6 +637,7 @@ describe('substituteOrderItem', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('swaps item in place and reports delta', async () => {
@@ -773,6 +785,7 @@ describe('requestReturn / completeReturn', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('buyer can request return within window', async () => {
@@ -1094,6 +1107,7 @@ describe('cancelOrder', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('cancels and captures refund', async () => {
@@ -1275,6 +1289,7 @@ describe('advanceToSettled / settleOrder', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
   it('RETURNED → SETTLEMENT_PENDING → SETTLED', async () => {
@@ -1361,6 +1376,7 @@ describe('getOrderTimeline', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
     clearMemoryRatings();
     clearMemoryNotes();
   });
@@ -1525,6 +1541,7 @@ describe('rateOrder (Stage 17)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
     clearMemoryRatings();
   });
 
@@ -1747,6 +1764,7 @@ describe('suggestSubstituteCandidates', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
       id: orderId,
       buyerId,

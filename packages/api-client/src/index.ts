@@ -52,6 +52,8 @@ export interface Order {
   }[];
   createdAt?: string;
   updatedAt?: string;
+  /** Server-authoritative prep timer start (set on first PICKING transition). */
+  prepStartedAt?: string | null;
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
@@ -418,6 +420,24 @@ export interface FaltuApiClient {
     orderId: string,
     body: { productId: string; substituteProductId: string },
   ) => Promise<Order & { substitutionDeltaPaisa: number }>;
+  /**
+   * Substitution V2: server-ranked replacement candidates for an item while
+   * PICKING. Same-store guard + price cap applied server-side; the picker UI
+   * renders this list rather than ranking locally.
+   */
+  suggestSubstituteCandidates: (
+    orderId: string,
+    productId: string,
+  ) => Promise<
+    {
+      productId: string;
+      pricePaisa: number;
+      category: string | null;
+      name?: string | null;
+      acceptanceRate: number;
+      score: number;
+    }[]
+  >;
   /** Stage 4 lite: add items within 5 min of PAYMENT_CONFIRMED. */
   addOrderItems: (
     orderId: string,
@@ -2253,6 +2273,20 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<Order>('PATCH', `/orders/${id}/status`, { status }),
     substituteOrderItem: (orderId, body) =>
       request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
+    suggestSubstituteCandidates: (orderId, productId) =>
+      request<
+        {
+          productId: string;
+          pricePaisa: number;
+          category: string | null;
+          name?: string | null;
+          acceptanceRate: number;
+          score: number;
+        }[]
+      >(
+        'GET',
+        `/orders/${orderId}/substitute-candidates?productId=${encodeURIComponent(productId)}`,
+      ),
     addOrderItems: (orderId, items) =>
       request<Order>('POST', `/orders/${orderId}/items`, { items }),
     completeOrderReturn: (orderId) =>

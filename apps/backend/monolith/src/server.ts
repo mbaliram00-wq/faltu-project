@@ -66,7 +66,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, createHttpWeatherProvider } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
@@ -1037,6 +1037,8 @@ app.get('/orders', requireAuth, ordersListFork);
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
+  // Rider delivery transitions are scoped to the rider's own assignment.
+  assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
   // Order-create idempotency (architecture §9.2): Idempotency-Key → orderId, 24h TTL.
   idempotencyKv: {
     get: (key: string) => redis.get(`faltu:idem:orders:${key}`),

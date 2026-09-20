@@ -196,8 +196,8 @@ export default function App() {
   );
 
   const activeDeliveryCount = useMemo(
-    () => orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status))).length,
-    [orders],
+    () => myJobs.filter((j) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(j.status))).length,
+    [myJobs],
   );
 
   const unreadCount = useMemo(
@@ -338,9 +338,16 @@ export default function App() {
     return `${h > 0 ? `${h}h ` : ''}${m}m ${sv}s`;
   };
 
-  const active = orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status)));
+  // Only the rider's own assignments are actionable — store scope is not ownership
+  // (the server also enforces this on the order transition route).
+  const myOrderIds = useMemo(() => new Set(myJobs.map((j) => String(j.id))), [myJobs]);
+  const myOrders = useMemo(
+    () => orders.filter((o) => myOrderIds.has(String(o.id))),
+    [orders, myOrderIds],
+  );
+  const active = myOrders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status)));
   const currentDelivery = active[0] ?? null;
-  const deliveredOrders = orders.filter((o) => String(o.status) === 'DELIVERED');
+  const deliveredOrders = myOrders.filter((o) => String(o.status) === 'DELIVERED');
   const totalEarnings = deliveredOrders.reduce((sum, o) => sum + ((o.totalPaisa as number) ?? 0), 0);
   const tipTotal = deliveredOrders.reduce((sum, o) => sum + ((o as Record<string, unknown>).tipPaisa as number ?? 0), 0);
 

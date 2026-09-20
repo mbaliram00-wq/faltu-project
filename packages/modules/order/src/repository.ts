@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import { conflict } from '@faltu/utils/error';
 import type { Order, CreateOrderInput } from './types.js';
 
 function toOrder(row: {
@@ -10,6 +11,8 @@ function toOrder(row: {
   deliveryFeePaisa?: number;
   surgeMultiplier?: number;
   surgeFeePaisa?: number;
+  deliveredAt?: Date | null;
+  prepStartedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   items: {
@@ -29,6 +32,7 @@ function toOrder(row: {
     deliveryFeePaisa: row.deliveryFeePaisa ?? 0,
     surgeMultiplier: row.surgeMultiplier ?? 1,
     surgeFeePaisa: row.surgeFeePaisa ?? 0,
+    prepStartedAt: row.prepStartedAt ? row.prepStartedAt.toISOString() : null,
     items: row.items.map((i) => ({
       id: i.id,
       productId: i.productId,
@@ -473,15 +477,32 @@ export async function updateOrderStatus(
   const [row] = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
     if (!current) return [null];
+    const expected = current.version ?? 0;
+    const now = new Date();
+    const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
+    const stampPrep = status === 'PICKING' && !current.prepStartedAt;
+    const cas = await tx.order.updateMany({
+      where: { id, version: expected },
+      data: {
+        status,
+        version: { increment: 1 },
+        ...(stampDelivered ? { deliveredAt: now } : {}),
+        ...(stampPrep ? { prepStartedAt: now } : {}),
+      },
+    });
+    if (cas.count === 0) {
+      throw conflict('Stale order version', { code: 'STALE_ORDER_VERSION', orderId: id });
+    }
     await tx.orderEvent.create({
       data: { orderId: id, fromStatus: current.status, toStatus: status, actorId, note: opts.note },
     });
-    const updated = await tx.order.update({
-      where: { id },
-      data: { status, ...(status === 'DELIVERED' && current.status !== 'DELIVERED' ? { deliveredAt: new Date() } : {}) },
-      include: { items: true },
-    });
-    return [updated];
+    return [{
+      ...current,
+      status,
+      version: expected + 1,
+      deliveredAt: stampDelivered ? now : current.deliveredAt,
+      prepStartedAt: stampPrep ? now : current.prepStartedAt,
+    }];
   });
   if (!row) return null;
   return toOrder(row);

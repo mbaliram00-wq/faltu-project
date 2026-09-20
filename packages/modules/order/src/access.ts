@@ -25,6 +25,20 @@ export function canAccessOrder(
   return enforce ? enforce('order', 'read') : true;
 }
 
+/**
+ * Delivery-transition ownership. A rider may act only on the delivery assigned
+ * to them — sharing a store with another rider is not ownership. Non-riders pass
+ * through (their role matrix already gates them). `assignedRiderId` is the
+ * server-resolved assignment rider (null when the order has no active assignment).
+ */
+export function riderOwnsAssignment(
+  user: AuthPayload,
+  assignedRiderId: string | null,
+): boolean {
+  if (user.role !== 'rider') return true;
+  return assignedRiderId !== null && assignedRiderId === user.sub;
+}
+
 /** Roles that list orders for their JWT storeId. */
 export function listsStoreOrders(role: string): boolean {
   return STORE_STAFF.has(role);

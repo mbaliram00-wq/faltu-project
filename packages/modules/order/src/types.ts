@@ -13,6 +13,8 @@ export interface Order {
   deliveryFeePaisa: number;
   surgeMultiplier: number;
   surgeFeePaisa: number;
+  /** Server-authoritative prep timer start (set on first PICKING transition). */
+  prepStartedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

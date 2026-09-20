@@ -34,7 +34,6 @@ let statusMsg = '';
 let activeTab = 'board';
 let loading = false;
 let expandedOrder: string | null = null;
-let prepStart: Record<string, number> = {}; // orderId → Date.now() when prep started
 let audioCtx: AudioContext | null = null;
 
 function client() {
@@ -71,10 +70,12 @@ function playAlert() {
   } catch { /* audio not available */ }
 }
 
-function formatTimer(orderId: string): string {
-  const start = prepStart[orderId];
-  if (!start) return '';
-  const elapsed = Math.floor((Date.now() - start) / 1000);
+/** Prep timer anchored on the server-set `prepStartedAt`, not a device clock. */
+function formatElapsed(startIso: string | null | undefined): string {
+  if (!startIso) return '';
+  const start = new Date(startIso).getTime();
+  if (!Number.isFinite(start)) return '';
+  const elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000));
   const m = Math.floor(elapsed / 60);
   const s = elapsed % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
@@ -122,11 +123,9 @@ function renderBoard(): string {
           if (st === 'PAYMENT_CONFIRMED') {
             actions = `<button type="button" data-accept="${id}"${loading ? ' disabled' : ''}>Accept</button>`;
           } else if (st === 'STORE_ACCEPTED') {
-            if (!prepStart[id]) prepStart[id] = Date.now();
             actions = `<button type="button" data-prep="${id}"${loading ? ' disabled' : ''}>Start prep</button>`;
           } else if (st === 'PICKING') {
-            if (!prepStart[id]) prepStart[id] = Date.now();
-            const timer = formatTimer(id);
+            const timer = formatElapsed(o.prepStartedAt as string | null | undefined);
             actions = `<button type="button" data-ready="${id}"${loading ? ' disabled' : ''}>Mark ready</button>
               ${timer ? `<span class="badge" style="margin-left:.4rem">${timer}</span>` : ''}`;
           } else if (st === 'PACKED') {
@@ -334,7 +333,7 @@ function render() {
       loading = true; render();
       void client()
         .transitionOrderStatus(id, 'PACKED')
-        .then(() => { delete prepStart[id]; return refresh(); })
+        .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Ready ${short(id)}`); })
         .catch((e) => { loading = false; render(); setStatus(String(e)); });
     });
@@ -385,7 +384,7 @@ setInterval(() => {
   if (token) void refresh().catch(() => undefined);
 }, 120_000);
 
-// Update prep timers every second
+// Re-render the prep timers every second while any order is being prepped.
 setInterval(() => {
-  if (Object.keys(prepStart).length > 0) render();
+  if (orders.some((o) => String(o.status) === 'PICKING')) render();
 }, 1_000);

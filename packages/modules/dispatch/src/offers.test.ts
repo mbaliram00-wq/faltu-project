@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
   const order = { findUnique: vi.fn(), findMany: vi.fn() };
-  const dispatchAssignment = { upsert: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() };
+  const dispatchAssignment = { upsert: vi.fn(), create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() };
   const dispatchOffer = {
     findUnique: vi.fn(),
     findMany: vi.fn(),
@@ -38,10 +38,11 @@ beforeEach(() => {
     id: ORDER_ID,
     status: 'PACKED',
   } as never);
-  vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 0 } as never);
+  vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 1 } as never);
   vi.mocked(prisma.dispatchOffer.update).mockResolvedValue({} as never);
   vi.mocked(prisma.dispatchOffer.findMany).mockResolvedValue([] as never);
   vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({} as never);
+  vi.mocked(prisma.dispatchAssignment.create).mockResolvedValue({} as never);
   vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([] as never);
 });
 
@@ -235,7 +236,9 @@ describe('acceptOffer', () => {
       where: { orderId: ORDER_ID, status: 'OFFERED', riderId: { not: RIDER_A } },
       data: { status: 'WITHDRAWN' },
     });
-    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).toHaveBeenCalledWith({
+      data: { orderId: ORDER_ID, riderId: RIDER_A, status: 'ASSIGNED' },
+    });
   });
 
   it('notifies the rider on accept (A4.4 push seam)', async () => {
@@ -278,7 +281,30 @@ describe('acceptOffer', () => {
         notifyRiderOnAssign: vi.fn().mockRejectedValue(new Error('push down')),
       }),
     ).rejects.toThrow('push down');
-    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).toHaveBeenCalled();
+  });
+
+  it('loses the race when another rider already holds the order (OFFER_TAKEN)', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    // Unique(orderId) violation — the other rider won the assignment.
+    vi.mocked(prisma.dispatchAssignment.create).mockRejectedValue(
+      Object.assign(new Error('Unique constraint'), { code: 'P2002' }) as never,
+    );
+    await expect(
+      acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+        transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+      }),
+    ).rejects.toMatchObject({ details: { code: 'OFFER_TAKEN' } });
+  });
+
+  it('rejects a duplicate accept whose offer is no longer OFFERED (CAS)', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 0 } as never);
+    await expect(
+      acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+        transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
+      }),
+    ).rejects.toMatchObject({ details: { code: 'OFFER_TAKEN' } });
   });
 
   it('rejects an expired offer with OFFER_EXPIRED', async () => {
@@ -305,7 +331,7 @@ describe('declineOffer', () => {
       where: { orderId: ORDER_ID, status: 'OFFERED' },
       data: { status: 'WITHDRAWN' },
     });
-    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
   });
 
   it('rejects an expired offer with OFFER_EXPIRED', async () => {

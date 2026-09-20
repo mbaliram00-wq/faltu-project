@@ -203,10 +203,10 @@ function QueueTab({
         <Text style={styles.muted}>{actionable.length} actionable / {localOrders.length} total</Text>
       </View>
       <FlatList
-        data={localOrders}
+        data={actionable}
         keyExtractor={(o: Order) => String(o.id)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-        contentContainerStyle={localOrders.length === 0 ? styles.emptyList : undefined}
+        contentContainerStyle={actionable.length === 0 ? styles.emptyList : undefined}
         ListEmptyComponent={
           <View style={styles.emptyWrap}>
             <Feather name="layers" size={48} color={colors.borderStrong} />
