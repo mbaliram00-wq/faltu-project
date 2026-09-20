@@ -20,7 +20,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/api-client` | `packages/api-client` | Stage 1 fetch client for all apps |
 | `@faltu/buyer-app` / `@faltu/delivery-app` | `apps/buyer-app`, `apps/delivery-app` | Client domain shells — `createApp()` + Stage 1 API (only 2 remaining) |
 | `@faltu/*-web` | `apps/*-web` (9) | Vite role UIs `:5173`–`:5181` |
-| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo role shells |
+| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo; **buyer, kitchen, admin, partner, picker and delivery mobile are real apps**, others shells |
 | `@faltu/db` | `packages/db` | Prisma schema + client — [modules/db.md](./modules/db.md) |
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
