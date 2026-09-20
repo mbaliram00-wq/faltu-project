@@ -10,33 +10,42 @@ import {
   type StoreProduct,
   type DispatchQueueItem,
   type RiderLoad,
-  type Payment,
-  type ReturnRequest,
   type FeatureFlag,
   type PromoCode,
   type CityConfig,
 } from '@faltu/api-client';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import { deriveFacilityHealth, LOW_STOCK_QTY, type Severity } from './lib/facility-health';
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
-const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-type Tab = 'orders' | 'dispatch' | 'stock' | 'payments' | 'returns' | 'config';
+type Tab = 'overview' | 'orders' | 'dispatch' | 'stock' | 'config';
 
 const TABS: { key: Tab; label: string }[] = [
+  { key: 'overview', label: 'Overview' },
   { key: 'orders', label: 'Orders' },
   { key: 'dispatch', label: 'Dispatch' },
   { key: 'stock', label: 'Stock' },
-  { key: 'payments', label: 'Payments' },
-  { key: 'returns', label: 'Returns' },
   { key: 'config', label: 'Config' },
 ];
+
+/** Backend-cancellable order states (mirrors order state machine / buyer-app order-actions). */
+const CANCELLABLE = new Set([
+  'CREATED',
+  'PENDING_PAYMENT',
+  'PAYMENT_CONFIRMED',
+  'STORE_ACCEPTED',
+  'PICKING',
+  'PACKED',
+]);
+/** Data older than this is flagged stale in the header. */
+const STALE_MS = 90_000;
 
 let token = (() => { try { return localStorage.getItem('faltu_manager_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
@@ -45,45 +54,43 @@ let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
-let payments: Payment[] = [];
-let returns: ReturnRequest[] = [];
 let flags: FeatureFlag[] = [];
 let promos: PromoCode[] = [];
 let cities: CityConfig[] = [];
 let statusFilter = '';
 let statusMsg = '';
-let activeTab: Tab = 'orders';
+let activeTab: Tab = 'overview';
 let loading = false;
+/** Timestamp of the last successful authoritative refresh (for the stale indicator). */
+let loadedAt = 0;
 let modalHtml = '';
-let modalResolve: ((value: string | null) => void) | null = null;
 
-function showModal(title: string, fields: { label: string; placeholder?: string; defaultValue?: string }[]): Promise<string | null> {
+let confirmResolve: ((value: boolean) => void) | null = null;
+
+/** Explicit confirmation for facility-critical mutations. */
+function confirmModal(title: string, message: string, confirmLabel = 'Confirm'): Promise<boolean> {
   return new Promise((resolve) => {
-    modalResolve = resolve;
+    confirmResolve = resolve;
     modalHtml = `
-      <div class="modal-overlay" style="position:fixed;inset:0;background:var(--color-scrim);display:flex;align-items:center;justify-content:center;z-index:9999">
+      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
         <div class="card" style="max-width:24rem;width:90%">
-          <h3 style="margin:0 0 .6rem">${escapeHtml(title)}</h3>
-          ${fields.map((f, i) => `
-            <label>${escapeHtml(f.label)}</label>
-            <input id="modal-field-${i}" value="${escapeHtml(f.defaultValue ?? '')}" placeholder="${escapeHtml(f.placeholder ?? '')}" />
-          `).join('')}
-          <div class="row" style="justify-content:flex-end;gap:.5rem;margin-top:.8rem">
-            <button type="button" class="ghost" id="modal-cancel">Cancel</button>
-            <button type="button" id="modal-ok">OK</button>
+          <h3 style="margin:0 0 .4rem">${escapeHtml(title)}</h3>
+          <p class="muted" style="margin:0 0 .8rem">${escapeHtml(message)}</p>
+          <div class="row" style="justify-content:flex-end;gap:.5rem">
+            <button type="button" class="ghost" id="confirm-no">Cancel</button>
+            <button type="button" class="danger" id="confirm-yes">${escapeHtml(confirmLabel)}</button>
           </div>
         </div>
       </div>`;
     render();
-    bindEvent(document.querySelector('#modal-cancel'), 'click', () => {
+    bindEvent(document.querySelector('#confirm-no'), 'click', () => {
       modalHtml = '';
-      modalResolve?.(null);
+      confirmResolve?.(false);
       render();
     });
-    bindEvent(document.querySelector('#modal-ok'), 'click', () => {
-      const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
+    bindEvent(document.querySelector('#confirm-yes'), 'click', () => {
       modalHtml = '';
-      modalResolve?.(values.join('\n'));
+      confirmResolve?.(true);
       render();
     });
   });
@@ -97,8 +104,9 @@ function client() {
 
 
 
+/** Store scope comes from the JWT only — never a client fallback. */
 function storeId(): string {
-  return (me?.storeId as string | undefined) || DEMO_STORE;
+  return (me?.storeId as string | undefined) || '';
 }
 
 function setStatus(msg: string) {
@@ -124,6 +132,17 @@ async function refresh() {
   const api = client();
   me = await api.me();
   const sid = storeId();
+  if (!sid) {
+    // No store claim on the JWT → refuse store-scoped reads rather than guess.
+    orders = [];
+    products = [];
+    inventory = [];
+    dispatchQueue = [];
+    riderLoads = [];
+    statusMsg = 'Token has no storeId — mint a store-scoped manager token';
+    render();
+    return;
+  }
   orders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
   products = await api.listStoreProducts(sid);
   inventory = await api.listStoreInventory(sid);
@@ -137,29 +156,16 @@ async function refresh() {
   } catch {
     riderLoads = [];
   }
-  if (activeTab === 'payments') {
-    try { payments = await api.listPayments(); } catch { payments = []; }
-  } else if (activeTab === 'returns') {
-    try { returns = await api.listReturnRequests(); } catch { returns = []; }
-  } else if (activeTab === 'config') {
+  if (activeTab === 'config') {
     try {
       [flags, promos, cities] = await Promise.all([api.listFlags(), api.listPromos({ includeDisabled: true }), api.listCities()]);
     } catch { flags = []; promos = []; cities = []; }
   }
+  loadedAt = Date.now();
   render();
 }
 
-async function refreshTab() {
-  const api = client();
-  try {
-    if (activeTab === 'payments') payments = await api.listPayments();
-    else if (activeTab === 'returns') returns = await api.listReturnRequests();
-    else if (activeTab === 'config') {
-      [flags, promos, cities] = await Promise.all([api.listFlags(), api.listPromos({ includeDisabled: true }), api.listCities()]);
-    }
-  } catch {}
-  render();
-}
+
 
 function renderTabBar(): string {
   return `<div class="row" style="margin:0 0 .8rem;gap:.4rem;flex-wrap:wrap">
@@ -192,6 +198,10 @@ function renderOrders(): string {
                       st === 'FAILED_DELIVERY'
                         ? `<button type="button" data-return="${o.id}"${dis()}>Returned</button>`
                         : '';
+                    // Cancel is only offered for backend-cancellable states.
+                    const cancelBtn = CANCELLABLE.has(st)
+                      ? `<button type="button" class="danger" data-cancel="${o.id}"${dis()}>Cancel</button>`
+                      : '';
                     const items = (o.items ?? [])
                       .map((i) => {
                         const p = products.find((x) => x.id === i.productId);
@@ -208,8 +218,8 @@ function renderOrders(): string {
                 <td>${o.totalPaisa ?? '—'}</td>
                 <td class="row">
                   ${returnBtn}
-                  <button type="button" class="danger" data-cancel="${o.id}"${dis()}>Cancel</button>
-                   <button type="button" class="ghost" data-events="${o.id}"${dis()}>Events</button>
+                  ${cancelBtn}
+                  <button type="button" class="ghost" data-events="${o.id}"${dis()}>Events</button>
                 </td>
               </tr>`;
                   })
@@ -298,7 +308,7 @@ function renderStock(): string {
                   .map((p) => {
                     const inv = invFor(String(p.id));
                     return `<tr>
-                <td>${escapeHtml(p.name)}${(inv?.available ?? 0) <= 5 ? ' <span class="badge">low</span>' : ''}</td>
+                <td>${escapeHtml(p.name)}${(inv?.available ?? 0) <= LOW_STOCK_QTY ? ' <span class="badge">low</span>' : ''}</td>
                 <td>${inv?.available ?? 0}</td>
                 <td>${inv?.reserved ?? 0}</td>
                 <td><button type="button" data-restock="${p.id}"${dis()}>+10</button></td>
@@ -306,74 +316,6 @@ function renderStock(): string {
                   })
                   .join('')
               : '<tr><td colspan="4" class="muted">No products</td></tr>'
-          }
-        </tbody>
-      </table>
-    </section>`;
-}
-
-function renderPayments(): string {
-  return `
-    <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Payments (${payments.length})</h2>
-      <table>
-        <thead><tr><th>Id</th><th>Order</th><th>Amount</th><th>Status</th><th>Gateway Tx</th><th></th></tr></thead>
-        <tbody>
-          ${
-            payments.length
-              ? payments
-                  .map((p) => {
-                    const hasGw = p.gatewayTxId && p.gatewayTxId.length > 0;
-                    return `<tr>
-                <td><code>${short(p.id)}</code></td>
-                <td><code>${short(p.orderId)}</code></td>
-                <td>${p.amountPaisa}</td>
-                <td><span class="badge">${escapeHtml(p.status)}</span></td>
-                <td class="muted">${hasGw ? escapeHtml(p.gatewayTxId!) : '—'}</td>
-                <td>${
-                  p.status === 'PENDING' && !hasGw
-                    ? `<button type="button" data-confirm="${p.id}"${dis()}>Confirm</button>`
-                    : ''
-                }</td>
-              </tr>`;
-                  })
-                  .join('')
-              : '<tr><td colspan="6" class="muted">No payments</td></tr>'
-          }
-        </tbody>
-      </table>
-    </section>`;
-}
-
-function renderReturns(): string {
-  return `
-    <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Returns (${returns.length})</h2>
-      <table>
-        <thead><tr><th>Id</th><th>Order</th><th>Buyer</th><th>Reason</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-          ${
-            returns.length
-              ? returns
-                  .map((r) => {
-                    const canInspect = r.status === 'PENDING' && r.verified === null;
-                    const canResolve = r.status === 'PENDING' && r.verified === true;
-                    return `<tr>
-                <td><code>${short(r.id)}</code></td>
-                <td><code>${short(r.orderId)}</code></td>
-                <td class="muted">${short(r.buyerId)}</td>
-                <td><span class="badge">${escapeHtml(r.reasonCode)}</span></td>
-                <td><span class="badge">${escapeHtml(r.status)}</span></td>
-                <td class="row">
-                  ${canInspect ? `<button type="button" data-inspect-approve="${r.id}"${dis()}>Approve</button>
-                    <button type="button" class="danger" data-inspect-reject="${r.id}"${dis()}>Reject</button>` : ''}
-                  ${canResolve ? `<button type="button" data-resolve-refund="${r.id}"${dis()}>Refund</button>
-                    <button type="button" data-resolve-reject="${r.id}"${dis()}>Reject</button>` : ''}
-                </td>
-              </tr>`;
-                  })
-                  .join('')
-              : '<tr><td colspan="6" class="muted">No return requests</td></tr>'
           }
         </tbody>
       </table>
@@ -441,13 +383,70 @@ function renderConfig(): string {
     </section>`;
 }
 
+function kpi(label: string, value: number, tone?: 'warn' | 'crit'): string {
+  const color = tone === 'crit' ? 'var(--color-status-error)' : tone === 'warn' ? 'var(--color-status-warning)' : 'inherit';
+  return `<div class="kpi">
+    <span class="kpi-label">${escapeHtml(label)}</span>
+    <span class="kpi-value" style="color:${color}">${value}</span>
+  </div>`;
+}
+
+/** Presentation only — all rules live in `lib/facility-health.ts` (unit-tested). */
+function renderOverview(): string {
+  const health = deriveFacilityHealth({
+    orders,
+    products,
+    inventory,
+    dispatchQueue,
+    riderLoads,
+  });
+  const { counts, attention, activeCount, oldestActiveMinutes, allClear } = health;
+
+  const badgeCls = (s: Severity) =>
+    s === 'CRITICAL' ? 'badge badge-error' : s === 'HIGH' ? 'badge badge-warning' : 'badge';
+
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Now</h2>
+      ${
+        attention.length
+          ? `<ul class="attention">
+              ${attention
+                .map(
+                  (a) =>
+                    `<li><span class="${badgeCls(a.severity)}">${a.severity}</span> <span>${escapeHtml(a.text)}</span></li>`,
+                )
+                .join('')}
+            </ul>`
+          : allClear
+            ? '<p class="muted">Facility is operating normally — no active work, no alerts.</p>'
+            : '<p class="muted">No action required right now.</p>'
+      }
+    </section>
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Workload</h2>
+      <div class="kpi-grid">
+        ${kpi('Awaiting accept', counts.awaitingAccept, counts.awaitingAccept > 0 ? 'warn' : undefined)}
+        ${kpi('Preparing', counts.preparing)}
+        ${kpi('Picking', counts.picking)}
+        ${kpi('Ready', counts.ready)}
+        ${kpi('In transit', counts.inTransit)}
+        ${kpi('Riders active', counts.ridersActive)}
+        ${kpi('Low stock', counts.lowStock, counts.lowStock > 0 ? 'warn' : undefined)}
+        ${kpi('Out of stock', counts.outOfStock, counts.outOfStock > 0 ? 'crit' : undefined)}
+      </div>
+      <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">
+        ${activeCount} active order(s)${oldestActiveMinutes != null ? ` · oldest ${oldestActiveMinutes}m` : ''}
+      </p>
+    </section>`;
+}
+
 function renderTabContent(): string {
   switch (activeTab) {
+    case 'overview': return renderOverview();
     case 'orders': return renderOrders();
     case 'dispatch': return renderDispatch();
     case 'stock': return renderStock();
-    case 'payments': return renderPayments();
-    case 'returns': return renderReturns();
     case 'config': return renderConfig();
   }
 }
@@ -457,6 +456,7 @@ function render() {
     <main class="wrap">
       <h1>Faltu Manager</h1>
       <p class="muted">Store control · ${escapeHtml(API_BASE)} · <code>pnpm mint-token manager</code></p>
+      <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
 
       <section class="card">
         <label>Manager JWT</label>
@@ -508,22 +508,30 @@ function render() {
   });
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['cancel']!;
-      loading = true;
-      void client().transitionOrderStatus(id, 'CANCELLED').then(() => refresh())
-        .then(() => setStatus(`Cancelled ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['cancel']!;
+        const ok = await confirmModal('Cancel order?', `Order ${short(id)} will be cancelled and its stock released.`, 'Cancel order');
+        if (!ok) return;
+        loading = true; render();
+        await client().transitionOrderStatus(id, 'CANCELLED').then(() => refresh())
+          .then(() => setStatus(`Cancelled ${short(id)}`))
+          .catch((e) => setStatus(String(e)))
+          .finally(() => { loading = false; render(); });
+      })();
     });
   });
   document.querySelectorAll('[data-return]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['return']!;
-      loading = true;
-      void client().transitionOrderStatus(id, 'RETURNED').then(() => refresh())
-        .then(() => setStatus(`Returned ${short(id)} (stock released)`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['return']!;
+        const ok = await confirmModal('Mark returned?', `Order ${short(id)} will be marked RETURNED and stock released.`, 'Mark returned');
+        if (!ok) return;
+        loading = true; render();
+        await client().transitionOrderStatus(id, 'RETURNED').then(() => refresh())
+          .then(() => setStatus(`Returned ${short(id)} (stock released)`))
+          .catch((e) => setStatus(String(e)))
+          .finally(() => { loading = false; render(); });
+      })();
     });
   });
   document.querySelectorAll('[data-events]').forEach((btn) => {
@@ -563,63 +571,33 @@ function render() {
         .finally(() => { loading = false; });
     });
   });
-  document.querySelectorAll('[data-confirm]').forEach((btn) => {
-    bindEvent(btn, 'click', async () => {
-      const id = (btn as HTMLElement).dataset['confirm']!;
-      const gwTx = await showModal('Gateway transaction ID', [{ label: 'Gateway Tx ID', placeholder: 'txn_...' }]);
-      if (!gwTx) return;
-      loading = true;
-      void client().confirmPayment(id, gwTx).then(() => refreshTab())
-        .then(() => setStatus(`Confirmed payment ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
-    });
-  });
-  document.querySelectorAll('[data-inspect-approve]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['inspectApprove']!;
-      loading = true;
-      void client().inspectReturnRequest(id, { verified: true }).then(() => refreshTab())
-        .then(() => setStatus(`Approved return ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
-    });
-  });
-  document.querySelectorAll('[data-inspect-reject]').forEach((btn) => {
-    bindEvent(btn, 'click', async () => {
-      const id = (btn as HTMLElement).dataset['inspectReject']!;
-      const notes = await showModal('Rejection notes', [{ label: 'Notes', placeholder: 'Reason for rejection' }]);
-      if (notes === null) return;
-      loading = true;
-      void client().inspectReturnRequest(id, { verified: false, notes }).then(() => refreshTab())
-        .then(() => setStatus(`Rejected return ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
-    });
-  });
-  document.querySelectorAll('[data-resolve-refund]').forEach((btn) => {
-    bindEvent(btn, 'click', async () => {
-      const id = (btn as HTMLElement).dataset['resolveRefund']!;
-      const amt = await showModal('Refund amount', [{ label: 'Amount (paisa)', placeholder: 'e.g. 5000' }]);
-      if (!amt) return;
-      const amount = Number(amt);
-      loading = true;
-      void client().resolveReturnRequest(id, { type: 'REFUND', amountPaisa: amount })
-        .then(() => refreshTab()).then(() => setStatus(`Refunded return ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
-    });
-  });
-  document.querySelectorAll('[data-resolve-reject]').forEach((btn) => {
-    bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['resolveReject']!;
-      loading = true;
-      void client().resolveReturnRequest(id, { type: 'REJECTED' }).then(() => refreshTab())
-        .then(() => setStatus(`Rejected return ${short(id)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
-    });
-  });
+  updateConnStatus();
+}
+
+/**
+ * Header freshness signal. Updates in place (no full re-render) so a background
+ * refresh interval never yanks the operator's scroll or focus.
+ */
+function updateConnStatus() {
+  const el = document.querySelector('#connStatus');
+  if (!el) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    el.textContent = 'Offline — showing last loaded data';
+    el.className = 'muted conn-offline';
+    return;
+  }
+  if (!loadedAt) {
+    el.textContent = '';
+    el.className = 'muted';
+    return;
+  }
+  const ageMs = Date.now() - loadedAt;
+  const stale = ageMs > STALE_MS;
+  const sec = Math.floor(ageMs / 1000);
+  el.textContent = stale
+    ? `Stale — last updated ${Math.floor(sec / 60)}m ago`
+    : `Live — updated ${sec}s ago`;
+  el.className = stale ? 'muted conn-stale' : 'muted';
 }
 
 // Dark mode default (ops app); stored 'light' override wins.
@@ -641,3 +619,7 @@ connectOpsSocket({
 setInterval(() => {
   if (token) void refresh().catch(() => undefined);
 }, 120_000);
+// Freshness ticker — text-only, no full re-render.
+setInterval(updateConnStatus, 5_000);
+window.addEventListener('online', updateConnStatus);
+window.addEventListener('offline', updateConnStatus);

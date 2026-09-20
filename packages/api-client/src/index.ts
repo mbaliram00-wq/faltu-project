@@ -49,6 +49,8 @@ export interface Order {
     quantity: number;
     unitPricePaisa?: number;
     substituteOfProductId?: string | null;
+    /** Customer food customizations (modifiers / variants / add-ons). */
+    customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
   }[];
   createdAt?: string;
   updatedAt?: string;

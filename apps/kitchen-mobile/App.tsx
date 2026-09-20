@@ -45,6 +45,26 @@ function nextAction(status: string): { label: string; to: string } | null {
 function paisa(n: number): string { return `₹${(n / 100).toFixed(0)}`; }
 function short(id: string): string { return id.slice(0, 8); }
 
+/**
+ * Customer food modifiers for a line. Kitchen must never silently drop them.
+ * Canonical formatter (normalizeCustomizations/formatCustomization) lives in
+ * apps/kitchen-web/src/lib/customizations.ts; kept inline here to avoid a
+ * cross-app dependency — consolidate into a shared package if a third consumer appears.
+ */
+function modifierText(customizations: unknown): string {
+  if (!Array.isArray(customizations)) return '';
+  return customizations
+    .filter(
+      (c): c is { name: string; value: string } =>
+        !!c &&
+        typeof c === 'object' &&
+        typeof (c as { name?: unknown }).name === 'string' &&
+        typeof (c as { value?: unknown }).value === 'string',
+    )
+    .map((c) => (c.name.toLowerCase() === c.value.toLowerCase() ? c.value : `${c.name}: ${c.value}`))
+    .join(' · ');
+}
+
 type Tab = 'board' | 'inventory' | 'notifications';
 
 const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
@@ -291,11 +311,23 @@ export default function App() {
               <View style={{ flex: 1 }}>
                 <Text style={s.mono}>{short(String(o.id))}…</Text>
                 <Text style={s.muted}>{st} · {typeof o.totalPaisa === 'number' ? paisa(o.totalPaisa) : '—'}</Text>
-                {o.items?.length ? (
-                  <Text style={[s.muted, { fontSize: 11 }]}>
-                    {o.items.map((it) => `${it.quantity}× ${short(it.productId)}`).join(', ')}
-                  </Text>
-                ) : null}
+                {o.items?.length
+                  ? o.items.map((it, idx) => {
+                      const mods = modifierText(it.customizations);
+                      return (
+                        <View key={idx} style={{ marginTop: 2 }}>
+                          <Text style={[s.muted, { fontSize: 11 }]}>
+                            {it.quantity}× {short(it.productId)}
+                          </Text>
+                          {mods ? (
+                            <Text style={{ fontSize: 11, fontWeight: '600', color: colors.statusWarning }}>
+                              {mods}
+                            </Text>
+                          ) : null}
+                        </View>
+                      );
+                    })
+                  : null}
               </View>
               <View style={s.actions}>
                 {action ? (

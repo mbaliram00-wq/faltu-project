@@ -6,3 +6,18 @@ h1 {
   margin: 0;
   font-size: 1.35rem;
 }
+
+/* KDS: customer modifiers must be unmissable on the prep line */
+.mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin: .15rem 0 .1rem 1rem;
+}
+.mod {
+  font-size: .78rem;
+  font-weight: 600;
+  padding: .1rem .4rem;
+  border: 1px solid var(--color-status-warning, #b45309);
+  border-radius: var(--radius-sm, 6px);
+}

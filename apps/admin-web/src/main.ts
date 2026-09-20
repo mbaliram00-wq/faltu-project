@@ -25,6 +25,7 @@ import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { createOpsSection } from './sections/ops-section.js';
+import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -58,6 +59,10 @@ let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let svcLat = '';
 let svcLng = '';
+/** Timestamp of the last successful authoritative refresh (control-plane freshness). */
+let loadedAt = 0;
+/** Data older than this is flagged stale in the header. */
+const STALE_MS = 90_000;
 
 let modalHtml = '';
 let modalResolve: ((value: string | null) => void) | null = null;
@@ -89,6 +94,41 @@ function showModal(title: string, fields: { label: string; placeholder?: string;
       const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
       modalHtml = '';
       modalResolve?.(values.join('\n'));
+      render();
+    });
+  });
+}
+
+let confirmResolve: ((value: boolean) => void) | null = null;
+
+/**
+ * Explicit confirmation for privileged admin mutations. The Admin App is a
+ * control plane — no one-tap destructive actions (prompt §2 / §31).
+ */
+function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
+  const impact = actionImpact(kind, shortTarget(target));
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    modalHtml = `
+      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="${escapeHtml(impact.title)}">
+        <div class="card" style="max-width:26rem;width:90%">
+          <h3 style="margin:0 0 .4rem">${escapeHtml(impact.title)}</h3>
+          <p class="muted" style="margin:0 0 .8rem">${escapeHtml(impact.message)}</p>
+          <div class="row" style="justify-content:flex-end;gap:.5rem">
+            <button type="button" class="ghost" id="confirm-no">Cancel</button>
+            <button type="button" class="${impact.tone === 'danger' ? 'danger' : ''}" id="confirm-yes">${escapeHtml(impact.confirmLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+    render();
+    bindEvent(document.querySelector('#confirm-no'), 'click', () => {
+      modalHtml = '';
+      confirmResolve?.(false);
+      render();
+    });
+    bindEvent(document.querySelector('#confirm-yes'), 'click', () => {
+      modalHtml = '';
+      confirmResolve?.(true);
       render();
     });
   });
@@ -192,7 +232,35 @@ async function refresh() {
   } catch {
     if (inventoryStoreId) inventoryByStore.delete(inventoryStoreId);
   }
+  loadedAt = Date.now();
   render();
+}
+
+/**
+ * Control-plane freshness signal. Updates in place (no full re-render) so a
+ * background refresh never yanks the operator's scroll or focus. Admin data must
+ * never be mistaken for authoritative current state when it is stale (prompt §28/§29).
+ */
+function updateConnStatus() {
+  const el = document.querySelector('#connStatus');
+  if (!el) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    el.textContent = 'Offline — privileged writes blocked; showing last loaded data';
+    el.className = 'muted conn-offline';
+    return;
+  }
+  if (!loadedAt) {
+    el.textContent = '';
+    el.className = 'muted';
+    return;
+  }
+  const ageMs = Date.now() - loadedAt;
+  const stale = ageMs > STALE_MS;
+  const sec = Math.floor(ageMs / 1000);
+  el.textContent = stale
+    ? `Stale — last updated ${Math.floor(sec / 60)}m ago`
+    : `Live — updated ${sec}s ago`;
+  el.className = stale ? 'muted conn-stale' : 'muted';
 }
 
 function evidenceThumb(r: ReturnRequest | undefined): string {
@@ -249,6 +317,7 @@ function render() {
     <main class="wrap">
       <h1>Faltu Admin Ops</h1>
       <p class="muted">Stage 1 · ${escapeHtml(API_BASE)} · use <code>pnpm mint-token admin</code></p>
+      <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
 
       <section class="card">
         <label>Admin JWT</label>
@@ -846,40 +915,50 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
   }
 
   document.querySelectorAll('[data-cancel]').forEach((btn) => {
-    bindEvent(btn, 'click', async () => {
-      const id = (btn as HTMLElement).dataset['cancel']!;
-      const reason = (await showModal('Cancel reason (annotated on event)', [{ label: 'Reason', placeholder: 'ops-initiated', defaultValue: 'ops-initiated' }]))?.trim();
-      void client()
-        .cancelOrder(id, reason ? { reason } : undefined)
-        .then((o) => refresh().then(() => o))
-        .then((o) =>
-          setStatus(
-            o.refund?.paymentStatus === 'REFUNDED'
-              ? `Cancelled ${short(id)} · refunded · ${o.status}`
-              : `Cancelled ${short(id)} · ${o.status}`,
-          ),
-        )
-        .catch((e) => setStatus(String(e)));
+    bindEvent(btn, 'click', () => {
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['cancel']!;
+        const reason = (await showModal('Cancel reason (annotated on event)', [{ label: 'Reason', placeholder: 'ops-initiated', defaultValue: 'ops-initiated' }]))?.trim();
+        if (reason === undefined) return; // dismissed
+        if (!(await confirmModal('CANCEL_ORDER', id))) return;
+        void client()
+          .cancelOrder(id, reason ? { reason } : undefined)
+          .then((o) => refresh().then(() => o))
+          .then((o) =>
+            setStatus(
+              o.refund?.paymentStatus === 'REFUNDED'
+                ? `Cancelled ${short(id)} · refunded · ${o.status}`
+                : `Cancelled ${short(id)} · ${o.status}`,
+            ),
+          )
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-complete-return]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['completeReturn']!;
-      void client()
-        .completeOrderReturn(id)
-        .then((o) => refresh().then(() => o))
-        .then((o) => setStatus(`Return complete ${short(id)} · ${o.status}`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['completeReturn']!;
+        if (!(await confirmModal('COMPLETE_RETURN', id))) return;
+        void client()
+          .completeOrderReturn(id)
+          .then((o) => refresh().then(() => o))
+          .then((o) => setStatus(`Return complete ${short(id)} · ${o.status}`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-settle]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['settle']!;
-      void client()
-        .settleOrder(id)
-        .then((o) => refresh().then(() => o))
-        .then((o) => setStatus(`Settled ${short(id)} · ${o.status}`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['settle']!;
+        if (!(await confirmModal('SETTLE_ORDER', id))) return;
+        void client()
+          .settleOrder(id)
+          .then((o) => refresh().then(() => o))
+          .then((o) => setStatus(`Settled ${short(id)} · ${o.status}`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-events]').forEach((btn) => {
@@ -897,21 +976,27 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
   });
   document.querySelectorAll('[data-advance]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['advance']!;
-      void advanceToDelivered(id)
-        .then(() => refresh())
-        .then(() => setStatus(`Advanced ${short(id)} toward DELIVERED`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['advance']!;
+        if (!(await confirmModal('ADVANCE_DELIVERED', id))) return;
+        void advanceToDelivered(id)
+          .then(() => refresh())
+          .then(() => setStatus(`Advanced ${short(id)} toward DELIVERED`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-refund]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['refund']!;
-      void client()
-        .refundPayment(id)
-        .then(() => refresh())
-        .then(() => setStatus(`Refunded ${short(id)}`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const id = (btn as HTMLElement).dataset['refund']!;
+        if (!(await confirmModal('REFUND_PAYMENT', id))) return;
+        void client()
+          .refundPayment(id)
+          .then(() => refresh())
+          .then(() => setStatus(`Refunded ${short(id)}`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 bindEvent(document.querySelector('#auto-assign'), 'click', () => {
@@ -938,53 +1023,65 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   });
   document.querySelectorAll('[data-city-save]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const slug = (btn as HTMLElement).dataset['citySave']!;
-      const patch: Record<string, number | string> = {};
-      document
-        .querySelectorAll(`[data-city="${slug}"]`)
-        .forEach((el) => {
-          const f = (el as HTMLElement).dataset['f']!;
-          const v = (el as HTMLInputElement).value.trim();
-          patch[f] = f === 'openLocal' || f === 'closeLocal' ? v : Number(v);
-        });
-      void client()
-        .updateCity(slug, patch)
-        .then((c) =>
-          refresh().then(() =>
-            setStatus(`City ${slug} updated (fee ${c.deliveryFeePaisa}p, SLA ${c.slaMinutes}m)`),
-          ),
-        )
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const slug = (btn as HTMLElement).dataset['citySave']!;
+        const patch: Record<string, number | string> = {};
+        document
+          .querySelectorAll(`[data-city="${slug}"]`)
+          .forEach((el) => {
+            const f = (el as HTMLElement).dataset['f']!;
+            const v = (el as HTMLInputElement).value.trim();
+            patch[f] = f === 'openLocal' || f === 'closeLocal' ? v : Number(v);
+          });
+        if (!(await confirmModal('CITY_CONFIG', slug))) return;
+        void client()
+          .updateCity(slug, patch)
+          .then((c) =>
+            refresh().then(() =>
+              setStatus(`City ${slug} updated (fee ${c.deliveryFeePaisa}p, SLA ${c.slaMinutes}m)`),
+            ),
+          )
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-flag-on]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const key = (btn as HTMLElement).dataset['flagOn']!;
-      void client()
-        .updateFlag(key, { enabled: true, killSwitch: false })
-        .then(() => refresh())
-        .then(() => setStatus(`Flag ${key} → on`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const key = (btn as HTMLElement).dataset['flagOn']!;
+        if (!(await confirmModal('FLAG_ENABLE', key))) return;
+        void client()
+          .updateFlag(key, { enabled: true, killSwitch: false })
+          .then(() => refresh())
+          .then(() => setStatus(`Flag ${key} → on`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-flag-off]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const key = (btn as HTMLElement).dataset['flagOff']!;
-      void client()
-        .updateFlag(key, { enabled: false })
-        .then(() => refresh())
-        .then(() => setStatus(`Flag ${key} → off`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const key = (btn as HTMLElement).dataset['flagOff']!;
+        if (!(await confirmModal('FLAG_DISABLE', key))) return;
+        void client()
+          .updateFlag(key, { enabled: false })
+          .then(() => refresh())
+          .then(() => setStatus(`Flag ${key} → off`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-flag-kill]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const key = (btn as HTMLElement).dataset['flagKill']!;
-      void client()
-        .updateFlag(key, { killSwitch: true })
-        .then(() => refresh())
-        .then(() => setStatus(`Flag ${key} kill switch on`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const key = (btn as HTMLElement).dataset['flagKill']!;
+        if (!(await confirmModal('FLAG_KILL', key))) return;
+        void client()
+          .updateFlag(key, { killSwitch: true })
+          .then(() => refresh())
+          .then(() => setStatus(`Flag ${key} kill switch on`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
   document.querySelectorAll('[data-flag-unkill]').forEach((btn) => {
@@ -1055,12 +1152,15 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
 
   document.querySelectorAll('[data-promo-off]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const code = (btn as HTMLElement).dataset['promoOff']!;
-      void client()
-        .updatePromo(code, { enabled: false })
-        .then(() => refresh())
-        .then(() => setStatus(`Promo ${code} → off`))
-        .catch((e) => setStatus(String(e)));
+      void (async () => {
+        const code = (btn as HTMLElement).dataset['promoOff']!;
+        if (!(await confirmModal('PROMO_DISABLE', code))) return;
+        void client()
+          .updatePromo(code, { enabled: false })
+          .then(() => refresh())
+          .then(() => setStatus(`Promo ${code} → off`))
+          .catch((e) => setStatus(String(e)));
+      })();
     });
   });
 
@@ -1089,6 +1189,7 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
       const parts = result.split('\n');
       const notes = parts[0]?.trim() ?? '';
       const amountPaisa = type === 'REFUND' ? (Number(parts[1]) || 0) : 0;
+      if (type === 'REFUND' && !(await confirmModal('REFUND_RETURN', id))) return;
       void client()
         .resolveReturnRequest(id, { type, notes, amountPaisa })
         .then(() => refresh())
@@ -1227,3 +1328,7 @@ setInterval(() => {
 setInterval(() => {
   if (token) void pollServiceHealth().catch(() => undefined);
 }, 10_000);
+// Freshness ticker — text-only, no full re-render.
+setInterval(updateConnStatus, 5_000);
+window.addEventListener('online', updateConnStatus);
+window.addEventListener('offline', updateConnStatus);

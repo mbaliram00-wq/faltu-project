@@ -17,6 +17,14 @@ import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import { normalizeCustomizations, formatCustomization, customizationCount } from './lib/customizations.js';
+import {
+  sortForKitchen,
+  elapsedSeconds,
+  formatElapsed,
+  classifyDelay,
+  delayLabel,
+} from './lib/kds-board.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -70,17 +78,6 @@ function playAlert() {
   } catch { /* audio not available */ }
 }
 
-/** Prep timer anchored on the server-set `prepStartedAt`, not a device clock. */
-function formatElapsed(startIso: string | null | undefined): string {
-  if (!startIso) return '';
-  const start = new Date(startIso).getTime();
-  if (!Number.isFinite(start)) return '';
-  const elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000));
-  const m = Math.floor(elapsed / 60);
-  const s = elapsed % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 async function refresh() {
   const api = client();
   const prevOrderIds = new Set(orders.map((o) => o.id));
@@ -113,21 +110,29 @@ async function refresh() {
 }
 
 function renderBoard(): string {
+  const now = Date.now();
   const rows = orders.length
-    ? orders
+    ? sortForKitchen(orders)
         .map((o) => {
           const st = String(o.status);
           const id = String(o.id);
           const isExpanded = expandedOrder === id;
           let actions = '';
           if (st === 'PAYMENT_CONFIRMED') {
-            actions = `<button type="button" data-accept="${id}"${loading ? ' disabled' : ''}>Accept</button>`;
+            // Age waiting to be accepted — server createdAt, no device clock.
+            const waited = formatElapsed(elapsedSeconds(o.createdAt, now));
+            actions = `<button type="button" data-accept="${id}"${loading ? ' disabled' : ''}>Accept</button>
+              ${waited ? `<span class="badge" style="margin-left:.4rem">waiting ${waited}</span>` : ''}`;
           } else if (st === 'STORE_ACCEPTED') {
             actions = `<button type="button" data-prep="${id}"${loading ? ' disabled' : ''}>Start prep</button>`;
           } else if (st === 'PICKING') {
-            const timer = formatElapsed(o.prepStartedAt as string | null | undefined);
+            const sec = elapsedSeconds(o.prepStartedAt as string | null | undefined, now);
+            const timer = formatElapsed(sec);
+            const band = classifyDelay(sec == null ? 0 : Math.floor(sec / 60));
+            const label = delayLabel(band);
+            // Urgency is label + time, never colour alone (§12 / §41).
             actions = `<button type="button" data-ready="${id}"${loading ? ' disabled' : ''}>Mark ready</button>
-              ${timer ? `<span class="badge" style="margin-left:.4rem">${timer}</span>` : ''}`;
+              ${timer ? `<span class="badge${band === 'NORMAL' ? '' : ' status-warning'}" style="margin-left:.4rem">${label ? `${label} ` : ''}${timer}</span>` : ''}`;
           } else if (st === 'PACKED') {
             actions = `<span class="badge">ready</span>`;
           }
@@ -142,9 +147,13 @@ function renderBoard(): string {
                 ${(o.items ?? []).map((it) => {
                   const p = products.find((x) => x.id === it.productId);
                   const inv = invFor(String(it.productId));
+                  const mods = normalizeCustomizations(it.customizations);
                   return `<div style="font-size:.85rem;padding:.15rem 0">
                     • ${escapeHtml(p?.name ?? short(String(it.productId)))} × ${it.quantity}
                     <span class="muted"> (stock: ${inv?.available ?? 0})</span>
+                    ${mods.length
+                      ? `<div class="mods">${mods.map((m) => `<span class="mod">${escapeHtml(formatCustomization(m))}</span>`).join('')}</div>`
+                      : ''}
                   </div>`;
                 }).join('')}
                 <div class="muted" style="margin-top:.3rem;font-size:.8rem">
@@ -152,10 +161,11 @@ function renderBoard(): string {
                 </div>
               </div>
             </td></tr>` : '';
+          const modCount = customizationCount(o.items);
           return `
           <tr class="${isExpanded ? 'expanded' : ''}">
             <td><code title="${escapeHtml(id)}" style="cursor:pointer" data-expand="${id}">${short(id)} ${isExpanded ? '▾' : '▸'}</code></td>
-            <td><span class="badge ${statusClass}">${escapeHtml(st)}</span></td>
+            <td><span class="badge ${statusClass}">${escapeHtml(st)}</span>${modCount ? ` <span class="badge">${modCount} mod</span>` : ''}</td>
             <td>₹${o.totalPaisa ?? '—'}</td>
             <td>${actions}</td>
           </tr>${expanded}`;

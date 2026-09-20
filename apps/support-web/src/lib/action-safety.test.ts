@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { actionImpact, shortTarget, type SupportActionKind } from './action-safety';
+
+const KINDS: SupportActionKind[] = [
+  'FORCE_DELIVERED',
+  'CANCEL_ORDER',
+  'CANCEL_REFUND',
+  'COMPLETE_RETURN',
+  'SETTLE_ORDER',
+  'REFUND_PAYMENT',
+  'RETURN_APPROVE',
+  'RETURN_REJECT',
+];
+
+describe('actionImpact', () => {
+  it('covers every kind with a non-empty confirmation naming the target', () => {
+    for (const kind of KINDS) {
+      const a = actionImpact(kind, 'abc12345');
+      expect(a.title.length).toBeGreaterThan(0);
+      expect(a.message.length).toBeGreaterThan(0);
+      expect(a.confirmLabel.length).toBeGreaterThan(0);
+      expect(a.message).toContain('abc12345');
+    }
+  });
+
+  it('marks money-moving and irreversible actions as danger', () => {
+    const danger: SupportActionKind[] = [
+      'FORCE_DELIVERED',
+      'CANCEL_ORDER',
+      'CANCEL_REFUND',
+      'COMPLETE_RETURN',
+      'SETTLE_ORDER',
+      'REFUND_PAYMENT',
+      'RETURN_APPROVE',
+    ];
+    for (const kind of danger) expect(actionImpact(kind, 'x').tone).toBe('danger');
+  });
+
+  it('leaves rejection as primary (no money moves)', () => {
+    expect(actionImpact('RETURN_REJECT', 'x').tone).toBe('primary');
+  });
+
+  it('warns cancel+refund runs two irreversible steps', () => {
+    expect(actionImpact('CANCEL_REFUND', 'o1').message).toMatch(/irreversible/i);
+  });
+
+  it('flags refunds as real money movement', () => {
+    expect(actionImpact('REFUND_PAYMENT', 'p1').message).toMatch(/real money/i);
+  });
+});
+
+describe('shortTarget', () => {
+  it('shortens long ids and leaves short ones', () => {
+    expect(shortTarget('abcdefghij')).toBe('abcdefgh…');
+    expect(shortTarget('abc')).toBe('abc');
+  });
+});

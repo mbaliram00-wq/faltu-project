@@ -6,3 +6,11 @@ h1 {
   margin: 0;
   font-size: 1.35rem;
 }
+
+/* Control-plane freshness signal */
+.conn-stale {
+  color: var(--color-status-warning, #b45309);
+}
+.conn-offline {
+  color: var(--color-status-error, #dc2626);
+}

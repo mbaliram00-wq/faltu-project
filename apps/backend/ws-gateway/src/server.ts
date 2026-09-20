@@ -88,8 +88,9 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     void (async () => {
       await Promise.race([gw.close(), new Promise((resolve) => setTimeout(resolve, 5000))]);
-      void pub.quit();
-      void sub.quit();
+      // Await the Redis teardown so the sockets close before exit (fire-and-forget
+      // quit can be cut off by process.exit).
+      await Promise.allSettled([pub.quit(), sub.quit()]);
       process.exit(0);
     })();
   });

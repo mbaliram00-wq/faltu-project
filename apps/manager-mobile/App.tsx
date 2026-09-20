@@ -1,8 +1,12 @@
 /**
- * Manager ops shell — full rebuild with 6 tabs.
- * Tabs: Dashboard · Orders · Dispatch · Stock · Payments · Config
+ * Manager ops shell — single-facility operations.
+ * Tabs: Dashboard · Orders · Dispatch · Stock · Config
  * Run: pnpm --filter @faltu/manager-mobile start
  * Token: paste JWT from `pnpm mint-token manager` (dev only).
+ *
+ * Payments/Returns were removed: those are admin/support surfaces
+ * (`canListPayments` = admin|support; returns ops = admin|support|buyer),
+ * so the manager role always received 403.
  */
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -29,8 +33,6 @@ import {
   type StoreProduct,
   type DispatchQueueItem,
   type RiderLoad,
-  type Payment,
-  type ReturnRequest,
   type FeatureFlag,
   type PromoCode,
   type CityConfig,
@@ -39,19 +41,16 @@ import {
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
   'http://localhost:3000';
-const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
-
 function paisa(n: number): string { return `₹${(n / 100).toFixed(0)}`; }
 function short(id: string): string { return id.slice(0, 8); }
 
-type Tab = 'dashboard' | 'orders' | 'dispatch' | 'stock' | 'payments' | 'config';
+type Tab = 'dashboard' | 'orders' | 'dispatch' | 'stock' | 'config';
 
 const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'layout' },
   { key: 'orders', label: 'Orders', icon: 'package' },
   { key: 'dispatch', label: 'Dispatch', icon: 'truck' },
   { key: 'stock', label: 'Stock', icon: 'list' },
-  { key: 'payments', label: 'Payments', icon: 'credit-card' },
   { key: 'config', label: 'Config', icon: 'settings' },
 ];
 
@@ -124,7 +123,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
-  const [storeId, setStoreId] = useState(DEMO_STORE);
+  const [storeId, setStoreId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [me, setMe] = useState<{ sub: string; role: string; storeId?: string } | null>(null);
 
@@ -133,8 +132,6 @@ export default function App() {
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
   const [promos, setPromos] = useState<PromoCode[]>([]);
   const [cities, setCities] = useState<CityConfig[]>([]);
@@ -150,11 +147,6 @@ export default function App() {
       return (inv?.available ?? 0) <= 5;
     }).length,
     [products, inventory],
-  );
-
-  const pendingPayments = useMemo(
-    () => payments.filter((p) => p.status === 'PENDING').length,
-    [payments],
   );
 
   const withLoading = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
@@ -174,8 +166,15 @@ export default function App() {
     try {
       const u = await api.me();
       setMe(u);
-      const sid = (u.storeId as string | undefined) || DEMO_STORE;
+      const sid = (u.storeId as string | undefined) || '';
       setStoreId(sid);
+      if (!sid) {
+        // No store claim on the JWT → refuse store-scoped reads rather than guess.
+        setProducts([]);
+        setInventory([]);
+        setStatus('Token has no storeId — mint a store-scoped manager token');
+        return;
+      }
       setStatus(`role=${u.role} store=${short(sid)}…`);
       const filter = statusFilter.trim() ? { status: statusFilter.trim() } : undefined;
       const [o, p, inv, q, loads] = await Promise.all([
@@ -201,22 +200,6 @@ export default function App() {
     setRefreshing(true);
     void loadAll().finally(() => setRefreshing(false));
   }, [loadAll]);
-
-  const loadPayments = useCallback(async () => {
-    await withLoading(async () => {
-      const p = await api.listPayments();
-      setPayments(p);
-      setStatus(`Payments: ${p.length}`);
-    });
-  }, [api, withLoading]);
-
-  const loadReturns = useCallback(async () => {
-    await withLoading(async () => {
-      const r = await api.listReturnRequests();
-      setReturns(r);
-      setStatus(`Returns: ${r.length}`);
-    });
-  }, [api, withLoading]);
 
   const loadConfig = useCallback(async () => {
     await withLoading(async () => {
@@ -272,22 +255,6 @@ export default function App() {
     });
   }, [api, storeId, withLoading]);
 
-  const confirmPayment = useCallback(async (paymentId: string) => {
-    await withLoading(async () => {
-      await api.confirmPayment(paymentId, `manual-${Date.now()}`);
-      setStatus(`Confirmed ${short(paymentId)}`);
-      await loadPayments();
-    });
-  }, [api, loadPayments, withLoading]);
-
-  const inspectReturn = useCallback(async (id: string, verified: boolean) => {
-    await withLoading(async () => {
-      await api.inspectReturnRequest(id, { verified });
-      setStatus(`Return ${short(id)} ${verified ? 'approved' : 'rejected'}`);
-      await loadReturns();
-    });
-  }, [api, loadReturns, withLoading]);
-
   const renderEmpty = (iconName: React.ComponentProps<typeof Feather>['name'], title: string, sub: string) => (
     <View style={s.emptyState}>
       <Feather name={iconName} size={48} color={colors.textMuted} />
@@ -331,8 +298,8 @@ export default function App() {
             <Text style={s.bentoValue}>{products.length}</Text>
           </View>
           <View style={s.bentoCard}>
-            <Text style={s.bentoLabel}>Pending ₹</Text>
-            <Text style={[s.bentoValue, { color: pendingPayments > 0 ? colors.statusWarning : colors.text }]}>{pendingPayments}</Text>
+            <Text style={s.bentoLabel}>Riders</Text>
+            <Text style={s.bentoValue}>{riderLoads.length}</Text>
           </View>
         </View>
         <Text style={s.section}>Quick actions</Text>
@@ -473,68 +440,6 @@ export default function App() {
     </ScrollView>
   );
 
-  const renderPayments = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <View style={[s.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-        <Text style={s.section}>Payments ({payments.length})</Text>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void loadPayments()}>
-          <Text style={s.fillBtnText}>Load</Text>
-        </TouchableOpacity>
-      </View>
-      {payments.length === 0
-        ? renderEmpty('credit-card', 'No payments', 'Load to see payments')
-        : payments.map((p) => (
-          <View key={String(p.id)} style={s.card}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.mono}>{short(String(p.id))}…</Text>
-              <Text style={s.muted}>{String(p.status)} · {paisa(p.amountPaisa)} · ord {short(String(p.orderId))}…</Text>
-            </View>
-            {p.status === 'PENDING' && !p.gatewayTxId ? (
-              <TouchableOpacity style={s.accentBtn} onPress={() => void confirmPayment(String(p.id))}>
-                <Text style={s.accentBtnText}>Confirm</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ))
-      }
-      <View style={[s.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-        <Text style={s.section}>Returns ({returns.length})</Text>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void loadReturns()}>
-          <Text style={s.fillBtnText}>Load</Text>
-        </TouchableOpacity>
-      </View>
-      {returns.length === 0
-        ? renderEmpty('rotate-ccw', 'No returns', 'Load to see returns')
-        : returns.map((r) => {
-          const canInspect = r.status === 'PENDING' && r.verified === null;
-          return (
-            <View key={r.id} style={s.card}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.mono}>{short(r.id)}… · {r.status}</Text>
-                <Text style={s.muted}>ord {short(r.orderId)}… · {r.reasonCode}</Text>
-              </View>
-              <View style={s.actions}>
-                {canInspect ? (
-                  <>
-                    <TouchableOpacity style={s.accentBtn} onPress={() => void inspectReturn(r.id, true)}>
-                      <Text style={s.accentBtnText}>Approve</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={s.dangerBtn} onPress={() => void inspectReturn(r.id, false)}>
-                      <Text style={s.dangerBtnText}>Reject</Text>
-                    </TouchableOpacity>
-                  </>
-                ) : null}
-              </View>
-            </View>
-          );
-        })
-      }
-    </ScrollView>
-  );
-
   const renderConfig = () => (
     <ScrollView
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -590,7 +495,6 @@ export default function App() {
     orders: renderOrders,
     dispatch: renderDispatch,
     stock: renderStock,
-    payments: renderPayments,
     config: renderConfig,
   };
 
@@ -626,9 +530,7 @@ export default function App() {
         <View style={s.tabBar} accessibilityRole="tablist">
           {TABS.map((tab) => {
             const badge =
-              tab.key === 'stock' && lowStockCount > 0 ? lowStockCount :
-              tab.key === 'payments' && pendingPayments > 0 ? pendingPayments :
-              undefined;
+              tab.key === 'stock' && lowStockCount > 0 ? lowStockCount : undefined;
             return (
               <TouchableOpacity
                 key={tab.key}

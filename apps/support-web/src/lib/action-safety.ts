@@ -1,0 +1,94 @@
+/**
+ * Support action safety descriptors.
+ *
+ * Support agents can reach financial and irreversible order actions. Every such
+ * action must state its impact and be explicitly confirmed before the request is
+ * sent (prompt §26 / §31). Pure + unit-tested so wording lives in one place.
+ *
+ * NOTE: support has no ticket/message backend today (no ticket module/endpoints),
+ * so this covers the order/payment/return actions the API actually exposes.
+ */
+
+export type SupportActionKind =
+  | 'FORCE_DELIVERED'
+  | 'CANCEL_ORDER'
+  | 'CANCEL_REFUND'
+  | 'COMPLETE_RETURN'
+  | 'SETTLE_ORDER'
+  | 'REFUND_PAYMENT'
+  | 'RETURN_APPROVE'
+  | 'RETURN_REJECT';
+
+export interface ActionImpact {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  /** danger = moves money or is irreversible; primary = recoverable/standard. */
+  tone: 'danger' | 'primary';
+}
+
+export function actionImpact(kind: SupportActionKind, target: string): ActionImpact {
+  switch (kind) {
+    case 'FORCE_DELIVERED':
+      return {
+        title: 'Force order to DELIVERED?',
+        message: `Order ${target} will be stepped through every remaining transition up to DELIVERED. This skips real fulfilment and cannot be undone.`,
+        confirmLabel: 'Force delivered',
+        tone: 'danger',
+      };
+    case 'CANCEL_ORDER':
+      return {
+        title: 'Cancel order?',
+        message: `Order ${target} will be cancelled and any captured payment refunded per policy.`,
+        confirmLabel: 'Cancel order',
+        tone: 'danger',
+      };
+    case 'CANCEL_REFUND':
+      return {
+        title: 'Cancel and refund?',
+        message: `Order ${target} will be cancelled, then its confirmed payment refunded through the PSP. Two irreversible steps run in sequence.`,
+        confirmLabel: 'Cancel + refund',
+        tone: 'danger',
+      };
+    case 'COMPLETE_RETURN':
+      return {
+        title: 'Complete return?',
+        message: `Return for order ${target} will be completed and its refund released to the buyer.`,
+        confirmLabel: 'Complete return',
+        tone: 'danger',
+      };
+    case 'SETTLE_ORDER':
+      return {
+        title: 'Settle order?',
+        message: `Order ${target} will be marked settled. Settlement is a financial step and is not reversible here.`,
+        confirmLabel: 'Settle',
+        tone: 'danger',
+      };
+    case 'REFUND_PAYMENT':
+      return {
+        title: 'Refund payment?',
+        message: `Payment ${target} will be refunded through the PSP. This moves real money.`,
+        confirmLabel: 'Refund',
+        tone: 'danger',
+      };
+    case 'RETURN_APPROVE':
+      return {
+        title: 'Approve return?',
+        message: `Return ${target} will be verified — the buyer is refunded and stock restocked.`,
+        confirmLabel: 'Approve',
+        tone: 'danger',
+      };
+    case 'RETURN_REJECT':
+      return {
+        title: 'Reject return?',
+        message: `Return ${target} will be rejected. No refund or restock will occur.`,
+        confirmLabel: 'Reject',
+        tone: 'primary',
+      };
+  }
+}
+
+/** Short human reference for an id used in a confirmation message. */
+export function shortTarget(id: string): string {
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}

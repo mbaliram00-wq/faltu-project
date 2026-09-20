@@ -8,7 +8,8 @@ import type { Cart, CartLine } from './types.js';
 export type CreateOrderFromCart = (input: {
   buyerId: string;
   storeId: string;
-  items: { productId: string; quantity: number }[];
+  /** Cart lines; `customizations` (food modifiers) is forwarded to the order item. */
+  items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
   deliveryFeePaisa?: number;
   freeDeliveryAbovePaisa?: number;
   surgeMultiplier?: number;

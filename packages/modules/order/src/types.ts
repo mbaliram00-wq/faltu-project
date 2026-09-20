@@ -19,6 +19,13 @@ export interface Order {
   updatedAt: string;
 }
 
+/** Customer-selected food customization (modifier / variant / add-on). */
+export interface OrderItemCustomization {
+  name: string;
+  value: string;
+  pricePaisa?: number;
+}
+
 export interface OrderItem {
   /** Line id — referenced by partial-line returns (`ReturnRequest.orderItemIds`). */
   id: string;
@@ -27,12 +34,19 @@ export interface OrderItem {
   unitPricePaisa: number;
   /** Original product id when substituted during picking (null = original). */
   substituteOfProductId?: string | null;
+  /**
+   * Customer food customizations. Persisted as `OrderItem.customizations` JSON;
+   * must be surfaced so kitchen staff never prepare against dropped modifiers.
+   * null = no customizations (or legacy row).
+   */
+  customizations?: OrderItemCustomization[] | null;
 }
 
 export interface CreateOrderInput {
   buyerId: string;
   storeId: string;
-  items: { productId: string; quantity: number }[];
+  /** Cart lines; `customizations` carries food modifiers persisted on the order item. */
+  items: { productId: string; quantity: number; customizations?: OrderItemCustomization[] }[];
   /**
    * Stage 3 lite — city delivery fee (paisa). Applied after free-delivery threshold.
    * Omitted / 0 = no fee (direct POST /orders behavior).

@@ -1726,6 +1726,53 @@ describe('rateOrder (Stage 17)', () => {
     expect(got?.returnWindowMsRemaining).toBeUndefined();
     expect(got?.returnExpiresAt).toBeUndefined();
   });
+
+  it('getOrder surfaces persisted item customizations (kitchen must not lose modifiers)', async () => {
+    const pid = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [
+        {
+          id: 'oi1',
+          productId: pid,
+          quantity: 1,
+          unitPricePaisa: 4500,
+          substituteOfProductId: null,
+          customizations: [
+            { name: 'Size', value: 'Large' },
+            { name: 'Extra cheese', value: 'yes', pricePaisa: 3000 },
+            { name: 'bad' }, // malformed → dropped
+          ],
+        },
+      ],
+    } as never);
+    const got = await getOrder(orderId);
+    expect(got?.items[0]?.customizations).toEqual([
+      { name: 'Size', value: 'Large' },
+      { name: 'Extra cheese', value: 'yes', pricePaisa: 3000 },
+    ]);
+  });
+
+  it('getOrder maps a null customizations column to null', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PICKING',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId: crypto.randomUUID(), quantity: 1, unitPricePaisa: 4500, substituteOfProductId: null, customizations: null }],
+    } as never);
+    const got = await getOrder(orderId);
+    expect(got?.items[0]?.customizations).toBeNull();
+  });
 });
 
 describe('rankCandidates', () => {

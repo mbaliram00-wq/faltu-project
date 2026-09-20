@@ -5,6 +5,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,11 @@ import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.
 import { createOrderStatusReaction } from './order-reactions.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
+import {
+  parseOrderEventsCursor,
+  serializeOrderEventsCursor,
+  orderEventsKeysetWhere,
+} from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -1849,41 +1855,66 @@ function startWebhookWorker() {
 // mirrors every transition to the bus as `order.transitions`. Cursor kept in
 // Redis so restarts resume instead of re-publishing. Duplicate-safe by design
 // (mirror bus; consumers filter by (orderId, from, to, at)).
+//
+// Two safety properties this publisher must hold:
+//  1. Single publisher per tick — otherwise every monolith replica sweeps and
+//     re-publishes the same batch (duplicate storm). Guarded by a Redis NX lock.
+//  2. Lossless cursor — a bare createdAt cursor drops events that share the
+//     batch's last millisecond. The cursor is now `createdAtMs|id` (keyset).
 const ORDER_EVENTS_BUS_INTERVAL_MS = 5_000;
 const ORDER_EVENTS_BUS_BATCH = 200;
 const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
+const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
+const ORDER_EVENTS_LOCK_TTL_SEC = 30;
 let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
 
 async function publishOrderEventsToBus(): Promise<void> {
   if (!busProducer) return;
-  let cursor: Date | null = null;
+  const token = randomUUID();
+  let acquired: string | null = null;
   try {
-    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
-    if (raw) cursor = new Date(Number(raw));
+    acquired = await redis.set(ORDER_EVENTS_LOCK_KEY, token, 'EX', ORDER_EVENTS_LOCK_TTL_SEC, 'NX');
   } catch {
-    // fresh cursor
+    return; // Redis unavailable — skip this tick, cursor stays durable
   }
-  const rows = await prisma.orderEvent.findMany({
-    where: cursor ? { createdAt: { gt: cursor } } : undefined,
-    orderBy: { createdAt: 'asc' },
-    take: ORDER_EVENTS_BUS_BATCH,
-  });
-  if (rows.length === 0) return;
-  for (const row of rows) {
-    await busProducer.publish(BUS_TOPIC, {
-      event: 'order.transitions',
-      data: {
-        orderId: row.orderId,
-        fromStatus: row.fromStatus,
-        toStatus: row.toStatus,
-        actorId: row.actorId,
-        note: row.note ?? undefined,
-        at: row.createdAt.toISOString(),
-      },
+  if (acquired !== 'OK') return; // another replica is publishing
+  try {
+    let raw: string | null = null;
+    try {
+      raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
+    } catch {
+      // fresh cursor
+    }
+    const cursor = parseOrderEventsCursor(raw);
+    const rows = await prisma.orderEvent.findMany({
+      where: orderEventsKeysetWhere(cursor),
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: ORDER_EVENTS_BUS_BATCH,
     });
+    if (rows.length === 0) return;
+    for (const row of rows) {
+      await busProducer.publish(BUS_TOPIC, {
+        event: 'order.transitions',
+        data: {
+          orderId: row.orderId,
+          fromStatus: row.fromStatus,
+          toStatus: row.toStatus,
+          actorId: row.actorId,
+          note: row.note ?? undefined,
+          at: row.createdAt.toISOString(),
+        },
+      });
+    }
+    const last = rows[rows.length - 1]!;
+    await redis.set(ORDER_EVENTS_CURSOR_KEY, serializeOrderEventsCursor(last.createdAt.getTime(), last.id));
+  } finally {
+    // Release only our own lock; a failed release is covered by the TTL.
+    try {
+      if ((await redis.get(ORDER_EVENTS_LOCK_KEY)) === token) await redis.del(ORDER_EVENTS_LOCK_KEY);
+    } catch {
+      /* TTL will clear it */
+    }
   }
-  const last = rows[rows.length - 1]!;
-  await redis.set(ORDER_EVENTS_CURSOR_KEY, String(last.createdAt.getTime()));
 }
 
 function startOrderEventsBusPublisher() {

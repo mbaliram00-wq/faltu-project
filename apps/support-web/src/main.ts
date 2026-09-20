@@ -19,9 +19,9 @@ import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
 import { escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { actionImpact, shortTarget, type SupportActionKind } from './lib/action-safety.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
-const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
@@ -45,7 +45,7 @@ let advice: { score: number; verdict: string; triggeredRules: string[] } | null 
 let recent: Order[] = [];
 let buyerFilter = '';
 let notifications: Notification[] = [];
-let riderIdInput = DEMO_RIDER;
+let riderIdInput = '';
 let riderJobs: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let welfare: { riderId: string; totalRides: number; totalPaisa: number; quarters: { quarter: string; rides: number; feePaisa: number }[]; rows: WelfareAccrual[] } | null = null;
@@ -53,6 +53,10 @@ let welfareRiderId = '';
 let returns: ReturnRequest[] = [];
 let statusMsg = '';
 let loading = false;
+/** Timestamp of the last successful authoritative load (freshness signal). */
+let loadedAt = 0;
+/** Data older than this is flagged stale in the header. */
+const STALE_MS = 90_000;
 let modalHtml = '';
 let modalResolve: ((value: string | null) => void) | null = null;
 
@@ -83,6 +87,41 @@ function showModal(title: string, fields: { label: string; placeholder?: string;
       const values = fields.map((_, i) => (document.querySelector(`#modal-field-${i}`) as HTMLInputElement)?.value ?? '');
       modalHtml = '';
       modalResolve?.(values.join('\n'));
+      render();
+    });
+  });
+}
+
+let confirmResolve: ((value: boolean) => void) | null = null;
+
+/**
+ * Explicit confirmation for support actions that move money or are irreversible
+ * (prompt §26 / §31). Returns true only when the agent confirms.
+ */
+function confirmModal(kind: SupportActionKind, target: string): Promise<boolean> {
+  const impact = actionImpact(kind, shortTarget(target));
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    modalHtml = `
+      <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="${escapeHtml(impact.title)}">
+        <div class="card" style="max-width:26rem;width:90%">
+          <h3 style="margin:0 0 .4rem">${escapeHtml(impact.title)}</h3>
+          <p class="muted" style="margin:0 0 .8rem">${escapeHtml(impact.message)}</p>
+          <div class="row" style="justify-content:flex-end;gap:.5rem">
+            <button type="button" class="ghost" id="confirm-no">Back</button>
+            <button type="button" class="${impact.tone === 'danger' ? 'danger' : ''}" id="confirm-yes">${escapeHtml(impact.confirmLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+    render();
+    bindEvent(document.querySelector('#confirm-no'), 'click', () => {
+      modalHtml = '';
+      confirmResolve?.(false);
+      render();
+    });
+    bindEvent(document.querySelector('#confirm-yes'), 'click', () => {
+      modalHtml = '';
+      confirmResolve?.(true);
       render();
     });
   });
@@ -177,7 +216,35 @@ async function loadRecent() {
   } catch {
     returns = [];
   }
+  loadedAt = Date.now();
   render();
+}
+
+/**
+ * Freshness signal. Updates in place (no full re-render) so a background refresh
+ * never yanks the agent's scroll or focus. Cached support context must never be
+ * mistaken for authoritative current state (prompt §25 / §28).
+ */
+function updateConnStatus() {
+  const el = document.querySelector('#connStatus');
+  if (!el) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    el.textContent = 'Offline — showing last loaded context';
+    el.className = 'muted conn-offline';
+    return;
+  }
+  if (!loadedAt) {
+    el.textContent = '';
+    el.className = 'muted';
+    return;
+  }
+  const ageMs = Date.now() - loadedAt;
+  const stale = ageMs > STALE_MS;
+  const sec = Math.floor(ageMs / 1000);
+  el.textContent = stale
+    ? `Stale — last updated ${Math.floor(sec / 60)}m ago`
+    : `Live — updated ${sec}s ago`;
+  el.className = stale ? 'muted conn-stale' : 'muted';
 }
 
 async function lookupRider(riderId: string) {
@@ -206,6 +273,7 @@ async function lookup(id: string) {
     payment = null;
     advice = null;
   }
+  loadedAt = Date.now();
   render();
 }
 
@@ -364,6 +432,7 @@ function render() {
     <main class="wrap">
       <h1>Faltu Support</h1>
       <p class="muted">CS tools · ${escapeHtml(API_BASE)} · <code>pnpm mint-token support</code></p>
+      <p id="connStatus" role="status" aria-live="polite" class="muted"></p>
 
       <section class="card">
         <label>Support JWT</label>
@@ -428,64 +497,86 @@ function render() {
     });
     if (order) {
       bindEvent(document.querySelector('#advance'), 'click', () => {
-        const id = order?.id;
-        if (!id) return;
-        loading = true; render();
-        void advanceToDelivered(id).then(() => lookup(id)).then(() => setStatus('Advanced to Delivered')).catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e))).finally(() => { loading = false; render(); });
+        void (async () => {
+          const id = order?.id;
+          if (!id) return;
+          if (!(await confirmModal('FORCE_DELIVERED', String(id)))) return;
+          loading = true; render();
+          void advanceToDelivered(id).then(() => lookup(id)).then(() => setStatus('Advanced to Delivered')).catch((e: unknown) => setStatus(e instanceof Error ? e.message : String(e))).finally(() => { loading = false; render(); });
+        })();
       });
-      bindEvent(document.querySelector('#cancel'), 'click', async () => {
-        if (!order) return;
-        const reason = await showModal('Cancel reason', [{ label: 'Reason', defaultValue: 'support-requested' }]);
-        if (reason === null) return;
-        loading = true; render();
-        void client()
-          .cancelOrder(String(order.id), reason ? { reason } : undefined)
-          .then((o) => lookup(String(o.id)).then(() => o))
-          .then((o) => setStatus(o.refund?.paymentStatus === 'REFUNDED' ? `Cancelled · refunded ${o.refund.amountPaisa}p · ${o.status}` : `Cancelled · ${o.status}`))
-          .catch((e) => setStatus(String(e)))
-          .finally(() => { loading = false; render(); });
+      bindEvent(document.querySelector('#cancel'), 'click', () => {
+        void (async () => {
+          if (!order) return;
+          const reason = await showModal('Cancel reason', [{ label: 'Reason', defaultValue: 'support-requested' }]);
+          if (reason === null) return;
+          if (!(await confirmModal('CANCEL_ORDER', String(order.id)))) return;
+          loading = true; render();
+          void client()
+            .cancelOrder(String(order.id), reason ? { reason } : undefined)
+            .then((o) => lookup(String(o.id)).then(() => o))
+            .then((o) => setStatus(o.refund?.paymentStatus === 'REFUNDED' ? `Cancelled · refunded ${o.refund.amountPaisa}p · ${o.status}` : `Cancelled · ${o.status}`))
+            .catch((e) => setStatus(String(e)))
+            .finally(() => { loading = false; render(); });
+        })();
       });
       bindEvent(document.querySelector('#completeReturn'), 'click', () => {
-        if (!order) return;
-        loading = true; render();
-        void client()
-          .completeOrderReturn(String(order.id))
-          .then((o) => lookup(String(o.id)).then(() => o))
-          .then((o) => setStatus(o.refund?.paymentStatus === 'REFUNDED' ? `Return complete · refunded ${o.refund.amountPaisa}p · ${o.status}` : `Return complete · ${o.status}`))
-          .catch((e) => setStatus(String(e)))
-          .finally(() => { loading = false; render(); });
+        void (async () => {
+          if (!order) return;
+          if (!(await confirmModal('COMPLETE_RETURN', String(order.id)))) return;
+          loading = true; render();
+          void client()
+            .completeOrderReturn(String(order.id))
+            .then((o) => lookup(String(o.id)).then(() => o))
+            .then((o) => setStatus(o.refund?.paymentStatus === 'REFUNDED' ? `Return complete · refunded ${o.refund.amountPaisa}p · ${o.status}` : `Return complete · ${o.status}`))
+            .catch((e) => setStatus(String(e)))
+            .finally(() => { loading = false; render(); });
+        })();
       });
       bindEvent(document.querySelector('#settle'), 'click', () => {
-        if (!order) return;
-        loading = true; render();
-        void client()
-          .settleOrder(String(order.id))
-          .then((o) => lookup(String(o.id)).then(() => o))
-          .then((o) => setStatus(`Settled · ${o.status}`))
-          .catch((e) => setStatus(String(e)))
-          .finally(() => { loading = false; render(); });
+        void (async () => {
+          if (!order) return;
+          if (!(await confirmModal('SETTLE_ORDER', String(order.id)))) return;
+          loading = true; render();
+          void client()
+            .settleOrder(String(order.id))
+            .then((o) => lookup(String(o.id)).then(() => o))
+            .then((o) => setStatus(`Settled · ${o.status}`))
+            .catch((e) => setStatus(String(e)))
+            .finally(() => { loading = false; render(); });
+        })();
       });
       bindEvent(document.querySelector('#refund'), 'click', () => {
-        if (!payment) return;
-        loading = true; render();
-        void client()
-          .refundPayment(String(payment.id))
-          .then(() => lookup(String(order!.id)))
-          .then(() => setStatus('Refunded'))
-          .catch((e) => setStatus(String(e)))
-          .finally(() => { loading = false; render(); });
+        void (async () => {
+          if (!payment) return;
+          if (!(await confirmModal('REFUND_PAYMENT', String(payment.id)))) return;
+          loading = true; render();
+          void client()
+            .refundPayment(String(payment.id))
+            .then(() => lookup(String(order!.id)))
+            .then(() => setStatus('Refunded'))
+            .catch((e) => setStatus(String(e)))
+            .finally(() => { loading = false; render(); });
+        })();
       });
       bindEvent(document.querySelector('#cancelRefund'), 'click', () => {
-        if (!order) return;
-        const id = String(order.id);
-        loading = true; render();
         void (async () => {
-          try { await client().transitionOrderStatus(id, 'CANCELLED'); } catch { /* already cancelled */ }
-          const pay = await client().getPaymentByOrder(id);
-          if (pay.status === 'CONFIRMED') await client().refundPayment(pay.id);
-          await lookup(id);
-          setStatus('Cancel + refund attempted');
-        })().catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+          if (!order) return;
+          const id = String(order.id);
+          if (!(await confirmModal('CANCEL_REFUND', id))) return;
+          loading = true; render();
+          try {
+            try { await client().transitionOrderStatus(id, 'CANCELLED'); } catch { /* already cancelled */ }
+            const pay = await client().getPaymentByOrder(id);
+            if (pay.status === 'CONFIRMED') await client().refundPayment(pay.id);
+            await lookup(id);
+            setStatus('Cancel + refund attempted');
+          } catch (e) {
+            setStatus(String(e));
+          } finally {
+            loading = false; render();
+          }
+        })();
       });
     }
     document.querySelectorAll('[data-open]').forEach((btn) => {
@@ -521,16 +612,22 @@ function render() {
     });
     document.querySelectorAll('[data-approve]').forEach((btn) => {
       bindEvent(btn, 'click', () => {
-        const id = (btn as HTMLElement).dataset['approve']!;
-        loading = true; render();
-        void client().inspectReturnRequest(id, { verified: true }).then(() => loadRecent()).then(() => setStatus('Return approved · refund + restock')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+        void (async () => {
+          const id = (btn as HTMLElement).dataset['approve']!;
+          if (!(await confirmModal('RETURN_APPROVE', id))) return;
+          loading = true; render();
+          void client().inspectReturnRequest(id, { verified: true }).then(() => loadRecent()).then(() => setStatus('Return approved · refund + restock')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+        })();
       });
     });
     document.querySelectorAll('[data-reject]').forEach((btn) => {
       bindEvent(btn, 'click', () => {
-        const id = (btn as HTMLElement).dataset['reject']!;
-        loading = true; render();
-        void client().inspectReturnRequest(id, { verified: false }).then(() => loadRecent()).then(() => setStatus('Return rejected')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+        void (async () => {
+          const id = (btn as HTMLElement).dataset['reject']!;
+          if (!(await confirmModal('RETURN_REJECT', id))) return;
+          loading = true; render();
+          void client().inspectReturnRequest(id, { verified: false }).then(() => loadRecent()).then(() => setStatus('Return rejected')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+        })();
       });
     });
   }
@@ -560,6 +657,7 @@ function render() {
         .finally(() => { loading = false; render(); });
     });
   }
+  updateConnStatus();
 }
 
 render();
@@ -578,3 +676,7 @@ connectOpsSocket({
 setInterval(() => {
   if (token) void loadRecent().catch(() => undefined);
 }, 120_000);
+// Freshness ticker — text-only, no full re-render.
+setInterval(updateConnStatus, 5_000);
+window.addEventListener('online', updateConnStatus);
+window.addEventListener('offline', updateConnStatus);

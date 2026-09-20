@@ -1,6 +1,26 @@
 import { prisma } from '@faltu/db';
 import { conflict } from '@faltu/utils/error';
-import type { Order, CreateOrderInput } from './types.js';
+import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
+
+/**
+ * Defensive normalizer for the `OrderItem.customizations` JSON column. Malformed
+ * or legacy rows degrade to null rather than throwing on read.
+ */
+function toCustomizations(v: unknown): OrderItemCustomization[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: OrderItemCustomization[] = [];
+  for (const raw of v) {
+    if (!raw || typeof raw !== 'object') continue;
+    const o = raw as Record<string, unknown>;
+    if (typeof o['name'] !== 'string' || typeof o['value'] !== 'string') continue;
+    out.push({
+      name: o['name'],
+      value: o['value'],
+      ...(typeof o['pricePaisa'] === 'number' ? { pricePaisa: o['pricePaisa'] } : {}),
+    });
+  }
+  return out.length > 0 ? out : null;
+}
 
 function toOrder(row: {
   id: string;
@@ -21,6 +41,7 @@ function toOrder(row: {
     quantity: number;
     unitPricePaisa: number;
     substituteOfProductId?: string | null;
+    customizations?: unknown;
   }[];
 }): Order {
   return {
@@ -39,6 +60,7 @@ function toOrder(row: {
       quantity: i.quantity,
       unitPricePaisa: i.unitPricePaisa,
       substituteOfProductId: i.substituteOfProductId,
+      customizations: toCustomizations(i.customizations),
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

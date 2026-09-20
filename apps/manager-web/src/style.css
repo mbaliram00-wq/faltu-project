@@ -6,3 +6,47 @@ h1 {
   margin: 0;
   font-size: 1.35rem;
 }
+
+/* Overview: attention list + KPI grid */
+.attention {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attention li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem 0;
+  font-size: .88rem;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: .5rem;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  padding: .5rem .6rem;
+  border: 1px solid var(--color-border, #333);
+  border-radius: var(--radius-sm, 6px);
+}
+.kpi-label {
+  font-size: .72rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--color-text-muted, #888);
+}
+.kpi-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.conn-stale {
+  color: var(--color-status-warning, #b45309);
+}
+.conn-offline {
+  color: var(--color-status-error, #dc2626);
+}
