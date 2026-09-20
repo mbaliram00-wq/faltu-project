@@ -1,0 +1,326 @@
+/**
+ * PickingScreen — one order, line by line.
+ *
+ * The screen answers the 2-second test (§4): which order, how many lines, what
+ * is short, and what the picker does next. There is no scan step and no aisle
+ * guidance because this catalogue carries neither a barcode nor a shelf
+ * location — the screen says so once rather than implying a capability.
+ */
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import type { FaltuTheme } from '@faltu/web-tokens/rn';
+import type { Order, OrderEvent } from '@faltu/api-client';
+import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
+import { pickerTransition, stageLabel, stageOf, summarisePick } from '../lib/picking';
+import { orderRef, plural, relativeAge, shortId } from '../lib/format';
+import { humanizeEnum, t } from '../lib/strings';
+import { useNow } from '../hooks/useNow';
+import { LineRow } from '../components/LineRow';
+import { SubstitutionSheet, type SubstitutionContext } from '../components/SubstitutionSheet';
+import { EmptyState, Notice, Pill, SectionHeader, SkeletonList, toneColors } from '../components/ui';
+
+export function PickingScreen({
+  order,
+  state,
+  actions,
+  theme,
+  onBack,
+}: {
+  order: Order;
+  state: PickerState;
+  actions: PickerActions;
+  theme: FaltuTheme;
+  onBack: () => void;
+}) {
+  const now = useNow(1000, true);
+  const [events, setEvents] = useState<OrderEvent[] | null>(null);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [subOpen, setSubOpen] = useState(false);
+
+  const id = String(order.id);
+  const status = String(order.status);
+  const stage = stageOf(status);
+  const availableOf = availableLookup(state.inventory);
+  const summary = summarisePick(order, availableOf);
+  const transition = pickerTransition(status);
+  const canSubstitute = stage === 'PICKING';
+
+  const loadEvents = () => {
+    setEvents(null);
+    setEventsError(null);
+    void actions
+      .loadOrderEvents(id)
+      .then(setEvents)
+      .catch((e) => setEventsError(e instanceof Error ? e.message : String(e)));
+  };
+
+  useEffect(() => {
+    loadEvents();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // Reload the history after any settled mutation so the audit trail matches.
+  const mutationAt = state.lastMutationAt;
+  useEffect(() => {
+    if (mutationAt) loadEvents();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mutationAt]);
+
+  const pending = state.pendingOrders.has(id);
+  const error = state.orderErrors[id] ?? null;
+  const age = order.createdAt ? relativeAge(now - Date.parse(String(order.createdAt))) : null;
+
+  const substitutionContext: SubstitutionContext | null = state.candidates
+    ? {
+        orderId: state.candidates.orderId,
+        productId: state.candidates.productId,
+        originalName: state.productMap.get(String(state.candidates.productId))?.name ?? shortId(state.candidates.productId),
+        originalPricePaisa: state.productMap.get(String(state.candidates.productId))?.pricePaisa ?? 0,
+        candidates: state.candidates.items,
+        loading: state.candidates.loading,
+        error: state.candidates.error,
+      }
+    : null;
+
+  const primary = () => {
+    const ref = orderRef(id);
+    if (!transition) return;
+    if (transition.action === 'start') {
+      actions.request(
+        'START_PICK',
+        { label: 'Order', value: ref, currentState: stageLabel('TO_START'), proposed: stageLabel('PICKING') },
+        () => actions.mutate.startPick(id),
+      );
+      return;
+    }
+    if (summary.canPack) {
+      actions.request(
+        'PACK_ORDER',
+        { label: 'Order', value: ref, currentState: stageLabel('PICKING'), proposed: stageLabel('PACKED') },
+        () => actions.mutate.markPacked(id),
+      );
+    } else {
+      actions.request(
+        'PACK_WITH_SHORTFALL',
+        {
+          label: 'Order',
+          value: ref,
+          currentState: `${summary.blocked.length} lines short`,
+          proposed: `Packed without ${summary.shortfallUnits} units`,
+        },
+        () => actions.mutate.markPacked(id),
+      );
+    }
+  };
+
+  return (
+    <>
+      <ScrollView style={styles.wrap} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <TouchableOpacity style={styles.back} onPress={onBack} accessibilityRole="button" accessibilityLabel={`Back to ${t('back')}`}>
+          <Feather name="arrow-left" size={18} color={theme.colors.text} />
+          <Text style={[styles.backText, { color: theme.colors.text }]}>{t('back')}</Text>
+        </TouchableOpacity>
+
+        {/* Header: what order, how far along, how urgent. */}
+        <View style={[styles.header, { backgroundColor: theme.colors.surfaceHigh, borderColor: theme.colors.border, borderRadius: theme.radius.md }]}>
+          <Text style={[styles.ref, { color: theme.colors.text }]} accessibilityRole="header">
+            {orderRef(id)}
+          </Text>
+          <View style={styles.headerRow}>
+            <Pill
+              label={stageLabel(stage)}
+              tone={stage === 'PICKING' ? 'accent' : stage === 'TO_START' ? 'warning' : 'success'}
+              theme={theme}
+            />
+            {age ? <Text style={[styles.age, { color: theme.colors.textMuted }]}>accepted {age} ago</Text> : null}
+          </View>
+          <Text style={[styles.counts, { color: theme.colors.text }]}>
+            {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
+          </Text>
+          {summary.substitutedLines > 0 ? (
+            <Text style={[styles.subCount, { color: theme.colors.statusInfo }]}>
+              {plural(summary.substitutedLines, t('line'), t('lines'))} already substituted
+            </Text>
+          ) : null}
+        </View>
+
+        {/* Blocked work: stated plainly, with the way out. */}
+        {summary.blocked.length > 0 ? (
+          <View
+            style={[styles.blocked, { backgroundColor: theme.colors.statusWarningSurface, borderColor: theme.colors.statusWarning, borderRadius: theme.radius.sm }]}
+            accessibilityRole="alert"
+          >
+            <Feather name="alert-triangle" size={15} color={theme.colors.statusWarning} />
+            <View style={styles.blockedText}>
+              <Text style={[styles.blockedTitle, { color: theme.colors.statusWarning }]}>{t('blockedTitle')}</Text>
+              <Text style={[styles.blockedBody, { color: theme.colors.textSecondary }]}>{summary.blockReason}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* The capability notice is shown once, not repeated per line. */}
+        <Notice icon="info" title={t('scanUnavailable')} body={t('scanUnavailableSub')} theme={theme} />
+        <Notice icon="map-pin" title={t('locationUnavailable')} body={t('locationUnavailableSub')} theme={theme} />
+
+        <SectionHeader title={t('items')} count={summary.totalLines} theme={theme} />
+        {summary.lines.map((line, idx) => {
+          const p = state.productMap.get(line.productId);
+          return (
+            <LineRow
+              key={`${line.productId}-${idx}`}
+              line={line}
+              name={p?.name ?? shortId(line.productId)}
+              category={p?.category ?? null}
+              theme={theme}
+              canSubstitute={canSubstitute}
+              busy={state.candidates?.loading ?? false}
+              onSubstitute={() => {
+                actions.loadCandidates(id, line.productId);
+                setSubOpen(true);
+              }}
+            />
+          );
+        })}
+
+        {error ? (
+          <View style={[styles.errorBox, { backgroundColor: theme.colors.statusErrorSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
+            <Feather name="alert-triangle" size={14} color={theme.colors.statusError} />
+            <Text style={[styles.errorText, { color: theme.colors.statusError }]}>{error}</Text>
+          </View>
+        ) : null}
+
+        <SectionHeader title={t('history')} count={events?.length} theme={theme} />
+        {eventsError ? (
+          <View style={[styles.errorBox, { backgroundColor: theme.colors.statusErrorSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
+            <Feather name="alert-triangle" size={14} color={theme.colors.statusError} />
+            <Text style={[styles.errorText, { color: theme.colors.statusError }]}>{eventsError}</Text>
+            <TouchableOpacity onPress={loadEvents} accessibilityRole="button" accessibilityLabel={t('retry')}>
+              <Text style={[styles.retry, { color: theme.colors.statusError }]}>{t('retry')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : events == null ? (
+          <SkeletonList theme={theme} count={2} />
+        ) : events.length === 0 ? (
+          <EmptyState icon="clock" title={t('noEvents')} body={t('noEventsSub')} theme={theme} />
+        ) : (
+          <View accessibilityRole="list" accessibilityLabel={`${t('history')}, ${events.length}`}>
+            {[...events]
+              .sort((a, b) => (String(a.createdAt) < String(b.createdAt) ? 1 : -1))
+              .map((e, idx) => {
+                const tc = toneColors('accent', theme.colors);
+                return (
+                  <View key={String(e.id ?? idx)} style={styles.event} accessibilityRole="listitem">
+                    <View style={[styles.dot, { backgroundColor: tc.fg }]} />
+                    <View style={styles.eventBody}>
+                      <Text style={[styles.eventTime, { color: theme.colors.textMuted }]}>
+                        {new Date(String(e.createdAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                      <Text style={[styles.eventText, { color: theme.colors.text }]}>
+                        {humanizeEnum(String(e.fromStatus))} → {humanizeEnum(String(e.toStatus))}
+                      </Text>
+                      {e.note ? <Text style={[styles.eventNote, { color: theme.colors.textSecondary }]}>{String(e.note)}</Text> : null}
+                    </View>
+                  </View>
+                );
+              })}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* The primary action is pinned in thumb reach (§41). */}
+      {transition ? (
+        <View style={[styles.footer, { backgroundColor: theme.colors.surfaceHighest, borderTopColor: theme.colors.border }]}>
+          <TouchableOpacity
+            style={[
+              styles.primaryBtn,
+              {
+                backgroundColor: pending ? theme.colors.surfaceHigh : summary.canPack || transition.action === 'start' ? theme.colors.accent : theme.colors.statusError,
+                borderRadius: theme.radius.md,
+              },
+            ]}
+            activeOpacity={0.85}
+            disabled={pending}
+            onPress={primary}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: pending, busy: pending }}
+            accessibilityLabel={
+              transition.action === 'start'
+                ? t('startPick')
+                : summary.canPack
+                  ? t('markPacked')
+                  : t('packAnyway')
+            }
+          >
+            <Text style={[styles.primaryText, { color: pending ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
+              {pending
+                ? transition.action === 'start'
+                  ? t('starting')
+                  : t('packing')
+                : transition.action === 'start'
+                  ? t('startPick')
+                  : summary.canPack
+                    ? t('markPacked')
+                    : `${t('packAnyway')} (${plural(summary.shortfallUnits, t('unit'), t('units'))} short)`}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <SubstitutionSheet
+        visible={subOpen && state.candidates != null}
+        context={substitutionContext}
+        busy={state.confirmBusy}
+        theme={theme}
+        onApply={(candidate) => {
+          const ctx = state.candidates;
+          if (!ctx) return;
+          setSubOpen(false);
+          actions.request(
+            'APPLY_SUBSTITUTE',
+            {
+              label: 'Line',
+              value: `${state.productMap.get(ctx.productId)?.name ?? shortId(ctx.productId)} → ${candidate.name}`,
+              currentState: 'Original item',
+              proposed: candidate.name,
+            },
+            () => actions.mutate.applySubstitute(ctx.orderId, ctx.productId, candidate.productId, candidate.name),
+          );
+        }}
+        onClose={() => {
+          setSubOpen(false);
+          actions.clearCandidates();
+        }}
+      />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { flex: 1 },
+  content: { paddingBottom: 28 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginBottom: 8 },
+  backText: { fontSize: 15, fontWeight: '700' },
+  header: { borderWidth: 1, padding: 12, gap: 6 },
+  ref: { fontSize: 24, fontWeight: '800', letterSpacing: 1, fontVariant: ['tabular-nums'] },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  age: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  counts: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  subCount: { fontSize: 12, fontWeight: '600' },
+  blocked: { flexDirection: 'row', gap: 8, borderWidth: 1, padding: 10, marginTop: 10 },
+  blockedText: { flex: 1, minWidth: 0 },
+  blockedTitle: { fontSize: 13, fontWeight: '800' },
+  blockedBody: { fontSize: 12, marginTop: 2, lineHeight: 17 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, marginBottom: 8 },
+  errorText: { flex: 1, fontSize: 12, fontWeight: '600' },
+  retry: { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline' },
+  event: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
+  eventBody: { flex: 1, minWidth: 0 },
+  eventTime: { fontSize: 11, fontVariant: ['tabular-nums'] },
+  eventText: { fontSize: 14, fontWeight: '700', marginTop: 1 },
+  eventNote: { fontSize: 12, marginTop: 2 },
+  footer: { paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  primaryBtn: { minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  primaryText: { fontSize: 17, fontWeight: '800', letterSpacing: 0.4, textAlign: 'center' },
+});
