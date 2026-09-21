@@ -324,15 +324,15 @@ html { scroll-behavior: smooth; transition: background-color 300ms ease; }
 }
 .rating-chip--high {
   background: var(--color-rating-green);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .rating-chip--mid {
   background: var(--color-rating-amber);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .rating-chip--low {
   background: var(--color-rating-red);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .rating-chip svg {
   width: 10px;
@@ -2786,7 +2786,7 @@ html.dark .reorder-hero {
   border-radius: 0 0 16px 16px;
 }
 .promo-text {
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 1rem;
   font-weight: 800;
 }
@@ -2922,7 +2922,7 @@ html.dark .reorder-hero {
 .restaurant-card__scrim {
   background: linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, 0.78) 100%);
   padding: 10px 12px;
-  color: #fff;
+  color: var(--color-text-on-accent);
   position: relative;
   margin-top: -40px;
   border-radius: 0 0 16px 16px;
@@ -3058,7 +3058,7 @@ html.dark .reorder-hero {
   cursor: pointer;
 }
 .product-carousel__dot.active {
-  background: #fff;
+  background: var(--color-surface);
   width: 18px;
   border-radius: 3px;
 }
@@ -3202,7 +3202,7 @@ html.dark .floating-cart {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 0.875rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -3215,7 +3215,7 @@ html.dark .floating-cart {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--color-surface);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3268,7 +3268,7 @@ html.dark .floating-cart {
   display: none;
 }
 html.dark .menu-category-bar {
-  background: rgba(15, 23, 42, 0.94);
+  background: var(--color-card-overlay);
 }
 .menu-category-chip {
   font-size: 0.875rem;
@@ -3332,11 +3332,11 @@ html.dark .menu-category-bar {
 }
 .tracking-stage.completed .tracking-stage__icon {
   background: var(--color-orange);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .tracking-stage.active .tracking-stage__icon {
   background: var(--color-orange);
-  color: #fff;
+  color: var(--color-text-on-accent);
   animation: stage-pulse 1.5s ease-in-out infinite;
 }
 @keyframes stage-pulse {
@@ -4313,11 +4313,14 @@ html.dark .card-interactive:hover { box-shadow: var(--shadow-md); }
 }
 
 .glass-showcase {
-  --showcase-surface: #f8fafc;
-  --showcase-surface-strong: #ffffff;
-  --showcase-border: rgba(15, 23, 42, 0.12);
-  --showcase-muted: rgba(15, 23, 42, 0.68);
-  --showcase-text: #0f172a;
+  /* Token-driven so the surface follows the active theme. A component-level
+     appearance override cannot work here — the tokens flip under html.dark,
+     not per element — so there is deliberately no [data-appearance] variant. */
+  --showcase-surface: var(--color-bg);
+  --showcase-surface-strong: var(--color-surface);
+  --showcase-border: var(--color-border);
+  --showcase-muted: var(--color-text-muted);
+  --showcase-text: var(--color-text);
   color: var(--showcase-text);
   padding: 1.5rem;
   border: 1px solid var(--showcase-border);
@@ -4327,14 +4330,6 @@ html.dark .card-interactive:hover { box-shadow: var(--shadow-md); }
   -webkit-backdrop-filter: blur(12px) saturate(1.35);
   box-shadow: var(--glass-shadow);
   contain: layout paint;
-}
-.glass-showcase[data-appearance="dark"],
-.glass-showcase[data-appearance="hcDark"] {
-  --showcase-surface: #0f172a;
-  --showcase-surface-strong: #1e293b;
-  --showcase-border: rgba(255, 255, 255, 0.18);
-  --showcase-muted: rgba(226, 232, 240, 0.68);
-  --showcase-text: #f8fafc;
 }
 .glass-showcase-header {
   display: grid;
@@ -4841,7 +4836,7 @@ a.restaurant-card { text-decoration: none; color: inherit; display: block; posit
   top: 8px;
   right: 8px;
   background: rgba(0,0,0,.7);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: .7rem;
   padding: 4px 8px;
   border-radius: 4px;
@@ -4873,7 +4868,7 @@ a.restaurant-card { text-decoration: none; color: inherit; display: block; posit
 
 .filter-chip--active {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   border-color: var(--color-accent);
 }
 .filter-group { display: flex; flex-wrap: wrap; gap: 0.35rem; }
