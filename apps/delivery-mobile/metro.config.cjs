@@ -1,28 +1,28 @@
-// Monorepo Metro: watch workspace packages for @faltu/api-client.
-//
-// .cjs, not .js: package.json is `"type": "module"`, so a `.js` config is
-// parsed as ESM and its `require` calls throw before Expo can start.
-//
-// `disableHierarchicalLookup` is deliberately NOT set: with pnpm's isolated
-// node_modules, a package's own transitive deps live under
-// `node_modules/.pnpm/<pkg>@<ver>/node_modules/`, and disabling the
-// node_modules walk makes Metro unable to resolve them.
-const { getDefaultConfig } = require('expo/metro-config');
+// Monorepo Metro.
+// 1. Enable package.json "exports" so workspace subpaths (@faltu/web-tokens/rn) resolve.
+// 2. Pin react-dom + react-native-web to THIS app's copies. pnpm hoists a
+//    react-dom@19 variant into node_modules/.pnpm/node_modules (from another
+//    workspace app), which Expo's internal files would otherwise resolve —
+//    giving two React DOMs (React 18 app + React DOM 19) and a blank page.
 const path = require('path');
+const { getDefaultConfig } = require('expo/metro-config');
 
-const projectRoot = __dirname;
-const workspaceRoot = path.resolve(projectRoot, '../..');
-
-const config = getDefaultConfig(projectRoot);
-config.watchFolders = [workspaceRoot];
-config.resolver.nodeModulesPaths = [
-  path.resolve(projectRoot, 'node_modules'),
-  path.resolve(workspaceRoot, 'node_modules'),
-];
-
-// Workspace packages expose subpaths via `exports` (e.g.
-// `@faltu/web-tokens/rn` → `./dist/rn-hook.js`). Without this Metro resolves
-// the literal path `node_modules/@faltu/web-tokens/rn` and fails.
+const config = getDefaultConfig(__dirname);
 config.resolver.unstable_enablePackageExports = true;
+
+const FORCED = {
+  'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
+  'react-native-web': path.resolve(__dirname, 'node_modules/react-native-web'),
+};
+
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  for (const pkg of Object.keys(FORCED)) {
+    if (moduleName === pkg || moduleName.startsWith(`${pkg}/`)) {
+      const sub = moduleName.slice(pkg.length);
+      return context.resolveRequest(context, `${FORCED[pkg]}${sub}`, platform);
+    }
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
 
 module.exports = config;

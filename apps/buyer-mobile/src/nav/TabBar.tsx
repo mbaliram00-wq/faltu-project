@@ -1,6 +1,6 @@
 /**
  * TabBar — custom bottom navigation using Faltu tokens.
- * 5 tabs: Home · Search · Cart · Orders · Profile
+ * 5 tabs: Home · Search · Cart · Orders · Profile (Swiggy pattern)
  * Badge support for unread notifications and cart count.
  */
 import React from 'react';
@@ -11,6 +11,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 
 interface Tab {
@@ -29,7 +30,9 @@ interface TabBarProps {
 export const TAB_BAR_HEIGHT = 56;
 
 export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
-  const { colors, space } = useTheme();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const padBottom = Math.max(insets.bottom, 0);
 
   return (
     <View
@@ -38,8 +41,8 @@ export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
         {
           borderTopColor: colors.border,
           backgroundColor: colors.surface,
-          paddingBottom: 0,
-          height: TAB_BAR_HEIGHT,
+          paddingBottom: padBottom,
+          height: TAB_BAR_HEIGHT + padBottom,
         },
       ]}
       accessibilityRole="tablist"
@@ -72,7 +75,7 @@ export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
                     { backgroundColor: colors.danger, top: -2, right: -8 },
                   ]}
                 >
-                  <Text style={[styles.badgeText, { color: colors.textOnAccent }]}>
+                  <Text style={[styles.badgeText, { color: colors.surface }]}>
                     {tab.badge > 99 ? '99+' : tab.badge}
                   </Text>
                 </View>
@@ -82,6 +85,7 @@ export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
               style={[
                 styles.label,
                 { color: isActive ? activeColor : inactiveColor },
+                isActive && styles.labelActive,
               ]}
             >
               {tab.label}
@@ -113,6 +117,9 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 10,
     fontWeight: '500',
+  },
+  labelActive: {
+    fontWeight: '700',
   },
   badge: {
     position: 'absolute',

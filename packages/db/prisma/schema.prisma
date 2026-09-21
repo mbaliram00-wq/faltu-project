@@ -97,6 +97,19 @@ model Order {
    */
   deviceId         String?
   deliveryAddress  String?
+  /**
+   * Payment method at checkout: PREPAID (PSP captured) or COD (cash on delivery).
+   */
+  paymentMethod    String              @default("PREPAID")
+  /** COD amount due in paisa (0 for prepaid). */
+  codDuePaisa      Int                 @default(0)
+  /** COD amount actually collected by the rider. */
+  codCollectedPaisa Int                @default(0)
+  /**
+   * COD lifecycle: NONE | UNPAID | PARTIAL | PAID | FAILED |
+   * PENDING | RECONCILIATION_REQUIRED.
+   */
+  codStatus        String              @default("NONE")
   buyer            User                @relation(fields: [buyerId], references: [id])
   store            Store               @relation(fields: [storeId], references: [id])
   items            OrderItem[]
@@ -105,6 +118,7 @@ model Order {
   offers           DispatchOffer[]
   picklist         Picklist?
   events           OrderEvent[]
+  deliveryProof    DeliveryProof?
 
   @@index([storeId])
   @@index([status])
@@ -200,6 +214,30 @@ model DispatchAssignment {
   order     Order    @relation(fields: [orderId], references: [id])
 
   @@index([status])
+  @@index([riderId])
+}
+
+/**
+ * Proof of delivery (CONTEXT §6). One row per order — OTP / photo / signature.
+ * Created when the rider requests an OTP challenge, or on first proof submit.
+ */
+model DeliveryProof {
+  id         String    @id @default(uuid())
+  orderId    String    @unique
+  riderId    String
+  /** OTP | PHOTO | SIGNATURE */
+  type       String    @default("OTP")
+  /** PENDING | VERIFIED | FAILED */
+  status     String    @default("PENDING")
+  /** sha256(orderId + ':' + otp) — the OTP itself is never stored. */
+  otpHash    String?
+  photoUrl   String?
+  attempts   Int       @default(0)
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  order      Order     @relation(fields: [orderId], references: [id])
+
   @@index([riderId])
 }
 

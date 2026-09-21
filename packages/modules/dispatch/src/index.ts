@@ -4,6 +4,7 @@ export {
   listQueue,
   getAssignment,
   listMyAssignments,
+  listMyHistory,
   listRiderLoads,
   listPoolLocations,
   updateRiderLocation,
@@ -28,6 +29,7 @@ export {
   DEFAULT_STORE_ANCHOR,
 } from './service.js';
 export type { SurgeStatus, SurgeCacheKv } from './service.js';
+export type { RiderHistoryItem } from './service.js';
 export type { RepositionSuggestion } from './service.js';
 export { precomputeZoneSurgeCache } from './service.js';
 export { computeSurgeMultiplier, peakHourMultiplier, SURGE_CAP, DEFAULT_PEAK_BANDS } from './surge.js';
@@ -44,6 +46,15 @@ export type {
 } from './service.js';
 export { pickBestRider, scoreRider, MAX_RIDER_SPEED_KMH, assertPingAllowed, LOCATION_PING_MIN_INTERVAL_SEC, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 export type { LocationExtra } from './location.js';
+export {
+  setRiderAvailability,
+  getRiderAvailability,
+  isRiderAvailable,
+  filterAvailableRiders,
+  memAvailabilityKv,
+  AVAILABILITY_TTL_SEC,
+} from './availability.js';
+export type { RiderAvailability, AvailabilityKv, AvailablePool } from './availability.js';
 export {
   scoreCandidates,
   rankCandidates,
@@ -77,4 +88,5 @@ export {
   locationBodySchema,
   createOffersBodySchema,
   acceptOfferBodySchema,
+  availabilityBodySchema,
 } from './validators.js';

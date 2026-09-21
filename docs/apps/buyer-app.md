@@ -1,7 +1,9 @@
 # Buyer App
 
-**Last Updated:** 2026-07-24
-**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/buyer-web`; Expo shell in `apps/buyer-mobile`.
+**Last Updated:** 2026-09-18
+**Status: Partial** — `apps/buyer-app` = TS domain (`parseSearchIntent`, cart helpers). **Live UI:** `apps/buyer-web` (React routes; vanilla actions) and `apps/buyer-mobile` (real Expo app, not a shell).
+
+> **Live (2026-09), code wins:** Food \| Grocery switch. Guest browse Home/Search/Cart; checkout/orders/profile need JWT (`AUTH_DEV_LOGIN=1` locally). Search intent is regex, not an LLM. Paisa integers. No voice, chatbot, Live Activities, TanStack Query, or Firebase Auth — those rows below are **target**, not shipped.
 
 > App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
 

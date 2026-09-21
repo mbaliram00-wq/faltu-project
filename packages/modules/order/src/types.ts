@@ -15,6 +15,14 @@ export interface Order {
   surgeFeePaisa: number;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** PREPAID (PSP captured) or COD (cash on delivery). */
+  paymentMethod?: string;
+  /** COD amount due in paisa (0 for prepaid). */
+  codDuePaisa?: number;
+  /** COD amount collected by the rider. */
+  codCollectedPaisa?: number;
+  /** NONE | UNPAID | PARTIAL | PAID | FAILED | PENDING | RECONCILIATION_REQUIRED. */
+  codStatus?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -75,4 +83,6 @@ export interface CreateOrderInput {
   deliveryNote?: string;
   /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
   deliveryNoteCode?: string;
+  /** PREPAID (default) or COD — COD sets `codDuePaisa` to the order total. */
+  paymentMethod?: 'PREPAID' | 'COD';
 }

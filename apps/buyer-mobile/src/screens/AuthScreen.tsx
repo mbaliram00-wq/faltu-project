@@ -5,6 +5,7 @@
  */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -100,7 +101,7 @@ export function AuthScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Feather name="lock" size={40} color={colors.accent} style={styles.lockIcon} />
         <Text style={styles.title}>Sign in to Faltu</Text>
@@ -167,7 +168,7 @@ export function AuthScreen() {
           </View>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

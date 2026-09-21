@@ -83,6 +83,12 @@ Mount prefix: `/orders`
 | `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker | `suggestSubstituteCandidates` | Ranked same-category candidates; `?productId=` required |
 | `order-cx` | POST | `/orders/cx` | `packages/modules/order/src/routes.ts` | owner/ops | `orderCxReply` | B.5 autonomous CX reply `{ orderId, query }`; rules-first + optional LLM |
 | `order-return-photo` | POST | `/orders/:id/return/photo` | `packages/modules/order/src/routes.ts` | owner/ops | `returnPhotoVerdict` | D.1 lite AI forensics on `{ photoUrl }`; verdict persisted to note store |
+| `order-proof-otp` | POST | `/orders/:id/delivery-proof/otp` | `packages/modules/order/src/routes.ts` | rider/ops | `requestDeliveryOtp` | OTP challenge; hash stored; code sent to buyer |
+| `order-proof-submit` | POST | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `submitDeliveryProof` | OTP/PHOTO/SIGNATURE → order DELIVERED |
+| `order-proof-get` | GET | `/orders/:id/delivery-proof` | `packages/modules/order/src/routes.ts` | rider/ops | `getDeliveryProof` | proof status + attempts |
+| `order-cod-get` | GET | `/orders/:id/cod` | `packages/modules/order/src/routes.ts` | rider/ops | `getOrderCod` | due/collected/outstanding |
+| `order-cod-collect` | POST | `/orders/:id/cod/collect` | `packages/modules/order/src/routes.ts` | rider/ops | `collectOrderCod` | partial allowed → PARTIAL/PAID |
+| `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
 | `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
 | `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA; 17 rating; 20 deliveryNote; 33 canEditNote |
@@ -275,6 +281,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | --- | --- | --- | --- | --- | --- | --- |
 | `dispatch-queue` | GET | `/dispatch/queue` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `listDispatchQueue` | PACKED+ASSIGNED + assignment |
 | `dispatch-mine` | GET | `/dispatch/my-assignments` | `packages/modules/dispatch/src/routes.ts` | rider (+ admin/support `?riderId`) | `listMyDispatchAssignments` | Active jobs for rider |
+| `dispatch-my-history` | GET | `/dispatch/my-history` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchHistory` | Terminal deliveries (DELIVERED/FAILED/RETURNED) |
 | `dispatch-loads` | GET | `/dispatch/loads` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchLoads` | Active + optional lat/lng/distanceKm |
 | `dispatch-loc-post` | POST | `/dispatch/location` | `packages/modules/dispatch/src/routes.ts` | rider | `updateDispatchLocation` | GPS ping |
 | `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `getDispatchLocation` | One location |
@@ -284,6 +291,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | load + haversine when GPS known |
 | `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N offers on PACKED; 30s expiry |
 | `dispatch-my-offers` | GET | `/dispatch/my-offers` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchOffers` | open offers; lazy expiry sweep |
+| `dispatch-availability-get` | GET | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderAvailability` | online/offline gate; heartbeat TTL |
+| `dispatch-availability-set` | POST | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `setRiderAvailability` | `{ online }`; offline excluded from offers |
 | `dispatch-batch-status` | GET | `/dispatch/batch/status` | `packages/modules/dispatch/src/routes.ts` | admin | `batchCollectorStatus` | peak window collector state |
 | `dispatch-batch-flush` | POST | `/dispatch/batch/flush` | `packages/modules/dispatch/src/routes.ts` | admin | `flushBatchAssignments` | force-flush queued jobs via Hungarian |
 | `dispatch-batch-peak` | PATCH | `/dispatch/batch/peak` | `packages/modules/dispatch/src/routes.ts` | admin | `setBatchPeakOverride` | ops peak-mode override |

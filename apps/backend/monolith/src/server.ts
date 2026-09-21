@@ -1045,6 +1045,21 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
+  // Phase 4: delivery OTP goes to the buyer through the shared notifier.
+  notifyDeliveryOtp: async ({ orderId, buyerId, otp }) => {
+    await notifier({
+      userId: buyerId,
+      type: 'ORDER',
+      title: 'Delivery code',
+      body: `Share this code with your rider: ${otp}`,
+      data: { orderId, otp },
+      deliverData: { orderId },
+      priority: 'high',
+      event: 'order.delivery_otp',
+      wsData: { orderId },
+      onError: (err) => logger.warn({ err, orderId }, 'Delivery OTP notification failed'),
+    });
+  },
   // Order-create idempotency (architecture §9.2): Idempotency-Key → orderId, 24h TTL.
   idempotencyKv: {
     get: (key: string) => redis.get(`faltu:idem:orders:${key}`),
@@ -1371,6 +1386,7 @@ app.use(
       valhallaUrl: process.env['VALHALLA_URL'],
     }),
     locationKv: redisTtlKv,
+    availabilityKv: redisTtlKv,
     geoIndexKv: redisGeoKv,
     h3IndexKv: redisGeoKv,
     surgeCacheKv: redisTtlKv,
@@ -1425,17 +1441,9 @@ app.get('/me', requireAuth, (req: Request, res: Response) => {
 });
 
 // ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
-// `storeId` is echoed when the token carries one — store-scoped surfaces (KDS,
-// picker, rider) cannot scope their own reads without it, and the claim is
-// already inside the signed token.
 app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-  res.json({
-    sub: user.sub,
-    role: user.role,
-    ...(user.storeId ? { storeId: user.storeId } : {}),
-    ...(user.restricted ? { restricted: true } : {}),
-  });
+  res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
 });
 
 // ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.

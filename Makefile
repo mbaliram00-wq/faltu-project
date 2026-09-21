@@ -18,7 +18,7 @@ help:
 	@echo "  make ws-smoke  — WebSocket subscribe + Redis fanout smoke (needs make dev)"
 	@echo "  make typesense-up — Start Typesense (docker compose --profile search)"
 	@echo "  make typesense-reindex — Index products into Typesense"
-	@echo "  make buyer-mobile — Expo buyer shell (pnpm --filter @faltu/buyer-mobile start)"
+	@echo "  make buyer-mobile — Expo buyer app (pnpm --filter @faltu/buyer-mobile start)"
 	@echo "  make delivery-mobile — Expo rider shell (pnpm --filter @faltu/delivery-mobile start)"
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
 	@echo "  make kitchen-mobile — Expo kitchen shell (pnpm --filter @faltu/kitchen-mobile start)"

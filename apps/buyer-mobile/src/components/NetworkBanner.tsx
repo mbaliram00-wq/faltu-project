@@ -6,6 +6,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 
 export type NetworkState = 'online' | 'slow' | 'offline';
@@ -45,13 +46,15 @@ interface NetworkBannerProps {
 
 export function NetworkBanner({ state }: NetworkBannerProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const padTop = { paddingTop: insets.top + 6 };
 
   if (state === 'online') return null;
 
   if (state === 'slow') {
     return (
       <View
-        style={[styles.banner, { backgroundColor: colors.networkSlow }]}
+        style={[styles.banner, padTop, { backgroundColor: colors.networkSlow }]}
         accessibilityRole="alert"
         accessibilityLabel="Slow network connection"
         accessibilityLiveRegion="polite"
@@ -64,7 +67,7 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
 
   return (
     <View
-      style={[styles.banner, { backgroundColor: colors.networkOffline }]}
+      style={[styles.banner, padTop, { backgroundColor: colors.networkOffline }]}
       accessibilityRole="alert"
       accessibilityLabel="No internet connection"
       accessibilityLiveRegion="assertive"

@@ -4,9 +4,9 @@
  */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
-  Alert,
-  Button,
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -25,6 +25,12 @@ import { ProductCard } from '../components/ProductCard';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
+import { DialogModal } from '../components/DialogModal';
+import { useSecureAuth } from '../state/SecureAuthProvider';
+import { useNavigation } from '@react-navigation/native';
+import { useCatalog } from '../state/CatalogContext';
+import { maxContentWidth } from '../theme/adaptive';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 import type { StoreProduct } from '@faltu/api-client';
 
 
@@ -45,12 +51,16 @@ export function CartScreen() {
   const [lastOrder, setLastOrder] = useState<any>(null);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [addresses, setAddresses] = useState<any[]>([]);
+  const [reorderOpen, setReorderOpen] = useState(false);
   // P2-05: track prices at load time to detect changes
   const priceSnapshotRef = useRef<Record<string, number>>({});
   // G3: snapshot once on first cart load, not on every cart change
   const priceSnapshotDoneRef = useRef(false);
 
   const api = useBuyerApi();
+  const { token } = useSecureAuth();
+  const navigation = useNavigation();
+  const { stores } = useCatalog();
 
   const checkoutInFlight = useMemo(() => ({ current: false }), []);
 
@@ -138,6 +148,11 @@ export function CartScreen() {
 
   const checkoutCart = useCallback(async () => {
     if (checkoutInFlight.current) return;
+    if (!token) {
+      toast('info', 'Sign in to pay. Your cart is saved.');
+      (navigation as any).navigate('orders');
+      return;
+    }
     // P3-05: biometric gate before checkout
     const authed = await requireBiometric('Authenticate to checkout');
     if (!authed) { toast('info', 'Checkout cancelled'); return; }
@@ -166,15 +181,16 @@ export function CartScreen() {
       setLastOrder(full);
       await Promise.all([loadCart(), loadOrders()]);
       toast('success', 'Order placed!');
-      setStatus(`Cart paid · ${full?.id?.slice(0, 8) ?? order.id.slice(0, 8)}… · ${full?.status ?? order.status}`);
+      setStatus(`Cart paid · ${full?.status ?? order.status}`);
+      (navigation as any).navigate('orders', { screen: 'orderDetail', params: { orderId: order.id } });
     } catch (e) {
-      toast('error', 'Checkout failed');
+      toast('error', 'Payment failed. Your cart is safe.');
       setStatus(errorMessage(e));
     } finally {
       checkoutInFlight.current = false;
       setLoading(false);
     }
-  }, [doCheckout, deliveryNote, promoCode, tipRupees, addresses, checkoutInFlight, loadCart, loadOrders, cart]);
+  }, [doCheckout, deliveryNote, promoCode, tipRupees, addresses, checkoutInFlight, loadCart, loadOrders, cart, token, api, navigation]);
 
   const track = useCallback(
     async (orderId: string) => {
@@ -189,69 +205,32 @@ export function CartScreen() {
   );
 
   const cartLines = cart?.items ?? [];
+  const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
+  const cartStore = stores.find((s: any) => String(s.id) === String(cart?.storeId));
+  const minOrderPaisa = cartStore?.minOrderPaisa ?? 0;
+  const needMorePaisa = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - subtotalPaisa) : 0;
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(false);
+  const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
 
   return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView
       style={styles.root}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
+      contentContainerStyle={{ paddingBottom: bottomPad }}
+      keyboardShouldPersistTaps="handled"
     >
       <Text style={styles.title}>Cart ({cartLines.length})</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Delivery note (optional)"
-        value={deliveryNote}
-        onChangeText={setDeliveryNote}
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Delivery note"
-      />
-      <View style={styles.row}>
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
-          placeholder="Promo code"
-          value={promoCode}
-          onChangeText={setPromoCode}
-          placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Promo code"
-        />
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
-          placeholder="Tip ₹"
-          keyboardType="numeric"
-          value={tipRupees}
-          onChangeText={setTipRupees}
-          placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Tip amount in rupees"
-        />
-      </View>
-      <View style={styles.row}>
-        <Button title="Checkout & pay" disabled={loading} onPress={() => void checkoutCart()} />
-        <Button
-          title="Order again"
-          color={colors.textMuted}
-          onPress={() => void handleReorder()}
-        />
-        <Button
-          title="Clear"
-          color={colors.textMuted}
-          onPress={() => void handleClearCart()}
-        />
-      </View>
-      <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
-
-      {checkoutState.phase === 'UNKNOWN' ? (
-        <View style={[styles.row, { marginTop: 8 }]}>
-          <Button
-            title="Retry checkout"
-            onPress={() => void checkoutCart()}
-          />
-          <Text style={[styles.status, { marginLeft: 8 }]}>
-            {checkoutState.error ?? 'Network error — try again'}
-          </Text>
-        </View>
+      {(checkoutState.phase === 'FAILED' || checkoutState.phase === 'UNKNOWN') ? (
+        <Text style={styles.status}>Payment didn’t go through. Your cart is safe.</Text>
+      ) : checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING' || checkoutState.phase === 'CONFIRMING' ? (
+        <Text style={styles.status}>Placing order…</Text>
+      ) : null}
+      {needMorePaisa > 0 ? (
+        <Text style={styles.status}>Add {formatPaisa(needMorePaisa)} more to meet the minimum order.</Text>
       ) : null}
 
       <FlatList
@@ -294,6 +273,55 @@ export function CartScreen() {
         }}
       />
 
+      <TextInput
+        style={styles.input}
+        placeholder="Delivery note (optional)"
+        value={deliveryNote}
+        onChangeText={setDeliveryNote}
+        placeholderTextColor={colors.textMuted}
+        accessibilityLabel="Delivery note"
+      />
+      <View style={styles.row}>
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="Promo code"
+          value={promoCode}
+          onChangeText={setPromoCode}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Promo code"
+        />
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="Tip ₹"
+          keyboardType="numeric"
+          value={tipRupees}
+          onChangeText={setTipRupees}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Tip amount in rupees"
+        />
+      </View>
+      <TouchableOpacity
+        style={[styles.fillBtn, { backgroundColor: colors.accent, marginTop: 12, minHeight: 44, justifyContent: 'center' }]}
+        disabled={loading || cartLines.length === 0 || needMorePaisa > 0 || placing}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: loading || cartLines.length === 0 || needMorePaisa > 0 || placing, busy: loading || placing }}
+        accessibilityLabel="Place order"
+        onPress={() => void checkoutCart()}
+      >
+        <Text style={styles.fillBtnText}>{loading || placing ? 'Placing…' : 'Place order'}</Text>
+      </TouchableOpacity>
+      <View style={styles.row}>
+        <TouchableOpacity onPress={() => {
+          if (cartLines.length) setReorderOpen(true);
+          else void handleReorder();
+        }}>
+          <Text style={{ color: colors.textMuted, fontWeight: '600' }}>Order again</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => void handleClearCart()}>
+          <Text style={{ color: colors.danger, fontWeight: '600' }}>Clear</Text>
+        </TouchableOpacity>
+      </View>
+
       {timeline ? (
         <View style={styles.card}>
           <Text style={styles.section} accessibilityRole="header">Timeline {String(timeline.orderId).slice(0, 8)}…</Text>
@@ -326,20 +354,29 @@ export function CartScreen() {
               )}
             </View>
           ) : null}
-          <Button
-            title="Close"
-            color={colors.textMuted}
-            onPress={() => { setTimeline(null); setRiderLocation(null); }}
-          />
+          <TouchableOpacity onPress={() => { setTimeline(null); setRiderLocation(null); }}>
+            <Text style={{ color: colors.textMuted, fontWeight: '600' }}>Close</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
+      <DialogModal
+        visible={reorderOpen}
+        title="Replace cart?"
+        body="This replaces your current cart with the previous order."
+        onClose={() => setReorderOpen(false)}
+        actions={[
+          { label: 'Cancel', kind: 'secondary', onPress: () => {} },
+          { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+        ]}
+      />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised },
+    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
     muted: { color: colors.textMuted, fontSize: 13 },
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },

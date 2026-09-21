@@ -23,6 +23,7 @@ import { SecureAuthProvider } from './src/state/SecureAuthProvider';
 import { ConfigProvider } from './src/state/ConfigProvider';
 import { HomeProvider } from './src/state/HomeContext';
 import { CatalogProvider } from './src/state/CatalogContext';
+import { LocationProvider } from './src/state/LocationContext';
 import { logEvent } from './src/observability/logger';
 import { initSentry } from './src/infrastructure/sentry';
 import { initBiometric } from './src/infrastructure/biometric';
@@ -71,12 +72,14 @@ export default function App() {
                     <FavoritesProvider>
                       <SearchProvider>
                         <CatalogProvider>
+                          <LocationProvider>
                           <HomeProvider>
                             <ErrorBoundary>
                               <StatusBar style="auto" />
                               <AppShell />
                             </ErrorBoundary>
                           </HomeProvider>
+                          </LocationProvider>
                         </CatalogProvider>
                       </SearchProvider>
                     </FavoritesProvider>

@@ -14,7 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useAuth } from '../hooks/useAuth';
 
-type TabParamList = { Home: undefined; Search: undefined; Cart: undefined; Orders: undefined; Profile: undefined };
+type TabParamList = { home: undefined; search: undefined; cart: undefined; orders: undefined; profile: undefined };
 type NavProp = BottomTabNavigationProp<TabParamList>;
 
 interface DeepLinkContextValue {
@@ -58,33 +58,33 @@ export function DeepLinkProvider({ children }: { children: React.ReactNode }) {
     const firstSegment = segments[0] ?? '';
 
     if (!token) {
-      nav.navigate('Home');
+      nav.navigate('home');
       return;
     }
 
     // PG-37: https:// deep links — hostname must be in allowlist
     if (parsed.hostname && !ALLOWED_HOSTS.has(parsed.hostname)) {
-      nav.navigate('Home');
+      nav.navigate('home');
       return;
     }
 
     // PG-26: unknown route segment → fall back to Home
     if (!ALLOWED_ROUTES.has(firstSegment)) {
-      nav.navigate('Home');
+      nav.navigate('home');
       return;
     }
 
     if (firstSegment === 'order' || firstSegment === 'orders') {
       // Task 15: validate order ID if present
       const id = segments[1];
-      if (id && !isValidId(id)) { nav.navigate('Home'); return; }
-      nav.navigate('Orders');
+      if (id && !isValidId(id)) { nav.navigate('home'); return; }
+      nav.navigate('orders');
     } else if (firstSegment === 'product' || firstSegment === 'search' || firstSegment === 'category') {
       const id = segments[1];
-      if (id && !isValidId(id)) { nav.navigate('Home'); return; }
-      nav.navigate('Search');
+      if (id && !isValidId(id)) { nav.navigate('home'); return; }
+      nav.navigate('search');
     } else if (firstSegment === 'cart' || firstSegment === 'promo' || firstSegment === 'restaurant') {
-      nav.navigate('Cart');
+      nav.navigate('cart');
     }
   }
 

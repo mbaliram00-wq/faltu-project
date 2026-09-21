@@ -140,7 +140,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // P2-07: load cached cart on boot for instant UI
   // G2: also recover pending order from last session
   useEffect(() => {
-    if (!token) return;
     void AsyncStorage.getItem(CART_CACHE_KEY).then((cached) => {
       if (cached) {
         try {
@@ -148,8 +147,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setCart(parsed);
         } catch { /* corrupt cache — ignore */ }
       }
-      void loadCart();
+      if (token) void loadCart();
     });
+    if (!token) return;
     // G2: recover pending order
     void AsyncStorage.getItem(PENDING_ORDER_KEY).then((orderId) => {
       if (orderId) {

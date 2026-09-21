@@ -511,6 +511,12 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
+| `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
+| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, photoUrl? }` → `DELIVERED` |
+| `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
+| `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID |
+| `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
@@ -619,6 +625,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/notifications/:id/unread` | Yes | Stage 60: mark unread (owner) |
 | `GET` | `/dispatch/queue` | partner/manager/admin/support/rider | Queue; filters · Stage 147 sort · Stage 177 minTotal |
 | `GET` | `/dispatch/my-assignments` | rider (admin/support + `?riderId`) | Jobs; limit/status · Stage 127 offset |
+| `GET` | `/dispatch/my-history` | rider | Completed / failed / returned deliveries (limit 1–100, default 20) |
 | `GET` | `/dispatch/loads` | partner/manager/admin/support | Loads; filters · Stage 137 withGps · Stage 156 sort |
 | `POST` | `/dispatch/location` | rider | Body `{ lat, lng, at? }` GPS ping (stale>30s/future rejected) |
 | `GET` | `/dispatch/location/:riderId` | rider (self) / ops | One rider location |
@@ -629,6 +636,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
+| `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
+| `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |

@@ -23,6 +23,54 @@ export { RIDER_FAQ, SUPPORT_EMAIL, faqSearch } from './help.js';
 export type { FaqItem } from './help.js';
 export { DEFAULT_SETTINGS, settingsDisplay } from './settings.js';
 export type { RiderSettings } from './settings.js';
+export {
+  deliveryPhase,
+  nextAction,
+  secondaryActions,
+  canReportIssue,
+  isActiveDelivery,
+  isTerminalStatus,
+} from './delivery-phase.js';
+export type { DeliveryPhase, PrimaryAction, PrimaryActionId, DeliveryPosition } from './delivery-phase.js';
+export {
+  offerState,
+  isOfferActionable,
+  offerSecondsRemaining,
+  offerCountdownLabel,
+  offerUrgency,
+} from './offer-state.js';
+export type { OfferState, OfferPending } from './offer-state.js';
+export {
+  locationState,
+  locationLabel,
+  isLocationUsable,
+  locationRecoveryAction,
+  LOCATION_LIVE_MS,
+  LOCATION_STALE_MS,
+} from './location-state.js';
+export type { LocationState, LocationSignals } from './location-state.js';
+export {
+  IDLE_SYNC,
+  beginSync,
+  confirmSync,
+  failSync,
+  isPending,
+  syncLabel,
+  setAvailability,
+  confirmAvailability,
+  rejectAvailability,
+} from './sync-state.js';
+export type { SyncState, SyncStatus, AvailabilityState } from './sync-state.js';
+export { timelineSteps, activeStepIndex, DELIVERY_STEP_IDS } from './delivery-timeline.js';
+export type { DeliveryStepId, StepState, TimelineStep } from './delivery-timeline.js';
+export { formatPaisa, earningsRows, hasEarnings } from './earnings.js';
+export type { PayoutSummary, EarningRow } from './earnings.js';
+export { errorCopy, isRetryable } from './error-copy.js';
+export type { ErrorCopy } from './error-copy.js';
+export { routeNotification } from './notification-route.js';
+export type { NotificationRoute, NotificationScreen, NotificationLike } from './notification-route.js';
+export { FAILED_DELIVERY_REASONS, failedReasonLabel } from './exception-reasons.js';
+export type { FailedReason } from './exception-reasons.js';
 
 export interface CreateAppOptions {
   baseUrl?: string;

@@ -19,8 +19,13 @@ import {
   substituteSchema,
   cxSchema,
   returnPhotoSchema,
+  deliveryProofSchema,
+  codCollectSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import type { DeliveryOtpNotice } from './proof.js';
+import { collectCod, failCod, getCod } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
@@ -39,6 +44,8 @@ export type OrderRouteDeps = OrderServiceDeps & {
     /** Overwrite an already-claimed key (winner writes the real orderId). */
     set?: (key: string, orderId: string, ttlSec: number) => Promise<void>;
   };
+  /** Phase 4: buyer OTP delivery for proof-of-delivery. */
+  notifyDeliveryOtp?: (notice: DeliveryOtpNotice) => Promise<void>;
 };
 
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
@@ -499,6 +506,24 @@ export async function resolveIdempotentOrder(
 export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const orderRoutes: ReturnType<typeof Router> = Router();
+
+  /**
+   * Phase 4 — proof/COD access: rider must own the active assignment; ops
+   * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
+   */
+  const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
+    const existing = await service.getOrder(orderId);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (user.role === 'rider') {
+      if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
+      const assigned = await deps.assignedRiderOf(orderId);
+      if (!riderOwnsAssignment(user, assigned)) throw forbidden('Not your delivery');
+      return;
+    }
+    if (user.role !== 'admin' && user.role !== 'support' && user.role !== 'manager') {
+      throw forbidden('Not allowed');
+    }
+  };
 
   /** Substitution V2: ranked candidate suggestions (picker, before swapping). */
   orderRoutes.get(
@@ -964,6 +989,85 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!order) throw notFound('Order');
     res.json(order);
   }));
+
+  /** Phase 4: request a delivery OTP challenge — server sends it to the buyer. */
+  orderRoutes.post(
+    '/:id/delivery-proof/otp',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const result = await requestDeliveryOtp(id, user.sub, deps);
+      res.status(201).json(result);
+    }),
+  );
+
+  /** Phase 4: submit proof (OTP / photo / signature) → order becomes DELIVERED. */
+  orderRoutes.post(
+    '/:id/delivery-proof',
+    requireAuth,
+    validate(deliveryProofSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const body = deliveryProofSchema.parse(req.body);
+      const result = await submitDeliveryProof(id, user.sub, body, deps);
+      res.status(200).json(result);
+    }),
+  );
+
+  orderRoutes.get(
+    '/:id/delivery-proof',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const proof = await getDeliveryProof(id);
+      if (!proof) throw notFound('DeliveryProof');
+      res.json(proof);
+    }),
+  );
+
+  /** Phase 4: COD collection status for the order. */
+  orderRoutes.get(
+    '/:id/cod',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      res.json(await getCod(id));
+    }),
+  );
+
+  /** Phase 4: record a (possibly partial) COD collection. */
+  orderRoutes.post(
+    '/:id/cod/collect',
+    requireAuth,
+    validate(codCollectSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const body = codCollectSchema.parse(req.body);
+      res.json(await collectCod(id, body.amountPaisa));
+    }),
+  );
+
+  /** Phase 4: collection failed — flagged for reconciliation, not silently lost. */
+  orderRoutes.post(
+    '/:id/cod/fail',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      res.json(await failCod(id));
+    }),
+  );
 
   return orderRoutes;
 }

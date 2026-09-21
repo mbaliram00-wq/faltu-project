@@ -3,7 +3,7 @@
     "name": "Faltu Buyer",
     "slug": "faltu-buyer",
     "version": "0.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android", "web"],
     "scheme": "faltu",
@@ -16,6 +16,7 @@
       }
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "package": "app.faltu.buyer",
       "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE"],
       "useNextNotificationsApi": true,

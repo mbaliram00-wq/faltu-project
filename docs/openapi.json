@@ -2960,6 +2960,347 @@
         }
       }
     },
+    "/orders/{id}/delivery-proof/otp": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Request a delivery OTP challenge (rider)",
+        "description": "Generates a delivery OTP, stores only its hash, and sends the code to the buyer through the notifier. The rider never receives the OTP.",
+        "operationId": "requestDeliveryOtp",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Challenge created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "proof",
+                    "delivered"
+                  ],
+                  "properties": {
+                    "proof": {
+                      "$ref": "#/components/schemas/DeliveryProof"
+                    },
+                    "delivered": {
+                      "type": "boolean"
+                    },
+                    "devOtp": {
+                      "type": "string",
+                      "description": "Dev-only fallback when no buyer notifier is wired."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/orders/{id}/delivery-proof": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Submit proof of delivery (rider)",
+        "description": "OTP / photo / signature. A verified proof transitions the order to DELIVERED.",
+        "operationId": "submitDeliveryProof",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "OTP",
+                      "PHOTO",
+                      "SIGNATURE"
+                    ]
+                  },
+                  "otp": {
+                    "type": "string",
+                    "pattern": "^\\d{4,8}$"
+                  },
+                  "photoUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Proof verified, order delivered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "proof",
+                    "orderStatus"
+                  ],
+                  "properties": {
+                    "proof": {
+                      "$ref": "#/components/schemas/DeliveryProof"
+                    },
+                    "orderStatus": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Get the delivery proof for an order (rider/ops)",
+        "operationId": "getDeliveryProof",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryProof"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/orders/{id}/cod": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "COD collection status (rider/ops)",
+        "operationId": "getOrderCod",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "COD view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/orders/{id}/cod/collect": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Record a COD collection (rider)",
+        "description": "Partial collections allowed; status becomes PAID when the full amount is in.",
+        "operationId": "collectOrderCod",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amountPaisa"
+                ],
+                "properties": {
+                  "amountPaisa": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "CASH",
+                      "UPI"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated COD view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/orders/{id}/cod/fail": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Flag a COD collection as failed (rider)",
+        "operationId": "failOrderCod",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated COD view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/orders/{id}/status": {
       "patch": {
         "tags": [
@@ -5860,6 +6201,32 @@
                         "quantity": {
                           "type": "integer",
                           "minimum": 1
+                        },
+                        "customizations": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "description": "Per-item customizations (e.g. size, extras)",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "maxLength": 64
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 256
+                              },
+                              "pricePaisa": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -6027,7 +6394,7 @@
                   },
                   "customizations": {
                     "type": "array",
-                    "maxItems": 10,
+                    "maxItems": 20,
                     "description": "Per-item customizations (e.g. size, extras)",
                     "items": {
                       "type": "object",
@@ -11994,6 +12361,148 @@
         }
       }
     },
+    "/dispatch/availability": {
+      "get": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider availability (self)",
+        "description": "Online/offline gate for dispatch. Offline riders are excluded from new offers. KV-backed with a heartbeat TTL, so a rider app that stops refreshing drops offline automatically.",
+        "operationId": "getRiderAvailability",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderAvailability"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Set rider availability (self)",
+        "operationId": "setRiderAvailability",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "online"
+                ],
+                "properties": {
+                  "online": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/dispatch/my-history": {
+      "get": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider delivery history (completed / failed / returned)",
+        "description": "Terminal deliveries assigned to the JWT rider. Active jobs live on /dispatch/my-assignments.",
+        "operationId": "listMyDispatchHistory",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DispatchHistoryItem"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/dispatch/my-offers": {
       "get": {
         "tags": [
@@ -15999,6 +16508,22 @@
             }
           }
         }
+      },
+      "ServiceUnavailable": {
+        "description": "Required backing store is not configured",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            },
+            "example": {
+              "error": {
+                "code": "UNAVAILABLE",
+                "message": "Availability store not configured"
+              }
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -17329,6 +17854,169 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "RiderAvailability": {
+        "type": "object",
+        "required": [
+          "riderId",
+          "online"
+        ],
+        "properties": {
+          "riderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "DeliveryProof": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "riderId",
+          "type",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "riderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "OTP",
+              "PHOTO",
+              "SIGNATURE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "VERIFIED",
+              "FAILED"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "photoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DispatchHistoryItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "status",
+          "storeId",
+          "totalPaisa",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "example": "DELIVERED"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "totalPaisa": {
+            "type": "integer"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CodView": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "paymentMethod",
+          "duePaisa",
+          "collectedPaisa",
+          "outstandingPaisa",
+          "status"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "PREPAID",
+              "COD"
+            ]
+          },
+          "duePaisa": {
+            "type": "integer"
+          },
+          "collectedPaisa": {
+            "type": "integer"
+          },
+          "outstandingPaisa": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "UNPAID",
+              "PARTIAL",
+              "PAID",
+              "FAILED",
+              "PENDING",
+              "RECONCILIATION_REQUIRED"
+            ]
           }
         }
       },

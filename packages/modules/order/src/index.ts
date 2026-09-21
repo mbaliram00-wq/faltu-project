@@ -43,3 +43,15 @@ export {
 export {
   readStoreRating,
 } from './rating.js';
+export {
+  requestDeliveryOtp,
+  submitDeliveryProof,
+  getDeliveryProof,
+  hashOtp,
+  generateOtp,
+  DELIVERY_OTP_LENGTH,
+  MAX_PROOF_ATTEMPTS,
+} from './proof.js';
+export type { ProofDeps, ProofType, DeliveryOtpNotice, RequestOtpResult, SubmitProofInput, SubmitProofResult } from './proof.js';
+export { codView, getCod, collectCod, failCod } from './cod.js';
+export type { CodView, CodStatus } from './cod.js';

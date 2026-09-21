@@ -95,6 +95,7 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_SOCKET_URL` | No | .env.example, apps/buyer-app/.env.example, apps/delivery-app/.env.example | `http://localhost:3000` |
 | `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `false` |
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
+| `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
 | `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |

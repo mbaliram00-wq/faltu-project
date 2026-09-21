@@ -195,7 +195,7 @@ export function OrderDetailScreen() {
           {order.items.map((it: any, idx: number) => (
             <View key={idx} style={styles.itemRow}>
               <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
-                {String(it.productId).slice(0, 8)}… × {it.quantity}
+                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
               </Text>
               {it.unitPricePaisa != null ? <Text style={styles.muted}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text> : null}
             </View>

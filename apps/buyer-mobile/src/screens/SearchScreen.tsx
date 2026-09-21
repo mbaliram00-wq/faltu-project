@@ -7,17 +7,17 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Button,
   FlatList,
-  Image,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
   Dimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { useCart } from '../state/CartProvider';
 import { useCartConflict } from '../hooks/useCartConflict';
@@ -25,11 +25,15 @@ import { useSearch } from '../state/SearchContext';
 import { useFavorites } from '../state/FavoritesContext';
 
 import { ProductCard } from '../components/ProductCard';
+import { RestaurantCard } from '../components/RestaurantCard';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { useAI } from '../hooks/useAI';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { parseSearchIntent, intentSummary } from '../search-intent';
 
 const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.8, heightPx: 16 },
@@ -43,6 +47,7 @@ const PRODUCT_ITEM_HEIGHT = 88;
 
 export function SearchScreen() {
   const { colors } = useTheme();
+  const navigation = useNavigation();
 
   const screenHeight = Dimensions.get('window').height;
   const listHeight = Math.min(screenHeight * 0.55, 600);
@@ -59,14 +64,16 @@ export function SearchScreen() {
     hasMore,
     loadingMore,
     recentSearches,
+    stores,
     loadMore,
     refresh,
     clear,
   } = useSearch();
   const { favorites, toggleFavorite, refresh: refreshFavorites } = useFavorites();
-  const { cartItems, setQty, removeFromCart } = useCart();
-  const { handleAddToCart } = useCartConflict(storeId);
+  const { cartItems, setQty, removeFromCart, cartCount } = useCart();
+  const { handleAddToCart, dialog } = useCartConflict(storeId);
   const [localStatus, setLocalStatus] = useState('');
+  const { suggest } = useAI();
 
   // P2-13: prefetch images for first 5 visible products
   useEffect(() => {
@@ -117,68 +124,131 @@ export function SearchScreen() {
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(cartCount > 0);
+  const intent = query.trim() ? parseSearchIntent(query) : null;
+  const shownProducts = intent?.budgetPaisa != null
+    ? products.filter((p: { pricePaisa?: number }) => (p.pricePaisa ?? 0) <= intent.budgetPaisa!)
+    : products;
+  const qMatch = (intent?.text || query).trim().toLowerCase();
+  const shownStores = qMatch.length >= 2
+    ? stores.filter((s: { name?: string }) => (s.name ?? '').toLowerCase().includes(qMatch))
+    : [];
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { paddingBottom: bottomPad }]}>
       <Text style={styles.title}>Search</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 44 }]}
-        value={query}
-        onChangeText={(text: string) => setQuery(text)}
-        placeholder="Search products…"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Search products"
-        accessibilityRole="search"
-        accessibilityState={{ busy: loading }}
-      />
-      <View style={styles.row}>
-        <Button title="Search" onPress={() => void refresh()} />
-        <Button
-          title="Clear"
-          color={colors.textMuted}
-          onPress={() => clear()}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <TextInput
+          style={[styles.input, { minHeight: 44, flex: 1 }]}
+          value={query}
+          onChangeText={(text: string) => setQuery(text)}
+          placeholder="Search products…"
+          autoCapitalize="none"
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Search products"
+          accessibilityRole="search"
+          accessibilityState={{ busy: loading }}
+          returnKeyType="search"
+          onSubmitEditing={() => {
+            void refresh();
+            if (query.trim().length >= 3) {
+              void suggest(query, { storeId: storeId || undefined }).then((r) => {
+                if (r.text) setLocalStatus(r.text);
+              });
+            }
+          }}
         />
+        {query ? (
+          <TouchableOpacity onPress={() => clear()} accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
+            <Feather name="x" size={20} color={colors.textMuted} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      {recentSearches.length > 0 && !query.trim() && (
+      {query.trim().length >= 1 ? (
+        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
+          {recentSearches.filter((s) => s.toLowerCase().startsWith(query.trim().toLowerCase())).slice(0, 5).map((term) => (
+            <TouchableOpacity
+              key={term}
+              onPress={() => { setQuery(term); void refresh(); }}
+              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
+            >
+              <Text style={{ color: colors.text, fontSize: 13 }}>{term}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : recentSearches.length > 0 ? (
         <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
           <Text style={[styles.status, { marginRight: 4 }]}>Recent:</Text>
           {recentSearches.slice(0, 5).map((term) => (
-            <Button
+            <TouchableOpacity
               key={term}
-              title={term}
-              color={colors.textMuted}
               onPress={() => { setQuery(term); void refresh(); }}
-            />
+              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
+            >
+              <Text style={{ color: colors.text, fontSize: 13 }}>{term}</Text>
+            </TouchableOpacity>
           ))}
         </View>
-      )}
+      ) : null}
 
       {loading && products.length === 0 ? (
         <View style={{ marginTop: 8 }}>
           <SkeletonView blocks={SEARCH_SKELETON_BLOCKS} />
         </View>
       ) : null}
-      <Text style={styles.status} accessibilityLiveRegion="polite">{localStatus}</Text>
+      {intent && (intent.budgetPaisa || intent.diets.length || intent.mealTime) ? (
+        <Text style={styles.status} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
+      ) : (
+        <Text style={styles.status} accessibilityLiveRegion="polite">{localStatus}</Text>
+      )}
 
       {categories.length > 0 && (
         <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
           {categories.map((c) => (
-            <Button
+            <TouchableOpacity
               key={c.value}
-              title={`${c.value} (${c.count})`}
-              color={category === c.value ? undefined : colors.textMuted}
               onPress={() => setCategory(c.value)}
-            />
+              accessibilityRole="button"
+              accessibilityState={{ selected: category === c.value }}
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                minHeight: 44,
+                justifyContent: 'center',
+                borderRadius: 16,
+                backgroundColor: category === c.value ? colors.accent : colors.surface,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={{ color: category === c.value ? colors.surface : colors.text, fontSize: 13, fontWeight: '600' }}>
+                {c.value} ({c.count})
+              </Text>
+            </TouchableOpacity>
           ))}
         </View>
       )}
 
+      {shownStores.length > 0 ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={styles.section} accessibilityRole="header">Restaurants</Text>
+          {shownStores.slice(0, 5).map((s: any) => (
+            <RestaurantCard
+              key={String(s.id)}
+              store={s}
+              imageUrl={s.imageUrl}
+              onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
+            />
+          ))}
+          <Text style={styles.section} accessibilityRole="header">Products</Text>
+        </View>
+      ) : null}
+
       <FlatList
         style={{ maxHeight: listHeight }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        data={products}
+        data={shownProducts}
         keyExtractor={(p: any) => String(p.id)}
         getItemLayout={(_data: any, index: number) => ({
           length: PRODUCT_ITEM_HEIGHT,
@@ -190,7 +260,7 @@ export function SearchScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
           query.trim().length >= 2 && !loading ? (
-            <EmptyStateView kind="search" />
+            <EmptyStateView kind="search" onCTA={() => { setCategory(''); clear(); }} />
           ) : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
@@ -201,7 +271,7 @@ export function SearchScreen() {
           )
         }
         accessibilityRole="list"
-        accessibilityLabel={`Search results, ${products.length} items`}
+        accessibilityLabel={`Search results, ${shownProducts.length} items`}
         renderItem={({ item }: { item: any }) => (
           <ProductCard
             product={item}
@@ -214,9 +284,11 @@ export function SearchScreen() {
             }}
             onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
             onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+            onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
           />
         )}
       />
+      {dialog}
     </View>
   );
 }

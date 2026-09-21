@@ -10,7 +10,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   Alert,
-  Button,
   FlatList,
   RefreshControl,
   ScrollView,
@@ -33,6 +32,12 @@ import { DialogModal } from '../components/DialogModal';
 import { TrackingTimelineView, trackingTimeline } from '../components/TrackingTimelineView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
+import { AppButton } from '../components/AppButton';
+import { EmptyStateView } from '../components/EmptyStateView';
+import { formatPaisa } from '../components/PriceText';
+import { maxContentWidth } from '../theme/adaptive';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { useHome } from '../state/HomeContext';
 import type { Order } from '@faltu/api-client';
 
 const ORDER_SKELETON_BLOCKS: SkeletonBlock[] = [
@@ -52,6 +57,8 @@ export function OrdersScreen() {
   const screenHeight = Dimensions.get('window').height;
   const api = useBuyerApi();
   const { orders, refreshing, hasMore, loadingMore, load, refresh, loadMore } = useOrders();
+  const { serviceMode } = useHome();
+  const againLabel = serviceMode === 'grocery' ? 'Buy again' : 'Order again';
 
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [orderPayments, setOrderPayments] = useState<Record<string, any>>({});
@@ -188,6 +195,7 @@ export function OrdersScreen() {
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(false);
 
   const listHeight = Math.min(screenHeight * 0.55, 600);
 
@@ -196,7 +204,7 @@ export function OrdersScreen() {
       <ScrollView
         style={styles.root}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-        contentContainerStyle={{ paddingBottom: 80 }}
+        contentContainerStyle={{ paddingBottom: bottomPad }}
       >
         <Text style={styles.title}>Orders ({orders.length})</Text>
         <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
@@ -212,10 +220,7 @@ export function OrdersScreen() {
           accessibilityRole="list"
           accessibilityLabel={`Orders list, ${orders.length} orders`}
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Feather name="package" size={32} color={colors.textMuted} />
-              <Text style={styles.muted}>No orders yet</Text>
-            </View>
+            <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('home')} />
           }
           renderItem={({ item: order }: { item: Order }) => {
             const n = order.items?.length ?? 0;
@@ -226,9 +231,9 @@ export function OrdersScreen() {
               <View key={String(order.id)}>
                 <TouchableOpacity style={styles.card} activeOpacity={0.7} onPress={() => void toggleExpandOrder(String(order.id))}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.mono}>{String(order.id).slice(0, 8)}…</Text>
+                    <Text style={styles.mono}>{n} item{n === 1 ? '' : 's'}</Text>
                     <Text style={styles.muted}>
-                      {String(order.status)} · {order.totalPaisa ?? '—'}p · {n} line(s)
+                      {String(order.status)} · {formatPaisa(order.totalPaisa ?? 0)}
                       {subbed > 0 ? ` · ${subbed} substituted` : ''}
                       {String(order.status) === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number'
                         ? ` · return window ${fmtWindow(order.returnWindowMsRemaining)}`
@@ -246,7 +251,7 @@ export function OrdersScreen() {
                         <Text style={styles.label}>Items</Text>
                         {order.items.map((it: any, idx: number) => (
                           <Text key={idx} style={styles.muted}>
-                            {String(it.productId).slice(0, 8)}… × {it.quantity}
+                            {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
                             {it.unitPricePaisa != null ? ` @ ${it.unitPricePaisa}p` : ''}
                             {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
                           </Text>
@@ -268,14 +273,14 @@ export function OrdersScreen() {
                     ) : null}
 
                     <View style={styles.row}>
-                      {n > 0 ? <Button title="Again" onPress={() => void reorder(String(order.id))} /> : null}
-                      <Button title="Details" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
-                      <Button title="Track" color={colors.textMuted} onPress={() => void track(String(order.id))} />
+                      {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(String(order.id))} /> : null}
+                      <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
+                      <AppButton title="Track" variant="ghost" onPress={() => void track(String(order.id))} />
                       {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(order.status)) ? (
-                        <Button title="Cancel" color={colors.danger} onPress={() => setCancelTarget(String(order.id))} />
+                        <AppButton title="Cancel" variant="danger" onPress={() => setCancelTarget(String(order.id))} />
                       ) : null}
                       {String(order.status) === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-                        <Button title="Return" color={colors.statusWarning} onPress={() => requestReturn(String(order.id))} />
+                        <AppButton title="Return" variant="ghost" onPress={() => requestReturn(String(order.id))} />
                       ) : null}
                     </View>
 
@@ -317,7 +322,7 @@ export function OrdersScreen() {
                           placeholderTextColor={colors.textMuted}
                           accessibilityLabel="Rating comment"
                         />
-                        <Button title="Submit rating" onPress={() => void submitRating(String(order.id))} />
+                        <AppButton title="Submit rating" onPress={() => void submitRating(String(order.id))} />
                       </View>
                     ) : null}
 
@@ -326,7 +331,7 @@ export function OrdersScreen() {
                         <Text style={styles.label}>Tip your rider</Text>
                         <View style={styles.row}>
                           {[1000, 2000, 5000].map((p) => (
-                            <Button key={p} title={`₹${p / 100}`} onPress={() => void addTip(String(order.id), p)} />
+                            <AppButton key={p} title={`₹${p / 100}`} variant="ghost" onPress={() => void addTip(String(order.id), p)} />
                           ))}
                         </View>
                       </View>
@@ -350,7 +355,7 @@ export function OrdersScreen() {
                 Last: {String(timeline.events[timeline.events.length - 1].toStatus)} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
               </Text>
             ) : null}
-            <Button title="Close" color={colors.textMuted} onPress={() => setTimeline(null)} />
+            <AppButton title="Close" variant="ghost" onPress={() => setTimeline(null)} />
           </View>
         ) : null}
       </ScrollView>
@@ -373,7 +378,7 @@ export function OrdersScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised },
+    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
     muted: { color: colors.textMuted, fontSize: 13 },
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
@@ -385,8 +390,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 10,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
     },
-    fillBtn: { borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' },
-    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 12 },
+    fillBtn: { borderRadius: 8, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', minHeight: 44 },
+    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
       minHeight: 40, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,

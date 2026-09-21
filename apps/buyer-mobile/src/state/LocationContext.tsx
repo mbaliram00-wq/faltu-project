@@ -79,14 +79,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     try {
       const api = getApiClient();
       const result = await api.checkServiceability({ lat, lng });
-      const best = result.best;
-      const citySlug = best?.citySlug ?? null;
+      const citySlug = result.best?.citySlug ?? null;
       setState((s) => ({
         ...s,
         serviceable: result.serviceable,
         serviceModes: result.hits?.length ? ['food', 'grocery'] as const : [],
         citySlug: citySlug ?? s.citySlug,
-        label: s.label ?? best?.cityName ?? null,
         error: null,
       }));
       logEvent('location.serviceability', {
@@ -96,6 +94,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setState((s) => ({ ...s, serviceable: false, serviceModes: [], error: `Service check failed: ${msg}` }));
+    }
+  }, []);
+
+  const reverseGeocode = useCallback(async (lat: number, lng: number) => {
+    try {
+      const api = getApiClient();
+      const result = await api.reverseGeocode(lat, lng);
+      return result;
+    } catch {
+      // Surface in state for UI feedback
+      setState((s) => ({ ...s, error: 'Could not determine address' }));
+      return null;
     }
   }, []);
 
@@ -121,43 +131,55 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Persist coords; label/citySlug filled in by serviceability lookup
-      const persisted: PersistedLocation = { lat, lng, label: null, citySlug: null };
+      // Reverse geocode for label
+      const geo = await reverseGeocode(lat, lng);
+      const label = geo?.label ?? null;
+      const citySlug = geo?.citySlug ?? null;
+
+      // Persist
+      const persisted: PersistedLocation = { lat, lng, label, citySlug };
       void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
 
       setState((s) => ({
         ...s,
         lat,
         lng,
+        label,
+        citySlug,
         loading: false,
         error: null,
       }));
 
-      // Check serviceability (also resolves label + citySlug)
+      // Check serviceability
       void checkServiceability(lat, lng);
-      logEvent('location.gps_acquired', { lat, lng });
+      logEvent('location.gps_acquired', { lat, lng, label });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setState((s) => ({ ...s, loading: false, error: msg }));
       logEvent('location.gps_error', { error: msg });
     }
-  }, [checkServiceability]);
+  }, [reverseGeocode, checkServiceability]);
 
   const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
-    const persisted: PersistedLocation = { lat, lng, label: label ?? null, citySlug: null };
+    const geo = label ? null : await reverseGeocode(lat, lng);
+    const finalLabel = label ?? geo?.label ?? null;
+    const citySlug = geo?.citySlug ?? null;
+
+    const persisted: PersistedLocation = { lat, lng, label: finalLabel, citySlug };
     void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
 
     setState((s) => ({
       ...s,
       lat,
       lng,
-      label: label ?? null,
+      label: finalLabel,
+      citySlug,
       serviceable: null, // re-check
       error: null,
     }));
 
     void checkServiceability(lat, lng);
-  }, [checkServiceability]);
+  }, [reverseGeocode, checkServiceability]);
 
   const clearLocation = useCallback(async () => {
     void AsyncStorage.removeItem(LOCATION_CACHE_KEY);

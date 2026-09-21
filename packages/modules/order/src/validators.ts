@@ -21,6 +21,25 @@ export const createOrderSchema = z.object({
   /** Fraud velocity fingerprints — optional (missing → rule skipped). */
   deviceId: z.string().trim().max(128).optional(),
   deliveryAddress: z.string().trim().max(500).optional(),
+  /** PREPAID (default) or COD — COD sets codDuePaisa to the order total. */
+  paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
+});
+
+/** Phase 4 — proof of delivery submission (OTP / photo / signature). */
+export const deliveryProofSchema = z.object({
+  type: z.enum(['OTP', 'PHOTO', 'SIGNATURE']),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{4,8}$/, 'otp must be 4–8 digits')
+    .optional(),
+  photoUrl: z.string().trim().url().max(2048).optional(),
+});
+
+/** Phase 4 — COD cash collection by the rider. */
+export const codCollectSchema = z.object({
+  amountPaisa: z.number().int().positive(),
+  method: z.enum(['CASH', 'UPI']).optional(),
 });
 
 export const updateStatusSchema = z.object({

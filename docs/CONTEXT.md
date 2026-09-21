@@ -365,9 +365,10 @@ been `PAYMENT_CONFIRMED`. Handled via SAGA orchestration.
 
 ### IdempotencyKey
 
-API-level idempotency mechanism. Key is caller-supplied and deterministic (e.g. `userId + vendorId + totalAmount` for
-order creation). Protects against client retry. Order-creation keys: Redis-backed, 24 h TTL. Payment-checkout keys:
-stored on the `Payment` row (non-expiring) — never recycle a key across payment lifecycles.
+API-level idempotency mechanism. Key is caller-supplied **per logical mutation** (UUID), stored with a payload hash.
+Reusing the same key with a different body is `IDEMPOTENCY_MISMATCH`. Do **not** derive the key from
+`userId + vendorId + totalAmount` — identical legitimate checkouts collide. Order-creation keys: Redis-backed, 24 h
+TTL. Payment-checkout keys: stored on the `Payment` row (non-expiring) — never recycle a key across payment lifecycles.
 
 ### ProcessedWebhook
 
@@ -742,6 +743,6 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `supplier-app`             | Supplier             | —                                            |
 | `dark-store-app`           | (archived)           | Split into picker-packer-app + kitchen-app   |
 
-_Surface suffixes (2026-08):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
-ports 5173–5181) and a `*-mobile` Expo app (9 total; **buyer, kitchen, admin, partner, picker and delivery mobile are real product UIs**). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
+_Surface suffixes (2026-09):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
+ports 5173–5181) and a `*-mobile` Expo app (9 total; **buyer-mobile is a real product UI**, others remain shells). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
 `delivery-app` remain; other shells + `ad-platform` removed 2026-08), `-web` = browser UI, `-mobile` = Expo.

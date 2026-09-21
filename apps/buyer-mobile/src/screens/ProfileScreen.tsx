@@ -22,6 +22,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { SkeletonView } from '../components/SkeletonView';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 import type { SkeletonBlock } from '../components/SkeletonView';
 
 const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
@@ -154,19 +155,22 @@ export function ProfileScreen() {
   }, [clearToken]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(false);
 
   return (
     <ScrollView
       style={styles.root}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
+      contentContainerStyle={{ paddingBottom: bottomPad }}
     >
       <Text style={styles.title}>Profile</Text>
       <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
 
       {me ? (
         <View style={styles.card}>
-          <Feather name="user" size={32} color={colors.accent} />
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{(me.name ?? me.phone ?? 'U').charAt(0).toUpperCase()}</Text>
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.mono}>{me.name ?? me.phone ?? String(me.sub).slice(0, 24)}</Text>
             {me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
@@ -328,5 +332,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     },
     fillBtn: { borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' },
     fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 12 },
+    avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+    avatarText: { color: colors.textOnAccent, fontSize: 18, fontWeight: '700' },
   });
 }

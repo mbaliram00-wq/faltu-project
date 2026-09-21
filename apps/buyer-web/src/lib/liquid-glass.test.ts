@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { initLiquidGlass, attachLiquidGlassElement } from './liquid-glass';
 

@@ -4,7 +4,7 @@
     "slug": "faltu-delivery",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": true,

@@ -9,32 +9,37 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { formatPaisa } from './PriceText';
+import { TAB_BAR_HEIGHT } from '../nav/TabBar';
 
 interface StickyCartBarProps {
   cartCount: number;
   subtotalPaisa?: number;
   onPress: () => void;
+  aboveTab?: boolean;
 }
 
-export function StickyCartBar({ cartCount, subtotalPaisa, onPress }: StickyCartBarProps) {
+export function StickyCartBar({ cartCount, subtotalPaisa, onPress, aboveTab = true }: StickyCartBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
   if (cartCount === 0) return null;
 
-  // ponytail: tab bar is ~56px; safe-area padding goes inside the bar, not for positioning
-  const bottomOffset = Math.max(insets.bottom, 0) + 56;
+  const bottomOffset = (aboveTab ? TAB_BAR_HEIGHT : 0) + insets.bottom;
 
   return (
-    <View
+    <TouchableOpacity
       style={[
         styles.bar,
         {
           backgroundColor: colors.accent,
-          paddingBottom: Math.max(insets.bottom, 8),
+          paddingBottom: 10,
           bottom: bottomOffset,
         },
       ]}
+      activeOpacity={0.85}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`View cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}${subtotalPaisa != null ? `, ${formatPaisa(subtotalPaisa)}` : ''}`}
     >
       <View style={styles.info}>
         <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
@@ -43,16 +48,11 @@ export function StickyCartBar({ cartCount, subtotalPaisa, onPress }: StickyCartB
         <Text style={[styles.price, { color: 'rgba(255, 255, 255, 0.78)' }]}>{formatPaisa(subtotalPaisa)}</Text>
         ) : null}
       </View>
-      <TouchableOpacity
-        style={styles.cta}
-        activeOpacity={0.8}
-        onPress={onPress}
-        accessibilityLabel={`View cart, ${cartCount} items`}
-      >
+      <View style={styles.cta}>
         <Text style={[styles.ctaText, { color: colors.textOnAccent }]}>View Cart</Text>
         <Feather name="chevron-right" size={16} color={colors.textOnAccent} />
-      </TouchableOpacity>
-    </View>
+      </View>
+    </TouchableOpacity>
   );
 }
 

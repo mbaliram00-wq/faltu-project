@@ -4,14 +4,12 @@
  */
 import React, { useMemo, useState, useEffect } from 'react';
 import {
-  Button,
   FlatList,
   Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -22,13 +20,16 @@ import { useHome } from '../state/HomeContext';
 import { useCatalog } from '../state/CatalogContext';
 import { loadRecentSearches } from '../state/recentSearches';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
+import { LocationBar } from '../components/LocationBar';
 import { maxContentWidth } from '../theme/adaptive';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 import { ProductCard } from '../components/ProductCard';
+import { RestaurantCard } from '../components/RestaurantCard';
 import { StickyCartBar } from '../components/StickyCartBar';
-import { BottomSheet } from '../components/BottomSheet';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { useCartConflict } from '../hooks/useCartConflict';
 
 const HOME_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.5, heightPx: 28 },
@@ -41,17 +42,18 @@ const HOME_SKELETON_BLOCKS: SkeletonBlock[] = [
 export function HomeScreen() {
   const navigation = useNavigation();
   const {
-    serviceMode, setServiceMode, status, loading, refreshing, query, setQuery,
-    category, setCategory, storeId, setStoreId, citySlug, setCitySlug,
-    cities, favorites, feed,
-    selectedProduct, setSelectedProduct, selectedStore, setSelectedStore,
-    cart, cartCount, cartItems, api, colors, isDark, setLoading, setStatus,
-    onRefresh, handleAddToCart, handleSetQty, toggleFavorite, load,
+    serviceMode, setServiceMode, loading, refreshing, query, setQuery,
+    category, setCategory, storeId, favorites, feed, recentOrders,
+    cart, cartCount, cartItems, colors, setLoading, setStatus,
+    onRefresh, handleAddToCart, handleSetQty, toggleFavorite,
   } = useHome();
-  const { products, categories, searchBackend, loadProducts } = useCatalog();
+  const { products, categories, stores, loadProducts } = useCatalog();
+  const { handleAddToCart: addWithConflict, dialog: conflictDialog } = useCartConflict(storeId);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(cartCount > 0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const under300 = products.filter((p: { pricePaisa?: number }) => (p.pricePaisa ?? 0) <= 30000);
 
   useEffect(() => {
     loadRecentSearches().then(setRecentSearches);
@@ -61,30 +63,27 @@ export function HomeScreen() {
     <ScrollView
       style={styles.root}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
+      contentContainerStyle={{ paddingBottom: bottomPad }}
     >
-      <Text style={styles.title}>Faltu Buyer</Text>
-      <Text style={styles.muted}>Stage 1 Expo · {apiBaseUrl()}</Text>
-
+      <LocationBar />
       <ServiceSwitcher active={serviceMode} onChange={setServiceMode} />
 
-      <Text style={styles.label}>Search products</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 40 }]}
-        value={query}
-        onChangeText={setQuery}
-        placeholder="name…"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Search products by name"
-        accessibilityRole="search"
-      />
+      <TouchableOpacity
+        style={styles.searchRow}
+        onPress={() => navigation.navigate('search' as never)}
+        accessibilityLabel="Search products"
+        accessibilityRole="button"
+      >
+        <Feather name="search" size={20} color={colors.textMuted} style={{ marginRight: 10 }} />
+        <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>Search for atta, milk, bread…</Text>
+      </TouchableOpacity>
+
       {recentSearches.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
           {recentSearches.slice(0, 5).map((q) => (
             <TouchableOpacity
               key={q}
-              style={[styles.chip, { backgroundColor: colors.surfaceLow, borderColor: colors.border }]}
+              style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
               onPress={() => setQuery(q)}
               accessibilityLabel={`Search for ${q}`}
             >
@@ -93,70 +92,108 @@ export function HomeScreen() {
           ))}
         </View>
       )}
-      <View style={styles.row}>
-        <Button
-          title="Search"
-          onPress={() => { setLoading(true); void load().finally(() => setLoading(false)); }}
-        />
-      </View>
 
-      {loading && products.length === 0 ? <SkeletonView blocks={HOME_SKELETON_BLOCKS} count={4} /> : null}
-      <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
+      {loading && products.length === 0 && stores.length === 0 ? <SkeletonView blocks={HOME_SKELETON_BLOCKS} count={4} /> : null}
 
-      {cities.length ? (
+      {serviceMode === 'food' ? (
         <>
-          <Text style={styles.section} accessibilityRole="header">City ({citySlug})</Text>
-          <View style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}>
-            {cities.map((c) => (
-              <Button
-                key={c.slug}
-                title={`${c.name} · ${c.deliveryFeePaisa}p`}
-                color={citySlug === c.slug ? undefined : colors.textMuted}
-                onPress={() => {
-                  setCitySlug(c.slug);
-                  const sid = c.defaultStoreId ? String(c.defaultStoreId) : storeId;
-                  setStoreId(sid);
-                  setLoading(true);
-                  void loadProducts(sid, query, category)
-                    .then((r) => setStatus(`${c.name}: fee ${c.deliveryFeePaisa}p · SLA ${c.slaMinutes}m · free above ${c.freeDeliveryAbovePaisa}${r.backend ? ` · ${r.backend}` : ''}`))
-                    .catch((e) => setStatus(String(e)))
-                    .finally(() => setLoading(false));
-                }}
+          {recentOrders.length > 0 ? (
+            <TouchableOpacity
+              style={[styles.searchRow, { marginBottom: 8 }]}
+              onPress={() => (navigation as any).navigate('orders')}
+              accessibilityRole="button"
+              accessibilityLabel="Order again"
+            >
+              <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+              <Text style={[styles.searchPlaceholder, { color: colors.text }]}>Order again</Text>
+            </TouchableOpacity>
+          ) : null}
+          <Text style={styles.section} accessibilityRole="header">Nearby</Text>
+          <FlatList
+            data={stores}
+            scrollEnabled={false}
+            keyExtractor={(s: any) => String(s.id)}
+            renderItem={({ item }: { item: any }) => (
+              <RestaurantCard
+                store={item}
+                imageUrl={item.imageUrl}
+                onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
               />
-            ))}
-          </View>
+            )}
+          />
+        </>
+      ) : (
+        <>
+      {products.length >= 8 && categories.length ? (
+        <>
+          <Text style={styles.section} accessibilityRole="header">Categories</Text>
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={categories}
+            keyExtractor={(c: { value: string }) => c.value}
+            contentContainerStyle={{ paddingRight: 16, marginBottom: 8 }}
+            renderItem={({ item }: { item: { value: string; count: number } }) => (
+              <TouchableOpacity
+                style={[
+                  styles.categoryChip,
+                  category === item.value ? styles.categoryChipActive : {},
+                  { backgroundColor: category === item.value ? colors.accent : colors.surface, borderColor: colors.border }
+                ]}
+                onPress={() => {
+                  setCategory(item.value);
+                  if (storeId) { setLoading(true); void loadProducts(storeId, query, item.value).then(() => setStatus(`Category ${item.value}`)).catch((e) => setStatus(String(e))).finally(() => setLoading(false)); }
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: category === item.value }}
+                accessibilityLabel={`${item.value} ${item.count} items`}
+              >
+                <Text style={[styles.categoryChipText, { color: category === item.value ? colors.surface : colors.text }]}>{item.value} ({item.count})</Text>
+              </TouchableOpacity>
+            )}
+          />
         </>
       ) : null}
 
-      <Text style={styles.section} accessibilityRole="header">
-        Products {storeId ? `(store ${storeId.slice(0, 8)}…)` : ''}
-        {searchBackend ? ` · ${searchBackend}` : ''}
-        {cartCount > 0 ? ` · cart ${cartCount}` : ''}
-      </Text>
-
-      {categories.length ? (
-        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginBottom: 8 }]}>
-          <Button
-            title="All"
-            color={category ? colors.textMuted : undefined}
-            onPress={() => {
-              setCategory('');
-              if (storeId) { setLoading(true); void loadProducts(storeId, query, '').then(() => setStatus('All categories')).catch((e) => setStatus(String(e))).finally(() => setLoading(false)); }
-            }}
-          />
-          {categories.map((c) => (
-            <Button
-              key={c.value}
-              title={`${c.value} (${c.count})`}
-              color={category === c.value ? undefined : colors.textMuted}
-              onPress={() => {
-                setCategory(c.value);
-                if (storeId) { setLoading(true); void loadProducts(storeId, query, c.value).then(() => setStatus(`Category ${c.value}`)).catch((e) => setStatus(String(e))).finally(() => setLoading(false)); }
-              }}
-            />
-          ))}
-        </View>
+      {recentOrders.length > 0 ? (
+        <TouchableOpacity
+          style={[styles.searchRow, { marginBottom: 8 }]}
+          onPress={() => (navigation as any).navigate('orders')}
+          accessibilityRole="button"
+          accessibilityLabel="Buy again"
+        >
+          <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+          <Text style={[styles.searchPlaceholder, { color: colors.text }]}>Buy again</Text>
+        </TouchableOpacity>
       ) : null}
+
+      {under300.length >= 3 ? (
+        <>
+          <Text style={styles.section} accessibilityRole="header">Under ₹300</Text>
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={under300.slice(0, 12)}
+            keyExtractor={(item: any) => `u300-${item.id}`}
+            renderItem={({ item }: { item: any }) => (
+              <View style={{ width: 160, marginRight: 8 }}>
+                <ProductCard
+                  product={item}
+                  cartQty={cartItems[String(item.id)] ?? 0}
+                  isFavorite={favorites.some((f: any) => f.productId === item.id)}
+                  onAdd={() => void addWithConflict(String(item.id))}
+                  onDec={() => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1))}
+                  onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
+                  onToggleFavorite={() => void toggleFavorite(String(item.id))}
+                  onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
+                />
+              </View>
+            )}
+          />
+        </>
+      ) : null}
+
+      <Text style={styles.section} accessibilityRole="header">Products</Text>
 
       <FlatList
         data={products}
@@ -167,20 +204,31 @@ export function HomeScreen() {
             product={item}
             cartQty={cartItems[String(item.id)] ?? 0}
             isFavorite={favorites.some((f: any) => f.productId === item.id)}
-            onAdd={() => void handleAddToCart(String(item.id))}
+            onAdd={() => void addWithConflict(String(item.id))}
             onDec={() => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1))}
             onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
             onToggleFavorite={() => void toggleFavorite(String(item.id))}
+            onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
           />
         )}
       />
+        </>
+      )}
 
-      {feed && feed.sections.length > 0 ? (
+      {feed && feed.sections?.some((s: any) => s.items?.length) ? (
         <>
           <Text style={styles.section} accessibilityRole="header">For you</Text>
-          {feed.sections.map((section: any) => (
+          {(() => {
+            const seen = new Set<string>();
+            return feed.sections.filter((s: any) => s.items?.length).filter((section: any) => {
+              const key = (section.items as { id: string }[]).map((i) => i.id).join(',');
+              if (!key || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          })().map((section: any) => (
             <View key={section.id} style={{ marginBottom: 12 }}>
-              <Text style={styles.muted}>{section.emoji} {section.title}</Text>
+              <Text style={styles.muted}>{section.title}</Text>
               <FlatList
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -209,50 +257,7 @@ export function HomeScreen() {
         subtotalPaisa={cart?.items?.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * i.quantity, 0) ?? 0}
         onPress={() => { navigation.navigate('cart' as never); }}
       />
-
-      <BottomSheet visible={selectedProduct != null} onClose={() => setSelectedProduct(null)} title={selectedProduct?.name}>
-        {selectedProduct ? (
-          <View style={{ gap: 12 }}>
-            <ProductCard
-              product={selectedProduct}
-              cartQty={cartItems[String(selectedProduct.id)] ?? 0}
-              isFavorite={favorites.some((f: any) => f.productId === selectedProduct.id)}
-              onAdd={() => void handleAddToCart(String(selectedProduct.id))}
-              onDec={() => void handleSetQty(String(selectedProduct.id), Math.max(0, (cartItems[String(selectedProduct.id)] ?? 0) - 1))}
-              onInc={() => void handleSetQty(String(selectedProduct.id), (cartItems[String(selectedProduct.id)] ?? 0) + 1)}
-              onToggleFavorite={() => void toggleFavorite(String(selectedProduct.id))}
-            />
-            {selectedProduct.description ? <Text style={{ color: colors.textTertiary, fontSize: 14 }}>{selectedProduct.description}</Text> : null}
-          </View>
-        ) : null}
-      </BottomSheet>
-
-      <BottomSheet visible={selectedStore != null} onClose={() => setSelectedStore(null)} title={selectedStore?.name}>
-        {selectedStore ? (
-          <View style={{ gap: 12 }}>
-            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-              {selectedStore.cuisine ? `${selectedStore.cuisine} · ` : ''}
-              {selectedStore.rating?.average != null ? `★ ${selectedStore.rating.average.toFixed(1)} ` : ''}
-              {selectedStore.prepMinutes ? `· ${selectedStore.prepMinutes} min` : ''}
-            </Text>
-            {selectedStore.minOrderPaisa != null ? <Text style={{ color: colors.text, fontSize: 14 }}>Min order: ₹{(selectedStore.minOrderPaisa / 100).toFixed(0)}</Text> : null}
-            {selectedStore.deliveryFeePaisa != null ? <Text style={{ color: colors.text, fontSize: 14 }}>Delivery: ₹{(selectedStore.deliveryFeePaisa / 100).toFixed(0)}</Text> : null}
-            {selectedStore.freeDeliveryAbovePaisa != null ? <Text style={{ color: colors.textMuted, fontSize: 13 }}>Free delivery above ₹{(selectedStore.freeDeliveryAbovePaisa / 100).toFixed(0)}</Text> : null}
-            <Button
-              title={`Browse ${selectedStore.name}`}
-              onPress={() => {
-                setStoreId(String(selectedStore.id));
-                setLoading(true);
-                setSelectedStore(null);
-                void loadProducts(String(selectedStore.id), query, category)
-                  .then(() => setStatus(`Store: ${selectedStore.name}`))
-                  .catch((e) => setStatus(String(e)))
-                  .finally(() => setLoading(false));
-              }}
-            />
-          </View>
-        ) : null}
-      </BottomSheet>
+      {conflictDialog}
     </ScrollView>
   );
 }
@@ -270,5 +275,10 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     productName: { fontWeight: '600', color: colors.text },
     chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, borderWidth: 1 },
     chipText: { fontSize: 12 },
+    searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: 12, marginBottom: 8 },
+    searchPlaceholder: { fontSize: 16, flex: 1 },
+    categoryChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, marginRight: 8 },
+    categoryChipActive: { borderWidth: 2, borderColor: colors.accent },
+    categoryChipText: { fontSize: 13, fontWeight: '600' },
   });
 }

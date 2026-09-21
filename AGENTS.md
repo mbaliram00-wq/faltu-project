@@ -49,8 +49,8 @@ After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promo
 ```text
 apps/backend/monolith/    # Express HTTP edge :3000 — all mounts in src/server.ts
 apps/backend/ws-gateway/  # WebSocket fan-out :3001
-apps/*-web/               # 9 Vite UIs :5173–:5181
-apps/*-mobile/            # 9 Expo shells
+apps/*-web/               # 9 Vite UIs :5173–:5181 (buyer-web: React UI, vanilla actions)
+apps/*-mobile/            # Expo; buyer-mobile is a real app, others shells
 apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
 packages/modules/         # 40 domain packages (7 spine + prototypes)
 packages/{db,types,utils,api-client,ai-gateway,session-manager}

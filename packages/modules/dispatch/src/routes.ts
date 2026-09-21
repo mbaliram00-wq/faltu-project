@@ -11,8 +11,10 @@ import {
   locationBatchBodySchema,
   createOffersBodySchema,
   acceptOfferBodySchema,
+  availabilityBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
+import { getRiderAvailability, setRiderAvailability } from './availability.js';
 import { haversineKm } from '@faltu/utils/geo';
 import { assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 import { latLngToCell } from 'h3-js';
@@ -1146,6 +1148,28 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     }),
   );
 
+  /** Rider: completed/failed/returned deliveries (history). */
+  dispatchRoutes.get(
+    '/my-history',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may view my-history');
+      }
+      const raw = req.query['limit'];
+      const limit = raw === undefined || raw === '' ? undefined : Number(raw);
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+        throw badRequest('limit must be an integer 1–100');
+      }
+      const history = await service.listMyHistory(
+        user.sub,
+        limit === undefined ? {} : { limit },
+      );
+      res.json(history);
+    }),
+  );
+
   /** Rider: list my open offers (poll-friendly; lazy expiry sweeps stale). */
   dispatchRoutes.get(
     '/my-offers',    requireAuth,
@@ -1346,6 +1370,46 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
           lastPingAgeSec: Math.round((Date.now() - new Date(r.updatedAt).getTime()) / 1000),
         })),
       });
+    }),
+  );
+
+  /** Rider: read my availability (online/offline gate for dispatch). */
+  dispatchRoutes.get(
+    '/availability',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may view availability');
+      }
+      if (!deps.availabilityKv) {
+        throw new AppError(503, 'UNAVAILABLE', 'Availability store not configured');
+      }
+      const rec = await getRiderAvailability(deps.availabilityKv, user.sub);
+      res.json({
+        riderId: user.sub,
+        online: rec?.online === true,
+        updatedAt: rec?.updatedAt ?? null,
+      });
+    }),
+  );
+
+  /** Rider: set my availability. Offline riders are excluded from offers. */
+  dispatchRoutes.post(
+    '/availability',
+    requireAuth,
+    validate(availabilityBodySchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') {
+        throw forbidden('Only riders may set availability');
+      }
+      if (!deps.availabilityKv) {
+        throw new AppError(503, 'UNAVAILABLE', 'Availability store not configured');
+      }
+      const { online } = req.body as { online: boolean };
+      const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online);
+      res.status(200).json(rec);
     }),
   );
 

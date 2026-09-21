@@ -48,6 +48,12 @@ import { trapFocus } from './lib/focus';
 import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
+import { previewPayablePaisa } from './lib/preview-payable';
+import { setState as setSharedState } from './state/store';
+import { initLiquidGlass } from './lib/liquid-glass';
+
+// ponytail: exports for React components that need to call vanilla functions
+export { fmtPaisa };
 
 // ponytail: typo table lives in lib/search.ts
 function fmtPaisa(p: number | null | undefined): string {
@@ -84,8 +90,18 @@ const MIC_ICON_SVG = `<svg class="icon" width="24" height="24" viewBox="0 0 24 2
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 
-const root = document.querySelector('#app');
-if (!root) throw new Error('#app missing');
+let root: HTMLElement | null = null;
+
+/** Mount point setter — called by React VanillaHost before init(). */
+export function setRootElement(el: HTMLElement | null): void {
+  root = el;
+}
+
+/** React shell owns the DOM. Vanilla render() only syncs shared state. */
+let reactShell = false;
+export function enableReactShell(): void {
+  reactShell = true;
+}
 
 // ponytail: re-render on breakpoint change so desktop grid kicks in
 onBreakpointChange(() => { render(); });
@@ -319,6 +335,87 @@ function client() {
     // fall back to Bearer token (localStorage) for dev-login without cookies.
     getToken: () => hasSessionCookie() ? null : (token || null),
   });
+}
+
+async function setServiceMode(next: 'grocery' | 'restaurants') {
+  if (next === serviceMode) return;
+  if (cart?.items?.length) {
+    // Show confirm dialog
+    const dialog = document.createElement('div');
+    dialog.className = 'cart-clear-confirm';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', `Switch to ${next}`);
+    dialog.innerHTML = `<div class="cart-clear-dialog">
+      <h3>Switch to ${next}?</h3>
+      <p>Your cart has items. Switching modes will clear it.</p>
+      <div class="row" style="gap:.5rem">
+        <button type="button" class="ghost" id="cancelModeSwitch">Cancel</button>
+        <button type="button" class="danger" id="confirmModeSwitch">Switch &amp; clear</button>
+      </div>
+    </div>`;
+    document.body.appendChild(dialog);
+    trapFocus(dialog);
+    dialog.querySelector('#cancelModeSwitch')!.addEventListener('click', () => dialog.remove());
+    dialog.querySelector('#confirmModeSwitch')!.addEventListener('click', async () => {
+      dialog.remove();
+      try { await client().clearCart(); } catch {}
+      serviceMode = next;
+      try { localStorage.setItem('faltu_service_mode', serviceMode); } catch { /* noop */ }
+      productQuery = '';
+      productCategory = '';
+      setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
+      await loadCart();
+      render();
+    });
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.remove(); });
+    return;
+  }
+  serviceMode = next;
+  try { localStorage.setItem('faltu_service_mode', serviceMode); } catch { /* noop */ }
+  productQuery = '';
+  productCategory = '';
+  setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
+  render();
+}
+
+async function switchServiceMode() {
+  await setServiceMode(serviceMode === 'grocery' ? 'restaurants' : 'grocery');
+}
+
+async function devLogin(): Promise<void> {
+  const res = await fetch(`${API_BASE}/auth/dev-login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ userId: SEED_BUYER_ID, role: 'buyer', cookie: true }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const body = await res.json() as { token: string };
+  token = body.token;
+  try { localStorage.setItem('faltu_token', token); } catch { /* noop */ }
+  connectSocket(jwtSub(token));
+  setStatus('Signed in');
+  await loadStores();
+  render();
+}
+
+async function logout(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
+  } catch { /* still clear local */ }
+  token = '';
+  try { localStorage.removeItem('faltu_token'); } catch { /* noop */ }
+  ws?.close();
+  ws = null;
+  cart = null;
+  persistCart(cart);
+  recentOrders = [];
+  notifications = [];
+  products = [];
+  invalidateCartTotalsCache();
+  setStatus('Logged out');
+  render();
 }
 
 
@@ -630,7 +727,7 @@ async function loadOrders() {
       limit: 20,
     });
     if (reqId !== ordersRequestId) return; // stale — newer request in flight
-    recentOrders = result;
+    recentOrders = Array.isArray(result) ? result : [];
     if (!lastOrder && recentOrders[0]) lastOrder = recentOrders[0] ?? null;
   } catch {
     recentOrders = [];
@@ -731,6 +828,7 @@ let ordersRequestId = 0;
 let notifRequestId = 0;
 let addrRequestId = 0;
 let favRequestId = 0;
+let listLoading = false;
 async function loadProducts() {
   if (!selectedStoreId) return;
   if (searchMode === 'restaurants' && productQuery) {
@@ -747,6 +845,7 @@ async function loadProducts() {
     }
   }
   productsLoading = true;
+  listLoading = true;
   // Show skeleton in product list while loading
   const listEl = document.querySelector('#products ul.list');
   if (listEl) listEl.innerHTML = skeletonRows(4, 'li');
@@ -757,7 +856,8 @@ async function loadProducts() {
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
   });
-  productsLoading = false;
+productsLoading = false;
+  listLoading = false;
   if (reqId !== productsRequestId) return; // stale — newer request in flight
   products = result.products;
   categories = result.categories ?? [];
@@ -788,7 +888,8 @@ async function placeAndPay(productId: string) {
   }
 }
 
-async function addToCart(productId: string) {
+async function addToCart(productId: string, storeId?: string) {
+  if (storeId) selectedStoreId = storeId;
   if (!selectedStoreId) return;
   // P1-3: restaurant cart conflict — confirm before swapping restaurants
   if (serviceMode === 'restaurants' && cart?.items?.length && cart.storeId && cart.storeId !== selectedStoreId) {
@@ -886,14 +987,17 @@ async function checkoutCartAndPay() {
   checkoutInFlight = true;
   const btn = document.getElementById('checkoutCart') as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
-  // P4-18: Checkout loading overlay
-  const overlay = document.createElement('div');
-  overlay.className = 'checkout-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', 'Processing your order');
-  overlay.innerHTML = '<div class="checkout-spinner"><div class="spinner"></div><p>Processing your order…</p></div>';
-  document.body.appendChild(overlay);
+  setSharedState({ paymentStatus: 'processing' });
+  let overlay: HTMLElement | null = null;
+  if (!reactShell) {
+    overlay = document.createElement('div');
+    overlay.className = 'checkout-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Processing your order');
+    overlay.innerHTML = '<div class="checkout-spinner"><div class="spinner"></div><p>Processing your order…</p></div>';
+    document.body.appendChild(overlay);
+  }
   setStatus('Checking out cart…');
   try {
     const api = client();
@@ -930,12 +1034,17 @@ async function checkoutCartAndPay() {
     if (order.deliveryNote) {
       feeNote += ` · note “${String(order.deliveryNote).slice(0, 40)}”`;
     }
+    setSharedState({ paymentStatus: 'success' });
     setStatus(`Cart paid ${fmtPaisa(confirmed.amountPaisa)} · ${statusLabel(lastOrder.status)}${feeNote}`, 'success');
+    checkoutStep = null;
+    if (reactShell && lastOrder?.id) navigate(`/orders/${lastOrder.id}`);
   } catch (e) {
+    setSharedState({ paymentStatus: 'failed' });
     setStatus(friendlyError(e), 'error');
   } finally {
     checkoutInFlight = false;
-    overlay.remove();
+    overlay?.remove();
+    render();
   }
 }
 
@@ -1018,6 +1127,66 @@ function planPendingCard(): string {
 function skeletonRows(n: number, tag = 'div'): string {
   const rows = Array.from({ length: n }, () => `<${tag} class="skeleton-row"></${tag}>`).join('');
   return tag === 'li' ? rows : `<div class="skeleton-stagger">${rows}</div>`;
+}
+
+// ---- SWIGGY PROMO BANNER CAROUSEL ----
+let promoIndex = 0;
+let promoInterval: ReturnType<typeof setInterval> | null = null;
+
+function renderPromoCarousel(): string {
+  const promos = homeFeed?.banners ?? [];
+  if (!promos.length) return '';
+  // Start auto-scroll on first render
+  if (!promoInterval) {
+    promoInterval = setInterval(() => {
+      promoIndex = (promoIndex + 1) % promos.length;
+      const track = document.querySelector('.promo-track') as HTMLElement;
+      if (track) track.style.transform = `translateX(-${promoIndex * 100}%)`;
+      document.querySelectorAll('.promo-dot').forEach((d, i) => d.classList.toggle('active', i === promoIndex));
+    }, 3000);
+  }
+  return `
+    <section class="promo-carousel" aria-label="Promotions">
+      <div class="promo-track" style="transform:translateX(-${promoIndex * 100}%)">
+        ${promos.map((p: { id: string; title: string; subtitle: string; gradient: string }, i: number) => `
+          <div class="promo-slide-wrap">
+            <div class="promo-slide" style="background:${escapeHtml(p.gradient)}"></div>
+            <div class="promo-scrim"><div class="promo-text">${escapeHtml(p.title)}</div><div class="promo-subtext">${escapeHtml(p.subtitle)}</div></div>
+          </div>
+        `).join('')}
+      </div>
+      <div class="promo-dots" role="tablist" aria-label="Promotion slides">
+        ${promos.map((_: unknown, i: number) => `<button type="button" class="promo-dot ${i === promoIndex ? 'active' : ''}" data-promo-idx="${i}" role="tab" aria-selected="${i === promoIndex}" aria-label="Slide ${i + 1}"></button>`).join('')}
+      </div>
+    </section>`;
+}
+
+// ---- SWIGGY "WHAT'S ON YOUR MIND?" CATEGORY GRID ----
+function renderCategoryGrid(): string {
+  if (serviceMode !== 'grocery') return '';
+  const cats = categories.slice(0, 12);
+  if (!cats.length) return '';
+  return `
+    <section class="category-grid-section" aria-label="Browse categories">
+      <h2 class="category-grid-title">What's on your mind?</h2>
+      <div class="category-grid" role="list">
+        ${cats.map((c) => `
+          <button type="button" class="category-item" data-category="${escapeHtml(c.value)}" role="listitem">
+            <div class="category-circle" aria-hidden="true">${icon('tag')}</div>
+            <span class="category-label">${escapeHtml(c.value)}</span>
+          </button>
+        `).join('')}
+      </div>
+    </section>`;
+}
+
+// ---- SWIGGY FILTER CHIPS ----
+function renderFilterChips(): string {
+  const filters = ['Rating 4.0+', 'Pure Veg', 'Offers', 'Less than 30 min'];
+  return `
+    <div class="filter-chips" role="group" aria-label="Quick filters">
+      ${filters.map((f) => `<button type="button" class="filter-chip" data-filter="${escapeHtml(f)}">${escapeHtml(f)}</button>`).join('')}
+    </div>`;
 }
 
 /**
@@ -1241,8 +1410,9 @@ function cartTotals() {
   }, 0);
   const freeAbove = city?.freeDeliveryAbovePaisa ?? 0;
   const feePaisa = freeAbove > 0 && subtotal >= freeAbove ? 0 : (city?.deliveryFeePaisa ?? 0);
-  const taxPaisa = Math.round(subtotal * 0.05); // C4: show tax in cart
-  const totalPaisa = subtotal + feePaisa + tipPaisa + taxPaisa;
+  // ponytail: no client tax — payable matches createOrder (subtotal + fee + tip)
+  const taxPaisa = 0;
+  const totalPaisa = previewPayablePaisa(subtotal, feePaisa, tipPaisa);
   const remaining = Math.max(0, freeAbove - subtotal);
   const progress = freeAbove > 0 ? Math.min(1, subtotal / freeAbove) : 0;
 
@@ -1290,7 +1460,12 @@ function floatingCartBar(): string {
     <div>
       View cart <svg class="floating-cart-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
     </div>
-  </button>`;
+  </button>
+  <div class="cart-sheet__overlay" id="cartSheetOverlay"></div>
+  <div class="cart-sheet" id="cartSheet">
+    <div class="cart-sheet__handle"></div>
+    <div class="cart-sheet__content" id="cartSheetContent"></div>
+  </div>`;
 }
 
 /* P0-1: Sticky category bar for restaurant menu — renders category chips + IntersectionObserver for scroll-tracking */
@@ -1314,7 +1489,7 @@ function renderRestaurantProducts(): string {
     if (vegOnlyFilter === null) return true;
     return vegOnlyFilter ? productVeg(p) : !productVeg(p);
   });
-  if (!filtered.length) return bootLoading ? skeletonRows(4, 'li') : `<div class="empty-state"><div class="empty-state-icon">${icon("search")}</div><p class="empty-state-text">No products available</p><p class="empty-state-sub">Try selecting a different store or area</p></div>`;
+  if (!filtered.length) return (bootLoading || listLoading) ? skeletonRows(4, 'li') : `<div class="empty-state"><div class="empty-state-icon">${icon("search")}</div><p class="empty-state-text">No products available</p><p class="empty-state-sub">Try selecting a different store or area</p></div>`;
   const groups: Record<string, typeof filtered> = {};
   for (const p of filtered) {
     const cat = String(p.category ?? '');
@@ -1516,12 +1691,23 @@ function deliveryPartnerCard(rider: any): string {
 }
 
 function orderMapPlaceholder(): string {
+  // Swiggy-style live tracking map with Leaflet/OpenStreetMap
+  const mapId = `map-${Date.now()}`;
   return `
-    <div class="order-map-placeholder">
-      <div class="order-map-icon">${icon('mapPin')}</div>
-      <div class="order-map-text">Live tracking</div>
-      <div class="order-map-sub">Map view coming soon</div>
-    </div>`;
+    <div class="tracking-map" id="${mapId}" data-lat="28.6139" data-lng="77.2090"></div>
+    <script>
+      (function() {
+        const el = document.getElementById('${mapId}');
+        if (!el || typeof L === 'undefined') return;
+        const lat = parseFloat(el.dataset.lat) || 28.6139;
+        const lng = parseFloat(el.dataset.lng) || 77.2090;
+        const map = L.map(el).setView([lat, lng], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        L.marker([lat, lng]).addTo(map).bindPopup('Delivery location');
+      })();
+    </script>`;
 }
 
 const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED']);
@@ -1720,6 +1906,12 @@ function discoveryRails(): string {
 }
 
 function render() {
+  document.documentElement.dataset['mode'] = serviceMode;
+  if (reactShell) {
+    syncReactState();
+    return;
+  }
+  if (!root) return; // not yet mounted (React shell or pre-init)
   const dark = document.documentElement.classList.contains('dark');
   // Mode accent personality: CSS vars keyed off html[data-mode]
   document.documentElement.dataset['mode'] = serviceMode;
@@ -1728,11 +1920,15 @@ function render() {
   const focusedId = document.activeElement?.id || (document.activeElement as HTMLElement)?.dataset?.['qtyInc'] || (document.activeElement as HTMLElement)?.dataset?.['qtyDec'] || null;
   root!.innerHTML = `
     ${checkoutFlow()}
-    <header role="banner">
+    <header role="banner" class="liquid-glass-nav liquid-glass-interactive">
       <a href="#main" class="skip-link">Skip to main content</a>
       <div class="row" style="justify-content:space-between;align-items:center">
         <h1>Faltu</h1>
         <div class="row" style="margin:0;gap:.5rem;align-items:center">
+          <button type="button" id="cityChip" class="ghost" aria-label="Change city" aria-haspopup="listbox" aria-expanded="false" style="min-width:120px;justify-content:space-between">
+            <span id="cityChipLabel">${selectedCity()?.name ?? 'Set location'}</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
           ${selectedCity()?.slaMinutes ? `<span class="eta-badge" aria-label="${selectedCity()!.slaMinutes} minute delivery"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> ${selectedCity()!.slaMinutes} min</span>` : ''}
           <button type="button" id="themeToggle" class="ghost" title="Toggle dark mode" aria-label="${dark ? 'Light' : 'Dark'} — toggle dark mode" aria-pressed="${dark}">${dark ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg> Light` : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg> Dark`}</button>
         </div>
@@ -1750,12 +1946,18 @@ function render() {
         </button>
       </div>
 
-      ${prototypesOn ? `<p class="muted">Stage 1 demo · API <code>${API_BASE}</code> · prototypes <strong>on</strong></p>` : ''}
+      <a class="home-search" href="/search" aria-label="Search products">Search for atta, milk, bread…</a>
     </header>
 
     <div class="app-layout">
     <main id="main" class="wrap mode-${serviceMode}">
       ${pullRefreshIndicator()}
+
+      ${renderPromoCarousel()}
+
+      ${renderCategoryGrid()}
+
+      ${serviceMode === 'restaurants' ? renderFilterChips() : ''}
 
       ${reorderHero()}
 
@@ -1764,6 +1966,38 @@ function render() {
       ${goalBasketsView()}
 
       ${discoveryRails()}
+
+      ${serviceMode === 'restaurants' && stores.length ? `
+      <section class="restaurant-grid" aria-label="Restaurants">
+        <h2 class="discovery-rail-title">All Restaurants</h2>
+        <div class="restaurant-grid__track">
+          ${stores.map(s => {
+            const rating = s.rating && s.rating.count > 0 ? s.rating.average : null;
+            const ratingColor = rating != null ? (rating >= 4 ? '#48C479' : rating >= 3.5 ? '#DB7C38' : '#E84A4A') : '#93959F';
+            const cuisine = Array.isArray(s.cuisine) ? s.cuisine.join(', ') : (s.cuisine as string || '');
+            const prepMin = s.prepMinutes || 25;
+            const isOpen = s.openNow !== false;
+            const offerText = (s as any).offers?.[0]?.text || '';
+            return `
+            <button type="button" class="restaurant-card" data-store-id="${escapeHtml(s.id)}">
+              ${s.imageUrl ? `<img src="${escapeHtml(API_BASE + s.imageUrl)}" alt="" class="restaurant-card__image" loading="lazy" />` : `<div class="restaurant-card__image" style="background:var(--color-surface-alt)"></div>`}
+              <div class="restaurant-card__scrim">
+                ${offerText ? `<div class="restaurant-card__offer">${escapeHtml(offerText)}</div>` : ''}
+                <div class="restaurant-card__name">${escapeHtml(String(s.name ?? s.id))}</div>
+                <div class="restaurant-card__meta">
+                  <span class="rating-chip${rating != null && rating >= 4 ? ' rating-chip--high' : rating != null && rating >= 3.5 ? ' rating-chip--mid' : ''}" style="background:${ratingColor};color:#fff;font-size:.7rem;padding:2px 6px;border-radius:4px">
+                    ${rating != null ? `${rating.toFixed(1)} ★` : 'NEW'}
+                  </span>
+                  <span>${prepMin} min</span>
+                </div>
+                ${cuisine ? `<div class="restaurant-card__cuisine">${escapeHtml(cuisine)}</div>` : ''}
+              </div>
+              ${!isOpen ? `<div style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.7);color:#fff;font-size:.7rem;padding:4px 8px;border-radius:4px">Closed</div>` : ''}
+            </button>`;
+          }).join('')}
+        </div>
+      </section>
+      ` : ''}
 
       ${serviceMode === 'restaurants' ? timeBanner() : ''}
 
@@ -2110,6 +2344,11 @@ function render() {
             : ''
         }
         ${serviceMode === 'restaurants' && searchMode === 'dishes' ? restaurantMenuCategoryBar() : ''}
+        ${serviceMode === 'restaurants' && searchMode === 'dishes' && selectedStoreId ? `
+        <div class="menu-search" style="margin-bottom:0.75rem">
+          <input type="search" id="menuSearch" placeholder="Search this menu…" style="width:100%;padding:0.5rem;border:1px solid var(--color-border);border-radius:8px;font-size:0.875rem" autocomplete="off" />
+        </div>
+        ` : ''}
         <ul class="list" aria-label="Products">
           ${serviceMode === 'restaurants' && searchMode === 'dishes'
             ? renderRestaurantProducts()
@@ -2207,7 +2446,7 @@ function render() {
               ${t.savingsPaisa > 0 ? `<div class="row u-row-between u-m0"><span class="muted">You save</span><span style="color:var(--color-status-success);font-weight:600">${fmtPaisa(t.savingsPaisa)}</span></div>` : ''}
               <div class="row u-row-between u-m0"><span class="muted">Delivery</span><span>${t.feePaisa === 0 && t.freeAbove > 0 ? '<span style="color:var(--color-status-success)">Free</span>' : fmtPaisa(t.feePaisa)}</span></div>
               ${tipPaisa > 0 ? `<div class="row u-row-between u-m0"><span class="muted">Tip</span><span>${fmtPaisa(tipPaisa)}</span></div>` : ''}
-              <div class="row u-row-between u-m0"><span class="muted">Tax (5%)</span><span>${fmtPaisa(t.taxPaisa)}</span></div>
+
               ${promoLine}
               <div class="row" style="justify-content:space-between;margin:0;border-top:1px solid var(--glass-border);padding-top:.35rem;font-weight:600"><span>Total</span><span>${fmtPaisa(t.totalPaisa)}</span></div>
             </div>`;
@@ -2278,7 +2517,7 @@ function render() {
                 <button type="button" class="ghost" data-qty-inc="${i.productId}" title="Increase" aria-label="Increase ${escapeHtml(displayName)}, currently ${i.quantity}">+</button>
                 <button type="button" class="ghost" data-uncart="${i.productId}">Remove</button>
               </div>
-              ${substitutionHtml}
+              <input type="text" class="cart-item-note" data-cart-note="${i.productId}" placeholder="Add item note…" value="${escapeHtml((i as any).note ?? '')}" style="width:100%;margin-top:4px;padding:4px 8px;font-size:0.75rem;border:1px solid var(--color-border);border-radius:4px" maxlength="100" />
             </li>`;
                   })
                   .join('')
@@ -2373,6 +2612,33 @@ function render() {
                   `<button type="button" class="${promoCode === c ? '' : 'ghost'}" data-promo="${escapeHtml(c)}">${c || 'None'}</button>`,
               )
               .join('')}
+          </div>
+          <div class="offers-section" style="margin-top:0.5rem">
+            <button type="button" class="ghost" id="showOffers" style="font-size:0.8125rem;color:var(--color-orange)">🏷️ View all offers & coupons</button>
+            <div id="offersPanel" class="offers-panel" style="display:none;margin-top:0.5rem">
+              <div class="offers-categories" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:0.5rem;margin-bottom:0.5rem">
+                ${['All Offers', 'Bank Offers', 'First Order', 'Free Delivery', 'Combo Deals'].map((cat, i) => `
+                  <button type="button" class="offers-category${i === 0 ? ' active' : ''}" data-offer-cat="${escapeHtml(cat)}" style="padding:4px 12px;border-radius:16px;font-size:0.75rem;white-space:nowrap;border:1px solid var(--color-border);background:${i === 0 ? 'var(--color-orange)' : 'var(--color-surface)'};color:${i === 0 ? '#fff' : 'var(--color-text)'};cursor:pointer">${escapeHtml(cat)}</button>
+                `).join('')}
+              </div>
+              <div class="offers-list" style="display:flex;flex-direction:column;gap:8px">
+                ${[
+                  { code: 'WELCOME20', desc: '20% off on first order', type: 'First Order', max: '₹100' },
+                  { code: 'FREEDEL', desc: 'Free delivery on orders above ₹199', type: 'Free Delivery', max: '' },
+                  { code: 'SAVE50', desc: 'Flat ₹50 off on orders above ₹500', type: 'All Offers', max: '₹50' },
+                  { code: 'PCT10', desc: '10% instant discount with HDFC cards', type: 'Bank Offers', max: '₹150' },
+                  { code: 'COMBO20', desc: '20% off on combo meals', type: 'Combo Deals', max: '₹80' },
+                ].map(offer => `
+                  <div class="offer-card" style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px dashed var(--color-orange);border-radius:8px;background:var(--color-rating-surface)">
+                    <div>
+                      <div style="font-size:0.8125rem;font-weight:600;color:var(--color-orange)">${escapeHtml(offer.code)}</div>
+                      <div style="font-size:0.75rem;color:var(--color-text-secondary)">${escapeHtml(offer.desc)}${offer.max ? ` (max ${offer.max})` : ''}</div>
+                    </div>
+                    <button type="button" class="ghost" data-copy-code="${escapeHtml(offer.code)}" style="font-size:0.75rem;color:var(--color-orange)">Copy</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
           </div>
           <div class="row u-row u-mb-6">
             <label for="deliveryNote" class="muted u-m0">Note</label>
@@ -2576,6 +2842,7 @@ function render() {
                       `<button type="button" class="ghost" data-rate-stars="${s}" data-rate-order="${orderTimeline!.orderId}">${s}★</button>`,
                   )
                   .join('')}
+                <button type="button" class="ghost" data-rate-modal="${orderTimeline!.orderId}" title="Rate with feedback">💬</button>
               </div>`
                 : orderTimeline.actions?.canEditRating || orderTimeline.actions?.canDeleteRating
                   ? `<div class="row u-row u-mb-half">
@@ -3241,8 +3508,12 @@ bindEvent(document.querySelector('#reload'), 'click', () => {
     if (city?.defaultStoreId) selectedStoreId = String(city.defaultStoreId);
     render();
     void loadProducts()
-      .then(() => setStatus(`City ${selectedCitySlug} · fee ${city?.deliveryFeePaisa ?? '—'}p`))
+      .then(() => setStatus(`City ${city?.name ?? selectedCitySlug} · fee ${city?.deliveryFeePaisa ? fmtPaisa(city.deliveryFeePaisa) : '—'}`))
       .catch((e) => setStatus(friendlyError(e)));
+  });
+  bindEvent(document.querySelector('#cityChip'), 'click', () => {
+    const select = document.querySelector('#city');
+    if (select) (select as HTMLSelectElement).focus();
   });
   document.querySelectorAll('[data-store-id]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
@@ -3411,6 +3682,22 @@ function selectAutocompleteItem(item: HTMLElement) {
   if (ac) ac.style.display = 'none';
   acSelected = -1;
 }
+// Menu search (scoped to current restaurant)
+let menuSearchDebounce: ReturnType<typeof setTimeout>;
+document.querySelector('#menuSearch')?.addEventListener('input', () => {
+  clearTimeout(menuSearchDebounce);
+  menuSearchDebounce = window.setTimeout(() => {
+    const query = (document.querySelector('#menuSearch') as HTMLInputElement)?.value.trim().toLowerCase() ?? '';
+    const menuItems = document.querySelectorAll('.product-row, .product-row-group');
+    menuItems.forEach((item) => {
+      const name = item.querySelector('.product-name')?.textContent?.toLowerCase() ?? '';
+      const category = item.closest('.category-section')?.querySelector('.category-header')?.textContent?.toLowerCase() ?? '';
+      const match = !query || name.includes(query) || category.includes(query);
+      (item as HTMLElement).style.display = match ? '' : 'none';
+    });
+  }, 200);
+});
+
 document.addEventListener('click', (e) => {
   const ac = document.querySelector('#searchAutocomplete') as HTMLElement | null;
   const q = document.querySelector('#q');
@@ -3647,7 +3934,30 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
   document.querySelectorAll('[data-cart]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cart'];
-      if (id) void addToCart(id);
+      if (!id) return;
+      // Fly-to-cart animation (Swiggy pattern)
+      if (!prefersReducedMotion()) {
+        const card = btn.closest('.product-row, .product-card');
+        const thumb = card?.querySelector('.product-thumb, .card-thumb') as HTMLElement;
+        const cartIcon = document.querySelector('.floating-cart, [aria-label="Cart"]') as HTMLElement;
+        if (thumb && cartIcon) {
+          const thumbRect = thumb.getBoundingClientRect();
+          const cartRect = cartIcon.getBoundingClientRect();
+          const clone = thumb.cloneNode(true) as HTMLElement;
+          clone.classList.add('fly-clone');
+          clone.style.left = `${thumbRect.left}px`;
+          clone.style.top = `${thumbRect.top}px`;
+          clone.style.width = `${thumbRect.width}px`;
+          clone.style.height = `${thumbRect.height}px`;
+          clone.style.setProperty('--fly-x', `${cartRect.left - thumbRect.left}px`);
+          clone.style.setProperty('--fly-y', `${cartRect.top - thumbRect.top}px`);
+          document.body.appendChild(clone);
+          setTimeout(() => clone.remove(), 600);
+          cartIcon.classList.add('cart-icon--bump');
+          setTimeout(() => cartIcon.classList.remove('cart-icon--bump'), 350);
+        }
+      }
+      void addToCart(id);
     });
   });
   document.querySelectorAll('[data-fav]').forEach((btn) => {
@@ -3773,6 +4083,20 @@ bindEvent(document.querySelector('#clearFavs'), 'click', async () => {
         .catch((e) => { cart = prevCart; persistCart(cart); invalidateCartTotalsCache(); setStatus(friendlyError(e), 'error'); render(); });
     });
   });
+  // Cart item notes (per-item)
+  document.querySelectorAll('[data-cart-note]').forEach((input) => {
+    let noteTimeout: ReturnType<typeof setTimeout>;
+    bindEvent(input, 'input', () => {
+      clearTimeout(noteTimeout);
+      noteTimeout = setTimeout(() => {
+        const id = (input as HTMLElement).dataset['cartNote']!;
+        const note = (input as HTMLInputElement).value.trim();
+        const line = cart?.items?.find((i) => i.productId === id);
+        if (line) (line as any).note = note;
+        persistCart(cart);
+      }, 300);
+    });
+  });
   document.querySelectorAll('[data-revoke]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const sessionId = (btn as HTMLElement).dataset['revoke']!;
@@ -3890,8 +4214,48 @@ bindEvent(document.querySelector('#clearCart'), 'click', () => {
     });
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.remove(); });
   });
+  // Swiggy promo carousel dot navigation
+  document.querySelectorAll('[data-promo-idx]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const idx = parseInt((btn as HTMLElement).dataset['promoIdx'] ?? '0', 10);
+      promoIndex = idx;
+      const track = document.querySelector('.promo-track') as HTMLElement;
+      if (track) track.style.transform = `translateX(-${idx * 100}%)`;
+      document.querySelectorAll('.promo-dot').forEach((d, i) => d.classList.toggle('active', i === idx));
+    });
+  });
+  // Swiggy filter chips toggle
+  document.querySelectorAll('[data-filter]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      (btn as HTMLElement).classList.toggle('active');
+    });
+  });
   bindEvent(document.querySelector('#floatingCart'), 'click', () => {
-    document.querySelector('#cart-section')?.scrollIntoView({ behavior: 'smooth' });
+    const isMobile = window.innerWidth < 769;
+    if (isMobile) {
+      // Swiggy bottom sheet on mobile
+      const sheet = document.getElementById('cartSheet');
+      const overlay = document.getElementById('cartSheetOverlay');
+      const content = document.getElementById('cartSheetContent');
+      if (sheet && overlay && content) {
+        // Clone cart section into sheet
+        const cartSection = document.querySelector('section[aria-label="Cart"]');
+        if (cartSection) {
+          content.innerHTML = cartSection.innerHTML;
+        }
+        sheet.classList.add('open');
+        overlay.classList.add('visible');
+        // Close handlers
+        const closeSheet = () => {
+          sheet.classList.remove('open');
+          overlay.classList.remove('visible');
+        };
+        overlay.onclick = closeSheet;
+        sheet.querySelector('.cart-sheet__handle')?.addEventListener('click', closeSheet);
+      }
+    } else {
+      document.querySelector('#cart-section')?.scrollIntoView({ behavior: 'smooth' });
+    }
   });
   document.querySelector('#floatingCart')?.addEventListener('keydown', (e) => {
     if ((e as KeyboardEvent).key === 'Enter') document.querySelector('#cart-section')?.scrollIntoView({ behavior: 'smooth' });
@@ -4274,6 +4638,13 @@ bindEvent(document.querySelector('#saveToBook'), 'click', () => {
         .catch((e) => setStatus(friendlyError(e)));
     });
   });
+  // Rating modal with feedback categories (Swiggy pattern)
+  document.querySelectorAll('[data-rate-modal]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['rateModal']!;
+      showRatingModal(id);
+    });
+  });
   document.querySelectorAll('[data-edit-rate-stars]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const el = btn as HTMLElement;
@@ -4410,6 +4781,33 @@ bindEvent(document.querySelector('#aiReorder'), 'click', () => {
       render();
     });
   });
+  // Offers panel toggle
+  bindEvent(document.querySelector('#showOffers'), 'click', () => {
+    const panel = document.getElementById('offersPanel');
+    if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+  });
+  // Offers category filter
+  document.querySelectorAll('[data-offer-cat]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      document.querySelectorAll('[data-offer-cat]').forEach(b => {
+        (b as HTMLElement).style.background = 'var(--color-surface)';
+        (b as HTMLElement).style.color = 'var(--color-text)';
+      });
+      (btn as HTMLElement).style.background = 'var(--color-orange)';
+      (btn as HTMLElement).style.color = '#fff';
+    });
+  });
+  // Copy offer code to clipboard
+  document.querySelectorAll('[data-copy-code]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const code = (btn as HTMLElement).dataset['copyCode'] ?? '';
+      void navigator.clipboard.writeText(code).then(() => {
+        setStatus(`Copied ${code} to clipboard`);
+        (btn as HTMLElement).textContent = 'Copied!';
+        setTimeout(() => { (btn as HTMLElement).textContent = 'Copy'; }, 1500);
+      }).catch(() => setStatus('Copy failed — try manually'));
+    });
+  });
 bindEvent(document.querySelector('#reloadNotifs'), 'click', () => {
     void loadNotifications()
       .then(() => {
@@ -4531,6 +4929,8 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
       const target = document.getElementById(targetId);
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // Update URL so React Router stays in sync
+        history.pushState(null, '', `#${targetId}`);
         document.querySelectorAll('.mobile-nav-item').forEach((item) => {
           item.classList.toggle('mobile-nav-item--active', item === btn);
         });
@@ -4539,13 +4939,10 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   });
 
   // ---- Multi-step checkout flow events ----
-  // Start checkout from cart sheet
+  // Start checkout from cart sheet — navigate to React checkout route
   bindEvent(document.getElementById('checkoutCartSheet'), 'click', () => {
     document.getElementById('cartSheet')?.classList.remove('cart-sheet--open');
-    const cs = document.getElementById('cartSheetCollapsed');
-    if (cs) cs.style.display = 'flex';
-    checkoutStep = 'address';
-    render();
+    navigate('/checkout');
   });
 
   // Back button
@@ -4629,6 +5026,39 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
     });
   });
 
+  // Swiggy slide-to-pay CTA
+  const slideToPay = document.getElementById('slideToPay');
+  if (slideToPay) {
+    const thumb = slideToPay.querySelector('.slide-to-pay__thumb') as HTMLElement;
+    if (thumb) {
+      let startX = 0;
+      let isDragging = false;
+      const onMove = (e: MouseEvent | TouchEvent) => {
+        if (!isDragging) return;
+        const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+        const dx = clientX - startX;
+        const maxDrag = slideToPay.offsetWidth - 52;
+        const clamped = Math.max(0, Math.min(dx, maxDrag));
+        thumb.style.left = `${4 + clamped}px`;
+        if (clamped >= maxDrag * 0.9) {
+          isDragging = false;
+          slideToPay.classList.add('done');
+          thumb.style.left = `calc(100% - 48px)`;
+          // Trigger place order
+          checkoutStep = null;
+          void checkoutCartAndPay();
+        }
+      };
+      const onEnd = () => { isDragging = false; };
+      thumb.addEventListener('mousedown', (e) => { isDragging = true; startX = e.clientX; e.preventDefault(); });
+      thumb.addEventListener('touchstart', (e) => { isDragging = true; startX = e.touches[0].clientX; }, { passive: true });
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('touchmove', onMove, { passive: true });
+      document.addEventListener('mouseup', onEnd);
+      document.addEventListener('touchend', onEnd);
+    }
+  }
+
   // B1: Cancel return
   document.querySelectorAll('[data-cancel-return]').forEach(btn => {
     bindEvent(btn, 'click', () => {
@@ -4690,6 +5120,197 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
     // P0-1: Set up IntersectionObserver for restaurant menu sticky category nav
     setupMenuCategoryObserver();
   });
+
+  syncReactState();
+}
+
+function syncReactState(): void {
+  setSharedState({
+    cart,
+    cartStock,
+    products,
+    stores,
+    recentOrders,
+    notifications,
+    notifUnread: notifications.filter((n) => !n.read).length,
+    selectedStoreId,
+    selectedCitySlug,
+    cities: cities.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      slaMinutes: c.slaMinutes,
+      deliveryFeePaisa: c.deliveryFeePaisa,
+      freeDeliveryAbovePaisa: c.freeDeliveryAbovePaisa,
+    })),
+    categories,
+    serviceMode,
+    bootLoading,
+    statusMsg,
+    token,
+    checkoutStep,
+    tipPaisa,
+    promoCode,
+    deliveryNote,
+    deliveryNoteCode,
+    homeFeed,
+    fmtPaisa,
+    cartTotals,
+    addressBook,
+    checkoutPaymentMethod,
+    productQuery,
+    productCategory,
+    productSort,
+    vegOnlyFilter,
+    productInStockOnly,
+    orderTimeline,
+    addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
+    startCheckout: () => {
+      if (!cart?.items?.length) return;
+      checkoutStep = 'address';
+      navigate('/checkout');
+      syncReactState();
+    },
+    selectStore: async (id: string) => {
+      selectedStoreId = id;
+      await loadProducts();
+      syncReactState();
+    },
+    reorderOrder: (orderId?: string) => reorderOrder(orderId),
+    cancelOrder: async (orderId: string) => {
+      const o = await client().cancelOrder(orderId, { code: 'CHANGED_MIND' });
+      setStatus(`Cancelled · ${statusLabel(o.status)}`);
+      await loadOrders();
+      render();
+    },
+    trackOrder: (orderId: string) => trackOrder(orderId),
+    setProductCategory: async (cat: string) => {
+      productCategory = cat;
+      await loadProducts();
+      syncReactState();
+    },
+    setProductSort: async (sort: string) => {
+      productSort = sort;
+      await loadProducts();
+      syncReactState();
+    },
+    setVegFilter: async (veg: boolean | null) => {
+      vegOnlyFilter = veg;
+      await loadProducts();
+      syncReactState();
+    },
+    setInStockOnly: async (on: boolean) => {
+      productInStockOnly = on;
+      await loadProducts();
+      syncReactState();
+    },
+    selectCity: async (slug: string) => {
+      selectedCitySlug = slug;
+      await loadStores();
+      syncReactState();
+    },
+    setPromoCode: (code: string) => {
+      promoCode = code.trim().toUpperCase();
+      syncReactState();
+    },
+    openProductDetail: (productId: string) => {
+      window.dispatchEvent(new CustomEvent('faltu:modal-open', {
+        detail: { type: 'itemDetail', props: { productId, label: 'Product' } },
+      }));
+    },
+    saveAddress: async (addr) => {
+      const book = await client().addDeliveryPin({
+        lat: addr.lat,
+        lng: addr.lng,
+        citySlug: addr.citySlug ?? selectedCitySlug,
+        ...(addr.label ? { label: addr.label } : {}),
+      });
+      addressBook = book.items ?? [];
+      render();
+    },
+    removeAddress: async (id) => {
+      const book = await client().removeDeliveryPin(id);
+      addressBook = book.items ?? [];
+      render();
+    },
+    updateCartItemQty: async (productId: string, qty: number) => {
+      const prevCart = JSON.parse(JSON.stringify(cart));
+      const line = cart?.items?.find((i) => i.productId === productId);
+      if (cart?.items) {
+        if (line) line.quantity = qty;
+        else cart.items.push({ productId, quantity: qty, unitPricePaisa: 0 });
+      }
+      invalidateCartTotalsCache();
+      try {
+        await client().setCartItemQuantity(productId, qty);
+        await loadCart();
+        render();
+      } catch (e) {
+        cart = prevCart;
+        persistCart(cart);
+        invalidateCartTotalsCache();
+        render();
+        throw e;
+      }
+    },
+    removeCartItem: async (productId: string) => {
+      await client().removeCartItem(productId);
+      await loadCart();
+      render();
+    },
+    clearCart: async () => {
+      await client().clearCart();
+      await loadCart();
+      render();
+    },
+    trimCartStock: async () => {
+      const r = await client().trimCartStock();
+      cart = r.cart;
+      persistCart(cart);
+      cartStock = r.stock;
+      invalidateCartTotalsCache();
+      render();
+    },
+    switchServiceMode,
+    setServiceMode,
+    devLogin,
+    logout,
+    selectCheckoutAddress: (id: string) => {
+      const addr = addressBook.find((a: { id: string }) => a.id === id);
+      if (addr) {
+        checkoutAddress = addr;
+        render();
+      }
+    },
+    nextCheckoutStep: () => {
+      if (checkoutStep === 'address') checkoutStep = 'offer';
+      else if (checkoutStep === 'offer') checkoutStep = 'payment';
+      else if (checkoutStep === 'payment') checkoutStep = 'confirm';
+      render();
+    },
+    prevCheckoutStep: () => {
+      if (checkoutStep === 'address') {
+        checkoutStep = null;
+        if (reactShell) navigate('/cart');
+      } else if (checkoutStep === 'offer') checkoutStep = 'address';
+      else if (checkoutStep === 'payment') checkoutStep = 'offer';
+      else if (checkoutStep === 'confirm') checkoutStep = 'payment';
+      render();
+    },
+    setCheckoutPaymentMethod: (method: string) => {
+      checkoutPaymentMethod = method;
+      render();
+    },
+    placeOrder: async () => {
+      await checkoutCartAndPay();
+    },
+    searchProducts: async (q: string) => {
+      productQuery = q;
+      setSharedState({ searchLoading: true });
+      await loadProducts();
+      setSharedState({ searchLoading: false });
+      render();
+    },
+  });
 }
 
 /**
@@ -4706,13 +5327,29 @@ function showItemDetail(productId: string) {
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', `${product.name} details`);
+  // Image carousel: support multiple images or single
+  const images = ((product as any).images?.length ? (product as any).images : (product.imageUrl ? [product.imageUrl] : [])) as string[];
+  const carouselId = `carousel-${productId}`;
   overlay.innerHTML = `
     <div class="card" style="max-width:24rem;width:calc(100% - 2rem);margin:0;max-height:80vh;overflow-y:auto">
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:1rem">
         <h2 style="margin:0;font-size:1.125rem">${escapeHtml(product.name)}</h2>
         <button type="button" class="ghost" id="closeItemDetail" aria-label="Close">×</button>
       </div>
-      ${product.imageUrl ? `<img src="${escapeHtml(API_BASE + product.imageUrl)}" alt="${escapeHtml(product.name)}" class="u-step-img" />` : ''}
+      ${images.length > 0 ? `
+        <div class="product-carousel" id="${carouselId}">
+          <div class="product-carousel__track">
+            ${images.map((img, i) => `<img src="${escapeHtml(API_BASE + img)}" alt="${escapeHtml(product.name)}" class="product-carousel__slide${i === 0 ? ' active' : ''}" loading="${i === 0 ? 'eager' : 'lazy'}" />`).join('')}
+          </div>
+          ${images.length > 1 ? `
+            <button type="button" class="product-carousel__prev" aria-label="Previous image">‹</button>
+            <button type="button" class="product-carousel__next" aria-label="Next image">›</button>
+            <div class="product-carousel__dots">
+              ${images.map((_, i) => `<span class="product-carousel__dot${i === 0 ? ' active' : ''}" data-index="${i}"></span>`).join('')}
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
       <div class="u-header-row">
         ${(product.savingsPaisa ?? 0) > 0 ? `<span style="font-size:1rem;font-weight:500;color:var(--color-text-muted);text-decoration:line-through;margin-right:0.5rem">${fmtPaisa(product.pricePaisa + (product.savingsPaisa ?? 0))}</span>` : ''}
         <span style="font-size:1.25rem;font-weight:800;color:var(--color-text-strong)">${fmtPaisa(product.pricePaisa)}</span>
@@ -4745,8 +5382,123 @@ function showItemDetail(productId: string) {
     </div>
   `;
   document.body.appendChild(overlay);
+  // Carousel logic
+  if (images.length > 1) {
+    const track = overlay.querySelector(`#${carouselId} .product-carousel__track`);
+    const slides = overlay.querySelectorAll(`#${carouselId} .product-carousel__slide`);
+    const dots = overlay.querySelectorAll(`#${carouselId} .product-carousel__dot`);
+    let current = 0;
+    const goTo = (idx: number) => {
+      current = (idx + images.length) % images.length;
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      dots.forEach((d, i) => d.classList.toggle('active', i === current));
+      if (track) (track as HTMLElement).style.transform = `translateX(-${current * 100}%)`;
+    };
+    overlay.querySelector(`#${carouselId} .product-carousel__next`)?.addEventListener('click', () => goTo(current + 1));
+    overlay.querySelector(`#${carouselId} .product-carousel__prev`)?.addEventListener('click', () => goTo(current - 1));
+    dots.forEach((d) => d.addEventListener('click', () => goTo(Number(d.getAttribute('data-index')))));
+  }
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
   overlay.querySelector('#closeItemDetail')?.addEventListener('click', () => overlay.remove());
+  trapFocus(overlay);
+}
+
+function showRatingModal(orderId: string) {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--z-modal,500);background:var(--color-scrim);display:flex;align-items:center;justify-content:center';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', `Rate order ${orderId}`);
+  const feedbackCategories = ['Food Quality', 'Packaging', 'Delivery Time', 'Value for Money', 'Restaurant Hygiene'];
+  overlay.innerHTML = `
+    <div class="card rating-modal" style="max-width:24rem;width:calc(100% - 2rem);margin:0">
+      <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:1rem">
+        <h2 style="margin:0;font-size:1.125rem">Rate your order</h2>
+        <button type="button" class="ghost" id="closeRatingModal" aria-label="Close">×</button>
+      </div>
+      <div class="rating-modal__stars" id="ratingStars" style="display:flex;gap:8px;justify-content:center;margin-bottom:1rem">
+        ${[1, 2, 3, 4, 5].map(s => `
+          <button type="button" class="rating-modal__star" data-star="${s}" style="font-size:2rem;background:none;border:none;cursor:pointer;color:var(--color-text-muted);transition:transform 150ms ease" aria-label="${s} stars">★</button>
+        `).join('')}
+      </div>
+      <div id="ratingFeedback" style="display:none">
+        <p style="margin:0 0 0.5rem;font-size:0.875rem;color:var(--color-text-secondary)">What did you like or dislike?</p>
+        <div class="rating-modal__categories" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:1rem">
+          ${feedbackCategories.map(cat => `
+            <button type="button" class="rating-modal__category" data-category="${escapeHtml(cat)}" style="padding:6px 12px;border-radius:20px;font-size:0.8125rem;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;transition:all 150ms ease">${escapeHtml(cat)}</button>
+          `).join('')}
+        </div>
+        <textarea id="ratingComment" placeholder="Add a comment (optional)" style="width:100%;min-height:80px;padding:0.5rem;border:1px solid var(--color-border);border-radius:8px;font-size:0.875rem;resize:vertical"></textarea>
+      </div>
+      <button type="button" id="submitRating" class="primary" style="width:100%;margin-top:1rem" disabled>Submit Rating</button>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  
+  let selectedStars = 0;
+  const selectedCategories = new Set<string>();
+  const stars = overlay.querySelectorAll('.rating-modal__star');
+  const feedback = overlay.querySelector('#ratingFeedback') as HTMLElement;
+  const submitBtn = overlay.querySelector('#submitRating') as HTMLButtonElement;
+  
+  stars.forEach((star) => {
+    star.addEventListener('click', () => {
+      selectedStars = Number(star.getAttribute('data-star'));
+      stars.forEach((s, i) => {
+        (s as HTMLElement).style.color = i < selectedStars ? 'var(--color-rating)' : 'var(--color-text-muted)';
+        (s as HTMLElement).style.transform = i < selectedStars ? 'scale(1.1)' : 'scale(1)';
+      });
+      feedback.style.display = 'block';
+      submitBtn.disabled = false;
+    });
+    star.addEventListener('mouseenter', () => {
+      const hoverStar = Number(star.getAttribute('data-star'));
+      stars.forEach((s, i) => {
+        (s as HTMLElement).style.color = i < hoverStar ? 'var(--color-rating-amber)' : 'var(--color-text-muted)';
+      });
+    });
+    star.addEventListener('mouseleave', () => {
+      stars.forEach((s, i) => {
+        (s as HTMLElement).style.color = i < selectedStars ? 'var(--color-rating)' : 'var(--color-text-muted)';
+      });
+    });
+  });
+  
+  overlay.querySelectorAll('.rating-modal__category').forEach((cat) => {
+    cat.addEventListener('click', () => {
+      const catName = cat.getAttribute('data-category')!;
+      if (selectedCategories.has(catName)) {
+        selectedCategories.delete(catName);
+        (cat as HTMLElement).style.background = 'var(--color-surface)';
+        (cat as HTMLElement).style.borderColor = 'var(--color-border)';
+      } else {
+        selectedCategories.add(catName);
+        (cat as HTMLElement).style.background = 'var(--color-rating-surface)';
+        (cat as HTMLElement).style.borderColor = 'var(--color-rating)';
+      }
+    });
+  });
+  
+  submitBtn.addEventListener('click', () => {
+    if (selectedStars === 0) return;
+    const comment = (overlay.querySelector('#ratingComment') as HTMLTextAreaElement)?.value || '';
+    const feedbackText = [...selectedCategories, comment].filter(Boolean).join('. ');
+    void client()
+      .rateOrder(orderId, { stars: selectedStars, comment: feedbackText || 'buyer-web' })
+      .then((r) => {
+        toastWithAction(`Rated ${short(orderId)} · ${r.stars}★`, 'Reorder → cart', () => { void reorderOrder(orderId).catch((e2) => setStatus(String(e2))); });
+        return client().getOrderTimeline(orderId);
+      })
+      .then((tl) => {
+        orderTimeline = tl;
+        render();
+      })
+      .catch((e) => setStatus(friendlyError(e)));
+    overlay.remove();
+  });
+  
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  overlay.querySelector('#closeRatingModal')?.addEventListener('click', () => overlay.remove());
   trapFocus(overlay);
 }
 
@@ -4775,10 +5527,9 @@ function cartControl(p: StoreProduct): string {
 function checkoutFlow(): string {
   if (!checkoutStep) return '';
 
-  const { subtotalPaisa, feePaisa, totalPaisa } = cartTotals();
-  const taxPaisa = Math.round(subtotalPaisa * 0.05);
+  const { subtotalPaisa, feePaisa } = cartTotals();
   const discountPaisa = checkoutPromo?.discountPaisa ?? 0;
-  const finalTotal = totalPaisa + taxPaisa - discountPaisa;
+  const finalTotal = previewPayablePaisa(subtotalPaisa, feePaisa, tipPaisa, discountPaisa);
 
   const steps = [
     { id: 'address', label: 'Address', icon: icon('mapPin') },
@@ -4964,6 +5715,12 @@ function checkoutConfirmStep(finalTotal: number): string {
           <span>${fmtPaisa(finalTotal)}</span>
         </div>
       </div>
+      <button type="button" class="slide-to-pay" id="slideToPay">
+        <div class="slide-to-pay__track">Slide to pay ${fmtPaisa(finalTotal)}</div>
+        <div class="slide-to-pay__thumb">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </div>
+      </button>
     </div>`;
 }
 
@@ -4986,13 +5743,25 @@ async function refreshHealth() {
   }
 }
 
-void refreshHealth().then(() => {
+/**
+ * Boot the buyer-web SPA. Called by React VanillaHost or auto-invoked
+ * when main.ts is loaded directly (backward compat).
+ */
+export async function init(): Promise<void> {
+  if (!reactShell) {
+    if (!root) root = document.querySelector('#app');
+    if (!root) throw new Error('#app missing');
+    initLiquidGlass();
+  }
+
+  await refreshHealth();
   hydrateCart();
   render();
   connectSocket(jwtSub(token));
-  if (token) {
+  const authed = Boolean(token) || hasSessionCookie();
+  if (authed) {
     const boot = loadStores().catch((e) => setStatus(friendlyError(e)));
-    if (prototypesOn) {
+    if (prototypesOn && !reactShell) {
       void client()
         .listPharmacies()
         .then((p) => {
@@ -5000,15 +5769,40 @@ void refreshHealth().then(() => {
         })
         .catch(() => undefined);
     }
-    // LEE: skeletons render until the full boot chain (stores → cart/orders → products) settles.
-    void boot.finally(() => {
+    await boot.finally(() => {
+      bootLoading = false;
+      render();
+    });
+  } else if (reactShell) {
+    await loadStores().catch((e) => {
+      statusMsg = friendlyError(e);
+    }).finally(() => {
       bootLoading = false;
       render();
     });
   } else {
     bootLoading = false;
+    render();
   }
-});
+}
+
+/**
+ * Navigate to a React Router path.
+ * Pushes to history and dispatches popstate for React Router to pick up.
+ * Uses a custom event to avoid conflicts with React Router's own popstate handling.
+ */
+export function navigate(path: string): void {
+  // Use pushState to update URL without page reload
+  window.history.pushState(null, '', path);
+  // Dispatch a minimal popstate event so React Router re-renders
+  window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+}
+
+// ponytail: auto-init when loaded directly (not via React shell)
+// import.meta.env.DEV is true in dev; in prod the React shell always imports us
+if (typeof window !== 'undefined' && !import.meta.env.VITE_REACT_SHELL) {
+  void init();
+}
 
 // ponytail: Google Places, fallback to manual if no key
 const GOOGLE_MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';

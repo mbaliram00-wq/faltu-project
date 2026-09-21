@@ -55,7 +55,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         ) : null}
 
         <View style={styles.metaRow}>
-          {rating != null ? (
+          {rating != null && rating > 0 ? (
             <View style={styles.rating}>
               <Feather name="star" size={12} color={colors.rating} />
               <Text style={[styles.ratingText, { color: colors.text }]}>
@@ -67,7 +67,9 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 </Text>
               ) : null}
             </View>
-          ) : null}
+          ) : (
+            <Text style={[styles.eta, { color: colors.textMuted }]}>NEW</Text>
+          )}
 
           {store.slaMinutes ? (
             <Text style={[styles.eta, { color: colors.textMuted }]}>

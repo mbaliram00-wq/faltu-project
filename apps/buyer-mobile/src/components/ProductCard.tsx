@@ -24,6 +24,7 @@ interface ProductCardProps {
   onDec: () => void;
   onInc: () => void;
   onToggleFavorite: () => void;
+  onPress?: () => void;
   loading?: boolean;
 }
 
@@ -35,6 +36,7 @@ export const ProductCard = React.memo(function ProductCard({
   onDec,
   onInc,
   onToggleFavorite,
+  onPress,
   loading,
 }: ProductCardProps) {
   const { colors } = useTheme();
@@ -42,7 +44,13 @@ export const ProductCard = React.memo(function ProductCard({
   const savings = product.savingsPaisa && product.savingsPaisa > 0;
 
   return (
-    <View style={[styles.row, { borderBottomColor: colors.border }]}>
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.85}
+      style={[styles.row, { borderBottomColor: colors.border }]}
+      accessibilityRole="button"
+      accessibilityLabel={`${product.name}, ${formatPaisa(product.pricePaisa)}`}
+    >
       {/* Image */}
       {product.imageUrl ? (
         <Image
@@ -111,7 +119,7 @@ export const ProductCard = React.memo(function ProductCard({
           disabled={loading}
         />
       </View>
-    </View>
+    </TouchableOpacity>
   );
 });
 

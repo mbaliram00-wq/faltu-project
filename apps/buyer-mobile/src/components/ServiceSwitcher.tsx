@@ -74,6 +74,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    minHeight: 44,
     borderRadius: 8,
   },
   pillText: {

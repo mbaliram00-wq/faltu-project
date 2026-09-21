@@ -27,7 +27,9 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { formatPaisa } from '../components/PriceText';
+import { StickyCartBar } from '../components/StickyCartBar';
 import { toast } from '../components/ToastContainer';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import type { Store, StoreProduct } from '@faltu/api-client';
 
@@ -47,7 +49,9 @@ export function RestaurantDetailScreen() {
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty } = useCart();
-  const { handleAddToCart } = useCartConflict(storeId);
+  const { handleAddToCart, dialog } = useCartConflict(storeId);
+  const cartCount = cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0;
+  const bottomPad = useBottomChrome(cartCount > 0);
 
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -131,7 +135,7 @@ export function RestaurantDetailScreen() {
     <View style={styles.root}>
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={{ paddingBottom: bottomPad }}
       >
         {/* Header */}
         {store?.imageUrl ? (
@@ -231,6 +235,13 @@ export function RestaurantDetailScreen() {
           />
         )}
       </ScrollView>
+      <StickyCartBar
+        cartCount={cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0}
+        subtotalPaisa={cart?.items?.reduce((s, i) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0)}
+        onPress={() => navigation.navigate('cart' as never)}
+        aboveTab={false}
+      />
+      {dialog}
     </View>
   );
 }
@@ -257,7 +268,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     catText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
     retryBtn: { marginTop: 12, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
     retryText: { color: colors.textOnAccent, fontWeight: '600' },
-    scrollContent: { paddingBottom: 80 },
+    scrollContent: { paddingBottom: 140 },
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   });
 }

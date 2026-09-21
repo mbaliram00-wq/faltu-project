@@ -15,6 +15,7 @@ import React, { createContext, useContext, useState, useCallback, useRef, useEff
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
 import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
+import { parseSearchIntent } from '../search-intent';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
@@ -136,8 +137,9 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         resetPagination();
         setLoading(true);
         try {
+          const q = parseSearchIntent(text).text.trim() || text.trim();
           const result = await api.searchCatalog(storeId, {
-            ...(text.trim() ? { q: text.trim() } : {}),
+            ...(q ? { q } : {}),
             ...(category ? { category } : {}),
             limit: PAGE_SIZE,
             offset: 0,

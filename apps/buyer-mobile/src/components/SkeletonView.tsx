@@ -30,10 +30,10 @@ function SkeletonBlockItem({ block }: SkeletonBlockItemProps) {
     return () => loop.stop();
   }, []);
 
-  const opacity = shimmer.interpolate({ inputRange: [0, 1], outputRange: [0.3, 0.7] });
+  const opacity = shimmer.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0.8] });
   const baseStyle: object = {
     height: block.heightPx,
-    borderRadius: block.kind === 'divider' ? 0 : 6,
+    borderRadius: block.kind === 'divider' ? 0 : 8,
     backgroundColor: colors.skeletonBase,
   };
 

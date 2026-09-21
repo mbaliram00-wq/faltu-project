@@ -8,28 +8,10 @@ declare module 'react-native' {
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
   export const TouchableOpacity: ComponentType<Record<string, unknown>>;
-  export const TouchableWithoutFeedback: ComponentType<Record<string, unknown>>;
-  export const Modal: ComponentType<Record<string, unknown>>;
   export const ScrollView: ComponentType<Record<string, unknown>>;
-  export const RefreshControl: ComponentType<Record<string, unknown>>;
-  export const Switch: ComponentType<Record<string, unknown>>;
-  export const Dimensions: { get: (dim: string) => { width: number; height: number } };
-  export function useWindowDimensions(): { width: number; height: number; scale: number; fontScale: number };
   export const StyleSheet: { create: <T>(s: T) => T; hairlineWidth: number };
-  export const Platform: {
-    OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native';
-    select: <T>(defs: Record<string, T>) => T;
-  };
-  export const Linking: {
-    openURL: (url: string) => Promise<unknown>;
-    canOpenURL: (url: string) => Promise<boolean>;
-  };
-  export const Vibration: { vibrate: (pattern?: number | number[], repeat?: boolean) => void };
-  export const AccessibilityInfo: {
-    isReduceMotionEnabled: () => Promise<boolean>;
-    addEventListener: (type: string, handler: (v: boolean) => void) => { remove: () => void };
-    announceForAccessibility: (message: string) => void;
-  };
+  export const RefreshControl: ComponentType<Record<string, unknown>>;
+  export const useWindowDimensions: () => { width: number; height: number };
   export const Alert: {
     alert: (
       title: string,
@@ -47,3 +29,18 @@ declare module 'expo' {
 }
 
 declare const process: { env?: Record<string, string | undefined> };
+
+declare const navigator: {
+  geolocation?: {
+    getCurrentPosition: (
+      ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
+      err?: (e: { message?: string }) => void,
+      opts?: Record<string, unknown>,
+    ) => void;
+  };
+};
+
+declare const localStorage: {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};

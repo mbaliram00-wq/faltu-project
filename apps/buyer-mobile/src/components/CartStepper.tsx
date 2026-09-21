@@ -1,10 +1,12 @@
 /**
  * CartStepper — add-to-cart button that morphs into a −qty+ stepper
  * once the product has a cart line. Uses stepperState() from @faltu/buyer-app.
+ * Haptic feedback on add/increment/decrement.
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { stepperState } from '../utils/stepperState';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
@@ -29,18 +31,33 @@ export const CartStepper = React.memo(function CartStepper({
   const { colors } = useTheme();
   const state = stepperState({ available }, cartQty);
 
+  const handleAdd = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onAdd();
+  };
+
+  const handleInc = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onInc();
+  };
+
+  const handleDec = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onDec();
+  };
+
   if (state.mode === 'add') {
     return (
       <TouchableOpacity
         style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent }]}
         activeOpacity={0.7}
-        onPress={onAdd}
+        onPress={handleAdd}
         disabled={disabled}
         accessibilityLabel="Add to cart"
         accessibilityState={{ disabled }}
       >
-        <Feather name="plus" size={14} color={colors.textOnAccent} />
-        <Text style={[styles.addBtnText, { color: colors.textOnAccent }]}>Add</Text>
+        <Feather name="plus" size={14} color={colors.surface} />
+        <Text style={[styles.addBtnText, { color: colors.surface }]}>Add</Text>
       </TouchableOpacity>
     );
   }
@@ -48,19 +65,19 @@ export const CartStepper = React.memo(function CartStepper({
   return (
     <View style={[styles.stepper, disabled && { opacity: DISABLED_OPACITY }]}>
       <TouchableOpacity
-        style={[styles.stepBtn, { borderColor: colors.border }]}
+        style={[styles.stepBtn, { borderColor: colors.accent }]}
         activeOpacity={0.7}
-        onPress={onDec}
+        onPress={handleDec}
         accessibilityLabel="Decrease quantity"
       >
         <Feather
           name={cartQty === 1 ? 'trash-2' : 'minus'}
           size={14}
-          color={cartQty === 1 ? colors.danger : colors.text}
+          color={cartQty === 1 ? colors.danger : colors.accent}
         />
       </TouchableOpacity>
 
-      <Text style={[styles.qty, { color: colors.text }]}>{state.qty}</Text>
+      <Text style={[styles.qty, { color: colors.accent }]}>{state.qty}</Text>
 
       <TouchableOpacity
         style={[
@@ -68,7 +85,7 @@ export const CartStepper = React.memo(function CartStepper({
           { borderColor: state.canInc ? colors.accent : colors.border },
         ]}
         activeOpacity={0.7}
-        onPress={onInc}
+        onPress={handleInc}
         disabled={!state.canInc}
         accessibilityLabel="Increase quantity"
         accessibilityState={{ disabled: !state.canInc }}

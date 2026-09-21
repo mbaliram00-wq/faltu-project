@@ -33,6 +33,10 @@ function toOrder(row: {
   surgeFeePaisa?: number;
   deliveredAt?: Date | null;
   prepStartedAt?: Date | null;
+  paymentMethod?: string;
+  codDuePaisa?: number;
+  codCollectedPaisa?: number;
+  codStatus?: string;
   createdAt: Date;
   updatedAt: Date;
   items: {
@@ -54,6 +58,10 @@ function toOrder(row: {
     surgeMultiplier: row.surgeMultiplier ?? 1,
     surgeFeePaisa: row.surgeFeePaisa ?? 0,
     prepStartedAt: row.prepStartedAt ? row.prepStartedAt.toISOString() : null,
+    paymentMethod: row.paymentMethod ?? 'PREPAID',
+    codDuePaisa: row.codDuePaisa ?? 0,
+    codCollectedPaisa: row.codCollectedPaisa ?? 0,
+    codStatus: row.codStatus ?? 'NONE',
     items: row.items.map((i) => ({
       id: i.id,
       productId: i.productId,
@@ -472,6 +480,7 @@ export async function createOrder(
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
 ): Promise<Order> {
+  const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const row = await prisma.order.create({
     data: {
       buyerId: input.buyerId,
@@ -483,6 +492,9 @@ export async function createOrder(
       surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
+      paymentMethod: method,
+      codDuePaisa: method === 'COD' ? totalPaisa : 0,
+      codStatus: method === 'COD' ? 'UNPAID' : 'NONE',
       items: { create: items },
     },
     include: { items: true },
@@ -588,6 +600,125 @@ export async function appendOrderItems(
       data: { totalPaisa: current.totalPaisa + addTotalPaisa },
       include: { items: true },
     });
+  });
+  return row ? toOrder(row) : null;
+}
+
+/* ── Delivery proof (Phase 4) ─────────────────────────────────────────── */
+
+export interface DeliveryProofRow {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  otpHash: string | null;
+  photoUrl: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+function toProof(row: {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  otpHash: string | null;
+  photoUrl: string | null;
+  verifiedAt: Date | null;
+  createdAt: Date;
+}): DeliveryProofRow {
+  return {
+    id: row.id,
+    orderId: row.orderId,
+    riderId: row.riderId,
+    type: row.type,
+    status: row.status,
+    attempts: row.attempts,
+    otpHash: row.otpHash,
+    photoUrl: row.photoUrl,
+    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function getDeliveryProof(orderId: string): Promise<DeliveryProofRow | null> {
+  const row = await prisma.deliveryProof.findUnique({ where: { orderId } });
+  return row ? toProof(row) : null;
+}
+
+/** Create or reset the proof challenge for an order. */
+export async function upsertDeliveryProof(input: {
+  orderId: string;
+  riderId: string;
+  type: string;
+  otpHash?: string | null;
+}): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.upsert({
+    where: { orderId: input.orderId },
+    create: {
+      orderId: input.orderId,
+      riderId: input.riderId,
+      type: input.type,
+      status: 'PENDING',
+      otpHash: input.otpHash ?? null,
+    },
+    update: {
+      riderId: input.riderId,
+      type: input.type,
+      status: 'PENDING',
+      otpHash: input.otpHash ?? null,
+      attempts: 0,
+      verifiedAt: null,
+    },
+  });
+  return toProof(row);
+}
+
+export async function incrementProofAttempts(orderId: string): Promise<number> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: { attempts: { increment: 1 } },
+  });
+  return row.attempts;
+}
+
+export async function verifyDeliveryProof(orderId: string, photoUrl?: string): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: {
+      status: 'VERIFIED',
+      verifiedAt: new Date(),
+      ...(photoUrl !== undefined ? { photoUrl } : {}),
+    },
+  });
+  return toProof(row);
+}
+
+export async function failDeliveryProof(orderId: string): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: { status: 'FAILED' },
+  });
+  return toProof(row);
+}
+
+/* ── COD collection (Phase 4) ─────────────────────────────────────────── */
+
+export async function updateCod(
+  orderId: string,
+  patch: { collectedPaisa?: number; status?: string },
+): Promise<Order | null> {
+  const row = await prisma.order.update({
+    where: { id: orderId },
+    data: {
+      ...(patch.collectedPaisa !== undefined ? { codCollectedPaisa: patch.collectedPaisa } : {}),
+      ...(patch.status !== undefined ? { codStatus: patch.status } : {}),
+    },
+    include: { items: true },
   });
   return row ? toOrder(row) : null;
 }

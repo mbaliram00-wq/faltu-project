@@ -22,6 +22,11 @@ export const createOffersBodySchema = z.object({
 /** Offer acceptance has no body. */
 export const acceptOfferBodySchema = z.object({}).default({});
 
+/** Rider availability toggle (online/offline). */
+export const availabilityBodySchema = z.object({
+  online: z.boolean(),
+});
+
 /** Rider GPS ping (Stage 2 lite — no map-match). */
 export const locationBodySchema = z.object({
   lat: z.number().min(-90).max(90),

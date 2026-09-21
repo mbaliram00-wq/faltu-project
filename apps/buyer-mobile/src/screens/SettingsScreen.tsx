@@ -24,6 +24,7 @@ import { getApiClient } from '../infrastructure/apiClient';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
+import { useBottomChrome } from '../hooks/useBottomChrome';
 
 const SECURITY_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.5, heightPx: 24 },
@@ -116,6 +117,7 @@ export function SettingsScreen() {
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(false);
 
   const togglePref = useCallback(
     async (channel: 'push' | 'sms' | 'email') => {
@@ -136,7 +138,7 @@ export function SettingsScreen() {
     <ScrollView
       style={styles.root}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
+      contentContainerStyle={{ paddingBottom: bottomPad }}
     >
       <Text style={styles.title}>Settings</Text>
       <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>

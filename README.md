@@ -36,7 +36,7 @@
 
 **Lifecycle:** cart/order create (HARD reserve) → pay → kitchen/picker → **dispatch assign** → rider → deliver (consume) or fail→return (release).  
 
-**Clients:** `@faltu/api-client` · **9 Vite UIs** (:5173–:5181) · **9 Expo shells** (`make buyer-mobile` …).
+**Clients:** `@faltu/api-client` · **9 Vite UIs** (:5173–:5181) · **Expo** (`make buyer-mobile` is a real app; other `*-mobile` are shells).
 
 ---
 
@@ -79,8 +79,8 @@ Workspace map: [`docs/MONOREPO.md`](docs/MONOREPO.md). Contributing: [`docs/CONT
 ```text
 apps/backend/monolith/     # Express HTTP edge
 apps/backend/ws-gateway/   # WebSocket fan-out
-apps/*-web/                # Vite role UIs (9)
-apps/*-mobile/             # Expo role shells (9)
+apps/*-web/                # Vite role UIs (9); buyer-web = React UI
+apps/*-mobile/             # Expo; buyer-mobile real app, others shells
 apps/buyer-app, delivery-app/  # TS domain shells (others removed 2026-08)
 packages/modules/          # order, payment, inventory, notification,
                            # dispatch, catalog, cart

@@ -4,7 +4,6 @@
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { Alert } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useCart } from '../state/CartProvider';
@@ -69,7 +68,6 @@ export function useHome(): HomeContextValue {
 
 export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
-  const navigation = useNavigation();
   const [serviceMode, setServiceMode] = useState<ServiceMode>('grocery');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
@@ -88,19 +86,20 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [selectedStore, setSelectedStore] = useState<any>(null);
 
   const api = useBuyerApi();
-  const { loadProducts } = useCatalog();
+  const { loadProducts, loadStores } = useCatalog();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const me = await api.me();
-      const cityList = await api.listCities();
+      const me = await api.me().catch(() => null);
+      const cityList = await api.listCities().catch(() => []);
       setCities(cityList);
       const city = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
       if (city) setCitySlug(city.slug);
       const sid = (city?.defaultStoreId as string | undefined) || storeId || '';
       setStoreId(sid);
       if (sid) await loadProducts(sid, query, category);
+      await loadStores().catch(() => []);
       const orders = await api.loadOrders().catch(() => []);
       setRecentOrders(orders);
       if (orders[0]) setLastOrder(orders[0]);
@@ -108,13 +107,19 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       setFavorites(favs.items ?? []);
       const city2 = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
       const fee = city2 ? ` · fee ${city2.deliveryFeePaisa}p` : '';
-      setStatus(`role=${me.role} · ${category ? ` · ${category}` : ''}${fee}`);
+      setStatus(`${me ? `role=${me.role}` : 'guest'}${category ? ` · ${category}` : ''}${fee}`);
     } catch (e) {
       setStatus(errorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, [api, citySlug, storeId, query, category, loadProducts]);
+  }, [api, citySlug, storeId, query, category, loadProducts, loadStores]);
+
+  useEffect(() => {
+    void load();
+    // ponytail: mount-only; load() writes storeId so cannot live in deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!feed) {
