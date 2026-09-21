@@ -743,5 +743,5 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `dark-store-app`           | (archived)           | Split into picker-packer-app + kitchen-app   |
 
 _Surface suffixes (2026-08):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
-ports 5173–5181) and a `*-mobile` Expo shell (9 total). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
+ports 5173–5181) and a `*-mobile` Expo app (9 total; **buyer, kitchen, admin, partner, picker and delivery mobile are real product UIs**). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
 `delivery-app` remain; other shells + `ad-platform` removed 2026-08), `-web` = browser UI, `-mobile` = Expo.

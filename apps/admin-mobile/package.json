@@ -15,21 +15,28 @@
   "dependencies": {
     "@expo/vector-icons": "^14.0.4",
     "@faltu/api-client": "workspace:*",
+    "@faltu/utils": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
+    "@react-native-async-storage/async-storage": "^3.1.1",
     "@react-navigation/bottom-tabs": "^7.18.18",
     "@react-navigation/native": "^7.3.18",
     "react-native-safe-area-context": "^5.9.1",
     "react-native-screens": "^4.27.0"
   },
   "optionalDependencies": {
+    "@babel/runtime": "^7.26.0",
+    "@expo/metro-runtime": "~4.0.1",
     "expo": "~52.0.46",
+    "expo-asset": "~11.0.5",
     "expo-status-bar": "~2.0.1",
     "react": "18.3.1",
-    "react-native": "0.76.9"
+    "react-dom": "18.3.1",
+    "react-native": "0.76.9",
+    "react-native-web": "~0.19.13"
   },
   "devDependencies": {
     "@types/react": "~18.3.12",
-    "typescript": "^7.0.2",
+    "typescript": "~5.6.3",
     "vitest": "^4.1.10"
   }
 }

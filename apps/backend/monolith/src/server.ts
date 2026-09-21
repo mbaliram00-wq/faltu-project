@@ -1425,9 +1425,17 @@ app.get('/me', requireAuth, (req: Request, res: Response) => {
 });
 
 // ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
+// `storeId` is echoed when the token carries one — store-scoped surfaces (KDS,
+// picker, rider) cannot scope their own reads without it, and the claim is
+// already inside the signed token.
 app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-  res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
+  res.json({
+    sub: user.sub,
+    role: user.role,
+    ...(user.storeId ? { storeId: user.storeId } : {}),
+    ...(user.restricted ? { restricted: true } : {}),
+  });
 });
 
 // ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.

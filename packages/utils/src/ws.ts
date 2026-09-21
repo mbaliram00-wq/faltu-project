@@ -16,6 +16,12 @@ export interface OpsSocketOpts {
    */
   getChannel?: () => string | undefined;
   onEvent: (event: string, data: unknown) => void;
+  /**
+   * Connection lifecycle — lets a surface show LIVE vs RECONNECTING instead of
+   * silently presenting stale data as current. Fires `open` on each successful
+   * (re)connect and `closed` whenever the socket drops.
+   */
+  onStatus?: (status: 'open' | 'closed') => void;
   /** Base reconnect delay; doubles per attempt, capped at 60s (+ jitter). Default 5000ms. */
   reconnectMs?: number;
   /** Injectable for tests. */
@@ -49,6 +55,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     s.addEventListener('open', () => {
       attempt = 0; // healthy connection resets the backoff ladder
       s.send(JSON.stringify({ type: 'subscribe', channel }));
+      opts.onStatus?.('open');
     });
     s.addEventListener('message', (ev) => {
       let msg: unknown;
@@ -62,6 +69,7 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
     });
     s.addEventListener('close', () => {
       if (sock === s) sock = null;
+      opts.onStatus?.('closed');
       if (!closed && opts.reconnectMs !== 0) {
         // Exponential backoff + jitter — a gateway restart must not stampede
         // every console into a synchronized retry loop.
