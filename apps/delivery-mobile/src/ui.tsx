@@ -149,14 +149,27 @@ export function ActionButton({
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
-  tone?: 'primary' | 'danger' | 'neutral';
+  /**
+   * primary = the next operational action.
+   * warning = a blocking condition the rider must clear first (no GPS, no
+   *   permission). Distinct from `danger`, which is destructive/irreversible.
+   * neutral = secondary, safe to ignore for now.
+   */
+  tone?: 'primary' | 'warning' | 'danger' | 'neutral';
   sublabel?: string;
   accessibilityHint?: string;
 }) {
   const t = useAppTheme();
   const bg =
-    tone === 'danger' ? t.colors.danger : tone === 'neutral' ? t.colors.bgRaised : t.colors.accent;
-  const fg = tone === 'neutral' ? t.colors.text : t.isDark ? '#0f172a' : '#ffffff';
+    tone === 'danger'
+      ? t.colors.danger
+      : tone === 'warning'
+        ? t.colors.statusWarning
+        : tone === 'neutral'
+          ? t.colors.bgRaised
+          : t.colors.accent;
+  const fg =
+    tone === 'neutral' ? t.colors.text : tone === 'warning' ? '#0f172a' : t.isDark ? '#0f172a' : '#ffffff';
   const blocked = Boolean(disabled) || Boolean(loading);
   return (
     <TouchableOpacity

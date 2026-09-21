@@ -202,13 +202,8 @@ export function HomeScreen({
         )}
       </Card>
 
-      <Card>
-        <SectionTitle>TODAY</SectionTitle>
-        <KeyValue label="This week (net)" value={formatPaisa(net)} />
-        <KeyValue label="Deliveries" value={String(data.payout?.currentWeek.orderCount ?? 0)} />
-        <KeyValue label="Pending payout" value={formatPaisa(data.payout?.pendingPayouts ?? 0)} />
-      </Card>
-
+      {/* Availability outranks earnings: a rider who cannot go online earns
+          nothing, so the control comes first and the money second. */}
       <Card>
         <SectionTitle>AVAILABILITY</SectionTitle>
         <KeyValue label="Dispatch" value={online ? 'Online' : 'Offline'} />
@@ -217,10 +212,10 @@ export function HomeScreen({
         {locationRecoveryAction(loc) ? (
           <ActionButton
             label="Enable location"
-            tone="neutral"
+            tone="warning"
             loading={data.location.pinging}
             onPress={() => void data.pingLocation()}
-            accessibilityHint="Sends your current location to dispatch"
+            accessibilityHint="Opens the location permission prompt so dispatch can see you"
           />
         ) : (
           <ActionButton
@@ -242,6 +237,15 @@ export function HomeScreen({
           <Body muted>Device location is unavailable in this build (web only).</Body>
         ) : null}
       </Card>
+
+      <Card>
+        {/* Weekly figures only — the payout summary carries no daily split, so
+            the header must not claim "today". */}
+        <SectionTitle>THIS WEEK</SectionTitle>
+        <KeyValue label="Net earned" value={formatPaisa(net)} />
+        <KeyValue label="Deliveries" value={String(data.payout?.currentWeek.orderCount ?? 0)} />
+        <KeyValue label="Pending payout" value={formatPaisa(data.payout?.pendingPayouts ?? 0)} />
+      </Card>
     </Screen>
   );
 }
@@ -254,7 +258,26 @@ export function OffersScreen({ data }: { data: RiderData }) {
     <Screen refreshing={data.refreshing} onRefresh={() => void data.refresh()}>
       <SectionTitle>OFFERS ({data.offers.length})</SectionTitle>
       {data.offers.length === 0 ? (
-        <EmptyState title="No offers right now" hint="New delivery requests appear here." />
+        <>
+          {/* An offline rider will never receive an offer, so the empty state
+              has to say that rather than letting them wait for nothing. */}
+          <EmptyState
+            title={data.availability.online ? 'No offers right now' : "You're offline"}
+            hint={
+              data.availability.online
+                ? 'New delivery requests appear here.'
+                : 'Offers are only sent to riders who are online.'
+            }
+          />
+          {!data.availability.online ? (
+            <ActionButton
+              label="Go online"
+              loading={data.pendingAction === 'availability'}
+              onPress={() => void data.toggleAvailability(true)}
+              accessibilityHint="Goes online so dispatch can send you delivery offers"
+            />
+          ) : null}
+        </>
       ) : (
         data.offers.map((o) => {
           const seconds = offerSecondsRemaining(o.expiresAt, now);
@@ -336,6 +359,13 @@ export function ActiveDeliveryScreen({
   const phase = deliveryPhase(data.position);
   const action = nextAction(data.position);
   const secondary = secondaryActions(data.position);
+  /**
+   * NAVIGATE_TO_PICKUP is a local-only action with no implementation: the
+   * order read carries no address and no coordinates, so there is nowhere to
+   * send the rider. It is therefore never offered as the primary action —
+   * the arrival step is, because that is the only real thing they can do.
+   * When the backend ships a destination, this promotion is what to remove.
+   */
   const primary: PrimaryAction =
     action.id === 'NAVIGATE_TO_PICKUP'
       ? (secondary.find((a) => a.id === 'ARRIVED_AT_PICKUP') ?? action)
@@ -344,6 +374,7 @@ export function ActiveDeliveryScreen({
   const steps = timelineSteps(data.position);
   const note = (order as Record<string, unknown>)['deliveryNote'];
   const address = (order as Record<string, unknown>)['deliveryAddress'];
+  const hasAddress = typeof address === 'string' && address.length > 0;
   const busy = data.pendingAction?.startsWith('transition:') ?? false;
 
   const run = (a: PrimaryAction) => {
@@ -367,10 +398,39 @@ export function ActiveDeliveryScreen({
         />
       ) : null}
 
+      {/* NEXT ACTION first. A rider mid-delivery is asking one question — what
+          do I do now — and everything else on this screen is context for it.
+          Destination and progress sit below because they answer a question the
+          rider has already asked. */}
+      <Card tone="info">
+        <SectionTitle>NEXT ACTION</SectionTitle>
+        <ActionButton
+          label={primary.label}
+          loading={busy}
+          disabled={primary.id === 'NONE'}
+          onPress={() => run(primary)}
+          accessibilityHint="Performs the next step of this delivery"
+        />
+        {others.map((a) => (
+          <ActionButton
+            key={a.id}
+            label={a.label}
+            tone="neutral"
+            onPress={() => run(a)}
+          />
+        ))}
+      </Card>
+
       <Card>
         <SectionTitle>DESTINATION</SectionTitle>
         <Big>{phase === 'TO_CUSTOMER' || phase === 'AT_DELIVERY' ? 'Customer' : 'Store'}</Big>
-        {typeof address === 'string' && address ? <Body>{address}</Body> : null}
+        {/* Say why there is nothing to navigate to, rather than leaving the
+            rider to wonder where the navigation went. */}
+        {hasAddress ? (
+          <Body>{String(address)}</Body>
+        ) : (
+          <Body muted>No address on this order — use your own maps app.</Body>
+        )}
         {typeof order.etaMinutes === 'number' ? <Body strong>ETA {order.etaMinutes} min</Body> : null}
         <Body muted>Order {short(String(order.id))} · {formatPaisa(Number(order.totalPaisa ?? 0))}</Body>
         {typeof note === 'string' && note ? <Body muted>Note: {note}</Body> : null}
@@ -393,25 +453,6 @@ export function ActiveDeliveryScreen({
               {s.label}
             </Text>
           </View>
-        ))}
-      </Card>
-
-      <Card>
-        <SectionTitle>NEXT ACTION</SectionTitle>
-        <ActionButton
-          label={primary.label}
-          loading={busy}
-          disabled={primary.id === 'NONE'}
-          onPress={() => run(primary)}
-          accessibilityHint="Performs the next step of this delivery"
-        />
-        {others.map((a) => (
-          <ActionButton
-            key={a.id}
-            label={a.label}
-            tone="neutral"
-            onPress={() => run(a)}
-          />
         ))}
       </Card>
 
