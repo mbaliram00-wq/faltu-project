@@ -26,7 +26,7 @@ interface TabBarProps {
   onTabPress: (key: string) => void;
 }
 
-const TAB_BAR_HEIGHT = 56;
+export const TAB_BAR_HEIGHT = 56;
 
 export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
   const { colors, space } = useTheme();

@@ -1,0 +1,187 @@
+/**
+ * LocationContext — GPS acquisition, reverse geocoding, serviceability.
+ * Persists last known location to AsyncStorage for instant UI on boot.
+ *
+ * ponytail: one provider, one hook. No separate GPS/geocode/serviceability
+ * modules until the logic actually needs splitting.
+ */
+import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getApiClient } from '../infrastructure/apiClient';
+import { logEvent } from '../observability/logger';
+
+const LOCATION_CACHE_KEY = 'faltu_location';
+
+export interface LocationState {
+  lat: number | null;
+  lng: number | null;
+  label: string | null;
+  citySlug: string | null;
+  /** null = not yet checked, true/false after serviceability API call */
+  serviceable: boolean | null;
+  serviceModes: ('food' | 'grocery')[];
+  /** GPS permission granted but no fix yet, or fetching serviceability */
+  loading: boolean;
+  /** Human-readable error (permission denied, GPS off, etc.) */
+  error: string | null;
+}
+
+interface LocationContextValue extends LocationState {
+  /** Request GPS permission and acquire current position */
+  requestLocation: () => Promise<void>;
+  /** Manually set location (from address picker / map) */
+  setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
+  /** Clear persisted location */
+  clearLocation: () => Promise<void>;
+}
+
+const LocationCtx = createContext<LocationContextValue | null>(null);
+
+interface PersistedLocation {
+  lat: number;
+  lng: number;
+  label: string | null;
+  citySlug: string | null;
+}
+
+export function LocationProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<LocationState>({
+    lat: null,
+    lng: null,
+    label: null,
+    citySlug: null,
+    serviceable: null,
+    serviceModes: [],
+    loading: false,
+    error: null,
+  });
+
+  // Load cached location on boot
+  useEffect(() => {
+    void AsyncStorage.getItem(LOCATION_CACHE_KEY).then((raw) => {
+      if (!raw) return;
+      try {
+        const cached = JSON.parse(raw) as PersistedLocation;
+        setState((s) => ({
+          ...s,
+          lat: cached.lat,
+          lng: cached.lng,
+          label: cached.label,
+          citySlug: cached.citySlug,
+        }));
+        // Re-check serviceability with cached coords
+        void checkServiceability(cached.lat, cached.lng);
+      } catch { /* corrupt cache */ }
+    });
+  }, []);
+
+  const checkServiceability = useCallback(async (lat: number, lng: number) => {
+    try {
+      const api = getApiClient();
+      const result = await api.checkServiceability({ lat, lng });
+      const best = result.best;
+      const citySlug = best?.citySlug ?? null;
+      setState((s) => ({
+        ...s,
+        serviceable: result.serviceable,
+        serviceModes: result.hits?.length ? ['food', 'grocery'] as const : [],
+        citySlug: citySlug ?? s.citySlug,
+        label: s.label ?? best?.cityName ?? null,
+        error: null,
+      }));
+      logEvent('location.serviceability', {
+        serviceable: result.serviceable,
+        citySlug,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setState((s) => ({ ...s, serviceable: false, serviceModes: [], error: `Service check failed: ${msg}` }));
+    }
+  }, []);
+
+  const requestLocation = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: null }));
+    try {
+      let lat: number;
+      let lng: number;
+
+      // Use expo-location for React Native
+      try {
+        const Location = await import('expo-location');
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
+          return;
+        }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        lat = loc.coords.latitude;
+        lng = loc.coords.longitude;
+      } catch {
+        setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+        return;
+      }
+
+      // Persist coords; label/citySlug filled in by serviceability lookup
+      const persisted: PersistedLocation = { lat, lng, label: null, citySlug: null };
+      void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+
+      setState((s) => ({
+        ...s,
+        lat,
+        lng,
+        loading: false,
+        error: null,
+      }));
+
+      // Check serviceability (also resolves label + citySlug)
+      void checkServiceability(lat, lng);
+      logEvent('location.gps_acquired', { lat, lng });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setState((s) => ({ ...s, loading: false, error: msg }));
+      logEvent('location.gps_error', { error: msg });
+    }
+  }, [checkServiceability]);
+
+  const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
+    const persisted: PersistedLocation = { lat, lng, label: label ?? null, citySlug: null };
+    void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+
+    setState((s) => ({
+      ...s,
+      lat,
+      lng,
+      label: label ?? null,
+      serviceable: null, // re-check
+      error: null,
+    }));
+
+    void checkServiceability(lat, lng);
+  }, [checkServiceability]);
+
+  const clearLocation = useCallback(async () => {
+    void AsyncStorage.removeItem(LOCATION_CACHE_KEY);
+    setState({
+      lat: null,
+      lng: null,
+      label: null,
+      citySlug: null,
+      serviceable: null,
+      serviceModes: [],
+      loading: false,
+      error: null,
+    });
+  }, []);
+
+  return (
+    <LocationCtx.Provider value={{ ...state, requestLocation, setLocation, clearLocation }}>
+      {children}
+    </LocationCtx.Provider>
+  );
+}
+
+export function useLocation(): LocationContextValue {
+  const ctx = useContext(LocationCtx);
+  if (!ctx) throw new Error('useLocation must be used inside LocationProvider');
+  return ctx;
+}

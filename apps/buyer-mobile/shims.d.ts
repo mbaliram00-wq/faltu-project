@@ -42,5 +42,12 @@ declare module 'expo-status-bar' {
 declare module 'expo' {
   export function registerRootComponent(c: unknown): void;
 }
+declare module 'expo-location' {
+  export const Accuracy: { Balanced: number };
+  export function requestForegroundPermissionsAsync(): Promise<{ status: string }>;
+  export function getCurrentPositionAsync(opts?: {
+    accuracy?: number;
+  }): Promise<{ coords: { latitude: number; longitude: number } }>;
+}
 
 declare const process: { env?: Record<string, string | undefined> };
