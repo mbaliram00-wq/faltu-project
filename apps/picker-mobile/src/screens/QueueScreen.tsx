@@ -87,7 +87,7 @@ export function QueueScreen({
     if (!transition) return;
     const id = String(order.id);
     const ref = orderRef(id);
-    const summary = summarisePick(order, availableOf);
+    const summary = summarisePick(order, availableOf, state.pickProgress[id]);
     if (transition.action === 'start') {
       actions.request(
         'START_PICK',
@@ -109,8 +109,8 @@ export function QueueScreen({
         {
           label: 'Order',
           value: ref,
-          currentState: `${summary.blocked.length} lines short`,
-          proposed: `Packed without ${summary.shortfallUnits} units`,
+          currentState: `${summary.blocked.length + summary.shortPickedLines} lines short`,
+          proposed: `Packed without ${summary.shortfallUnits + summary.shortPickedUnits} units`,
         },
         () => actions.mutate.markPacked(id),
       );
@@ -185,6 +185,7 @@ export function QueueScreen({
           <OrderCard
             order={item.order}
             availableOf={availableOf}
+            progress={state.pickProgress[id]}
             theme={theme}
             pending={state.pendingOrders.has(id)}
             error={state.orderErrors[id] ?? null}

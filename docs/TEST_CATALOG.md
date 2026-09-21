@@ -21,11 +21,6 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
-| `apps/admin-mobile/src/lib/action-safety.test.ts` | admin-mobile | 9 tests |
-| `apps/admin-mobile/src/lib/format.test.ts` | admin-mobile | 7 tests |
-| `apps/admin-mobile/src/lib/freshness.test.ts` | admin-mobile | 10 tests |
-| `apps/admin-mobile/src/lib/health.test.ts` | admin-mobile | 17 tests |
-| `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
@@ -115,29 +110,19 @@
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
 | `apps/delivery-app/src/app.test.ts` | delivery-app | 4 tests |
 | `apps/delivery-app/src/helpers.test.ts` | delivery-app | 14 tests |
+| `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 26 tests |
 | `apps/delivery-app/src/stage2.test.ts` | delivery-app | 23 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 14 tests |
-| `apps/delivery-mobile/src/lib/delivery.test.ts` | delivery-mobile | 26 tests |
-| `apps/delivery-mobile/src/lib/location.test.ts` | delivery-mobile | 14 tests |
-| `apps/kitchen-mobile/src/lib/connection.test.ts` | kitchen-mobile | 13 tests |
-| `apps/kitchen-mobile/src/lib/customizations.test.ts` | kitchen-mobile | 9 tests |
-| `apps/kitchen-mobile/src/lib/kds-board.test.ts` | kitchen-mobile | 22 tests |
 | `apps/kitchen-web/src/lib/customizations.test.ts` | kitchen-web | 9 tests |
 | `apps/kitchen-web/src/lib/kds-board.test.ts` | kitchen-web | 12 tests |
 | `apps/kitchen-web/src/main.test.ts` | kitchen-web | 1 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
 | `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
-| `apps/partner-mobile/src/lib/action-safety.test.ts` | partner-mobile | 6 tests |
-| `apps/partner-mobile/src/lib/analytics.test.ts` | partner-mobile | 19 tests |
-| `apps/partner-mobile/src/lib/catalog.test.ts` | partner-mobile | 16 tests |
-| `apps/partner-mobile/src/lib/format.test.ts` | partner-mobile | 8 tests |
-| `apps/partner-mobile/src/lib/freshness.test.ts` | partner-mobile | 7 tests |
-| `apps/partner-mobile/src/lib/orders.test.ts` | partner-mobile | 25 tests |
 | `apps/partner-web/src/main.test.ts` | partner-web | 1 tests |
 | `apps/picker-mobile/src/lib/action-safety.test.ts` | picker-mobile | 5 tests |
 | `apps/picker-mobile/src/lib/format.test.ts` | picker-mobile | 10 tests |
 | `apps/picker-mobile/src/lib/freshness.test.ts` | picker-mobile | 8 tests |
-| `apps/picker-mobile/src/lib/picking.test.ts` | picker-mobile | 27 tests |
+| `apps/picker-mobile/src/lib/picking.test.ts` | picker-mobile | 40 tests |
 | `apps/picker-mobile/src/lib/substitution.test.ts` | picker-mobile | 13 tests |
 | `apps/picker-web/src/main.test.ts` | picker-web | 1 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
@@ -168,6 +153,7 @@
 | `packages/modules/config/src/config.test.ts` | config | 57 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
+| `packages/modules/dispatch/src/availability.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/collector.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 27 tests |
@@ -198,6 +184,7 @@
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/fraud-tracker.test.ts` | order | 2 tests |
 | `packages/modules/order/src/order.test.ts` | order | 95 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 16 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 31 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |

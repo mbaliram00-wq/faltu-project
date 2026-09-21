@@ -12,7 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order, OrderEvent } from '@faltu/api-client';
 import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
-import { pickerTransition, stageLabel, stageOf, summarisePick } from '../lib/picking';
+import { keysFor, lineKey, pickerTransition, progressSummary, stageLabel, stageOf, summarisePick } from '../lib/picking';
 import { orderRef, plural, relativeAge, shortId } from '../lib/format';
 import { humanizeEnum, t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -42,9 +42,16 @@ export function PickingScreen({
   const status = String(order.status);
   const stage = stageOf(status);
   const availableOf = availableLookup(state.inventory);
-  const summary = summarisePick(order, availableOf);
+  const progress = state.pickProgress[id];
+  const summary = summarisePick(order, availableOf, progress);
+  const lineKeys = keysFor(summary.lines);
+  const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
   const transition = pickerTransition(status);
+  const canPick = stage === 'PICKING';
   const canSubstitute = stage === 'PICKING';
+  // Everything the customer will not receive: catalogue shortfall plus units
+  // the picker counted short off the shelf.
+  const shortUnits = summary.shortfallUnits + summary.shortPickedUnits;
 
   const loadEvents = () => {
     setEvents(null);
@@ -106,8 +113,8 @@ export function PickingScreen({
         {
           label: 'Order',
           value: ref,
-          currentState: `${summary.blocked.length} lines short`,
-          proposed: `Packed without ${summary.shortfallUnits} units`,
+          currentState: `${summary.blocked.length + summary.shortPickedLines} lines short`,
+          proposed: `Packed without ${shortUnits} units`,
         },
         () => actions.mutate.markPacked(id),
       );
@@ -138,6 +145,44 @@ export function PickingScreen({
           <Text style={[styles.counts, { color: theme.colors.text }]}>
             {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
+
+          {/* How far along the pick is. Device-local, so it says so. */}
+          {canPick ? (
+            <View
+              style={styles.progressWrap}
+              accessibilityRole="progressbar"
+              accessibilityLabel={`${t('picked')} ${progressStats.handledLines} of ${progressStats.totalLines}`}
+            >
+              <View style={styles.progressRow}>
+                <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
+                  {t('picked')} {progressStats.handledLines}/{progressStats.totalLines}
+                </Text>
+                <Text style={[styles.progressPct, { color: theme.colors.textMuted }]}>{progressStats.percent}%</Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceHighest, borderRadius: theme.radius.sm }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${progressStats.percent}%`,
+                      backgroundColor: progressStats.shortLines > 0 ? theme.colors.statusWarning : theme.colors.accent,
+                      borderRadius: theme.radius.sm,
+                    },
+                  ]}
+                />
+              </View>
+              {progressStats.shortLines > 0 ? (
+                <Text style={[styles.progressNote, { color: theme.colors.statusWarning }]}>
+                  {plural(progressStats.shortLines, t('line'), t('lines'))} {t('pickedShort').toLowerCase()} · {plural(summary.shortPickedUnits, t('unit'), t('units'))} {t('left').toLowerCase()}
+                </Text>
+              ) : (
+                <Text style={[styles.progressNote, { color: theme.colors.textMuted }]}>
+                  {t('pickLocalOnly')}
+                </Text>
+              )}
+            </View>
+          ) : null}
+
           {summary.substitutedLines > 0 ? (
             <Text style={[styles.subCount, { color: theme.colors.statusInfo }]}>
               {plural(summary.substitutedLines, t('line'), t('lines'))} already substituted
@@ -146,7 +191,7 @@ export function PickingScreen({
         </View>
 
         {/* Blocked work: stated plainly, with the way out. */}
-        {summary.blocked.length > 0 ? (
+        {summary.blockReason != null ? (
           <View
             style={[styles.blocked, { backgroundColor: theme.colors.statusWarningSurface, borderColor: theme.colors.statusWarning, borderRadius: theme.radius.sm }]}
             accessibilityRole="alert"
@@ -166,13 +211,17 @@ export function PickingScreen({
         <SectionHeader title={t('items')} count={summary.totalLines} theme={theme} />
         {summary.lines.map((line, idx) => {
           const p = state.productMap.get(line.productId);
+          const key = lineKeys[idx] ?? lineKey(line.productId, idx);
           return (
             <LineRow
-              key={`${line.productId}-${idx}`}
+              key={key}
               line={line}
+              progress={progress?.[key]}
+              onRecord={(qty) => actions.recordPick(id, key, qty)}
               name={p?.name ?? shortId(line.productId)}
               category={p?.category ?? null}
               theme={theme}
+              canPick={canPick}
               canSubstitute={canSubstitute}
               busy={state.candidates?.loading ?? false}
               onSubstitute={() => {
@@ -261,7 +310,7 @@ export function PickingScreen({
                   ? t('startPick')
                   : summary.canPack
                     ? t('markPacked')
-                    : `${t('packAnyway')} (${plural(summary.shortfallUnits, t('unit'), t('units'))} short)`}
+                    : `${t('packAnyway')} (${plural(shortUnits, t('unit'), t('units'))} short)`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -306,6 +355,13 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   age: { fontSize: 12, fontVariant: ['tabular-nums'] },
   counts: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  progressWrap: { marginTop: 8, gap: 4 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  progressLabel: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  progressPct: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  progressTrack: { height: 6, overflow: 'hidden' },
+  progressFill: { height: 6 },
+  progressNote: { fontSize: 11, fontWeight: '600' },
   subCount: { fontSize: 12, fontWeight: '600' },
   blocked: { flexDirection: 'row', gap: 8, borderWidth: 1, padding: 10, marginTop: 10 },
   blockedText: { flex: 1, minWidth: 0 },

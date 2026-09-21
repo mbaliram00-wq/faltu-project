@@ -85,6 +85,12 @@ type Key =
   | 'disconnect'
   | 'actionFailed'
   | 'unknownOutcome'
+  | 'picked'
+  | 'left'
+  | 'pickedShort'
+  | 'pickedShortHint'
+  | 'pickAll'
+  | 'pickLocalOnly'
   | 'scanUnavailable'
   | 'scanUnavailableSub'
   | 'locationUnavailable'
@@ -171,6 +177,12 @@ const en: Record<Key, string> = {
   disconnect: 'Disconnect',
   actionFailed: 'Action failed',
   unknownOutcome: 'Request timed out. Current state is being verified.',
+  picked: 'Picked',
+  left: 'Left',
+  pickedShort: 'Short pick',
+  pickedShortHint: 'Fewer on the shelf than the system showed.',
+  pickAll: 'All',
+  pickLocalOnly: 'Counted on this device',
   scanUnavailable: 'Scanning not available',
   scanUnavailableSub: 'Products carry no barcode in this catalogue, so items are confirmed from the list.',
   locationUnavailable: 'No shelf locations',

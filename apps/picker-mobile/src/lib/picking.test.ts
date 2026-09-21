@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Order } from '@faltu/api-client';
 import {
   deriveBlockers,
+  groupByCategory,
   groupQueue,
+  keysFor,
+  lineKey,
+  lineStateOf,
   pickerTransition,
+  progressSummary,
   resolveLine,
   stageLabel,
   stageOf,
@@ -227,5 +232,122 @@ describe('deriveBlockers', () => {
 
   it('ignores orders whose lines are all fulfillable', () => {
     expect(deriveBlockers([order({ status: 'PICKING' })], stock({ [A]: 50 }))).toEqual([]);
+  });
+});
+
+describe('lineKey / keysFor', () => {
+  it('keys a line by product and position so duplicates stay distinct', () => {
+    expect(lineKey(A, 0)).toBe(`${A}#0`);
+    expect(keysFor([item({ productId: A }), item({ productId: A }), item({ productId: B })])).toEqual([
+      `${A}#0`,
+      `${A}#1`,
+      `${B}#2`,
+    ]);
+  });
+});
+
+describe('lineStateOf', () => {
+  it('classifies from what the picker recorded', () => {
+    expect(lineStateOf(3, undefined)).toBe('PENDING');
+    expect(lineStateOf(3, { pickedQty: 3 })).toBe('DONE');
+    expect(lineStateOf(3, { pickedQty: 2 })).toBe('SHORT');
+    expect(lineStateOf(3, { pickedQty: 4 })).toBe('EXCESS');
+    expect(lineStateOf(0, { pickedQty: 0 })).toBe('DONE');
+  });
+});
+
+describe('progressSummary', () => {
+  const source = order({
+    items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 }), item({ productId: C, quantity: 1 })],
+  });
+  const lines = summarisePick(source, stock({ [A]: 9, [B]: 9, [C]: 9 })).lines;
+  const keys = keysFor(lines);
+
+  it('reports nothing handled before the picker starts', () => {
+    expect(progressSummary(lines, keys, {})).toMatchObject({
+      totalLines: 3,
+      handledLines: 0,
+      remainingLines: 3,
+      percent: 0,
+      unitsRemaining: 6,
+    });
+  });
+
+  it('counts a short pick as handled and drops its units from the remainder', () => {
+    const s = progressSummary(lines, keys, {
+      [keys[0]!]: { pickedQty: 2 },
+      [keys[1]!]: { pickedQty: 1 },
+    });
+    expect(s).toMatchObject({
+      handledLines: 2,
+      remainingLines: 1,
+      percent: 67,
+      doneLines: 1,
+      shortLines: 1,
+      unitsRemaining: 1,
+    });
+  });
+
+  it('reports 100 percent only when every line is handled', () => {
+    const full = Object.fromEntries(keys.map((k): [string, { pickedQty: number }] => [k, { pickedQty: 1 }]));
+    expect(progressSummary(lines, keys, full).percent).toBe(100);
+  });
+
+  it('handles an order with no lines without dividing by zero', () => {
+    expect(progressSummary([], [], {}).percent).toBe(0);
+  });
+});
+
+describe('summarisePick with a local pick record', () => {
+  it('stays packable when every line is picked in full', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
+      [lineKey(A, 0)]: { pickedQty: 2 },
+    });
+    expect(s.canPack).toBe(true);
+    expect(s.shortPickedLines).toBe(0);
+  });
+
+  it('blocks packing on a short pick even though the catalogue had stock', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
+      [lineKey(A, 0)]: { pickedQty: 1 },
+    });
+    expect(s.canPack).toBe(false);
+    expect(s.shortPickedLines).toBe(1);
+    expect(s.shortPickedUnits).toBe(1);
+    expect(s.blockReason).toContain('picked short');
+  });
+
+  it('does not block on an untouched line - that is just unfinished work', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {});
+    expect(s.canPack).toBe(true);
+    expect(s.shortPickedLines).toBe(0);
+  });
+
+  it('reports a catalogue shortfall and a short pick together', () => {
+    const s = summarisePick(
+      order({ items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 })] }),
+      stock({ [A]: 10, [B]: 1 }),
+      { [lineKey(A, 0)]: { pickedQty: 1 } },
+    );
+    expect(s.canPack).toBe(false);
+    expect(s.blockReason).toContain('cannot be fulfilled');
+    expect(s.blockReason).toContain('picked short');
+  });
+});
+
+describe('groupByCategory', () => {
+  const cat = (id: string) => (({ [A]: 'Dairy', [B]: 'Dairy', [C]: 'Snacks' }) as Record<string, string>)[id] ?? null;
+
+  it('groups by category, largest group first', () => {
+    const lines = [item({ productId: A }), item({ productId: B }), item({ productId: C })];
+    expect(groupByCategory(lines, cat).map((g) => g.category)).toEqual(['Dairy', 'Snacks']);
+  });
+
+  it('falls back to Other when the catalogue has no category', () => {
+    expect(groupByCategory([item({ productId: C })], () => null)[0]).toMatchObject({ category: 'Other' });
+  });
+
+  it('returns nothing for no lines', () => {
+    expect(groupByCategory([], cat)).toEqual([]);
   });
 });

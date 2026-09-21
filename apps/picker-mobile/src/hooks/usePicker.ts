@@ -26,7 +26,7 @@ import {
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
-import { stageOf } from '../lib/picking';
+import { stageOf, type ProgressMap } from '../lib/picking';
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
@@ -78,6 +78,13 @@ export interface PickerState {
   /** Candidates currently loaded for a (order, product) pair. */
   candidates: { orderId: string; productId: string; items: SubstituteCandidate[]; loading: boolean; error: string | null } | null;
 
+  /**
+   * Device-local pick record, per order. The order read carries no per-line
+   * "picked" field, so this is the console's own account of what went in the
+   * bag. It never writes an order status and never leaves the device.
+   */
+  pickProgress: Record<string, ProgressMap>;
+
   confirmation: PendingConfirmation | null;
   confirmBusy: boolean;
   confirmOutcome: ActionOutcome | null;
@@ -107,6 +114,10 @@ export interface PickerActions {
   loadOrderEvents: (orderId: string) => Promise<OrderEvent[]>;
   loadCandidates: (orderId: string, productId: string) => void;
   clearCandidates: () => void;
+  /** Record units physically placed in the bag for one line (device-local). */
+  recordPick: (orderId: string, key: string, pickedQty: number) => void;
+  /** Forget this order's local pick record, e.g. after it leaves the queue. */
+  clearPick: (orderId: string) => void;
   markTouched: (orderId: string) => void;
   mutate: PickerMutations;
 }
@@ -148,6 +159,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const [restocking, setRestocking] = useState<Set<string>>(() => new Set());
 
   const [candidates, setCandidates] = useState<PickerState['candidates']>(null);
+  const [pickProgress, setPickProgress] = useState<Record<string, ProgressMap>>({});
 
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -440,6 +452,23 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const clearCandidates = useCallback(() => setCandidates(null), []);
 
+  const recordPick = useCallback((orderId: string, key: string, pickedQty: number) => {
+    const qty = Math.max(0, Math.floor(pickedQty));
+    setPickProgress((prev) => ({
+      ...prev,
+      [orderId]: { ...(prev[orderId] ?? {}), [key]: { pickedQty: qty } },
+    }));
+  }, []);
+
+  const clearPick = useCallback((orderId: string) => {
+    setPickProgress((prev) => {
+      if (!(orderId in prev)) return prev;
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+  }, []);
+
   const freshness = useMemo(
     () =>
       deriveFreshness({
@@ -476,6 +505,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     orderErrors,
     restocking,
     candidates,
+    pickProgress,
     confirmation,
     confirmBusy,
     confirmOutcome,
@@ -493,6 +523,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     loadOrderEvents,
     loadCandidates,
     clearCandidates,
+    recordPick,
+    clearPick,
     markTouched,
     mutate,
   };
