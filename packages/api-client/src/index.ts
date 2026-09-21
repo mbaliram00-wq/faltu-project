@@ -1871,6 +1871,28 @@ export interface FaltuApiClient {
   getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
   /** Rider transparency: own welfare accruals (rides, fee, per-quarter). */
   getMyWelfare: () => Promise<MyWelfare>;
+  /** Rider: completed/assigned history (delivered legs, newest first). */
+  listMyDispatchHistory: (opts?: { limit?: number }) => Promise<DispatchHistoryItem[]>;
+  /** Rider: own duty state (online/offline). */
+  getRiderAvailability: () => Promise<RiderAvailability>;
+  setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
+  /** Rider: own weekly earnings from payout settlement. */
+  getMyEarnings: () => Promise<PayoutSummary>;
+  /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
+  requestDeliveryOtp: (orderId: string) => Promise<{
+    proof: DeliveryProof;
+    delivered: boolean;
+    devOtp?: string;
+  }>;
+  /** Phase 4: submit proof of delivery (OTP / photo / signature). */
+  submitDeliveryProof: (
+    orderId: string,
+    input: { type: 'OTP' | 'PHOTO' | 'SIGNATURE'; otp?: string; photoUrl?: string },
+  ) => Promise<{ proof: DeliveryProof; orderStatus: string }>;
+  getDeliveryProof: (orderId: string) => Promise<DeliveryProof>;
+  getOrderCod: (orderId: string) => Promise<CodView>;
+  collectOrderCod: (orderId: string, amountPaisa: number, method?: 'CASH' | 'UPI') => Promise<CodView>;
+  failOrderCod: (orderId: string) => Promise<CodView>;
   markWelfareFilingDeposited: (
     state: string,
     quarter: string,
@@ -1944,6 +1966,54 @@ export interface MyWelfare {
   totalPaisa: number;
   quarters: { quarter: string; rides: number; feePaisa: number }[];
   rows: WelfareAccrual[];
+}
+
+/** Rider duty state. Server-authoritative; absence means no V1 contract. */
+export interface RiderAvailability {
+  riderId: string;
+  online: boolean;
+  updatedAt: string | null;
+}
+
+/** Rider: own weekly earnings from payout settlement. */
+export interface PayoutSummary {
+  currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number };
+  lastSettledWeek: { week: string; netPaisa: number } | null;
+  pendingPayouts: number;
+}
+
+/** One completed leg of a rider's dispatch history. */
+export interface DispatchHistoryItem {
+  id: string;
+  orderId: string;
+  status: string;
+  storeId: string;
+  totalPaisa: number;
+  deliveredAt: string | null;
+  updatedAt: string;
+}
+
+/** Phase 4: proof-of-delivery record (OTP / photo / signature). */
+export interface DeliveryProof {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  photoUrl: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+/** Cash-on-delivery view for an order. */
+export interface CodView {
+  orderId: string;
+  paymentMethod: string;
+  duePaisa: number;
+  collectedPaisa: number;
+  outstandingPaisa: number;
+  status: string;
 }
 
 export interface WelfareSummary {
@@ -3328,6 +3398,33 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getWelfareSummary: (state, quarter) =>
       request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
     getMyWelfare: () => request<MyWelfare>('GET', '/compliance/welfare/me'),
+    listMyDispatchHistory: (opts) => {
+      const q = opts?.limit !== undefined ? `?limit=${opts.limit}` : '';
+      return request<DispatchHistoryItem[]>('GET', `/dispatch/my-history${q}`);
+    },
+    getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
+    setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
+    getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
+    requestDeliveryOtp: (orderId) =>
+      request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
+        'POST',
+        `/orders/${orderId}/delivery-proof/otp`,
+        {},
+      ),
+    submitDeliveryProof: (orderId, input) =>
+      request<{ proof: DeliveryProof; orderStatus: string }>(
+        'POST',
+        `/orders/${orderId}/delivery-proof`,
+        input,
+      ),
+    getDeliveryProof: (orderId) => request<DeliveryProof>('GET', `/orders/${orderId}/delivery-proof`),
+    getOrderCod: (orderId) => request<CodView>('GET', `/orders/${orderId}/cod`),
+    collectOrderCod: (orderId, amountPaisa, method) =>
+      request<CodView>('POST', `/orders/${orderId}/cod/collect`, {
+        amountPaisa,
+        ...(method ? { method } : {}),
+      }),
+    failOrderCod: (orderId) => request<CodView>('POST', `/orders/${orderId}/cod/fail`, {}),
     markWelfareFilingDeposited: (state, quarter, body) =>
       request<WelfareFiling>('POST', `/compliance/welfare/${state}/${quarter}/filing`, body),
     listWelfareAccruals: (opts) => {
