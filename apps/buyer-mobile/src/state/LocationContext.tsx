@@ -97,18 +97,6 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const reverseGeocode = useCallback(async (lat: number, lng: number) => {
-    try {
-      const api = getApiClient();
-      const result = await api.reverseGeocode(lat, lng);
-      return result;
-    } catch {
-      // Surface in state for UI feedback
-      setState((s) => ({ ...s, error: 'Could not determine address' }));
-      return null;
-    }
-  }, []);
-
   const requestLocation = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
@@ -131,10 +119,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Reverse geocode for label
-      const geo = await reverseGeocode(lat, lng);
-      const label = geo?.label ?? null;
-      const citySlug = geo?.citySlug ?? null;
+      // Reverse geocoding does not exist: @faltu/api-client has no
+      // reverseGeocode method and the backend exposes no endpoint. The label
+      // stays null so the UI falls back, rather than reporting "could not
+      // determine address" for a capability that was never there.
+      const label = null;
+      const citySlug = null;
 
       // Persist
       const persisted: PersistedLocation = { lat, lng, label, citySlug };
@@ -158,12 +148,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       setState((s) => ({ ...s, loading: false, error: msg }));
       logEvent('location.gps_error', { error: msg });
     }
-  }, [reverseGeocode, checkServiceability]);
+  }, [checkServiceability]);
 
   const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
-    const geo = label ? null : await reverseGeocode(lat, lng);
-    const finalLabel = label ?? geo?.label ?? null;
-    const citySlug = geo?.citySlug ?? null;
+    // No reverse geocoding exists, so only a caller-supplied label survives.
+    const finalLabel = label ?? null;
+    const citySlug = null;
 
     const persisted: PersistedLocation = { lat, lng, label: finalLabel, citySlug };
     void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
@@ -179,7 +169,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }));
 
     void checkServiceability(lat, lng);
-  }, [reverseGeocode, checkServiceability]);
+  }, [checkServiceability]);
 
   const clearLocation = useCallback(async () => {
     void AsyncStorage.removeItem(LOCATION_CACHE_KEY);

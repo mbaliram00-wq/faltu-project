@@ -26,6 +26,7 @@ declare module 'react-native' {
     hairlineWidth: number;
   };
   export const RefreshControl: ComponentType<Record<string, unknown>>;
+  export const KeyboardAvoidingView: ComponentType<Record<string, unknown>>;
   export const Platform: { OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native'; select: <T>(defs: Record<string, T>) => T };
   export const Alert: {
     alert: (
