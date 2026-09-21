@@ -1,0 +1,46 @@
+import { Link } from 'react-router-dom';
+import { imgSrc, storeCuisine, storeRating } from '../../lib/media';
+
+export interface RestaurantCardStore {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+  rating?: number | { average?: number; count?: number } | null;
+  cuisine?: string | string[] | null;
+  etaMinutes?: number;
+  prepMinutes?: number;
+  slaMinutes?: number;
+  openNow?: boolean;
+  offers?: { text?: string }[];
+}
+
+export function RestaurantCard({ store }: { store: RestaurantCardStore }) {
+  const rating = storeRating(store);
+  const cuisine = storeCuisine(store);
+  const eta = store.etaMinutes ?? store.prepMinutes ?? store.slaMinutes;
+  const src = imgSrc(store.imageUrl);
+  const closed = store.openNow === false;
+  const offer = store.offers?.[0]?.text;
+
+  return (
+    <Link to={`/store/${store.id}`} className="restaurant-card" data-store-id={store.id}>
+      {src ? (
+        <img src={src} alt="" className="restaurant-card__image" loading="lazy" />
+      ) : (
+        <div className="restaurant-card__image" style={{ background: 'var(--color-skeleton-base)' }} />
+      )}
+      <div className="restaurant-card__scrim">
+        {offer && <div className="restaurant-card__offer">{offer}</div>}
+        <div className="restaurant-card__name">{store.name}</div>
+        <div className="restaurant-card__meta">
+          <span className={`rating-chip${rating != null && rating >= 4 ? ' rating-chip--high' : ''}`}>
+            {rating != null ? `${rating.toFixed(1)} ★` : 'NEW'}
+          </span>
+          {eta != null && <span>{eta} min</span>}
+        </div>
+        {cuisine && <div className="restaurant-card__cuisine">{cuisine}</div>}
+      </div>
+      {closed && <div className="restaurant-card__closed">Closed</div>}
+    </Link>
+  );
+}

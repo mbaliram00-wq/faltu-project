@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+      - run: pnpm install
+      - name: Full gate
+        run: pnpm verify
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-artifacts
+          path: |
+            test-results.xml
+            coverage/coverage-summary.json
+
+  integration:
+    needs: [gate]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: faltudb
+          POSTGRES_USER: faltu
+          POSTGRES_PASSWORD: werpassword
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd pg_isready -U faltu -d faltudb
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install
+      - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+      - run: pnpm --filter @faltu/db exec prisma db seed
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+      - name: Start server
+        run: |
+          pnpm --filter @faltu/monolith build
+          pnpm --filter @faltu/monolith start &
+          sleep 3
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && break; sleep 1; done
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          RATE_LIMIT_MAX: "100000"
+          LOG_LEVEL: silent
+          NODE_V8_COVERAGE: coverage/integration-v8
+      - run: pnpm vitest run --config vitest.integration.ts
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          LOG_LEVEL: silent
+      - name: Integration coverage report (monolith over HTTP)
+        run: node scripts/integration-coverage.mjs
+      - name: Upload integration coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-coverage
+          path: coverage/integration
+      - name: Start ws-gateway
+        run: |
+          pnpm --filter @faltu/ws-gateway build
+          pnpm --filter @faltu/ws-gateway start &
+          sleep 2
+          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && break; sleep 1; done
+        env:
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          LOG_LEVEL: silent
+      - name: Build @faltu/utils (smoke scripts import dist/)
+        run: pnpm --filter @faltu/utils build
+      - name: Demo e2e smoke
+        run: pnpm demo:e2e
+        env:
+          API_URL: http://localhost:3000
+          WS_URL: ws://localhost:3001
+          PAYMENT_WEBHOOK_SECRET: dev-webhook-secret-change-me
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: WebSocket smoke
+        run: pnpm ws:smoke
+        env:
+          WS_URL: ws://localhost:3001
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  docker:
+    needs: [gate]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
+      - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .

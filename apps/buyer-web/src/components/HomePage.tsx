@@ -1,0 +1,165 @@
+import { useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useStore } from '../state/store';
+import { PageContainer } from './ui/PageContainer';
+import { EmptyState } from './ui/EmptyState';
+import { Skeleton } from './ui/Skeleton';
+import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
+import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
+import { FilterBar } from './ui/FilterBar';
+import { imgSrc } from '../lib/media';
+
+interface FeedSection {
+  id: string;
+  title: string;
+  items: { id: string; name: string; imageUrl?: string | null; rating?: number | null; etaMinutes?: number }[];
+}
+
+export function HomePage() {
+  const bootLoading = useStore((s) => s.bootLoading ?? false);
+  const mode = useStore((s) => s.serviceMode ?? 'grocery');
+  const products = useStore((s) => s.products ?? []);
+  const stores = useStore((s) => s.stores ?? []);
+  const categories = useStore((s) => s.categories ?? []);
+  const homeFeed = useStore((s) => s.homeFeed as { sections?: FeedSection[] } | null);
+  const orders = useStore((s) => s.recentOrders ?? []);
+  const selectedStoreId = useStore((s) => s.selectedStoreId ?? '');
+  const setCat = useStore((s) => s.setProductCategory);
+  const reorder = useStore((s) => s.reorderOrder);
+  const navigate = useNavigate();
+  const repeatLabel = mode === 'grocery' ? 'Buy again' : 'Order again';
+  const fmtPaisa = useStore((s) => s.fmtPaisa!);
+  const token = useStore((s) => s.token);
+  const devLogin = useStore((s) => s.devLogin);
+  const statusMsg = useStore((s) => s.statusMsg ?? '');
+  const hasCatalog = mode === 'restaurants' ? stores.length > 0 : products.length > 0;
+  const offline = /connection|internet|lost/i.test(statusMsg);
+
+  const last = orders[0];
+  const showHomeFilters = mode === 'restaurants' ? stores.length >= 8 : products.length >= 8;
+  const feedSections = useMemo(() => {
+    const seen = new Set<string>();
+    const out: FeedSection[] = [];
+    for (const section of homeFeed?.sections ?? []) {
+      const ids = section.items.map((i) => i.id).join(',');
+      if (!ids || seen.has(ids)) continue;
+      seen.add(ids);
+      out.push(section);
+    }
+    return out;
+  }, [homeFeed]);
+
+  if (bootLoading) {
+    return (
+      <PageContainer>
+        <Skeleton height="48px" />
+        <div className="product-grid" style={{ marginTop: '1rem' }}>
+          <Skeleton height="180px" /><Skeleton height="180px" /><Skeleton height="180px" /><Skeleton height="180px" />
+        </div>
+      </PageContainer>
+    );
+  }
+
+  return (
+    <PageContainer>
+      <main id="main">
+        {last && (
+          <section className="card reorder-hero" aria-label="Reorder">
+            <div className="row-header">
+              <div>
+                <div className="muted">Your usual</div>
+                <strong>{fmtPaisa(last.totalPaisa ?? 0)}</strong>
+                <span className="muted"> · {last.items?.length ?? 0} items</span>
+              </div>
+              <button type="button" className="primary" onClick={() => void reorder?.(String(last.id))}>
+                {repeatLabel}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {mode === 'grocery' && categories.length > 0 && (
+          <section className="category-grid-section" aria-label="Browse categories">
+            <h2 className="category-grid-title">What's on your mind?</h2>
+            <div className="category-grid" role="list">
+              {categories.slice(0, 12).map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  className="category-item"
+                  role="listitem"
+                  onClick={() => {
+                    void setCat?.(c.value);
+                    navigate(`/search?cat=${encodeURIComponent(c.value)}`);
+                  }}
+                >
+                  <div className="category-circle" aria-hidden="true" />
+                  <span className="category-label">{c.value}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {feedSections.map((section) => (
+          <section key={section.id} className="discovery-rail" aria-label={section.title}>
+            <h2 className="discovery-rail-title">{section.title}</h2>
+            <div className="discovery-rail-track" role="list">
+              {section.items.map((s) => (
+                <Link key={s.id} to={`/store/${s.id}`} className="rail-card" role="listitem">
+                  {imgSrc(s.imageUrl) ? <img src={imgSrc(s.imageUrl)!} alt="" width={48} height={48} loading="lazy" /> : null}
+                  <span className="rail-card-name">{s.name}</span>
+                  <span className="rail-card-meta">{s.rating != null && s.rating > 0 ? `${s.rating.toFixed(1)} ★` : 'NEW'}{s.etaMinutes ? ` · ${s.etaMinutes} min` : ''}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        {hasCatalog && showHomeFilters && <FilterBar />}
+
+        {mode === 'restaurants' ? (
+          <section className="restaurant-grid" aria-label="Restaurants">
+            {stores.length > 0 && <h2 className="discovery-rail-title">All restaurants</h2>}
+            {stores.length === 0 ? (
+              <EmptyState
+                title={offline ? 'Can’t reach Faltu' : token ? 'No restaurants nearby' : 'Sign in to browse'}
+                subtitle={offline ? statusMsg : token ? 'Try another location' : 'Restaurants load after sign-in'}
+                action={
+                  <button type="button" className="primary" onClick={() => void devLogin?.()}>
+                    {offline || token ? 'Retry' : 'Sign in'}
+                  </button>
+                }
+              />
+            ) : (
+              <div className="restaurant-grid__track">
+                {stores.map((s) => <RestaurantCard key={String(s.id)} store={s as RestaurantCardStore} />)}
+              </div>
+            )}
+          </section>
+        ) : (
+          <section aria-label="Products">
+            {products.length > 0 && <h2 className="discovery-rail-title">Shop</h2>}
+            {products.length === 0 ? (
+              <EmptyState
+                title={offline ? 'Can’t reach Faltu' : token ? 'Nothing here yet' : 'Sign in to shop'}
+                subtitle={offline ? statusMsg : token ? 'Search or pick a category' : 'Catalog loads after sign-in'}
+                action={
+                  <button type="button" className="primary" onClick={() => void devLogin?.()}>
+                    {offline || token ? 'Retry' : 'Sign in'}
+                  </button>
+                }
+              />
+            ) : (
+              <div className="product-grid">
+                {products.map((p) => (
+                  <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </PageContainer>
+  );
+}

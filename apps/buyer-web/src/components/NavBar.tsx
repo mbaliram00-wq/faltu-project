@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useService } from './ui/ServiceProvider';
+import { useTheme } from './ui/ThemeProvider';
+import { useStore } from '../state/store';
+import { SearchAutocomplete } from './ui/SearchAutocomplete';
+import { ServiceModeToggle } from './ui/ServiceModeToggle';
+
+export function NavBar() {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const { mode } = useService();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const cart = useStore((s) => s.cart);
+  const cities = useStore((s) => s.cities ?? []);
+  const citySlug = useStore((s) => s.selectedCitySlug ?? 'gurgaon');
+  const selectCity = useStore((s) => s.selectCity);
+  const searchProducts = useStore((s) => s.searchProducts);
+  const token = useStore((s) => s.token);
+  const devLogin = useStore((s) => s.devLogin);
+  const logout = useStore((s) => s.logout);
+  const [q, setQ] = useState(() => new URLSearchParams(search).get('q') ?? '');
+  const [locOpen, setLocOpen] = useState(false);
+
+  useEffect(() => {
+    if (pathname === '/search') setQ(new URLSearchParams(search).get('q') ?? '');
+  }, [pathname, search]);
+
+  useEffect(() => {
+    if (!locOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setLocOpen(false); };
+    const onClick = () => setLocOpen(false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('click', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('click', onClick);
+    };
+  }, [locOpen]);
+
+  const cartCount = cart?.items?.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
+  const city = cities.find((c) => c.slug === citySlug) ?? cities[0];
+  const cityLabel = city?.name ?? (citySlug ? citySlug.charAt(0).toUpperCase() + citySlug.slice(1) : 'Location');
+  const hideSearch = pathname === '/checkout';
+  const signedIn = Boolean(token);
+
+  const runSearch = (query: string) => {
+    setQ(query);
+    void searchProducts?.(query);
+    navigate(`/search?q=${encodeURIComponent(query)}`);
+  };
+
+  return (
+    <header role="banner" className="app-header">
+      <a href="#main" className="skip-link">Skip to main content</a>
+      <nav className="app-header__inner" aria-label="Primary">
+        <Link to="/" className="app-header__brand">Faltu</Link>
+
+        <div className="app-header__loc">
+          <button
+            type="button"
+            className="ghost"
+            aria-haspopup="listbox"
+            aria-expanded={locOpen}
+            aria-label="Change city"
+            onClick={(e) => { e.stopPropagation(); setLocOpen((o) => !o); }}
+          >
+            {cityLabel}
+            {city?.slaMinutes ? ` · ${city.slaMinutes} min` : ''}
+          </button>
+          {locOpen && (
+            <ul role="listbox" className="app-header__loc-menu" onClick={(e) => e.stopPropagation()}>
+              {cities.length === 0 && <li className="muted" style={{ padding: '.4rem .6rem' }}>No cities loaded</li>}
+              {cities.map((c) => (
+                <li key={c.slug}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={c.slug === citySlug}
+                    onClick={() => { void selectCity?.(c.slug); setLocOpen(false); }}
+                  >
+                    {c.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <ServiceModeToggle />
+
+        {!hideSearch && (
+          <div className="app-header__search">
+            <SearchAutocomplete
+              value={q}
+              onChange={setQ}
+              onSearch={runSearch}
+              placeholder={mode === 'restaurants' ? 'Search restaurants or dishes…' : 'Search atta, milk, bread…'}
+            />
+          </div>
+        )}
+
+        <div className="app-header__links">
+          <Link to="/orders" className={`app-header__desk${pathname.startsWith('/orders') ? ' is-active' : ''}`}>Orders</Link>
+          <Link to="/addresses" className={`app-header__desk${pathname === '/addresses' ? ' is-active' : ''}`}>Account</Link>
+          <Link to="/cart" className={pathname === '/cart' ? 'is-active' : undefined} aria-label={`Cart, ${cartCount} item${cartCount === 1 ? '' : 's'}`}>
+            Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+          </Link>
+          {signedIn ? (
+            <button type="button" className="ghost" onClick={() => void logout?.()}>Sign out</button>
+          ) : (
+            <button type="button" className="ghost" onClick={() => void devLogin?.()}>Sign in</button>
+          )}
+          <button
+            type="button"
+            className="ghost app-header__desk"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          >
+            {theme === 'dark' ? 'Light' : 'Dark'}
+          </button>
+        </div>
+      </nav>
+    </header>
+  );
+}
