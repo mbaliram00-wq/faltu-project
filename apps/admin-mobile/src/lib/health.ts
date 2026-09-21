@@ -27,6 +27,15 @@ export interface SystemProbe {
   checkedAt: number | null;
 }
 
+/** One affected entity inside an incident. */
+export interface IncidentMember {
+  ref: string;
+  /** Short supporting fact, e.g. "1269 min in this state". */
+  detail: string;
+  /** The same fact as a number, so ordering never parses display text. */
+  minutes: number;
+}
+
 export interface Incident {
   id: string;
   severity: IncidentSeverity;
@@ -34,12 +43,21 @@ export interface Incident {
   system: string;
   title: string;
   impact: string;
-  /** Order / service reference the admin can act on. */
+  /**
+   * The entity to look at FIRST — the worst member. Null only when the
+   * incident has no addressable entity (a service outage).
+   */
   ref: string | null;
   refKind: 'order' | 'service' | null;
   /** ISO timestamp the condition was first observed, when known. */
   since: string | null;
   nextAction: string;
+  /**
+   * Every entity behind this incident, worst first. One systemic condition
+   * produces ONE incident with N members, never N near-identical incidents —
+   * ten copies of "order stuck" is alert fatigue, not information.
+   */
+  members: IncidentMember[];
 }
 
 /** Display heuristics — not backend SLAs. Documented so nobody reads them as truth. */
@@ -78,6 +96,7 @@ export function deriveIncidents(input: HealthInput): Incident[] {
       refKind: null,
       since: null,
       nextAction: 'Check the monolith container and /readyz before taking any action.',
+      members: [],
     });
   }
 
@@ -92,21 +111,43 @@ export function deriveIncidents(input: HealthInput): Incident[] {
       refKind: null,
       since: null,
       nextAction: 'Check the ws-gateway container. Data stays readable but not live.',
+      members: [],
     });
   }
 
+  // One incident per STUCK STATE, not per order. The condition is shared; the
+  // orders are members. This is what keeps the dashboard readable at 3am.
+  const byStatus = new Map<string, SlaBreach[]>();
   for (const b of input.breaches) {
-    const critical = b.minutesStuck >= THRESHOLDS.breachCriticalMinutes;
+    const status = String(b.status);
+    const bucket = byStatus.get(status);
+    if (bucket) bucket.push(b);
+    else byStatus.set(status, [b]);
+  }
+
+  for (const [status, group] of byStatus) {
+    const members = [...group]
+      .sort((a, b) => b.minutesStuck - a.minutesStuck)
+      .map((b) => ({ ref: b.orderId, detail: `${b.minutesStuck} min`, minutes: b.minutesStuck }));
+    const worst = members[0];
+    const worstMinutes = group.reduce((n, b) => Math.max(n, b.minutesStuck), 0);
+    const critical = worstMinutes >= THRESHOLDS.breachCriticalMinutes;
+    const count = members.length;
+
     out.push({
-      id: `breach:${b.orderId}`,
+      id: `breach:${status}`,
       severity: critical ? 'CRITICAL' : 'HIGH',
       system: 'Fulfilment',
-      title: `Order stuck in ${String(b.status)}`,
-      impact: `${b.minutesStuck} min in the same state — the buyer is still waiting.`,
-      ref: b.orderId,
+      title: count === 1 ? `Order stuck in ${status}` : `${count} orders stuck in ${status}`,
+      impact:
+        count === 1
+          ? `${worstMinutes} min in the same state — the buyer is still waiting.`
+          : `Worst ${worstMinutes} min in the same state — ${count} buyers are still waiting.`,
+      ref: worst?.ref ?? null,
       refKind: 'order',
       since: null,
       nextAction: 'Open the order timeline to see which transition stalled.',
+      members,
     });
   }
 
@@ -122,6 +163,7 @@ export function deriveIncidents(input: HealthInput): Incident[] {
       refKind: null,
       since: null,
       nextAction: 'Check rider supply for the affected zone before raising surge.',
+      members: [],
     });
   }
 
@@ -136,10 +178,21 @@ export function deriveIncidents(input: HealthInput): Incident[] {
       refKind: null,
       since: null,
       nextAction: 'Review top surge zones and confirm the multiplier is intended.',
+      members: [],
     });
   }
 
-  return out.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  // Severity first, then the worst incident within that severity — so the
+  // largest blast radius is always the top card.
+  return out.sort(
+    (a, b) =>
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || worstMinutes(b) - worstMinutes(a),
+  );
+}
+
+/** Longest stuck time inside an incident; 0 when it has no members. */
+function worstMinutes(i: Incident): number {
+  return i.members.reduce((n, m) => Math.max(n, m.minutes), 0);
 }
 
 /**

@@ -21,6 +21,11 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
+| `apps/admin-mobile/src/lib/action-safety.test.ts` | admin-mobile | 9 tests |
+| `apps/admin-mobile/src/lib/format.test.ts` | admin-mobile | 7 tests |
+| `apps/admin-mobile/src/lib/freshness.test.ts` | admin-mobile | 10 tests |
+| `apps/admin-mobile/src/lib/health.test.ts` | admin-mobile | 24 tests |
+| `apps/admin-mobile/src/lib/timeline.test.ts` | admin-mobile | 9 tests |
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |

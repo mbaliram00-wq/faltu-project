@@ -21,11 +21,14 @@ export function DashboardScreen({
   actions,
   theme,
   onNavigate,
+  onOpenOrder,
 }: {
   state: AdminState;
   actions: AdminActions;
   theme: FaltuTheme;
   onNavigate: (surface: Surface) => void;
+  /** Drill from an incident member straight into that order. */
+  onOpenOrder?: (orderId: string) => void;
 }) {
   const { health, metrics: m } = state;
   const loading = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
@@ -64,6 +67,7 @@ export function DashboardScreen({
               incident={inc}
               theme={theme}
               onPress={(i) => (i.refKind === 'order' ? onNavigate('orders') : onNavigate('system'))}
+              onOpenMember={onOpenOrder}
             />
           ))}
         </>

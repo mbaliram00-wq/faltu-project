@@ -78,6 +78,76 @@ describe('deriveIncidents', () => {
     expect(out.some((i) => i.id === 'surge:high' && i.severity === 'MEDIUM')).toBe(true);
   });
 
+  it('folds orders stuck in the SAME state into one incident with members', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [breach(60), breach(200), breach(90)].map((b, i) => ({ ...b, orderId: `o${i}` })),
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]?.id).toBe('breach:PICKING');
+    expect(out[0]?.title).toBe('3 orders stuck in PICKING');
+    expect(out[0]?.members).toHaveLength(3);
+  });
+
+  it('keeps different stuck states as separate incidents', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [
+        { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 60 },
+        { orderId: 'b', status: 'PACKED', storeId: 's1', minutesStuck: 60 },
+      ],
+    });
+    expect(out.map((i) => i.id).sort()).toEqual(['breach:PACKED', 'breach:PICKING']);
+  });
+
+  it('takes the severity of the worst member, not the first seen', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [breach(THRESHOLDS.breachHighMinutes), breach(THRESHOLDS.breachCriticalMinutes)],
+    });
+    expect(out[0]?.severity).toBe('CRITICAL');
+  });
+
+  it('orders members worst-first and points ref at the worst one', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [
+        { orderId: 'mild', status: 'PICKING', storeId: 's1', minutesStuck: 50 },
+        { orderId: 'awful', status: 'PICKING', storeId: 's1', minutesStuck: 900 },
+      ],
+    });
+    expect(out[0]?.members.map((m) => m.ref)).toEqual(['awful', 'mild']);
+    expect(out[0]?.ref).toBe('awful');
+  });
+
+  it('reports the worst wait in the impact line for a group', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [
+        { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 70 },
+        { orderId: 'b', status: 'PICKING', storeId: 's1', minutesStuck: 310 },
+      ],
+    });
+    expect(out[0]?.impact).toContain('310');
+    expect(out[0]?.impact).toContain('2 buyers');
+  });
+
+  it('leads with the largest blast radius inside a severity band', () => {
+    const out = deriveIncidents({
+      ...calm,
+      breaches: [
+        { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 130 },
+        { orderId: 'b', status: 'PACKED', storeId: 's1', minutesStuck: 800 },
+      ],
+    });
+    expect(out[0]?.id).toBe('breach:PACKED');
+  });
+
+  it('gives service incidents no members', () => {
+    const out = deriveIncidents({ ...calm, monolithOk: false });
+    expect(out[0]?.members).toEqual([]);
+  });
+
   it('sorts most severe first', () => {
     const out = deriveIncidents({
       monolithOk: true,

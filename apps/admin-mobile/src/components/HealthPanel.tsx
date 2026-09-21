@@ -6,6 +6,7 @@
  * severity → system → impact → next action, and glow is reserved for genuine
  * criticals so it keeps meaning something.
  */
+import { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
@@ -97,17 +98,22 @@ export function IncidentCard({
   incident,
   theme,
   onPress,
+  onOpenMember,
 }: {
   incident: Incident;
   theme: FaltuTheme;
   onPress?: (incident: Incident) => void;
+  /** Jump straight to one affected order from the member list. */
+  onOpenMember?: (ref: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const tone = SEVERITY_TONE[incident.severity];
   const tc = toneColors(tone, theme.colors);
   const critical = incident.severity === 'CRITICAL';
   const now = useNow(1000, true);
 
   const since = incident.since ? relativeAge(now - Date.parse(incident.since)) : null;
+  const grouped = incident.members.length > 1;
 
   const shell = [
     styles.incident,
@@ -120,7 +126,7 @@ export function IncidentCard({
     },
   ];
 
-  const inner = (
+  const summary = (
     <View>
       <View style={styles.incidentTop}>
         <Pill label={incident.severity} tone={tone} icon="alert-triangle" theme={theme} />
@@ -139,19 +145,67 @@ export function IncidentCard({
     </View>
   );
 
-  if (!onPress) {
-    return <View style={shell}>{inner}</View>;
-  }
   return (
-    <TouchableOpacity
-      style={shell}
-      activeOpacity={0.7}
-      onPress={() => onPress(incident)}
-      accessibilityRole="button"
-      accessibilityLabel={`${incident.severity} ${t('incident')}: ${incident.title}. ${incident.impact} ${t('nextAction')}: ${incident.nextAction}`}
-    >
-      {inner}
-    </TouchableOpacity>
+    <View style={shell}>
+      {/* The summary is the press target, never the whole card — the member
+          toggle and member rows below must not fire it. */}
+      {onPress ? (
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => onPress(incident)}
+          accessibilityRole="button"
+          accessibilityLabel={`${incident.severity} ${t('incident')}: ${incident.title}. ${incident.impact} ${t('nextAction')}: ${incident.nextAction}`}
+        >
+          {summary}
+        </TouchableOpacity>
+      ) : (
+        summary
+      )}
+
+      {/* One systemic condition, N affected orders. The list stays folded so
+          ten stuck orders read as one line, not ten cards. */}
+      {grouped ? (
+        <View style={styles.membersWrap}>
+          <TouchableOpacity
+            style={styles.memberToggle}
+            onPress={() => setExpanded((v) => !v)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            accessibilityLabel={
+              expanded
+                ? `Hide the ${incident.members.length} affected orders`
+                : `Show the ${incident.members.length} affected orders`
+            }
+          >
+            <Feather name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={theme.colors.textSecondary} />
+            <Text style={[styles.memberToggleText, { color: theme.colors.textSecondary }]}>
+              {expanded
+                ? `Hide ${incident.members.length} orders`
+                : `Show ${incident.members.length} orders`}
+            </Text>
+          </TouchableOpacity>
+
+          {expanded ? (
+            <View accessibilityRole="list">
+              {incident.members.map((m) => (
+                <TouchableOpacity
+                  key={m.ref}
+                  style={[styles.memberRow, { borderTopColor: theme.colors.border }]}
+                  onPress={() => onOpenMember?.(m.ref)}
+                  disabled={!onOpenMember}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open order ${m.ref.slice(0, 8)}, ${m.detail} in this state`}
+                >
+                  <Text style={[styles.memberRef, { color: theme.colors.text }]}>#{m.ref.slice(0, 8).toUpperCase()}</Text>
+                  <Text style={[styles.memberDetail, { color: theme.colors.textMuted }]}>{m.detail}</Text>
+                  {onOpenMember ? <Feather name="chevron-right" size={14} color={theme.colors.textMuted} /> : null}
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -196,6 +250,18 @@ const styles = StyleSheet.create({
   nextRow: { marginTop: 6, gap: 2 },
   nextLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
   nextText: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  membersWrap: { marginTop: 8 },
+  memberToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  memberToggleText: { fontSize: 13, fontWeight: '700' },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  memberRef: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  memberDetail: { fontSize: 12, flex: 1, fontVariant: ['tabular-nums'] },
   current: { borderWidth: StyleSheet.hairlineWidth, padding: 10, gap: 2 },
   currentLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
   currentValue: { fontSize: 18, fontWeight: '800' },
