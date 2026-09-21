@@ -172,6 +172,20 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** Health probes must never outlive this; a silent probe reads as UNKNOWN. */
+const PROBE_TIMEOUT_MS = 4000;
+
+/** fetch bounded by a timeout, so no probe can stall the console. */
+async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * A network/timeout failure on a mutation means the outcome is genuinely
  * unknown — the request may have reached the server. We must never report
@@ -234,20 +248,28 @@ export function useAdmin(): { state: AdminState; actions: AdminActions } {
     setErrors((p) => ({ ...p, [surface]: error }));
   }, []);
 
-  /** Service reachability probes — used for the health headline, never guessed. */
+  /**
+   * Service reachability probes — used for the health headline, never guessed.
+   *
+   * Every probe is bounded. An unbounded probe is worse than no probe: a
+   * hanging /readyz used to block the whole refresh, so the console sat on
+   * skeletons forever while the API was merely slow. A probe that does not
+   * answer in time is UNKNOWN, which is the truth.
+   */
   const probeServices = useCallback(async () => {
     try {
-      const r = await fetch(`${API_BASE}/readyz`);
+      const r = await fetchWithTimeout(`${API_BASE}/readyz`, PROBE_TIMEOUT_MS);
       setMonolithOk(r.ok);
     } catch {
       setMonolithOk(false);
     }
     try {
-      const r = await fetch(`${WS_URL.replace(/^ws/, 'http')}/health`);
+      const r = await fetchWithTimeout(`${WS_URL.replace(/^ws/, 'http')}/health`, PROBE_TIMEOUT_MS);
       const body = (await r.json().catch(() => null)) as { status?: string } | null;
       setGatewayOk(r.ok && body?.status === 'ok');
     } catch {
-      // Cross-origin or offline from this client — unknown, not a failure.
+      // Cross-origin, timed out, or offline from this client — unknown, not a
+      // failure. A gateway we cannot observe must not read as down.
       setGatewayOk(null);
     }
   }, []);
