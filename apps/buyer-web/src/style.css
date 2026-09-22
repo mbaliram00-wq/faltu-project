@@ -28,6 +28,32 @@
   --glass-saturate-ultra-thick: 1.45;
   --glass-tint-color: var(--color-accent);
   --glass-tint-strength: 12%;
+
+  /* Aliases for component tokens that were consumed but never defined —
+     an undefined var() makes the whole declaration invalid at computed-value
+     time, so these silently broke rating/stepper/filter styling. */
+  --color-rating-green: var(--color-status-success);
+  --color-rating-red: var(--color-status-error);
+  --color-rating-amber: var(--color-status-warning);
+  --color-orange: var(--color-warning-bestseller);
+  --color-orange-tint: var(--color-rating-surface);
+  --color-surface-1: var(--color-bg-raised);
+  --color-surface-2: var(--color-border);
+  --color-surface-alt: var(--color-bg-raised);
+  --color-divider: var(--color-border);
+  --color-bg-input: var(--color-bg-raised);
+  --color-input-disabled: var(--color-border);
+  --color-input-success: var(--color-status-success);
+  --shadow-lifted: 0 12px 32px rgba(0, 0, 0, 0.18);
+  --text-h2: 1.375rem;
+  --text-body: 1rem;
+  --text-caption: 0.8125rem;
+  --duration-quick: 150ms;
+  --duration-standard: 250ms;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition-fast: 150ms ease;
+  --z-base: 0;
+  --z-dropdown: 400;
 }
 
 html.dark {
@@ -2844,17 +2870,26 @@ html.dark .reorder-hero {
   scroll-snap-align: start;
   cursor: pointer;
   transition: transform 150ms ease;
+  /* Reset the global button chrome — the tile is the circle + label, not a pill. */
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--color-text);
 }
 .category-item:hover {
   transform: scale(1.05);
 }
 .category-circle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 56px;
   height: 56px;
   border-radius: 50%;
   object-fit: cover;
   margin-bottom: 4px;
   background: var(--color-surface-1);
+  color: var(--color-accent-strong);
 }
 .category-label {
   font-size: 0.75rem;
@@ -4884,6 +4919,43 @@ a.rail-card { text-decoration: none; color: inherit; }
   .app-header__search { order: 5; flex-basis: 100%; min-width: 0; max-width: none; }
   .empty-state { padding: 2rem 1rem; }
 }
+
+/* ===== COMPONENT CONTROLS vs GLOBAL BUTTON FILL =====
+ * components.css sets `html.dark button { background: accent }` (0,1,2), which
+ * out-specifies single-class component rules and painted chips, tiles, tabs and
+ * steppers as primary buttons. These restate the intended per-component fill. */
+html.dark .filter-chip {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+html.dark .filter-chip--active {
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  border-color: var(--color-accent);
+}
+html.dark .service-switcher-btn {
+  background: transparent;
+  color: var(--color-text-muted);
+}
+html.dark .category-item { background: transparent; color: var(--color-text); }
+html.dark .product-card-grid__media { background: var(--color-skeleton-base); }
+html.dark .stepper button { background: transparent; }
+
+/* Mobile filter rail: one scrollable row of chips instead of wrapped stacks. */
+.filter-chips .filter-group {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+/* "10 min" tag on the active mode pill — inherit the pill's own contrast. */
+.service-switcher-btn--active .service-switcher-tag--new {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
+}
+
+/* The fixed cart bar covers the last footer row — reserve space for it. */
+body:has(.floating-cart-bar) footer { padding-bottom: 7rem !important; }
 
 :focus-visible {
   outline: 2px solid var(--color-focus-ring);

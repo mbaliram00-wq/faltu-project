@@ -8,6 +8,7 @@ import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
 import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
 import { FilterBar } from './ui/FilterBar';
 import { imgSrc } from '../lib/media';
+import { categoryIcon } from '../main';
 
 interface FeedSection {
   id: string;
@@ -93,7 +94,11 @@ export function HomePage() {
                     navigate(`/search?cat=${encodeURIComponent(c.value)}`);
                   }}
                 >
-                  <div className="category-circle" aria-hidden="true" />
+                  <div
+                    className="category-circle"
+                    aria-hidden="true"
+                    dangerouslySetInnerHTML={{ __html: categoryIcon(c.value) }}
+                  />
                   <span className="category-label">{c.value}</span>
                 </button>
               ))}

@@ -16,6 +16,27 @@ export const ENABLE_COD_PROOF =
 
 const TOKEN_KEY = 'faltu_rider_token';
 
+/** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev sign-in only. */
+const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const SEED_STORE_ID = '22222222-2222-4222-8222-222222222222';
+
+/**
+ * Local-only: mint a rider JWT from `POST /auth/dev-login` (monolith needs
+ * AUTH_DEV_LOGIN=1; the endpoint is dead in production).
+ */
+export async function devLogin(): Promise<string> {
+  const res = await fetch(`${API_BASE}/auth/dev-login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ userId: SEED_RIDER_ID, role: 'rider', storeId: SEED_STORE_ID }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { token?: string; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body?.token) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  return body.token;
+}
+
 export function readToken(): string {
   try {
     return localStorage.getItem(TOKEN_KEY) ?? '';

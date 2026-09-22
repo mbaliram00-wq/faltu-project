@@ -14,3 +14,4 @@ coverage/
 uploads/
 test-results.xml
 ECC/
+.expo/

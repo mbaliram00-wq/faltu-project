@@ -31,7 +31,7 @@ import {
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
 import { ENABLE_COD_PROOF } from './api';
-import { useAppTheme } from './theme';
+import { MIN_TAP, useAppTheme } from './theme';
 import {
   ActionButton,
   Body,
@@ -86,11 +86,16 @@ const PHASE_LABEL: Record<DeliveryPhase, string> = {
 /* ── Auth ─────────────────────────────────────────────────────────────── */
 
 export function AuthGate({ data }: { data: RiderData }) {
+  const t = useAppTheme();
   const [token, setToken] = useState('');
+  const [showToken, setShowToken] = useState(false);
   return (
     <Screen>
-      <Big>Faltu Rider</Big>
-      <Body muted>Sign in with your rider token to start taking deliveries.</Body>
+      <View style={{ paddingTop: t.space.xl, gap: t.space.xs }}>
+        <Big>Faltu Rider</Big>
+        <Body muted>Delivery console — sign in to start taking deliveries.</Body>
+      </View>
+
       {data.status.copy ? (
         <ErrorBanner
           title={data.status.copy.title}
@@ -98,23 +103,51 @@ export function AuthGate({ data }: { data: RiderData }) {
           next={data.status.copy.next}
         />
       ) : null}
-      <Card>
-        <LabeledInput
-          id="rider-token"
-          label="Rider token"
-          value={token}
-          onChangeText={setToken}
-          placeholder="Paste token"
-          secureTextEntry
-        />
-        <Body muted>Generate one with `pnpm mint-token rider`.</Body>
+
+      {/* Dev sign-in first: on a local stack this is the whole login story. */}
+      <Card tone="info">
+        <SectionTitle>DEV SIGN IN</SectionTitle>
+        <Body muted>
+          Mints a rider token from the local monolith. Needs `AUTH_DEV_LOGIN=1`; disabled in
+          production.
+        </Body>
         <ActionButton
-          label="Sign in"
+          label="Sign in as seed rider"
           loading={data.booting}
-          onPress={() => void data.signIn(token)}
-          accessibilityHint="Validates the token and loads your deliveries"
+          onPress={() => void data.devSignIn()}
+          accessibilityHint="Signs in with the seeded demo rider account"
         />
       </Card>
+
+      <TouchableOpacity
+        onPress={() => setShowToken((v) => !v)}
+        accessibilityRole="button"
+        accessibilityLabel={showToken ? 'Hide token sign-in' : 'Use a rider token instead'}
+        style={{ minHeight: MIN_TAP, justifyContent: 'center', alignItems: 'center' }}
+      >
+        <Body muted>{showToken ? 'Hide token sign-in' : 'Use a rider token instead'}</Body>
+      </TouchableOpacity>
+
+      {showToken ? (
+        <Card>
+          <LabeledInput
+            id="rider-token"
+            label="Rider token"
+            value={token}
+            onChangeText={setToken}
+            placeholder="Paste token"
+            secureTextEntry
+          />
+          <Body muted>Generate one with `pnpm mint-token rider`.</Body>
+          <ActionButton
+            label="Sign in"
+            loading={data.booting}
+            disabled={token.trim().length === 0}
+            onPress={() => void data.signIn(token)}
+            accessibilityHint="Validates the token and loads your deliveries"
+          />
+        </Card>
+      ) : null}
     </Screen>
   );
 }

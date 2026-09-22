@@ -29,6 +29,7 @@ import {
 import {
   canUseDeviceLocation,
   createClient,
+  devLogin,
   errorCode,
   errorMessage,
   getDevicePosition,
@@ -64,6 +65,7 @@ export interface RiderData {
   pendingAction: string | null;
   unreadCount: number;
   signIn(token: string): Promise<void>;
+  devSignIn(): Promise<void>;
   signOut(): void;
   refresh(): Promise<void>;
   toggleAvailability(online: boolean): Promise<void>;
@@ -191,6 +193,18 @@ export function useRiderData(): RiderData {
     },
     [reload],
   );
+
+  /** Local dev shortcut: mint a seed-rider JWT, then reuse the normal sign-in. */
+  const devSignIn = useCallback(async () => {
+    setBooting(true);
+    setStatus({ copy: null });
+    try {
+      await signIn(await devLogin());
+    } catch (e) {
+      setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+      setBooting(false);
+    }
+  }, [signIn]);
 
   const signOut = useCallback(() => {
     tokenRef.current = '';
@@ -521,6 +535,7 @@ export function useRiderData(): RiderData {
     pendingAction,
     unreadCount,
     signIn,
+    devSignIn,
     signOut,
     refresh,
     toggleAvailability,

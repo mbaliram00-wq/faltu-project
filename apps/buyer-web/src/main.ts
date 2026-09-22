@@ -49,7 +49,7 @@ import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
 import { previewPayablePaisa } from './lib/preview-payable';
-import { setState as setSharedState } from './state/store';
+import { setState as setSharedState, type AppState } from './state/store';
 
 // ponytail: exports for React components that need to call vanilla functions
 export { fmtPaisa };
@@ -1171,7 +1171,7 @@ function renderCategoryGrid(): string {
       <div class="category-grid" role="list">
         ${cats.map((c) => `
           <button type="button" class="category-item" data-category="${escapeHtml(c.value)}" role="listitem">
-            <div class="category-circle" aria-hidden="true">${icon('tag')}</div>
+            <div class="category-circle" aria-hidden="true">${categoryIcon(c.value)}</div>
             <span class="category-label">${escapeHtml(c.value)}</span>
           </button>
         `).join('')}
@@ -1342,6 +1342,22 @@ function icon(name: string, cls = 'icon'): string {
   }
   if (result) iconCache[cacheKey] = result;
   return result;
+}
+
+/** Category label → icon name for the "What's on your mind?" tiles. */
+const CATEGORY_ICONS: Record<string, string> = {
+  dairy: 'milk',
+  beverages: 'cupSoda',
+  snacks: 'popcorn',
+  fruits: 'apple',
+  vegetables: 'broccoli',
+  bakery: 'bread',
+  meat: 'meat',
+  frozen: 'snowflake',
+};
+
+export function categoryIcon(value: string): string {
+  return icon(CATEGORY_ICONS[value.trim().toLowerCase()] ?? 'package');
 }
 
 /** Time-based food suggestion banner (Swiggy pattern). */
@@ -5123,6 +5139,12 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   syncReactState();
 }
 
+/**
+ * Handlers are created ONCE: React effects depend on these identities, so
+ * rebuilding them on every sync re-fires those effects (search loop).
+ */
+let reactHandlers: Partial<AppState> | null = null;
+
 function syncReactState(): void {
   setSharedState({
     cart,
@@ -5162,6 +5184,12 @@ function syncReactState(): void {
     vegOnlyFilter,
     productInStockOnly,
     orderTimeline,
+    ...getReactHandlers(),
+  });
+}
+
+function getReactHandlers(): Partial<AppState> {
+  return (reactHandlers ??= {
     addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
@@ -5305,9 +5333,12 @@ function syncReactState(): void {
     searchProducts: async (q: string) => {
       productQuery = q;
       setSharedState({ searchLoading: true });
-      await loadProducts();
-      setSharedState({ searchLoading: false });
-      render();
+      try {
+        await loadProducts();
+      } finally {
+        setSharedState({ searchLoading: false });
+        render();
+      }
     },
   });
 }
@@ -5798,7 +5829,7 @@ export function navigate(path: string): void {
 
 // ponytail: auto-init when loaded directly (not via React shell)
 // import.meta.env.DEV is true in dev; in prod the React shell always imports us
-if (typeof window !== 'undefined' && !import.meta.env.VITE_REACT_SHELL) {
+if (typeof window !== 'undefined' && !import.meta.env.VITE_REACT_SHELL && !reactShell) {
   void init();
 }
 

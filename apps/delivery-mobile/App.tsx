@@ -11,6 +11,7 @@ import { Feather } from '@expo/vector-icons';
 import type { NotificationRoute } from '@faltu/delivery-app';
 import { useAppTheme } from './src/theme';
 import { useRiderData } from './src/useRiderData';
+import { Spinner } from './src/ui';
 import {
   ActiveDeliveryScreen,
   AuthGate,
@@ -39,6 +40,30 @@ export default function App() {
   const { height } = useWindowDimensions();
 
   if (!data.authed) {
+    // A stored token is being validated — show that instead of flashing the
+    // sign-in form at a rider who is already signed in.
+    if (data.booting && data.token) {
+      return (
+        <SafeAreaProvider>
+          <SafeAreaView>
+            <StatusBar style="light" />
+            <View
+              style={{
+                flex: 1,
+                minHeight: height,
+                backgroundColor: t.colors.bg,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
+              }}
+            >
+              <Spinner />
+              <Text style={{ color: t.colors.textMuted, fontSize: 13 }}>Loading your shift…</Text>
+            </View>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      );
+    }
     return (
       <SafeAreaProvider>
         <SafeAreaView>
