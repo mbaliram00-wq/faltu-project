@@ -47,21 +47,19 @@ export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Web-only device geolocation (native build has no location dep). */
+/**
+ * expo-location works on both native (real GPS) and web (browser geolocation
+ * under the hood), so there is no separate code path. canUseDeviceLocation
+ * returns true unconditionally — the runtime itself throws when unavailable.
+ */
 export function canUseDeviceLocation(): boolean {
-  return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
+  return true;
 }
 
-export function getDevicePosition(): Promise<{ lat: number; lng: number }> {
-  return new Promise((resolve, reject) => {
-    if (!canUseDeviceLocation()) {
-      reject(new Error('Location not supported on this build'));
-      return;
-    }
-    navigator.geolocation!.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      (err) => reject(new Error(err?.message ?? 'Location unavailable')),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    );
-  });
+export async function getDevicePosition(): Promise<{ lat: number; lng: number }> {
+  const Location = await import('expo-location');
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== 'granted') throw new Error('Location permission denied');
+  const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  return { lat: loc.coords.latitude, lng: loc.coords.longitude };
 }
