@@ -18,9 +18,7 @@
     "dist"
   ],
   "dependencies": {
-    "@faltu/api-client": "workspace:*",
-    "@faltu/types": "workspace:*",
-    "@faltu/utils": "workspace:*"
+    "@faltu/api-client": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

@@ -223,7 +223,7 @@ function renderOrders() {
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders (${supplyOrders.length})</h2>
-      ${supplyUnavailable ? '<p class="muted" role="note">Supply endpoints need ENABLE_PROTOTYPES=true on the API</p>' : ''}
+      ${supplyUnavailable ? '<p class="muted" role="note">Supply endpoints unavailable on this API</p>' : ''}
       <table>
         <thead><tr><th>Order</th><th>Store</th><th>Gross</th><th>Commission</th><th>Net</th><th>Status</th><th></th></tr></thead>
         <tbody>

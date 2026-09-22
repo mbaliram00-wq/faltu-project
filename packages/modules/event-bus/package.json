@@ -20,12 +20,10 @@
     "dist"
   ],
   "devDependencies": {
-    "@types/express": "^5.0.6",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10"
   },
   "dependencies": {
-    "express": "^5.1.0",
     "kafkajs": "^2.2.4"
   }
 }

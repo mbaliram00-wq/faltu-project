@@ -202,29 +202,6 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 ---
 
-## Domain: Addresses
-
-| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
-| --- | --- | --- | --- | --- | --- | --- |
-| `addresses-list` | GET | `/addresses` | `packages/modules/cart/src/address-routes.ts` | JWT | `listUserAddresses` | List user addresses |
-| `addresses-create` | POST | `/addresses` | `packages/modules/cart/src/address-routes.ts` | JWT | `createAddress` | Create address (address, lat, lng required) |
-| `addresses-update` | PATCH | `/addresses/:addressId` | `packages/modules/cart/src/address-routes.ts` | JWT | `updateAddress` | Update address fields |
-| `addresses-delete` | DELETE | `/addresses/:addressId` | `packages/modules/cart/src/address-routes.ts` | JWT | `deleteAddress` | Delete address |
-| `addresses-set-default` | PUT | `/addresses/:addressId/default` | `packages/modules/cart/src/address-routes.ts` | JWT | `setDefaultAddress` | Set default address |
-
----
-
-## Domain: Wallet
-
-| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
-| --- | --- | --- | --- | --- | --- | --- |
-| `wallet-balance` | GET | `/wallet/balance` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `getWalletBalance` | Get wallet balance |
-| `wallet-topup` | POST | `/wallet/topup` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `topUpWallet` | Top up wallet (amountPaisa required) |
-| `wallet-transactions` | GET | `/wallet/transactions` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `listWalletTransactions` | List wallet transactions |
-| `wallet-deduct` | POST | `/wallet/deduct` | `packages/modules/payment/src/wallet-routes.ts` | JWT | `deductWallet` | Deduct from wallet (internal use) |
-
----
-
 ## Domain: Config (cities + flags)
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |

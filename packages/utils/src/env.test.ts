@@ -13,7 +13,6 @@ describe('getEnv', () => {
     expect(env.PORT).toBe(3000);
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.DATABASE_URL).toBe('postgresql://localhost:5432/test');
-    expect(env.ENABLE_PROTOTYPES).toBe(false);
     const origins = getCorsOrigins(env);
     expect(origins).toContain(env.API_URL);
     expect(origins.some((o) => o.includes('5173'))).toBe(true);

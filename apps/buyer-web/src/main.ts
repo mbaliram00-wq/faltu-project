@@ -50,7 +50,6 @@ import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
 import { previewPayablePaisa } from './lib/preview-payable';
 import { setState as setSharedState } from './state/store';
-import { initLiquidGlass } from './lib/liquid-glass';
 
 // ponytail: exports for React components that need to call vanilla functions
 export { fmtPaisa };
@@ -5751,7 +5750,6 @@ export async function init(): Promise<void> {
   if (!reactShell) {
     if (!root) root = document.querySelector('#app');
     if (!root) throw new Error('#app missing');
-    initLiquidGlass();
   }
 
   await refreshHealth();

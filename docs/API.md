@@ -593,15 +593,6 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
-| `GET` | `/addresses` | Yes | List user addresses |
-| `POST` | `/addresses` | Yes | Create address (address, lat, lng required) |
-| `PATCH` | `/addresses/:addressId` | Yes | Update address fields |
-| `DELETE` | `/addresses/:addressId` | Yes | Delete address |
-| `PUT` | `/addresses/:addressId/default` | Yes | Set default address |
-| `GET` | `/wallet/balance` | Yes | Get wallet balance |
-| `POST` | `/wallet/topup` | Yes | Top up wallet (amountPaisa required) |
-| `GET` | `/wallet/transactions` | Yes | List wallet transactions |
-| `POST` | `/wallet/deduct` | Yes | Deduct from wallet (internal use) |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |

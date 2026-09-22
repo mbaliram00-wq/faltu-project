@@ -8,7 +8,6 @@ export { Skeleton } from './Skeleton';
 export { EmptyState } from './EmptyState';
 export { Stepper } from './Stepper';
 export { ServiceModeToggle } from './ServiceModeToggle';
-export { Spinner } from './Spinner';
 export { PageContainer } from './PageContainer';
 export { AddToCartButton } from './AddToCartButton';
 export { SearchAutocomplete } from './SearchAutocomplete';

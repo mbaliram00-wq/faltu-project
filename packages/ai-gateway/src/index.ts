@@ -6,7 +6,7 @@
  * per-user rate limits, observability hook.
  */
 
-import { DEGRADED_OUTPUTS, type FeatureName, pickReorderOrder } from './degraded.js';
+import { DEGRADED_OUTPUTS, type FeatureName } from './degraded.js';
 import type { TtlStringKv } from '@faltu/utils/kv';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
@@ -229,64 +229,6 @@ export class AiGateway {
     };
   }
 
-  async generateReorder(
-    orders: { orderId: string; status: string; placedAt: string; items: { productId: string; inStock?: boolean }[]; totalPaisa: number }[],
-    opts: { now: string; typicalHours?: number[] },
-  ): Promise<{ orderId: string; reason: string }> {
-    // Build the prompt for the LLM
-    const now = opts.now ?? new Date().toISOString();
-    const typicalHours = (opts.typicalHours ?? [7, 18]) as number[];
-    const orderSummaries = orders
-      .slice(0, 10) // last 10 orders
-      .map((o) => {
-        const itemsStr = o.items.map((i) => `${i.productId}:${i.inStock !== false ? 'inStock' : 'out'}`).join(', ');
-        return `- Order ${o.orderId}: status=${o.status}, placedAt=${o.placedAt}, items=[${itemsStr}], totalPaisa=${o.totalPaisa}`;
-      })
-      .join('\n');
-
-    const prompt = `System: You are a reorder assistant for a grocery delivery app.
-Select the best previous order to reorder based on:
-1. Most recent successful order (preferred)
-2. Order with the most items currently in stock
-3. Order matching the user's typical purchase time (morning/evening)
-
-Return exactly: { orderId, reason }
-
-Current time: ${now}
-User's last 10 orders:
-${orderSummaries}
-`;
-
-    try {
-      const result = await this.generate({
-        feature: 'reorder',
-        messages: [{ role: 'user', content: prompt }],
-      });
-
-      // Parse the LLM response: expect { orderId, reason }
-      const text = result.text.trim();
-      // Extract orderId and reason from the response
-      const match = text.match(/{{\s*orderId\s*:\s*['"]([^'"]+)['"]\s*,\s*reason\s*:\s*['"]([^'"]+)['"]\s*}/);
-      if (match && match[1] && match[2]) {
-        return { orderId: match[1], reason: match[2] };
-      }
-
-      // Try simpler parsing - look for orderId and reason in the text
-      const idMatch = text.match(/"orderId"\s*:\s*"([^"]+)"/);
-      const reasonMatch = text.match(/"reason"\s*:\s*"([^"]+)"/);
-      if (idMatch && reasonMatch && reasonMatch[1] && idMatch[1]) {
-        return { orderId: idMatch[1], reason: reasonMatch[1] };
-      }
-
-      // If we can't parse, fall through to deterministic
-      throw new Error('unparseable reorder response');
-    } catch {
-      // LLM unavailable → deterministic fallback
-      const pick = pickReorderOrder(orders, opts);
-      return { orderId: pick.orderId, reason: pick.reason };
-    }
-  }
-
   private async readCache(key: string): Promise<GenerateResult | null> {
     if (!this.cacheKv) return null;
     const hit = await this.cacheKv.get(key).catch(() => null);
@@ -441,4 +383,3 @@ ${orderSummaries}
 export { MockProvider, OllamaProvider, OpenAiCompatibleProvider } from './providers.js';
 export { DEGRADED_OUTPUTS } from './degraded.js';
 export type { FeatureName } from './degraded.js';
-export type { MonitorInput, MonitorOutput } from './experiment-pipeline.js';

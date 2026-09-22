@@ -15,7 +15,6 @@ const envSchema = z.object({
   /** Local Ollama for embeddings/LLM (hybrid search seam). */
   OLLAMA_URL: z.string().default('http://localhost:11434'),
   RATE_LIMIT_MAX: z.coerce.number().default(200),
-  WS_GATEWAY_URL: z.string().default('http://localhost:3001'),
   /** CORS allowed origin(s). Comma-separated list supported (Vite UIs). */
   API_URL: z.string().default('http://localhost:3000'),
   /** Extra CORS origins (comma-separated). Defaults cover local Vite ports. */
@@ -26,22 +25,11 @@ const envSchema = z.object({
         .flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`])
         .join(','),
     ),
-  /**
-   * Mount prototype route groups (B2B/AI/DR/passkey security center, etc.).
-   * Default off — spine-only. Set `true`/`1` to enable.
-   */
-  ENABLE_PROTOTYPES: z
-    .string()
-    .optional()
-    .transform((v) => v === '1' || v?.toLowerCase() === 'true')
-    .pipe(z.boolean()),
   /** Razorpay (A3 — real PSP). Optional for dev; required for production. */
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
-  /** Comma-separated known-bad IPs/prefixes for the adaptive risk engine. */
-  RISK_BAD_IPS: z.string().default(''),
   /**
    * Explicit opt-in for `POST /auth/dev-login` (mints JWTs for any userId).
    * The endpoint is always dead in production; outside production it is
@@ -62,10 +50,6 @@ const envSchema = z.object({
   WEATHER_FEED_URL: z.string().optional(), // surge weather factor (DYNAMIC_PRICING.md); unset = dry heuristic-only
   CDN_URL: z.string().optional(), // image serving base (code default https://cdn.faltu.app)
   UPLOAD_DIR: z.string().optional(), // POST /images/upload disk dir (code default ./uploads)
-  RP_ID: z.string().optional(), // passkey relying-party id (code default localhost)
-  RP_NAME: z.string().optional(), // passkey relying-party name (code default Faltu)
-  ORIGIN: z.string().optional(), // passkey origin (code default http://localhost:3000)
-  SCIM_TOKEN: z.string().optional(), // gates SCIM mount; unset = disabled
   PUSH_DEVICE_TOKEN: z.string().optional(), // mock push device (dev/test)
   OPENAPI_SPEC_DIR: z.string().optional(), // absolute dir with openapi.json/yml; unset = monorepo docs discovery
   TYPESENSE_URL: z.string().optional(), // product search; unset = Postgres ILIKE

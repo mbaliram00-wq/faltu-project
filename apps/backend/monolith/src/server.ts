@@ -645,7 +645,6 @@ app.get('/readyz', async (_req: Request, res: Response) => {
 app.get('/health', async (_req: Request, res: Response) => {
   const { checks, healthy } = await dependencyChecks();
   checks['uptime'] = String(process.uptime());
-  checks['prototypes'] = 'off';
 
   if (!healthy) {
     res.status(503).json({ status: 'degraded', checks });
