@@ -1,0 +1,12 @@
+{
+  "build": {
+    "simulator": {
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://closure-afford-cooperation-airplane.trycloudflare.com"
+      }
+    }
+  }
+}

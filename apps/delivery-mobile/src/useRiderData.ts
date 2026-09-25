@@ -15,32 +15,50 @@ import type {
 } from '@faltu/api-client';
 import {
   IDLE_SYNC,
+  PING_INTERVAL_MS,
+  shouldPingLocation,
+  COD_MIN_PAISA,
   confirmAvailability,
+  createOfflineQueue,
+  detectLocale,
   errorCopy,
   isActiveDelivery,
+  isLocale,
+  isWithinArrivalRadius,
   rejectAvailability,
   routeNotification,
   setAvailability,
+  t as translate,
   type AvailabilityState,
   type DeliveryPosition,
   type ErrorCopy,
+  type Locale,
   type NotificationRoute,
 } from '@faltu/delivery-app';
+import { AppState } from 'react-native';
 import {
   canUseDeviceLocation,
+  clearToken,
   createClient,
   devLogin,
   errorCode,
   errorMessage,
   getDevicePosition,
-  readToken,
-  writeToken,
+  loadLocalePref,
+  loadToken,
+  saveLocalePref,
+  saveToken,
+  WS_BASE,
 } from './api';
+import { orderIdFromLastNotification, registerForPush, subscribeNotificationTaps } from './push';
+import { createRiderSocket, type SocketStatus } from './ws';
 
 export type LocationPermission = 'granted' | 'denied' | 'undetermined';
 
 export interface RiderStatus {
   copy: ErrorCopy | null;
+  /** Backend/transport code behind `copy` — drives retry affordances. */
+  code?: string;
 }
 
 export interface RiderData {
@@ -64,6 +82,13 @@ export interface RiderData {
   location: { lastPingAt: number | null; pinging: boolean; permission: LocationPermission; deviceSupported: boolean };
   pendingAction: string | null;
   unreadCount: number;
+  /** Queued offline transitions awaiting replay (0 = all synced). */
+  pendingSync: number;
+  /** Realtime socket state — 'closed' means polling fallback only. */
+  socketStatus: SocketStatus;
+  locale: Locale;
+  setLocale(locale: Locale): void;
+  t(key: string, vars?: Record<string, string | number>): string;
   signIn(token: string): Promise<void>;
   devSignIn(): Promise<void>;
   signOut(): void;
@@ -75,9 +100,9 @@ export interface RiderData {
   reportIssue(orderId: string, reasonCode: string): Promise<boolean>;
   requestOtp(orderId: string): Promise<string | null>;
   submitProof(orderId: string, otp: string): Promise<boolean>;
-  collectCod(orderId: string): Promise<boolean>;
+  collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
-  pingLocation(): Promise<void>;
+  pingLocation(requestIfDenied?: boolean): Promise<void>;
   markArrived(kind: 'pickup' | 'customer'): void;
   selectOrder(id: string | null): void;
   markRead(id: string): Promise<void>;
@@ -85,8 +110,30 @@ export interface RiderData {
 }
 
 export function useRiderData(): RiderData {
-  const tokenRef = useRef<string>(readToken());
+  const tokenRef = useRef<string>('');
   const client = useMemo(() => createClient(() => tokenRef.current || null), []);
+  /** Last value the server confirmed for availability — the only safe rollback target. */
+  const confirmedOnlineRef = useRef<boolean | null>(null);
+
+  /**
+   * Offline transition queue: a tap in a dead zone is recorded and replayed in
+   * order. The server's status CAS makes a replay after a timeout idempotent.
+   */
+  const queue = useMemo(
+    () =>
+      createOfflineQueue<{ orderId: string; to: string }>({
+        send: async (a) => {
+          await client.transitionOrderStatus(a.orderId, a.to);
+        },
+        // Transport failures retry; a 4xx (invalid transition) is dropped.
+        isRetryable: (err) => {
+          const code = errorCode(err);
+          return code === undefined || code === 'NETWORK';
+        },
+        onChange: setPendingSync,
+      }),
+    [client],
+  );
 
   const [token, setToken] = useState<string>(tokenRef.current);
   const [authed, setAuthed] = useState(false);
@@ -112,6 +159,35 @@ export function useRiderData(): RiderData {
   const [pinging, setPinging] = useState(false);
   const [permission, setPermission] = useState<LocationPermission>('undetermined');
   const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [pendingSync, setPendingSync] = useState(0);
+  const [socketStatus, setSocketStatus] = useState<SocketStatus>('closed');
+  const [locale, setLocaleState] = useState<Locale>('en');
+  /** Last accepted GPS fix — drives the pickup arrival fence. */
+  const [lastFix, setLastFix] = useState<{ lat: number; lng: number } | null>(null);
+  /** Offline transitions that already advanced the UI but not yet the server. */
+  const [optimisticStatus, setOptimisticStatus] = useState<Record<string, string>>({});
+
+  const setLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    void saveLocalePref(next);
+  }, []);
+
+  const t = useCallback(
+    (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars),
+    [locale],
+  );
+
+  /** Mirrors the ping state for the cadence loop (state alone would be stale inside the interval). */
+  const pingRef = useRef<{ pinging: boolean; lastPingAt: number | null; permission: LocationPermission }>(
+    { pinging: false, lastPingAt: null, permission: 'undetermined' },
+  );
+
+  /** Every failure goes through here so the banner keeps its retry code. */
+  const fail = useCallback((e: unknown) => {
+    const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : errorCode(e);
+    const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : errorMessage(e);
+    setStatus({ copy: errorCopy(code, message), code });
+  }, []);
 
   const reload = useCallback(async () => {
     const [me, list, mine, offs, notifs] = await Promise.all([
@@ -138,40 +214,61 @@ export function useRiderData(): RiderData {
     }
     try {
       const a = await client.getRiderAvailability();
+      confirmedOnlineRef.current = a.online;
       setAvailabilityState(confirmAvailability(a.online));
     } catch {
       // Availability store may be unwired in some environments — leave idle.
     }
   }, [client]);
 
+  // Boot: restore the persisted session (keychain on native, localStorage on web),
+  // then validate it against the server before showing an authenticated screen.
   useEffect(() => {
-    if (!tokenRef.current) return;
     let cancelled = false;
-    setBooting(true);
-    client
-      .me()
-      .then((me) => {
+    void (async () => {
+      const [stored, savedLocale] = await Promise.all([loadToken(), loadLocalePref()]);
+      if (cancelled) return;
+      if (isLocale(savedLocale)) setLocaleState(savedLocale);
+      else
+        setLocaleState(
+          detectLocale((globalThis as { navigator?: { language?: string } }).navigator?.language),
+        );
+      if (!stored) return;
+      tokenRef.current = stored;
+      setToken(stored);
+      setBooting(true);
+      try {
+        const me = await client.me();
         if (cancelled) return;
         setRiderId(me.sub);
         setAuthed(true);
-        return reload();
-      })
-      .catch((e) => {
-        if (!cancelled) setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
-      })
-      .finally(() => {
+        await reload();
+      } catch (e) {
+        if (!cancelled) fail(e);
+      } finally {
         if (!cancelled) setBooting(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
   }, [client, reload]);
 
+  // Resume: the app may have been backgrounded for hours. Refetch rather than
+  // trusting whatever the last poll left in memory.
+  useEffect(() => {
+    if (!authed) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void reload().catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, [authed, reload]);
+
   const signIn = useCallback(
     async (raw: string) => {
       const next = raw.trim();
       if (!next) {
-        setStatus({ copy: errorCopy('VALIDATION_ERROR') });
+        fail({ code: 'VALIDATION_ERROR' });
         return;
       }
       setBooting(true);
@@ -181,12 +278,12 @@ export function useRiderData(): RiderData {
         const me = await probe.me();
         tokenRef.current = next;
         setToken(next);
-        writeToken(next);
+        void saveToken(next);
         setRiderId(me.sub);
         setAuthed(true);
         await reload();
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
       } finally {
         setBooting(false);
       }
@@ -201,7 +298,7 @@ export function useRiderData(): RiderData {
     try {
       await signIn(await devLogin());
     } catch (e) {
-      setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+      fail(e);
       setBooting(false);
     }
   }, [signIn]);
@@ -209,7 +306,12 @@ export function useRiderData(): RiderData {
   const signOut = useCallback(() => {
     tokenRef.current = '';
     setToken('');
-    writeToken('');
+    void clearToken();
+    confirmedOnlineRef.current = null;
+    queue.clear();
+    setOptimisticStatus({});
+    setSocketStatus('closed');
+    setLastFix(null);
     setAuthed(false);
     setRiderId('');
     setOrders([]);
@@ -220,14 +322,14 @@ export function useRiderData(): RiderData {
     setHistory([]);
     setSelectedOrderId(null);
     setStatus({ copy: null });
-  }, []);
+  }, [queue]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await reload();
     } catch (e) {
-      setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+      fail(e);
     } finally {
       setRefreshing(false);
     }
@@ -239,11 +341,15 @@ export function useRiderData(): RiderData {
       setAvailabilityState((cur) => setAvailability(cur, online));
       try {
         const rec = await client.setRiderAvailability(online);
+        confirmedOnlineRef.current = rec.online;
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
         const copy = errorCopy(errorCode(e), errorMessage(e));
-        setAvailabilityState(rejectAvailability({ online: !online, status: IDLE_SYNC }, copy.title));
+        // Roll back to what the server last confirmed, not to the inverse of
+        // this attempt (a failed re-toggle would otherwise "confirm" a lie).
+        const last = confirmedOnlineRef.current ?? !online;
+        setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
         setStatus({ copy });
       } finally {
         setPendingAction(null);
@@ -261,7 +367,7 @@ export function useRiderData(): RiderData {
         setSelectedOrderId(orderId);
         setStatus({ copy: null });
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
       } finally {
         setPendingAction(null);
       }
@@ -277,7 +383,7 @@ export function useRiderData(): RiderData {
         await reload();
         setStatus({ copy: null });
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
       } finally {
         setPendingAction(null);
       }
@@ -299,13 +405,25 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        const code = errorCode(e);
+        // Offline: keep the tap, advance the UI optimistically, replay later.
+        if (code === undefined || code === 'NETWORK') {
+          queue.enqueue({ orderId, to });
+          setOptimisticStatus((prev) => ({ ...prev, [orderId]: to }));
+          setStatus({ copy: null });
+          return true;
+        }
+        fail(e);
+        // The server may have applied the transition and failed a side effect
+        // (e.g. stock consume) — refetch so the UI shows server truth, not a
+        // stale phase the rider cannot act on.
+        void reload().catch(() => undefined);
         return false;
       } finally {
         setPendingAction(null);
       }
     },
-    [client, reload],
+    [client, queue, reload],
   );
 
   const reportIssue = useCallback(
@@ -325,7 +443,7 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return res.devOtp ?? null;
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
         return null;
       } finally {
         setPendingAction(null);
@@ -345,7 +463,7 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
         return false;
       } finally {
         setPendingAction(null);
@@ -355,16 +473,22 @@ export function useRiderData(): RiderData {
   );
 
   const collectCod = useCallback(
-    async (orderId: string): Promise<boolean> => {
+    async (orderId: string, amountPaisa?: number): Promise<boolean> => {
       setPendingAction('cod:collect');
       try {
         const view = await client.getOrderCod(orderId);
-        const updated = await client.collectOrderCod(orderId, Math.max(1, view.outstandingPaisa));
+        // Partial collections are allowed server-side; default to the full
+        // outstanding amount so the one-tap path needs no typing.
+        const amount = Math.min(
+          Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
+          view.outstandingPaisa,
+        );
+        const updated = await client.collectOrderCod(orderId, amount);
         setCod(updated);
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
         return false;
       } finally {
         setPendingAction(null);
@@ -381,7 +505,7 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        setStatus({ copy: errorCopy(errorCode(e), errorMessage(e)) });
+        fail(e);
         return false;
       } finally {
         setPendingAction(null);
@@ -390,22 +514,33 @@ export function useRiderData(): RiderData {
     [client],
   );
 
-  const pingLocation = useCallback(async () => {
+  const pingLocation = useCallback(async (requestIfDenied = false) => {
+    if (pingRef.current.pinging) return;
+    pingRef.current = { ...pingRef.current, pinging: true };
     setPinging(true);
     try {
-      const pos = await getDevicePosition();
+      const pos = await getDevicePosition({ requestIfDenied });
       await client.updateDispatchLocation(pos.lat, pos.lng);
-      setLastPingAt(Date.now());
+      const at = Date.now();
+      pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
+      setLastPingAt(at);
       setPermission('granted');
+      setLastFix(pos);
       setStatus({ copy: null });
     } catch (e) {
       const msg = errorMessage(e);
-      if (/denied|permission/i.test(msg)) setPermission('denied');
-      setStatus({ copy: errorCopy(undefined, msg) });
+      const denied = /denied|permission/i.test(msg);
+      pingRef.current = {
+        ...pingRef.current,
+        pinging: false,
+        permission: denied ? 'denied' : pingRef.current.permission,
+      };
+      if (denied) setPermission('denied');
+      fail({ message: msg });
     } finally {
       setPinging(false);
     }
-  }, [client]);
+  }, [client, fail]);
 
   const markArrived = useCallback((kind: 'pickup' | 'customer') => {
     if (kind === 'pickup') setArrivedPickup(true);
@@ -442,22 +577,26 @@ export function useRiderData(): RiderData {
   );
 
   const activeOrder = useMemo<Order | null>(() => {
+    const withOptimistic = (order: Order): Order => {
+      const pending = optimisticStatus[String(order.id)];
+      return pending && pending !== String(order.status) ? { ...order, status: pending } : order;
+    };
     if (selectedOrderId) {
       const selected = myOrders.find((o) => String(o.id) === selectedOrderId);
-      if (selected) return selected;
+      if (selected) return withOptimistic(selected);
     }
     const fromOrders = activeOrders[0];
-    if (fromOrders) return fromOrders;
+    if (fromOrders) return withOptimistic(fromOrders);
     const job = myJobs.find((j) => isActiveDelivery(String(j.status)));
     if (!job) return null;
-    return {
+    return withOptimistic({
       id: String(job.id),
       userId: String(job.buyerId ?? ''),
       storeId: String(job.storeId),
       status: String(job.status),
       totalPaisa: Number(job.totalPaisa ?? 0),
-    };
-  }, [selectedOrderId, myOrders, activeOrders, myJobs]);
+    });
+  }, [selectedOrderId, myOrders, activeOrders, myJobs, optimisticStatus]);
 
   useEffect(() => {
     setArrivedPickup(false);
@@ -497,6 +636,31 @@ export function useRiderData(): RiderData {
     return () => clearInterval(timer);
   }, [authed, availability.online, client]);
 
+  // Dispatch can only see a rider who reports in: ping while online on an
+  // active delivery, at the shared cadence, and stop the moment either ends.
+  const activeDeliveryId = activeOrder?.id ?? null;
+  useEffect(() => {
+    if (!authed || !availability.online || !activeDeliveryId) return;
+    const tick = () => {
+      const s = pingRef.current;
+      if (
+        shouldPingLocation({
+          online: true,
+          hasActiveDelivery: true,
+          permission: s.permission,
+          pinging: s.pinging,
+          lastPingAt: s.lastPingAt,
+          now: Date.now(),
+        })
+      ) {
+        void pingLocation();
+      }
+    };
+    tick();
+    const timer = setInterval(tick, PING_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [authed, availability.online, activeDeliveryId, pingLocation]);
+
   const position: DeliveryPosition = useMemo(
     () => ({
       status: String(activeOrder?.status ?? ''),
@@ -505,6 +669,86 @@ export function useRiderData(): RiderData {
     }),
     [activeOrder?.status, arrivedPickup, arrivedCustomer],
   );
+
+  // Realtime channel: offers/assignments land without waiting for the 15s poll.
+  // Events only trigger a refetch — the server stays the source of truth.
+  const reloadDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!authed || !riderId) return;
+    const socket = createRiderSocket({
+      url: WS_BASE,
+      token: tokenRef.current,
+      channel: `user:${riderId}`,
+      onStatus: setSocketStatus,
+      onEvent: (event) => {
+        if (!['dispatch.offer', 'dispatch.assigned', 'order.status', 'notification.created'].includes(event)) return;
+        if (reloadDebounceRef.current) clearTimeout(reloadDebounceRef.current);
+        reloadDebounceRef.current = setTimeout(() => {
+          void reload().catch(() => undefined);
+        }, 500);
+      },
+    });
+    return () => {
+      socket.close();
+      if (reloadDebounceRef.current) clearTimeout(reloadDebounceRef.current);
+    };
+  }, [authed, riderId, reload]);
+
+  // Push registration + tap routing. Fail-soft: no FCM creds → no push, the
+  // WS channel and polling still carry offers.
+  const pushTriedRef = useRef(false);
+  useEffect(() => {
+    if (!authed) {
+      pushTriedRef.current = false;
+      return;
+    }
+    if (!pushTriedRef.current) {
+      pushTriedRef.current = true;
+      void registerForPush(client).catch(() => undefined);
+      void orderIdFromLastNotification().then((id) => {
+        if (id) setSelectedOrderId(id);
+      });
+    }
+    let sub: { remove: () => void } | null = null;
+    void subscribeNotificationTaps((orderId) => setSelectedOrderId(orderId)).then((s) => {
+      sub = s;
+    });
+    return () => sub?.remove();
+  }, [authed, client]);
+
+  // Queue replay: on reconnect, on foreground, and on a 10s timer while items
+  // remain. Success clears the optimistic overrides and reconciles from server.
+  useEffect(() => {
+    if (!authed) return;
+    const flush = () => {
+      void queue.flush().then(({ pending }) => {
+        if (pending === 0) {
+          setOptimisticStatus({});
+          void reload().catch(() => undefined);
+        }
+      });
+    };
+    if (pendingSync > 0) flush();
+    if (socketStatus === 'open') flush();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && pendingSync > 0) flush();
+    });
+    const timer = pendingSync > 0 ? setInterval(flush, 10_000) : null;
+    return () => {
+      sub.remove();
+      if (timer) clearInterval(timer);
+    };
+  }, [authed, pendingSync, socketStatus, queue, reload]);
+
+  // Arrival fence: store coords are known, so the pickup leg auto-arrives the
+  // moment the rider is inside the radius. Drop-off stays manual (no coords).
+  useEffect(() => {
+    if (!activeOrder || arrivedPickup) return;
+    if (String(activeOrder.status) !== 'ASSIGNED') return;
+    const store = activeOrder.store;
+    if (!store || typeof store.lat !== 'number' || typeof store.lng !== 'number') return;
+    if (isWithinArrivalRadius(lastFix, { lat: store.lat, lng: store.lng })) setArrivedPickup(true);
+  }, [activeOrder, lastFix, arrivedPickup]);
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
@@ -534,6 +778,11 @@ export function useRiderData(): RiderData {
     },
     pendingAction,
     unreadCount,
+    pendingSync,
+    socketStatus,
+    locale,
+    setLocale,
+    t,
     signIn,
     devSignIn,
     signOut,

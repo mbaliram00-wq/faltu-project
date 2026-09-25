@@ -10,7 +10,6 @@
   "packageManager": "pnpm@10.33.0",
   "type": "module",
   "scripts": {
-    "eco": "node scripts/eco.js",
     "mint-token": "node scripts/mint-token.mjs",
     "demo:e2e": "node scripts/demo-e2e.mjs",
     "ws:smoke": "node scripts/ws-smoke.mjs",
@@ -49,7 +48,9 @@
     "overrides": {
       "shell-quote": ">=1.9.0",
       "react": "18.3.1",
-      "react-dom": "18.3.1"
+      "react-dom": "18.3.1",
+      "@faltu/delivery-mobile>react": "19.1.0",
+      "@faltu/delivery-mobile>react-dom": "19.1.0"
     }
   },
   "devDependencies": {
@@ -60,7 +61,6 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^4.1.10",
     "eslint": "^10.7.0",
-    "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
     "jsdom": "^30.0.1",
     "lint-staged": "^17.1.1",

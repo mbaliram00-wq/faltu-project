@@ -1,20 +1,30 @@
 /**
  * API wiring + token persistence. Token lives in memory, mirrored to
- * localStorage when the runtime provides it (Expo web). No new deps.
+ * localStorage on web and expo-secure-store on native (AD-02).
  */
 import { ApiError, createApiClient, type FaltuApiClient } from '@faltu/api-client';
 
-export const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+// Direct member access: Expo inlines `process.env.EXPO_PUBLIC_*` at build time.
+// `process.env?.X` (optional chaining) is not matched by that transform.
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
 /**
- * Phase 4 proof-of-delivery + COD surfaces are opt-in: the rider app is a
- * delivery tool first, and the backend endpoints exist independently.
+ * ws-gateway base. Defaults to the API host on the gateway port (3001) —
+ * override with EXPO_PUBLIC_WS_URL when the gateway lives elsewhere.
  */
-export const ENABLE_COD_PROOF =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_ENABLE_COD_PROOF) === 'true';
+export const WS_BASE =
+  process.env.EXPO_PUBLIC_WS_URL ||
+  API_BASE.replace(/^http/, 'ws').replace(/:3000(\/|$)/, ':3001$1');
+
+/**
+ * Phase 4 proof-of-delivery + COD surfaces. On by default — a rider app that
+ * cannot prove delivery or collect cash is not shippable; set the flag to
+ * 'false' only for a prepaid-only deployment.
+ */
+export const ENABLE_COD_PROOF = process.env.EXPO_PUBLIC_ENABLE_COD_PROOF !== 'false';
 
 const TOKEN_KEY = 'faltu_rider_token';
+const LOCALE_KEY = 'faltu_rider_locale';
 
 /** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev sign-in only. */
 const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -37,19 +47,112 @@ export async function devLogin(): Promise<string> {
   return body.token;
 }
 
-export function readToken(): string {
+/**
+ * Token persistence. Web keeps it in localStorage; native uses the OS keychain
+ * via expo-secure-store (same policy as buyer-mobile, AD-02). Both paths are
+ * best-effort — the in-memory copy is always authoritative for the session.
+ */
+async function nativeStore(): Promise<{
+  getItemAsync(key: string): Promise<string | null>;
+  setItemAsync(key: string, value: string): Promise<void>;
+  deleteItemAsync(key: string): Promise<void>;
+} | null> {
   try {
-    return localStorage.getItem(TOKEN_KEY) ?? '';
+    return await import('expo-secure-store');
+  } catch {
+    return null;
+  }
+}
+
+function webStore(): { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadToken(): Promise<string> {
+  const web = webStore();
+  if (web) {
+    try {
+      return web.getItem(TOKEN_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  }
+  try {
+    return (await (await nativeStore())?.getItemAsync(TOKEN_KEY)) ?? '';
   } catch {
     return '';
   }
 }
 
-export function writeToken(token: string): void {
+export async function saveToken(token: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.setItem(TOKEN_KEY, token);
+    } catch {
+      /* storage unavailable — token stays in memory only */
+    }
+    return;
+  }
   try {
-    localStorage.setItem(TOKEN_KEY, token);
+    await (await nativeStore())?.setItemAsync(TOKEN_KEY, token);
   } catch {
-    /* storage unavailable — token stays in memory only */
+    /* keychain unavailable — token stays in memory only */
+  }
+}
+
+export async function clearToken(): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.deleteItemAsync(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Persisted UI locale (same storage policy as the token, minus the keychain). */
+export async function loadLocalePref(): Promise<string | null> {
+  const web = webStore();
+  if (web) {
+    try {
+      return web.getItem(LOCALE_KEY);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return (await (await nativeStore())?.getItemAsync(LOCALE_KEY)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLocalePref(locale: string): Promise<void> {
+  const web = webStore();
+  if (web) {
+    try {
+      web.setItem(LOCALE_KEY, locale);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    await (await nativeStore())?.setItemAsync(LOCALE_KEY, locale);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -77,9 +180,16 @@ export function canUseDeviceLocation(): boolean {
   return true;
 }
 
-export async function getDevicePosition(): Promise<{ lat: number; lng: number }> {
+export async function getDevicePosition(opts?: { requestIfDenied?: boolean }): Promise<{ lat: number; lng: number }> {
   const Location = await import('expo-location');
-  const { status } = await Location.requestForegroundPermissionsAsync();
+  // Ask once, when the OS has not been asked yet. Re-requesting on every ping
+  // pops the permission dialog mid-shift (the ping cadence is 15s) and blocks
+  // the whole screen — the rider's next action matters more than a re-ask.
+  // `requestIfDenied` is the explicit rider intent behind "Enable location".
+  let { status } = await Location.getForegroundPermissionsAsync();
+  if (status !== 'granted' && (status !== 'denied' || opts?.requestIfDenied)) {
+    status = (await Location.requestForegroundPermissionsAsync()).status;
+  }
   if (status !== 'granted') throw new Error('Location permission denied');
   const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
   return { lat: loc.coords.latitude, lng: loc.coords.longitude };

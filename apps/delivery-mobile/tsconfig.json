@@ -8,7 +8,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "lib": [
-      "ES2022"
+      "ES2022",
+      "DOM"
     ],
     "types": [
       "react"
@@ -23,5 +24,6 @@
     "App.tsx",
     "src",
     "shims.d.ts"
-  ]
+  ],
+  "extends": "expo/tsconfig.base"
 }

@@ -1,9 +1,10 @@
 // Monorepo Metro.
 // 1. Enable package.json "exports" so workspace subpaths (@faltu/web-tokens/rn) resolve.
-// 2. Pin react-dom + react-native-web to THIS app's copies. pnpm hoists a
-//    react-dom@19 variant into node_modules/.pnpm/node_modules (from another
-//    workspace app), which Expo's internal files would otherwise resolve —
-//    giving two React DOMs (React 18 app + React DOM 19) and a blank page.
+// 2. Pin react, react-dom, react-native and react-native-web to THIS app's
+//    copies. Metro walks up node_modules into the workspace root, where other
+//    apps' hoisted copies live (react 18, react-native 0.76, react-dom 19).
+//    A bundle that mixes two React Native registries registers zero callable
+//    modules ("n = 0") and renders a blank screen.
 const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
@@ -11,7 +12,9 @@ const config = getDefaultConfig(__dirname);
 config.resolver.unstable_enablePackageExports = true;
 
 const FORCED = {
+  react: path.resolve(__dirname, 'node_modules/react'),
   'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
+  'react-native': path.resolve(__dirname, 'node_modules/react-native'),
   'react-native-web': path.resolve(__dirname, 'node_modules/react-native-web'),
 };
 

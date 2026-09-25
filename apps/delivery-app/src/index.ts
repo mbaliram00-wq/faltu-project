@@ -37,6 +37,8 @@ export {
   LOCATION_STALE_MS,
 } from './location-state.js';
 export type { LocationState, LocationSignals } from './location-state.js';
+export { MIN_PING_GAP_MS, shouldPingLocation } from './location-cadence.js';
+export type { PingDecisionInput } from './location-cadence.js';
 export {
   IDLE_SYNC,
   beginSync,
@@ -57,5 +59,15 @@ export { errorCopy, isRetryable } from './error-copy.js';
 export type { ErrorCopy } from './error-copy.js';
 export { routeNotification } from './notification-route.js';
 export type { NotificationRoute, NotificationScreen, NotificationLike } from './notification-route.js';
+export { chromeCollapsed, CHROME_COLLAPSE_AT, CHROME_EXPAND_DELTA } from './chrome.js';
 export { FAILED_DELIVERY_REASONS, failedReasonLabel } from './exception-reasons.js';
 export type { FailedReason } from './exception-reasons.js';
+export { COD_MIN_PAISA, parseRupeesToPaisa, codCollectError } from './cod-collect.js';
+export { ARRIVAL_RADIUS_M, haversineMeters, isWithinArrivalRadius } from './geofence.js';
+export type { LatLng } from './geofence.js';
+export { createOfflineQueue } from './offline-queue.js';
+export type { OfflineQueue, QueuedAction } from './offline-queue.js';
+export { EMERGENCY_NUMBER, mapsUrl, shareTripText, sosUrl } from './navigation-links.js';
+export type { MapTarget, ShareTripInput } from './navigation-links.js';
+export { LOCALES, detectLocale, isLocale, t } from './i18n.js';
+export type { Locale } from './i18n.js';
