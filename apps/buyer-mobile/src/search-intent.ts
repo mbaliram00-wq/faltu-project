@@ -9,6 +9,24 @@ export interface SearchIntent {
   people: number | null;
 }
 
+export interface ShoppingItem {
+  text: string;
+  qty: number | null;
+  unit: string | null;
+}
+
+/** Local lexicon only — not a price/stock source. */
+const LEXICON: [RegExp, string][] = [
+  [/\bcha+[wv]a+l\b|चावल|चउर/gi, 'rice'],
+  [/\b(doodh|dudh)\b|दूध/gi, 'milk'],
+  [/\b(sarson\s*tel|mustard\s*oil)\b/gi, 'mustard oil'],
+  [/\b(tel)\b|तेल/gi, 'oil'],
+  [/\b(paneer)\b|पनीर/gi, 'paneer'],
+  [/\b(maggi)\b|मैगी/gi, 'maggi'],
+  [/\b(atta)\b|आटा/gi, 'atta'],
+  [/\b(biryani)\b|बिरयानी/gi, 'biryani'],
+];
+
 const BUDGET_RE = /(?:under|below|less than|<=?)\s*₹?\s*(\d+)/i;
 const RUPEE_TO_PAISA = 100;
 const PEOPLE_RE = /\bfor\s+(\d+)(?:\s+(?:people|persons|ppl|pax))?\b/i;
@@ -22,8 +40,14 @@ const DIET_LEXICON: [DietTag, RegExp][] = [
   ['non-veg', /\b(non\s*-?\s*veg(?:etarian)?|egg|chicken|mutton|fish)\b/i],
 ];
 
+export function normalizeLexicon(raw: string): string {
+  let text = raw;
+  for (const [re, canon] of LEXICON) text = text.replace(re, canon);
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 export function parseSearchIntent(query: string): SearchIntent {
-  let text = query.trim();
+  let text = normalizeLexicon(query.trim());
   let budgetPaisa: number | null = null;
   let mealTime: MealTime | null = null;
   let people: number | null = null;
@@ -64,6 +88,22 @@ export function parseSearchIntent(query: string): SearchIntent {
   if (text.endsWith('for') || text.endsWith('under')) text = text.replace(/(for|under)\s*$/i, '').trim();
 
   return { text, budgetPaisa, mealTime, diets, people };
+}
+
+const SPLIT_RE = /\s*(?:,|aur|और|and|&)\s+/i;
+const QTY_RE = /^(aadha|आधा|(\d+(?:\.\d+)?))\s*(kilo|kg|litre|liter|ltr|l|gram|g|ml)?\s+/i;
+
+export function parseShoppingList(query: string): ShoppingItem[] {
+  const parts = normalizeLexicon(query).split(SPLIT_RE).map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return [];
+  return parts.map((part) => {
+    const m = part.match(QTY_RE);
+    if (!m) return { text: parseSearchIntent(part).text || part, qty: null, unit: null };
+    const qty = m[1] === 'aadha' || m[1] === 'आधा' ? 0.5 : Number(m[2] ?? m[1]);
+    const unit = m[3] ? m[3].toLowerCase().replace('kilo', 'kg').replace(/litre|liter|ltr/, 'l') : null;
+    const rest = part.slice(m[0].length).trim();
+    return { text: parseSearchIntent(rest).text || rest, qty, unit };
+  });
 }
 
 export function intentSummary(intent: SearchIntent): string {

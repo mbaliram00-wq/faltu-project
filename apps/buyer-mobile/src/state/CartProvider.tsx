@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import type { Cart, Order } from '@faltu/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFocusEffect } from '@react-navigation/native';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
@@ -45,6 +44,8 @@ export interface CartContextValue {
   cartSubtotalPaisa: number;
   pendingOrderId: string | null;
   checkoutState: CheckoutState;
+  /** Set when the last cart fetch failed — lets screens show error, not "empty". */
+  loadError: string;
   loadCart: () => Promise<void>;
   addToCart: (storeId: string, productId: string) => Promise<void>;
   setQty: (productId: string, next: number) => Promise<void>;
@@ -62,6 +63,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [checkoutState, setCheckoutState] = useState<CheckoutState>(IDLE);
+  const [loadError, setLoadError] = useState('');
   const { token } = useAuth();
 
   const api = getApiClient();
@@ -127,13 +129,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const c = await api.getCart();
       if (reqId === loadCartReqId.current) {
         setCart(c);
+        setLoadError('');
         // P2-07: persist to cache after successful fetch
         try { await AsyncStorage.setItem(CART_CACHE_KEY, JSON.stringify(c)); } catch { /* non-fatal */ }
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.load_error', { error: msg });
-      if (reqId === loadCartReqId.current) setCart(null);
+      if (reqId === loadCartReqId.current) {
+        setCart(null);
+        setLoadError(msg);
+      }
     }
   }, [api]);
 
@@ -169,10 +175,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
   }, [token, loadCart, api]);
 
-  // Revalidate cart when Cart tab gains focus (stale if another device modified it)
-  useFocusEffect(useCallback(() => {
+  // Revalidate cart on mount/token change (CartProvider sits above the
+  // NavigationContainer, so useFocusEffect cannot be used here)
+  useEffect(() => {
     if (token) void loadCart();
-  }, [token, loadCart]));
+  }, [token, loadCart]);
 
   const addToCart = useCallback(async (storeId: string, productId: string) => {
     if (addToCartInFlight.current.has(productId)) return;
@@ -339,7 +346,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [api, pendingOrderId]);
 
   return (
-    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
+    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
       {children}
     </CartCtx.Provider>
   );

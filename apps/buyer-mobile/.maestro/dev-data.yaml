@@ -1,0 +1,24 @@
+appId: app.faltu.buyer
+name: Dev sign-in + data check
+---
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 20000
+- tapOn: "Continue as seed buyer (dev)"
+- extendedWaitUntil:
+    visible: "Addresses"
+    timeout: 20000
+- takeScreenshot: "v2-profile-signedin"
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible: "Shop by category|Nearby"
+    timeout: 20000
+- takeScreenshot: "v2-home-data"

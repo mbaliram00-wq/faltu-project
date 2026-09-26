@@ -1,0 +1,40 @@
+appId: app.faltu.buyer
+name: Buyer smoke — tabs, auth gate, dev sign-in, browse
+tags:
+  - smoke
+---
+- launchApp
+# Dismiss the RN LogBox banner if it is covering the tab bar.
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- assertVisible: "Search for atta, milk, bread…"
+- tapOn: "Search"
+- extendedWaitUntil:
+    visible: "Search products…"
+    timeout: 15000
+- tapOn: "Cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty|Bill details"
+    timeout: 15000
+- tapOn: "Orders"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Orders"
+    timeout: 15000
+# Dev-only seed sign-in (needs EXPO_PUBLIC_DEV_LOGIN=1 + AUTH_DEV_LOGIN=1).
+- runFlow:
+    when:
+      visible: "Continue as seed buyer (dev)"
+    commands:
+      - tapOn: "Continue as seed buyer (dev)"
+      - extendedWaitUntil:
+          visible: "Orders"
+          timeout: 20000
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible: "Set location"
+    timeout: 15000
+- takeScreenshot: "buyer-home"

@@ -12,25 +12,22 @@ import {
   Alert,
   FlatList,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
-import { getCachedOrders, setCachedOrders } from '../state/recentOrdersCache';
 import { useOrders } from '../state/OrdersContext';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { fmtWindow } from '@faltu/utils/ui';
-import { SkeletonView } from '../components/SkeletonView';
 import { DialogModal } from '../components/DialogModal';
 import { TrackingTimelineView, trackingTimeline } from '../components/TrackingTimelineView';
-import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { AppButton } from '../components/AppButton';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -40,23 +37,15 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 import { useHome } from '../state/HomeContext';
 import type { Order } from '@faltu/api-client';
 
-const ORDER_SKELETON_BLOCKS: SkeletonBlock[] = [
-  { kind: 'heading', widthRatio: 0.6, heightPx: 24 },
-  { kind: 'divider', widthRatio: 1, heightPx: 1 },
-  { kind: 'text', widthRatio: 0.8, heightPx: 16 },
-  { kind: 'text', widthRatio: 0.5, heightPx: 16 },
-  { kind: 'button', widthRatio: 0.4, heightPx: 44 },
-];
-
 const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
 
 export function OrdersScreen() {
-  const { colors } = useTheme();
+  const { colors, space } = useTheme();
   const navigation = useNavigation();
-  const screenHeight = Dimensions.get('window').height;
+  const { height: screenHeight } = useWindowDimensions();
   const api = useBuyerApi();
-  const { orders, refreshing, hasMore, loadingMore, load, refresh, loadMore } = useOrders();
+  const { orders, refreshing, hasMore, loadingMore, error, load, refresh, loadMore } = useOrders();
   const { serviceMode } = useHome();
   const againLabel = serviceMode === 'grocery' ? 'Buy again' : 'Order again';
 
@@ -69,6 +58,12 @@ export function OrdersScreen() {
   const [orderTipAmounts, setOrderTipAmounts] = useState<Record<string, number>>({});
   const [timeline, setTimeline] = useState<{ orderId: string; events: any[]; currentStatus: string } | null>(null);
   const [status, setStatus] = useState('');
+  const [statusIsError, setStatusIsError] = useState(false);
+
+  const setStatusMsg = useCallback((msg: string, isError = false) => {
+    setStatus(msg);
+    setStatusIsError(isError);
+  }, []);
 
   // PG-29: reload orders on screen focus — no stale data when navigating back
   useFocusEffect(
@@ -107,12 +102,13 @@ export function OrdersScreen() {
         const o: any = await api.cancelOrder(orderId);
         await refresh();
         toast('success', o.refund?.paymentStatus === 'REFUNDED' ? 'Cancelled — refund initiated' : 'Order cancelled');
+        setStatusMsg('');
       } catch (e) {
         toast('error', 'Cancel failed');
-        setStatus(errorMessage(e));
+        setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, refresh],
+    [api, refresh, setStatusMsg],
   );
 
   const requestReturn = useCallback(
@@ -125,33 +121,33 @@ export function OrdersScreen() {
               .requestReturn(orderId, code)
               .then((ret) => {
                 toast('success', 'Return requested');
-                setStatus(`Return #${ret.id?.slice(0, 8)} · ${ret.status}`);
+                setStatusMsg(`Return #${ret.id?.slice(0, 8)} · ${ret.status}`);
                 return refresh();
               })
               .catch((e) => {
                 toast('error', 'Return failed');
-                setStatus(errorMessage(e));
+                setStatusMsg(errorMessage(e), true);
               });
           },
         })),
         { text: 'Cancel', style: 'cancel' },
       ]);
     },
-    [api, refresh],
+    [api, refresh, setStatusMsg],
   );
 
   const submitRating = useCallback(
     async (orderId: string) => {
       const stars = ratingStars[orderId];
-      if (!stars) { setStatus('Pick stars first'); return; }
+      if (!stars) { setStatusMsg('Pick stars first'); return; }
       try {
         await api.rateOrder(orderId, stars, ratingComment[orderId] || undefined);
-        setStatus(`Rated ${stars}★ ${orderId.slice(0, 8)}…`);
+        setStatusMsg(`Rated ${stars}★ ${orderId.slice(0, 8)}…`);
       } catch (e) {
-        setStatus(errorMessage(e));
+        setStatusMsg(errorMessage(e), true);
       }
     },
-    [api, ratingStars, ratingComment],
+    [api, ratingStars, ratingComment, setStatusMsg],
   );
 
   const addTip = useCallback(
@@ -159,24 +155,24 @@ export function OrdersScreen() {
       try {
         await api.addTip(orderId, amountPaisa);
         setOrderTipAmounts((prev) => ({ ...prev, [orderId]: amountPaisa }));
-        setStatus(`Tipped ₹${amountPaisa / 100} on ${orderId.slice(0, 8)}…`);
+        setStatusMsg(`Tipped ${formatPaisa(amountPaisa)} on ${orderId.slice(0, 8)}…`);
       } catch (e) {
-        setStatus(errorMessage(e));
+        setStatusMsg(errorMessage(e), true);
       }
     },
-    [api],
+    [api, setStatusMsg],
   );
 
   const reorder = useCallback(
     async (orderId?: string) => {
       try {
         const r = await api.reorder(orderId);
-        setStatus(`Reordered ${r.sourceOrderId.slice(0, 8)}… · ${r.cart.items.length} line(s)`);
+        setStatusMsg(`Reordered ${r.sourceOrderId.slice(0, 8)}… · ${r.cart.items.length} line(s)`);
       } catch (e) {
-        setStatus(errorMessage(e));
+        setStatusMsg(errorMessage(e), true);
       }
     },
-    [api],
+    [api, setStatusMsg],
   );
 
   const track = useCallback(
@@ -188,190 +184,205 @@ export function OrdersScreen() {
         toast('info', 'Tracking loaded');
       } catch (e) {
         toast('error', 'Failed to load tracking');
-        setStatus(errorMessage(e));
+        setStatusMsg(errorMessage(e), true);
       }
     },
-    [api],
+    [api, setStatusMsg],
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
-
-  const listHeight = Math.min(screenHeight * 0.55, 600);
+  const listMaxHeight = Math.min(screenHeight * 0.55, 600);
 
   return (
     <>
-      <ScrollView
+      <FlatList
         style={styles.root}
+        data={orders}
+        keyExtractor={(o: Order) => String(o.id)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
         contentContainerStyle={{ paddingBottom: bottomPad }}
-      >
-        <Text style={styles.title}>Orders ({orders.length})</Text>
-        <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
-
-        <FlatList
-          style={{ maxHeight: listHeight }}
-          scrollEnabled={false}
-          data={orders}
-          keyExtractor={(o: Order) => String(o.id)}
-          onEndReached={() => void loadMore()}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={loadingMore ? <Text style={styles.loadingMore}>Loading more…</Text> : null}
-          accessibilityRole="list"
-          accessibilityLabel={`Orders list, ${orders.length} orders`}
-          ListEmptyComponent={
-            <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('home')} />
-          }
-          renderItem={({ item: order }: { item: Order }) => {
-            const n = order.items?.length ?? 0;
-            const subbed = (order.items ?? []).filter((i: any) => i.substituteOfProductId).length;
-            const isExpanded = expandedOrder === String(order.id);
-
-            return (
-              <View key={String(order.id)}>
-                <TouchableOpacity style={styles.card} activeOpacity={0.7} onPress={() => void toggleExpandOrder(String(order.id))}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.mono}>{n} item{n === 1 ? '' : 's'}</Text>
-                    <Text style={styles.muted}>
-                      {String(order.status)} · {formatPaisa(order.totalPaisa ?? 0)}
-                      {subbed > 0 ? ` · ${subbed} substituted` : ''}
-                      {String(order.status) === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number'
-                        ? ` · return window ${fmtWindow(order.returnWindowMsRemaining)}`
-                        : ''}
-                      {order.deliveryNote ? ` · note "${String(order.deliveryNote).slice(0, 40)}"` : ''}
-                    </Text>
-                  </View>
-                  <Text style={styles.muted}>{isExpanded ? '▾' : '▸'}</Text>
-                </TouchableOpacity>
-
-                {isExpanded ? (
-                  <View style={[styles.card, { flexDirection: 'column', gap: 4 }]}>
-                    {order.items && order.items.length > 0 ? (
-                      <View>
-                        <Text style={styles.label}>Items</Text>
-                        {order.items.map((it: any, idx: number) => (
-                          <Text key={idx} style={styles.muted}>
-                            {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
-                            {it.unitPricePaisa != null ? ` @ ${it.unitPricePaisa}p` : ''}
-                            {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
-                          </Text>
-                        ))}
-                      </View>
-                    ) : null}
-                    {order.deliveryAddress || order.addressLine1 ? (
-                      <Text style={styles.muted}>Addr: {String(order.deliveryAddress || order.addressLine1)}</Text>
-                    ) : null}
-                    {orderPayments[String(order.id)] ? (
-                      <Text style={styles.muted}>
-                        Payment: {orderPayments[String(order.id)].status} · {orderPayments[String(order.id)].amountPaisa}p
-                      </Text>
-                    ) : null}
-                    {orderReturns[String(order.id)] ? (
-                      <Text style={[styles.muted, { color: colors.statusWarning }]}>
-                        Return: {orderReturns[String(order.id)].status}
-                      </Text>
-                    ) : null}
-
-                    <View style={styles.row}>
-                      {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(String(order.id))} /> : null}
-                      <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
-                      <AppButton title="Track" variant="ghost" onPress={() => void track(String(order.id))} />
-                      {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(order.status)) ? (
-                        <AppButton title="Cancel" variant="danger" onPress={() => setCancelTarget(String(order.id))} />
-                      ) : null}
-                      {String(order.status) === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-                        <AppButton title="Return" variant="ghost" onPress={() => requestReturn(String(order.id))} />
-                      ) : null}
-                    </View>
-
-                    {RATEABLE.has(String(order.status)) ? (
-                      <View style={{ gap: 4 }}>
-                        <Text style={styles.label}>Rate this order</Text>
-                        <View style={styles.row}>
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <TouchableOpacity
-                              key={s}
-                              style={[
-                                styles.fillBtn,
-                                {
-                                  backgroundColor: (ratingStars[String(order.id)] ?? 0) >= s ? colors.accent : colors.surface,
-                                  paddingHorizontal: 10, paddingVertical: 8,
-                                },
-                              ]}
-                              activeOpacity={0.7}
-                              onPress={() => setRatingStars((prev) => ({ ...prev, [String(order.id)]: s }))}
-                              accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
-                              accessibilityRole="button"
-                            >
-                              <Text
-                                style={[
-                                  styles.fillBtnText,
-                                  { color: (ratingStars[String(order.id)] ?? 0) >= s ? colors.textOnAccent : colors.textMuted },
-                                ]}
-                              >
-                                {s}★
-                              </Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                        <TextInput
-                          style={[styles.input, { minHeight: 44 }]}
-                          placeholder="Comment (optional)"
-                          value={ratingComment[String(order.id)] || ''}
-                          onChangeText={(t: string) => setRatingComment((prev) => ({ ...prev, [String(order.id)]: t }))}
-                          placeholderTextColor={colors.textMuted}
-                          accessibilityLabel="Rating comment"
-                        />
-                        <AppButton title="Submit rating" onPress={() => void submitRating(String(order.id))} />
-                      </View>
-                    ) : null}
-
-                    {String(order.status) === 'DELIVERED' && !orderTipAmounts[String(order.id)] ? (
-                      <View style={{ gap: 4 }}>
-                        <Text style={styles.label}>Tip your rider</Text>
-                        <View style={styles.row}>
-                          {[1000, 2000, 5000].map((p) => (
-                            <AppButton key={p} title={`₹${p / 100}`} variant="ghost" onPress={() => void addTip(String(order.id), p)} />
-                          ))}
-                        </View>
-                      </View>
-                    ) : null}
-                    {orderTipAmounts[String(order.id)] ? (
-                      <Text style={styles.muted}>Tipped: ₹{orderTipAmounts[String(order.id)] / 100}</Text>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            );
-          }}
-        />
-
-        {timeline ? (
-          <View style={styles.card}>
-            <Text style={styles.section} accessibilityRole="header">Timeline {String(timeline.orderId).slice(0, 8)}…</Text>
-            <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
-            {timeline.events.length > 0 ? (
-              <Text style={[styles.mono, { marginTop: 8 }]}>
-                Last: {String(timeline.events[timeline.events.length - 1].toStatus)} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={loadingMore ? <Text style={styles.loadingMore}>Loading more…</Text> : null}
+        accessibilityRole="list"
+        accessibilityLabel={`Orders list, ${orders.length} orders`}
+        ListHeaderComponent={
+          <View>
+            <Text style={styles.title}>Orders ({orders.length})</Text>
+            {status ? (
+              <Text
+                style={[type.caption, styles.status, { color: statusIsError ? colors.statusError : colors.statusInfo }]}
+                accessibilityLiveRegion="polite"
+              >
+                {status}
               </Text>
             ) : null}
-            <AppButton title="Close" variant="ghost" onPress={() => setTimeline(null)} />
+            {timeline ? (
+              <View style={[styles.card, { borderColor: colors.border, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: space.sm, flexDirection: 'column' }]}>
+                <Text style={styles.section} accessibilityRole="header">Timeline {String(timeline.orderId).slice(0, 8)}…</Text>
+                <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
+                {timeline.events.length > 0 ? (
+                  <Text style={[styles.mono, { marginTop: 8 }]}>
+                    Last: {String(timeline.events[timeline.events.length - 1].toStatus)} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+                  </Text>
+                ) : null}
+                <AppButton title="Close" variant="ghost" onPress={() => setTimeline(null)} />
+              </View>
+            ) : null}
           </View>
-        ) : null}
-      </ScrollView>
+        }
+        ListEmptyComponent={
+          error ? (
+            <EmptyStateView kind="offline" onCTA={() => void refresh()} />
+          ) : (
+            <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('home')} />
+          )
+        }
+        renderItem={({ item: order }: { item: Order }) => {
+          const n = order.items?.length ?? 0;
+          const subbed = (order.items ?? []).filter((i: any) => i.substituteOfProductId).length;
+          const isExpanded = expandedOrder === String(order.id);
 
-      <View>
-        <DialogModal
-          visible={cancelTarget !== null}
-          title="Cancel order?"
-          body="This cannot be undone."
-          onClose={() => setCancelTarget(null)}
-          actions={[
-            { label: 'Keep it', kind: 'secondary', onPress: () => setCancelTarget(null) },
-            { label: 'Cancel order', kind: 'destructive', onPress: () => { if (cancelTarget) void confirmCancel(cancelTarget); } },
-          ]}
-        />
-      </View>
+          return (
+            <View key={String(order.id)}>
+              <TouchableOpacity
+                style={styles.card}
+                activeOpacity={0.7}
+                onPress={() => void toggleExpandOrder(String(order.id))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isExpanded }}
+                accessibilityLabel={`Order ${String(order.id).slice(0, 8)}, ${n} items, ${String(order.status)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.mono}>{n} item{n === 1 ? '' : 's'}</Text>
+                  <Text style={styles.muted}>
+                    {String(order.status)} · {formatPaisa(order.totalPaisa ?? 0)}
+                    {subbed > 0 ? ` · ${subbed} substituted` : ''}
+                    {String(order.status) === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number'
+                      ? ` · return window ${fmtWindow(order.returnWindowMsRemaining)}`
+                      : ''}
+                    {order.deliveryNote ? ` · note "${String(order.deliveryNote).slice(0, 40)}"` : ''}
+                  </Text>
+                </View>
+                <Text style={styles.muted} accessibilityElementsHidden importantForAccessibility="no">
+                  {isExpanded ? '▾' : '▸'}
+                </Text>
+              </TouchableOpacity>
+
+              {isExpanded ? (
+                <View style={[styles.card, { flexDirection: 'column', gap: 4 }]}>
+                  {order.items && order.items.length > 0 ? (
+                    <View>
+                      <Text style={styles.label}>Items</Text>
+                      {order.items.map((it: any, idx: number) => (
+                        <Text key={idx} style={styles.muted}>
+                          {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
+                          {it.unitPricePaisa != null ? ` @ ${it.unitPricePaisa}p` : ''}
+                          {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+                  {order.deliveryAddress || order.addressLine1 ? (
+                    <Text style={styles.muted}>Addr: {String(order.deliveryAddress || order.addressLine1)}</Text>
+                  ) : null}
+                  {orderPayments[String(order.id)] ? (
+                    <Text style={styles.muted}>
+                      Payment: {orderPayments[String(order.id)].status} · {formatPaisa(orderPayments[String(order.id)].amountPaisa ?? 0)}
+                    </Text>
+                  ) : null}
+                  {orderReturns[String(order.id)] ? (
+                    <Text style={[styles.muted, { color: colors.statusWarning }]}>
+                      Return: {orderReturns[String(order.id)].status}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.row}>
+                    {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(String(order.id))} /> : null}
+                    <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
+                    <AppButton title="Track" variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: String(order.id) })} />
+                    {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(order.status)) ? (
+                      <AppButton title="Cancel" variant="danger" onPress={() => setCancelTarget(String(order.id))} />
+                    ) : null}
+                    {String(order.status) === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
+                      <AppButton title="Return" variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: String(order.id) })} />
+                    ) : null}
+                  </View>
+
+                  {RATEABLE.has(String(order.status)) ? (
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.label}>Rate this order</Text>
+                      <View style={styles.row}>
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <TouchableOpacity
+                            key={s}
+                            style={[
+                              styles.fillBtn,
+                              {
+                                backgroundColor: (ratingStars[String(order.id)] ?? 0) >= s ? colors.accent : colors.surface,
+                                borderColor: colors.border,
+                              },
+                            ]}
+                            activeOpacity={0.7}
+                            onPress={() => setRatingStars((prev) => ({ ...prev, [String(order.id)]: s }))}
+                            accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: (ratingStars[String(order.id)] ?? 0) >= s }}
+                          >
+                            <Text
+                              style={[
+                                type.label,
+                                { color: (ratingStars[String(order.id)] ?? 0) >= s ? colors.textOnAccent : colors.textMuted },
+                              ]}
+                            >
+                              {s}★
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      <TextInput
+                        style={[styles.input, { minHeight: 44 }]}
+                        placeholder="Comment (optional)"
+                        value={ratingComment[String(order.id)] || ''}
+                        onChangeText={(t: string) => setRatingComment((prev) => ({ ...prev, [String(order.id)]: t }))}
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Rating comment"
+                      />
+                      <AppButton title="Submit rating" onPress={() => void submitRating(String(order.id))} />
+                    </View>
+                  ) : null}
+
+                  {String(order.status) === 'DELIVERED' && !orderTipAmounts[String(order.id)] ? (
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.label}>Tip your rider</Text>
+                      <View style={styles.row}>
+                        {[1000, 2000, 5000].map((p) => (
+                          <AppButton key={p} title={formatPaisa(p)} variant="ghost" onPress={() => void addTip(String(order.id), p)} />
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+                  {orderTipAmounts[String(order.id)] ? (
+                    <Text style={styles.muted}>Tipped: {formatPaisa(orderTipAmounts[String(order.id)])}</Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
+      />
+
+      <DialogModal
+        visible={cancelTarget !== null}
+        title="Cancel order?"
+        body="This cannot be undone."
+        onClose={() => setCancelTarget(null)}
+        actions={[
+          { label: 'Keep it', kind: 'secondary', onPress: () => setCancelTarget(null) },
+          { label: 'Cancel order', kind: 'destructive', onPress: () => { if (cancelTarget) void confirmCancel(cancelTarget); } },
+        ]}
+      />
     </>
   );
 }
@@ -379,24 +390,22 @@ export function OrdersScreen() {
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
+    title: { ...type.title, color: colors.text, marginBottom: 12 },
     muted: { color: colors.textMuted, fontSize: 13 },
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
     label: { marginTop: 8, fontWeight: '600', color: colors.textSecondary, fontSize: 12 },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center' },
-    status: { marginTop: 4, color: colors.statusInfo, fontSize: 12 },
-    section: { marginTop: 8, fontWeight: '700', color: colors.text },
+    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
+    status: { marginTop: 4 },
+    section: { ...type.bodyStrong, marginTop: 8, color: colors.text },
     card: {
       flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 10,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
     },
-    fillBtn: { borderRadius: 8, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', minHeight: 44 },
-    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
+    fillBtn: { borderRadius: 8, minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      minHeight: 40, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
+      marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
     },
-    empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
     loadingMore: { textAlign: 'center', color: colors.textMuted, fontSize: 12, paddingVertical: 8 },
   });
 }

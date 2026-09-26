@@ -18,9 +18,11 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useBuyerApi } from '../hooks/useBuyerApi';
+import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useCart } from '../state/CartProvider';
+import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { ProductCard } from '../components/ProductCard';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -30,6 +32,7 @@ import { formatPaisa } from '../components/PriceText';
 import { StickyCartBar } from '../components/StickyCartBar';
 import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
+import { maxContentWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import type { Store, StoreProduct } from '@faltu/api-client';
 
@@ -40,15 +43,14 @@ const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'divider', widthRatio: 1, heightPx: 1 },
 ];
 
-const MENU_ITEM_HEIGHT = 88;
-
 export function RestaurantDetailScreen() {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty } = useCart();
+  const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const cartCount = cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0;
   const bottomPad = useBottomChrome(cartCount > 0);
@@ -59,6 +61,7 @@ export function RestaurantDetailScreen() {
   const [activeCategory, setActiveCategory] = useState('');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [menuLoading, setMenuLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
@@ -67,17 +70,23 @@ export function RestaurantDetailScreen() {
     try {
       const s = await api.getStore(storeId);
       setStore(s);
-    } catch { /* ignore */ }
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }, [api, storeId]);
 
   const loadMenu = useCallback(async (cat?: string) => {
     if (!storeId) return;
+    setMenuLoading(true);
     try {
       const r = await api.searchCatalog(storeId, { q: query || undefined, category: cat || activeCategory || undefined });
       setProducts(r.products ?? []);
       setCategories(r.categories ?? []);
+      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load menu');
+      setError(errorMessage(e));
+    } finally {
+      setMenuLoading(false);
     }
   }, [api, storeId, query, activeCategory]);
 
@@ -104,6 +113,11 @@ export function RestaurantDetailScreen() {
     }
   }, [setQty]);
 
+  const handleToggleFavorite = useCallback(async (productId: string) => {
+    if (!storeId) return;
+    await toggleFavorite(storeId, productId);
+  }, [storeId, toggleFavorite]);
+
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
@@ -123,10 +137,7 @@ export function RestaurantDetailScreen() {
   if (error && !store) {
     return (
       <View style={styles.root}>
-        <EmptyStateView kind="search" />
-        <TouchableOpacity style={[styles.retryBtn, { backgroundColor: colors.accent }]} onPress={() => void load()}>
-          <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        <EmptyStateView kind="offline" onCTA={() => void load()} />
       </View>
     );
   }
@@ -138,43 +149,43 @@ export function RestaurantDetailScreen() {
         contentContainerStyle={{ paddingBottom: bottomPad }}
       >
         {/* Header */}
-        {store?.imageUrl ? (
-          <View style={[styles.hero, { backgroundColor: colors.skeletonBase }]}>
+        <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
+          {store?.imageUrl ? (
             <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
-              <Feather name="arrow-left" size={20} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase }]}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
-              <Feather name="arrow-left" size={20} color={colors.text} />
-            </TouchableOpacity>
+          ) : (
             <Feather name="map-pin" size={40} color={colors.textMuted} />
-          </View>
-        )}
+          )}
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={[styles.backBtn, { backgroundColor: colors.cardOverlay }]}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
+          </TouchableOpacity>
+        </View>
 
         <View style={styles.headerInfo}>
-          <Text style={styles.storeName}>{store?.name ?? 'Restaurant'}</Text>
-          {store?.cuisine ? <Text style={styles.cuisine}>{store.cuisine}</Text> : null}
+          <Text style={[type.title, { color: colors.text }]}>{store?.name ?? 'Restaurant'}</Text>
+          {store?.cuisine ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{store.cuisine}</Text> : null}
           <View style={styles.metaRow}>
             {store?.rating?.average != null ? (
               <View style={styles.rating}>
                 <Feather name="star" size={14} color={colors.rating} />
-                <Text style={styles.ratingText}>{store.rating.average.toFixed(1)}</Text>
-                {store.rating?.count != null ? <Text style={styles.ratingCount}>({store.rating.count})</Text> : null}
+                <Text style={[type.label, { color: colors.text }]}>{store.rating.average.toFixed(1)}</Text>
+                {store.rating?.count != null ? <Text style={[type.caption, { color: colors.textMuted }]}>({store.rating.count})</Text> : null}
               </View>
             ) : null}
-            {store?.slaMinutes ? <Text style={styles.meta}>· {store.slaMinutes} min</Text> : null}
-            {store?.deliveryFeePaisa != null ? <Text style={styles.meta}>· {formatPaisa(store.deliveryFeePaisa)} delivery</Text> : null}
+            {store?.slaMinutes ? <Text style={[type.caption, { color: colors.textMuted }]}>· {store.slaMinutes} min</Text> : null}
+            {store?.deliveryFeePaisa != null && store.deliveryFeePaisa > 0 ? <Text style={[type.caption, { color: colors.textMuted }]}>· {formatPaisa(store.deliveryFeePaisa)} delivery</Text> : null}
           </View>
         </View>
 
         {/* Search */}
-        <View style={styles.searchRow}>
+        <View style={[styles.searchRow, { borderColor: colors.borderStrong, backgroundColor: colors.surface, borderRadius: radius.md }]}>
           <Feather name="search" size={16} color={colors.textMuted} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: colors.text }]}
             value={query}
             onChangeText={setQuery}
             placeholder="Search menu…"
@@ -182,54 +193,67 @@ export function RestaurantDetailScreen() {
             onSubmitEditing={() => void loadMenu()}
             returnKeyType="search"
             accessibilityRole="search"
+            accessibilityLabel="Search this menu"
           />
+          {query ? (
+            <TouchableOpacity
+              onPress={() => { setQuery(''); void loadMenu(''); }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear menu search"
+              style={styles.clearBtn}
+            >
+              <Feather name="x" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* Category tabs */}
         {categories.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll} contentContainerStyle={styles.catContent}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll} contentContainerStyle={[styles.catContent, { gap: space.xs }]}>
             <TouchableOpacity
-              style={[styles.catTab, !activeCategory && { backgroundColor: colors.accent }]}
+              style={[styles.catTab, { backgroundColor: !activeCategory ? colors.accent : colors.surface, borderColor: colors.border }]}
               onPress={() => { setActiveCategory(''); void loadMenu(''); }}
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[styles.catText, !activeCategory && { color: colors.textOnAccent }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccent : colors.text }]}>All</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity
                 key={c.value}
-                style={[styles.catTab, activeCategory === c.value && { backgroundColor: colors.accent }]}
+                style={[styles.catTab, { backgroundColor: activeCategory === c.value ? colors.accent : colors.surface, borderColor: colors.border }]}
                 onPress={() => { setActiveCategory(c.value); void loadMenu(c.value); }}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeCategory === c.value }}
               >
-                <Text style={[styles.catText, activeCategory === c.value && { color: colors.textOnAccent }]}>{c.value} ({c.count})</Text>
+                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccent : colors.text }]}>{c.value} ({c.count})</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
         ) : null}
 
         {/* Menu items */}
-        {loading && products.length === 0 ? (
+        {menuLoading && products.length === 0 ? (
           <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.9, heightPx: 16 }, { kind: 'text', widthRatio: 0.6, heightPx: 16 }]} count={4} />
+        ) : error && products.length === 0 ? (
+          <EmptyStateView kind="offline" onCTA={() => void loadMenu()} />
         ) : products.length === 0 ? (
-          <EmptyStateView kind="search" />
+          <EmptyStateView kind="search" onCTA={() => { setQuery(''); setActiveCategory(''); void loadMenu(''); }} />
         ) : (
           <FlatList
             data={products}
             scrollEnabled={false}
             keyExtractor={(p: StoreProduct) => String(p.id)}
-            getItemLayout={(_: any, index: number) => ({ length: MENU_ITEM_HEIGHT, offset: MENU_ITEM_HEIGHT * index, index })}
             renderItem={({ item }: { item: StoreProduct }) => (
               <ProductCard
                 product={item}
                 cartQty={cartItems[String(item.id)] ?? 0}
-                isFavorite={false}
+                isFavorite={favorites.has(String(item.id))}
                 onAdd={() => void handleAddToCart(String(item.id))}
                 onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
                 onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-                onToggleFavorite={() => {}}
+                onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+                onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
               />
             )}
           />
@@ -248,27 +272,19 @@ export function RestaurantDetailScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16 },
-    hero: { height: 160, borderRadius: 12, marginBottom: 12, overflow: 'hidden' },
+    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    hero: { height: 160, marginBottom: 12, overflow: 'hidden' },
     heroImage: { width: '100%', height: '100%' },
-    backBtn: { position: 'absolute', top: 12, left: 12, zIndex: 1 },
+    backBtn: { position: 'absolute', top: 12, left: 12, zIndex: 1, width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
     headerInfo: { marginBottom: 12 },
-    storeName: { fontSize: 20, fontWeight: '700', color: colors.text },
-    cuisine: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
     metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
     rating: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-    ratingText: { fontWeight: '600', fontSize: 13, color: colors.text },
-    ratingCount: { fontSize: 12, color: colors.textMuted },
-    meta: { fontSize: 13, color: colors.textMuted },
-    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, marginBottom: 8, backgroundColor: colors.surface },
-    searchInput: { flex: 1, fontSize: 14, color: colors.text },
+    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
+    searchInput: { flex: 1, fontSize: 15 },
+    clearBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
     catScroll: { marginBottom: 8 },
-    catContent: { gap: 6 },
-    catTab: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.bgRaised },
-    catText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
-    retryBtn: { marginTop: 12, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
-    retryText: { color: colors.textOnAccent, fontWeight: '600' },
-    scrollContent: { paddingBottom: 140 },
+    catContent: { alignItems: 'center' },
+    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   });
 }

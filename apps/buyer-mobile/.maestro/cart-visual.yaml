@@ -1,0 +1,26 @@
+appId: app.faltu.buyer
+name: Cart + product detail visual check
+---
+- launchApp
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible: "Shop by category|Nearby"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Products"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: "v2-home-products"
+- tapOn:
+    text: "Add to cart"
+    index: 0
+- extendedWaitUntil:
+    visible: "1 item"
+    timeout: 15000
+- takeScreenshot: "v2-home-added"
+- tapOn: "Cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- takeScreenshot: "v2-cart-filled"

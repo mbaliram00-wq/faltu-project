@@ -5,7 +5,7 @@
  * **Status:** Implemented (P0)
  */
 import React, { useEffect, useRef } from 'react';
-import { View } from 'react-native';
+import { LogBox, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider } from './src/theme/ThemeProvider';
@@ -24,12 +24,17 @@ import { ConfigProvider } from './src/state/ConfigProvider';
 import { HomeProvider } from './src/state/HomeContext';
 import { CatalogProvider } from './src/state/CatalogContext';
 import { LocationProvider } from './src/state/LocationContext';
+import { ServiceProvider } from './src/state/ServiceContext';
 import { logEvent } from './src/observability/logger';
 import { initSentry } from './src/infrastructure/sentry';
 import { initBiometric } from './src/infrastructure/biometric';
 
 // P3-07: Sentry crash reporting — init at import time (no-op when DSN not set)
 initSentry(process.env.EXPO_PUBLIC_SENTRY_DSN);
+
+// Dev quality of life: warnings still reach the console, but the LogBox banner
+// must not cover the tab bar (it blocks taps and screenshots).
+LogBox.ignoreAllLogs(true);
 
 // PG-40: module-level start time for startup SLO — captured at import
 const _appStartTime = Date.now();
@@ -70,18 +75,20 @@ export default function App() {
                 <ToastProvider>
                   <InboxProvider>
                     <FavoritesProvider>
-                      <SearchProvider>
                         <CatalogProvider>
                           <LocationProvider>
+                          <ServiceProvider>
+                          <SearchProvider>
                           <HomeProvider>
                             <ErrorBoundary>
                               <StatusBar style="auto" />
                               <AppShell />
                             </ErrorBoundary>
                           </HomeProvider>
+                          </SearchProvider>
+                          </ServiceProvider>
                           </LocationProvider>
                         </CatalogProvider>
-                      </SearchProvider>
                     </FavoritesProvider>
                   </InboxProvider>
                 </ToastProvider>

@@ -42,6 +42,7 @@ describe('CartProvider type exports', () => {
       cartItems: {},
       cartSubtotalPaisa: 0,
       pendingOrderId: null,
+      loadError: '',
       checkoutState: { phase: 'IDLE', orderId: null, error: null },
       loadCart: async () => {},
       addToCart: async () => {},

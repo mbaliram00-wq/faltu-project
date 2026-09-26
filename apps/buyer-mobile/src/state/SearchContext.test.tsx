@@ -67,6 +67,8 @@ describe('SearchContext type exports', () => {
       loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
       loadMore: () => {},
     };
     expect(typeof ctx.setQuery).toBe('function');
@@ -94,6 +96,8 @@ describe('SearchContext type exports', () => {
       loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
       loadMore: () => { callCount++; },
     };
     expect(ctx.loadingMore).toBe(true);
@@ -119,6 +123,8 @@ describe('SearchContext type exports', () => {
       loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
       loadMore: () => {},
     };
     expect(ctx.hasMore).toBe(false);

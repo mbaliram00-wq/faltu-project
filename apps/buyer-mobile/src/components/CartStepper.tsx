@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { stepperState } from '../utils/stepperState';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 
 interface CartStepperProps {
   cartQty: number;
@@ -28,7 +29,7 @@ export const CartStepper = React.memo(function CartStepper({
   onInc,
   disabled,
 }: CartStepperProps) {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
   const state = stepperState({ available }, cartQty);
 
   const handleAdd = () => {
@@ -47,17 +48,19 @@ export const CartStepper = React.memo(function CartStepper({
   };
 
   if (state.mode === 'add') {
+    const fg = disabled ? colors.textMuted : colors.textOnAccent;
     return (
       <TouchableOpacity
-        style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent }]}
+        style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent, borderRadius: radius.sm, paddingHorizontal: space.sm }]}
         activeOpacity={0.7}
         onPress={handleAdd}
         disabled={disabled}
+        accessibilityRole="button"
         accessibilityLabel="Add to cart"
         accessibilityState={{ disabled }}
       >
-        <Feather name="plus" size={14} color={colors.surface} />
-        <Text style={[styles.addBtnText, { color: colors.surface }]}>Add</Text>
+        <Feather name="plus" size={14} color={fg} />
+        <Text style={[type.label, { color: fg }]}>Add</Text>
       </TouchableOpacity>
     );
   }
@@ -65,10 +68,11 @@ export const CartStepper = React.memo(function CartStepper({
   return (
     <View style={[styles.stepper, disabled && { opacity: DISABLED_OPACITY }]}>
       <TouchableOpacity
-        style={[styles.stepBtn, { borderColor: colors.accent }]}
+        style={[styles.stepBtn, { borderColor: colors.accent, borderRadius: radius.sm }]}
         activeOpacity={0.7}
         onPress={handleDec}
-        accessibilityLabel="Decrease quantity"
+        accessibilityRole="button"
+        accessibilityLabel={cartQty === 1 ? 'Remove from cart' : 'Decrease quantity'}
       >
         <Feather
           name={cartQty === 1 ? 'trash-2' : 'minus'}
@@ -77,16 +81,23 @@ export const CartStepper = React.memo(function CartStepper({
         />
       </TouchableOpacity>
 
-      <Text style={[styles.qty, { color: colors.accent }]}>{state.qty}</Text>
+      <Text
+        style={[type.bodyStrong, styles.qty, { color: colors.accent }]}
+        accessibilityLabel={`Quantity ${state.qty}`}
+        accessibilityLiveRegion="polite"
+      >
+        {state.qty}
+      </Text>
 
       <TouchableOpacity
         style={[
           styles.stepBtn,
-          { borderColor: state.canInc ? colors.accent : colors.border },
+          { borderColor: state.canInc ? colors.accent : colors.border, borderRadius: radius.sm },
         ]}
         activeOpacity={0.7}
         onPress={handleInc}
         disabled={!state.canInc}
+        accessibilityRole="button"
         accessibilityLabel="Increase quantity"
         accessibilityState={{ disabled: !state.canInc }}
       >
@@ -98,7 +109,7 @@ export const CartStepper = React.memo(function CartStepper({
       </TouchableOpacity>
 
       {state.caption ? (
-        <Text style={[styles.caption, { color: colors.statusWarning }]}>
+        <Text style={[type.caption, styles.caption, { color: colors.statusWarning }]}>
           {state.caption}
         </Text>
       ) : null}
@@ -111,14 +122,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 8,
     minHeight: 44,
-  },
-  addBtnText: {
-    fontWeight: '600',
-    fontSize: 13,
   },
   stepper: {
     flexDirection: 'row',
@@ -130,17 +135,13 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
     borderWidth: 1,
   },
   qty: {
-    fontWeight: '600',
-    fontSize: 14,
     minWidth: 24,
     textAlign: 'center',
   },
   caption: {
-    fontSize: 10,
     marginLeft: 4,
   },
 });

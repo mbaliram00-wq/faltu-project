@@ -4,7 +4,7 @@
  * ponytail: ping-based only; real implementation would use NetInfo (@react-native-community/netinfo).
  */
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
@@ -18,6 +18,7 @@ export function useNetworkStatus(): NetworkState {
   useEffect(() => {
     let mounted = true;
     const check = async () => {
+      if (AppState.currentState !== 'active') return;
       startRef.current = Date.now();
       try {
         const r = await fetch('https://www.google.com/generate_204', { method: 'HEAD' });
@@ -45,9 +46,11 @@ interface NetworkBannerProps {
 }
 
 export function NetworkBanner({ state }: NetworkBannerProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const padTop = { paddingTop: insets.top + 6 };
+  // networkSlow/networkOffline are bright in dark mode — dark text stays legible
+  const onNetwork = isDark ? colors.textOnWarning : colors.textOnAccent;
 
   if (state === 'online') return null;
 
@@ -59,8 +62,8 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
         accessibilityLabel="Slow network connection"
         accessibilityLiveRegion="polite"
       >
-        <Feather name="cloud-off" size={14} color={colors.textOnAccent} />
-        <Text style={[styles.text, { color: colors.textOnAccent }]}>Slow connection — data may be delayed</Text>
+        <Feather name="cloud-off" size={14} color={onNetwork} />
+        <Text style={[styles.text, { color: onNetwork }]}>Slow connection — data may be delayed</Text>
       </View>
     );
   }
@@ -72,8 +75,8 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
       accessibilityLabel="No internet connection"
       accessibilityLiveRegion="assertive"
     >
-      <Feather name="wifi-off" size={14} color={colors.textOnAccent} />
-      <Text style={[styles.text, { color: colors.textOnAccent }]}>No internet connection</Text>
+      <Feather name="wifi-off" size={14} color={onNetwork} />
+      <Text style={[styles.text, { color: onNetwork }]}>No internet connection</Text>
     </View>
   );
 }

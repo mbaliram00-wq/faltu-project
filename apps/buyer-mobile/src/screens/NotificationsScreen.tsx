@@ -1,16 +1,17 @@
 /**
  * NotificationsScreen — chronological list of push/SMS/email notifications.
  * Scoped to buyer via JWT. Non-paginated (API returns full list).
- * Uses theme tokens for every color.
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { useBuyerApi } from '../hooks/useBuyerApi';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { maxContentWidth } from '../theme/adaptive';
 import type { Notification } from '@faltu/api-client';
 
 const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
@@ -21,20 +22,21 @@ const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
 };
 
 export function NotificationsScreen() {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
+  const navigation = useNavigation();
   const { loadInbox } = useBuyerApi();
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      setStatus('');
+      setError('');
       loadInbox()
-        .then((res) => { setItems(res); if (res.length === 0) setStatus('No notifications yet'); })
-        .catch(() => setStatus('Couldn\'t load notifications'))
+        .then(setItems)
+        .catch((e) => setError(errorMessage(e)))
         .finally(() => setLoading(false));
     }, [loadInbox]),
   );
@@ -42,59 +44,83 @@ export function NotificationsScreen() {
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadInbox()
-      .then((res) => { setItems(res); if (res.length === 0) setStatus('No notifications yet'); else setStatus(''); })
-      .catch(() => setStatus('Couldn\'t load notifications'))
+      .then((res) => { setItems(res); setError(''); })
+      .catch((e) => setError(errorMessage(e)))
       .finally(() => setRefreshing(false));
   }, [loadInbox]);
 
   const renderItem = useCallback(({ item }: { item: Notification }) => {
     const kind = (item.data as Record<string, unknown>)?.kind as string | undefined;
     const icon = ICON_MAP[kind ?? ''] ?? ICON_MAP.default;
+    const unread = !item.read;
     return (
-      <View style={[styles.item, styles.itemBg]} accessibilityRole="listitem" accessibilityLabel={item.title}>
-        <View style={[styles.iconWrap, styles.iconWrapBg]}>
+      <View
+        style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
+        accessibilityRole="listitem"
+        accessibilityLabel={`${unread ? 'Unread. ' : ''}${item.title}. ${item.body ?? ''}`}
+      >
+        <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
           <Feather name={icon} size={18} color={colors.textSecondary} />
         </View>
         <View style={styles.itemBody}>
-          <Text style={[styles.title, styles.titleText]} numberOfLines={2}>{item.title}</Text>
-          {item.body ? <Text style={[styles.body, styles.bodyText]} numberOfLines={3}>{item.body}</Text> : null}
-          <Text style={[styles.ts, styles.tsText]}>
+          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
+          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{item.body}</Text> : null}
+          <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
             {new Date(item.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>
         </View>
-        {!item.read ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
+        {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
       </View>
     );
-  }, [colors]);
+  }, [colors, radius, space]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+
+  const header = (
+    <View style={styles.header}>
+      <TouchableOpacity
+        onPress={() => navigation.goBack()}
+        style={styles.backBtn}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <Feather name="arrow-left" size={20} color={colors.text} />
+      </TouchableOpacity>
+      <Text style={styles.title}>Notifications</Text>
+    </View>
+  );
 
   if (loading) {
     return (
       <View style={styles.root}>
+        {header}
         <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.5, heightPx: 20 }, { kind: 'image', widthRatio: 1, heightPx: 80 }, { kind: 'image', widthRatio: 1, heightPx: 80 }]} />
       </View>
     );
   }
 
-  if (items.length === 0) {
+  if (error) {
     return (
       <View style={styles.root}>
-        <EmptyStateView kind="orders" />
+        {header}
+        <EmptyStateView kind="offline" onCTA={() => void onRefresh()} />
       </View>
     );
   }
 
   return (
     <View style={styles.root}>
-      {status ? <Text style={[styles.status, { color: colors.textMuted }]} accessibilityLiveRegion="polite">{status}</Text> : null}
+      {header}
       <FlatList
         data={items}
         keyExtractor={(item: Notification) => String(item.id)}
         renderItem={renderItem}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={{ gap: space.xs, paddingBottom: space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         accessibilityRole="list"
+        ListEmptyComponent={
+          <EmptyStateView kind="notifications" onCTA={() => (navigation as any).navigate('home')} />
+        }
       />
     </View>
   );
@@ -102,20 +128,13 @@ export function NotificationsScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised },
-    list: { padding: 16 },
-    status: { fontSize: 13, textAlign: 'center', paddingVertical: 8 },
-    item: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, alignItems: 'flex-start' },
+    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+    backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
+    title: { ...type.title, color: colors.text },
+    item: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderWidth: StyleSheet.hairlineWidth },
     iconWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-    title: { fontSize: 14, fontWeight: '600', marginBottom: 2 },
-    body: { fontSize: 13, marginBottom: 4 },
-    ts: { fontSize: 12 },
     unreadDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
-    itemBg: { backgroundColor: colors.surface, borderBottomColor: colors.border },
-    iconWrapBg: { backgroundColor: colors.accentSoft },
     itemBody: { flex: 1 },
-    titleText: { color: colors.text },
-    bodyText: { color: colors.textMuted },
-    tsText: { color: colors.textMuted },
   });
 }

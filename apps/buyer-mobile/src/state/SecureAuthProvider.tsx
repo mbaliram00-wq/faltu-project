@@ -59,8 +59,11 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
 
-  // Stable getToken read from React state at call time — no re-create of client needed.
-  const getToken = () => parentToken;
+  // Stable getToken that reads the LATEST token via ref — a plain closure would
+  // capture the first render's null token and keep every API call unauthenticated.
+  const tokenRef = useRef<string | null>(parentToken);
+  tokenRef.current = parentToken;
+  const getToken = () => tokenRef.current;
 
   useEffect(() => {
     initApiClient(getToken);

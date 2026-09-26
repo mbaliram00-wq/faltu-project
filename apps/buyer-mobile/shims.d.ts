@@ -26,6 +26,10 @@ declare module 'react-native' {
     hairlineWidth: number;
   };
   export const RefreshControl: ComponentType<Record<string, unknown>>;
+  export const AppState: { currentState: string };
+  export const LogBox: { ignoreAllLogs: (value?: boolean) => void };
+  export const AccessibilityInfo: { isReduceMotionEnabled: () => Promise<boolean> };
+  export const useWindowDimensions: () => { width: number; height: number };
   export const KeyboardAvoidingView: ComponentType<Record<string, unknown>>;
   export const Platform: { OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native'; select: <T>(defs: Record<string, T>) => T };
   export const Alert: {

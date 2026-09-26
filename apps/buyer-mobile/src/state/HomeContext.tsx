@@ -2,14 +2,16 @@
  * HomeContext — extracted from HomeScreen (P2-01, G4 refined).
  * Owns UI state + callbacks; delegates catalog data to CatalogContext.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { runBuy } from '../domain/checkout';
 import type { ServiceMode } from '../components/ServiceSwitcher';
+import { useService } from './ServiceContext';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
 
@@ -68,7 +70,7 @@ export function useHome(): HomeContextValue {
 
 export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
-  const [serviceMode, setServiceMode] = useState<ServiceMode>('grocery');
+  const { mode: serviceMode, setMode: setServiceMode } = useService();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -105,9 +107,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       if (orders[0]) setLastOrder(orders[0]);
       const favs = await api.listFavorites(storeId || undefined).catch(() => ({ items: [] }));
       setFavorites(favs.items ?? []);
-      const city2 = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
-      const fee = city2 ? ` · fee ${city2.deliveryFeePaisa}p` : '';
-      setStatus(`${me ? `role=${me.role}` : 'guest'}${category ? ` · ${category}` : ''}${fee}`);
+      setStatus(category ? `Showing ${category}` : '');
     } catch (e) {
       setStatus(errorMessage(e));
     } finally {
@@ -120,6 +120,15 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     // ponytail: mount-only; load() writes storeId so cannot live in deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auth hydrates from SecureStore asynchronously — reload once the token
+  // arrives so the first paint is not stuck in guest mode.
+  const { token } = useSecureAuth();
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (token) void loadRef.current();
+  }, [token]);
 
   useEffect(() => {
     if (!feed) {

@@ -23,6 +23,8 @@ export interface OrdersContextValue {
   refreshing: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  /** Set when the last load failed — lets screens show error, not "no orders". */
+  error: string;
   load: () => Promise<void>;
   refresh: () => void;
   loadMore: () => void;
@@ -36,6 +38,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
 
   const offsetRef = useRef(0);
   const loadReqIdRef = useRef(0);
@@ -51,10 +54,14 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       setOrders(items);
       offsetRef.current = items.length;
       setHasMore(items.length === PAGE_SIZE);
+      setError('');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('orders.load_error', { error: msg });
-      if (reqId === loadReqIdRef.current) setOrders([]);
+      if (reqId === loadReqIdRef.current) {
+        setOrders([]);
+        setError(msg);
+      }
     }
   }, []);
 
@@ -101,7 +108,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
   }, [orders, load]);
 
   return (
-    <OrdersCtx.Provider value={{ orders, loading, refreshing, hasMore, loadingMore, load, refresh, loadMore }}>
+    <OrdersCtx.Provider value={{ orders, loading, refreshing, hasMore, loadingMore, error, load, refresh, loadMore }}>
       {children}
     </OrdersCtx.Provider>
   );

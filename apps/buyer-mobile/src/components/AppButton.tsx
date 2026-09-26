@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { MIN_TAP_TARGET, type } from '../theme/type';
 
 type Variant = 'primary' | 'ghost' | 'danger';
 
@@ -15,23 +17,36 @@ export function AppButton({
   variant?: Variant;
   disabled?: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
   const bg = variant === 'primary' ? colors.accent : variant === 'danger' ? colors.danger : 'transparent';
-  const color = variant === 'ghost' ? colors.textMuted : colors.surface;
+  const color =
+    variant === 'primary' ? colors.textOnAccent
+    : variant === 'danger' ? colors.textOnError
+    : colors.textSecondary;
   return (
     <TouchableOpacity
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={title}
-      style={[styles.btn, { backgroundColor: bg, opacity: disabled ? 0.5 : 1 }]}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      style={[
+        styles.btn,
+        {
+          backgroundColor: bg,
+          borderColor: variant === 'ghost' ? colors.border : 'transparent',
+          borderWidth: variant === 'ghost' ? 1 : 0,
+          borderRadius: radius.sm,
+          paddingHorizontal: space.md,
+          opacity: disabled ? DISABLED_OPACITY : 1,
+        },
+      ]}
     >
-      <Text style={[styles.label, { color }]}>{title}</Text>
+      <Text style={[type.label, { color }]}>{title}</Text>
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  btn: { minHeight: 44, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  label: { fontWeight: '600', fontSize: 13 },
+  btn: { minHeight: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
 });

@@ -33,7 +33,7 @@ export function setOnUnauthorized(cb: (() => void | Promise<void>) | null): void
 
 export function getApiClient(): FaltuApiClient {
   if (!_client) {
-    throw new Error('getApiClient called before initApiClient — fix app initialization order');
+    return initApiClient(_getToken);
   }
   return _client;
 }

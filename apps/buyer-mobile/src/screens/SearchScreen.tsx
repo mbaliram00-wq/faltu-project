@@ -8,32 +8,35 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  Dimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useSearch } from '../state/SearchContext';
+import { useService } from '../state/ServiceContext';
 import { useFavorites } from '../state/FavoritesContext';
 
 import { ProductCard } from '../components/ProductCard';
 import { RestaurantCard } from '../components/RestaurantCard';
+import { FiltersSheet, DEFAULT_FILTERS, applyFilters, type Filters } from '../components/FiltersSheet';
 import { EmptyStateView } from '../components/EmptyStateView';
-import { useAI } from '../hooks/useAI';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { parseSearchIntent, intentSummary } from '../search-intent';
+import { parseSearchIntent, parseShoppingList, intentSummary } from '../search-intent';
 
 const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.8, heightPx: 16 },
@@ -42,15 +45,10 @@ const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.9, heightPx: 16 },
   { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
-// P2-13: fixed item height for getItemLayout
-const PRODUCT_ITEM_HEIGHT = 88;
-
 export function SearchScreen() {
-  const { colors } = useTheme();
+  const { colors, space } = useTheme();
   const navigation = useNavigation();
-
-  const screenHeight = Dimensions.get('window').height;
-  const listHeight = Math.min(screenHeight * 0.55, 600);
+  const route = useRoute();
   const {
     query,
     setQuery,
@@ -65,15 +63,19 @@ export function SearchScreen() {
     loadingMore,
     recentSearches,
     stores,
+    status,
     loadMore,
     refresh,
-    clear,
+    clearQuery,
+    commitRecent,
   } = useSearch();
   const { favorites, toggleFavorite, refresh: refreshFavorites } = useFavorites();
   const { cartItems, setQty, removeFromCart, cartCount } = useCart();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const [localStatus, setLocalStatus] = useState('');
-  const { suggest } = useAI();
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const { config, mode } = useService();
 
   // P2-13: prefetch images for first 5 visible products
   useEffect(() => {
@@ -84,6 +86,13 @@ export function SearchScreen() {
       }
     }
   }, [products]);
+
+  // Deep link / Home chip: prefill the query and run the search.
+  const routeQuery = (route.params as { q?: string } | undefined)?.q;
+  useEffect(() => {
+    if (!routeQuery) return;
+    setQuery(routeQuery);
+  }, [routeQuery, setQuery]);
 
   const onRefresh = useCallback(() => {
     void Promise.all([refresh(), refreshFavorites()]);
@@ -125,72 +134,99 @@ export function SearchScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(cartCount > 0);
+  const shoppingList = query.trim() ? parseShoppingList(query) : [];
   const intent = query.trim() ? parseSearchIntent(query) : null;
-  const shownProducts = intent?.budgetPaisa != null
+  const budgetFiltered = intent?.budgetPaisa != null
     ? products.filter((p: { pricePaisa?: number }) => (p.pricePaisa ?? 0) <= intent.budgetPaisa!)
     : products;
+  const shownProducts = useMemo(() => applyFilters(budgetFiltered as any[], filters) as typeof budgetFiltered, [budgetFiltered, filters]);
+  const brands = useMemo(
+    () => Array.from(new Set(products.map((p: any) => p.brand).filter(Boolean))).slice(0, 20) as string[],
+    [products],
+  );
+  const activeFilterCount =
+    (filters.vegOnly ? 1 : 0) + (filters.inStockOnly ? 1 : 0) +
+    (filters.maxPricePaisa != null ? 1 : 0) + (filters.minRating != null ? 1 : 0) + filters.brands.length;
   const qMatch = (intent?.text || query).trim().toLowerCase();
   const shownStores = qMatch.length >= 2
     ? stores.filter((s: { name?: string }) => (s.name ?? '').toLowerCase().includes(qMatch))
     : [];
 
-  return (
-    <View style={[styles.root, { paddingBottom: bottomPad }]}>
-      <Text style={styles.title}>Search</Text>
+  // Budget/diet filters run client-side on the loaded page. If everything on the
+  // page was filtered out but more pages exist, pull the next page so the filter
+  // is not a dead end.
+  useEffect(() => {
+    if (!hasMore || loadingMore || loading) return;
+    if (query.trim().length < 2) return;
+    if (shownProducts.length === 0 && products.length > 0) void loadMore();
+  }, [shownProducts.length, products.length, hasMore, loadingMore, loading, query, loadMore]);
+
+  const statusText = localStatus || status;
+  const showError = statusText && products.length === 0 && !loading;
+
+  const header = (
+    <>
+      <Text style={styles.title}>Discover</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <TextInput
           style={[styles.input, { minHeight: 44, flex: 1 }]}
           value={query}
           onChangeText={(text: string) => setQuery(text)}
-          placeholder="Search products…"
+          placeholder={config.searchPlaceholder}
           autoCapitalize="none"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Search products"
+          accessibilityLabel={config.searchPlaceholder}
           accessibilityRole="search"
           accessibilityState={{ busy: loading }}
           returnKeyType="search"
           onSubmitEditing={() => {
+            commitRecent();
             void refresh();
-            if (query.trim().length >= 3) {
-              void suggest(query, { storeId: storeId || undefined }).then((r) => {
-                if (r.text) setLocalStatus(r.text);
-              });
-            }
           }}
         />
         {query ? (
-          <TouchableOpacity onPress={() => clear()} accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => clearQuery()} accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
             <Feather name="x" size={20} color={colors.textMuted} />
           </TouchableOpacity>
         ) : null}
+        <TouchableOpacity
+          onPress={() => setFiltersOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Sort and filter${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+          style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
+        >
+          <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
+          {activeFilterCount ? (
+            <View style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
+              <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
       </View>
 
-      {query.trim().length >= 1 ? (
-        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
-          {recentSearches.filter((s) => s.toLowerCase().startsWith(query.trim().toLowerCase())).slice(0, 5).map((term) => (
-            <TouchableOpacity
-              key={term}
-              onPress={() => { setQuery(term); void refresh(); }}
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
-            >
-              <Text style={{ color: colors.text, fontSize: 13 }}>{term}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : recentSearches.length > 0 ? (
-        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
-          <Text style={[styles.status, { marginRight: 4 }]}>Recent:</Text>
-          {recentSearches.slice(0, 5).map((term) => (
-            <TouchableOpacity
-              key={term}
-              onPress={() => { setQuery(term); void refresh(); }}
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
-            >
-              <Text style={{ color: colors.text, fontSize: 13 }}>{term}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : null}
+      {(() => {
+        const terms = (query.trim().length >= 1
+          ? recentSearches.filter((s) => s.toLowerCase().startsWith(query.trim().toLowerCase()))
+          : recentSearches
+        ).slice(0, 5);
+        if (terms.length === 0) return null;
+        return (
+          <View style={[styles.row, { flexWrap: 'wrap', marginTop: 8, gap: space.xs }]}>
+            {query.trim().length < 1 ? <Text style={[type.caption, styles.status, { color: colors.textMuted }]}>Recent:</Text> : null}
+            {terms.map((term) => (
+              <TouchableOpacity
+                key={term}
+                onPress={() => { setQuery(term); void refresh(); }}
+                style={[styles.termChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel={`Search for ${term}`}
+              >
+                <Text style={[type.caption, { color: colors.text }]}>{term}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        );
+      })()}
 
       {loading && products.length === 0 ? (
         <View style={{ marginTop: 8 }}>
@@ -198,31 +234,27 @@ export function SearchScreen() {
         </View>
       ) : null}
       {intent && (intent.budgetPaisa || intent.diets.length || intent.mealTime) ? (
-        <Text style={styles.status} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
-      ) : (
-        <Text style={styles.status} accessibilityLiveRegion="polite">{localStatus}</Text>
-      )}
+        <Text style={[type.caption, styles.status, { color: colors.statusInfo }]} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
+      ) : statusText ? (
+        <Text
+          style={[type.caption, styles.status, { color: showError ? colors.statusError : colors.statusInfo }]}
+          accessibilityLiveRegion="polite"
+        >
+          {statusText}
+        </Text>
+      ) : null}
 
       {categories.length > 0 && (
-        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginTop: 8 }]}>
+        <View style={[styles.row, { flexWrap: 'wrap', marginTop: 8, gap: space.xs }]}>
           {categories.map((c) => (
             <TouchableOpacity
               key={c.value}
               onPress={() => setCategory(c.value)}
               accessibilityRole="button"
               accessibilityState={{ selected: category === c.value }}
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                minHeight: 44,
-                justifyContent: 'center',
-                borderRadius: 16,
-                backgroundColor: category === c.value ? colors.accent : colors.surface,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: colors.border,
-              }}
+              style={[styles.catChip, { backgroundColor: category === c.value ? colors.accent : colors.surface, borderColor: colors.border }]}
             >
-              <Text style={{ color: category === c.value ? colors.surface : colors.text, fontSize: 13, fontWeight: '600' }}>
+              <Text style={[type.label, { color: category === c.value ? colors.textOnAccent : colors.text }]}>
                 {c.value} ({c.count})
               </Text>
             </TouchableOpacity>
@@ -230,9 +262,27 @@ export function SearchScreen() {
         </View>
       )}
 
+      {shoppingList.length > 1 ? (
+        <View style={[styles.row, { flexWrap: 'wrap', marginTop: 8, gap: space.xs }]}>
+          {shoppingList.map((it) => (
+            <TouchableOpacity
+              key={it.text}
+              onPress={() => setQuery(it.text)}
+              style={[styles.termChip, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Search ${it.text}`}
+            >
+              <Text style={[type.caption, { color: colors.accentDeep }]}>
+                {it.text}{it.qty != null ? ` ${it.qty}${it.unit ?? ''}` : ''}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
+
       {shownStores.length > 0 ? (
         <View style={{ marginTop: 8 }}>
-          <Text style={styles.section} accessibilityRole="header">Restaurants</Text>
+          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Restaurants' : 'Stores'}</Text>
           {shownStores.slice(0, 5).map((s: any) => (
             <RestaurantCard
               key={String(s.id)}
@@ -241,31 +291,36 @@ export function SearchScreen() {
               onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
             />
           ))}
-          <Text style={styles.section} accessibilityRole="header">Products</Text>
+          <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
         </View>
       ) : null}
+    </>
+  );
 
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[styles.root, { paddingBottom: bottomPad }]}>
       <FlatList
-        style={{ maxHeight: listHeight }}
+        style={{ flex: 1 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         data={shownProducts}
         keyExtractor={(p: any) => String(p.id)}
-        getItemLayout={(_data: any, index: number) => ({
-          length: PRODUCT_ITEM_HEIGHT,
-          offset: PRODUCT_ITEM_HEIGHT * index,
-          index,
-        })}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         onEndReached={() => void loadMore()}
         onEndReachedThreshold={0.5}
+        ListHeaderComponent={header}
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
-          query.trim().length >= 2 && !loading ? (
-            <EmptyStateView kind="search" onCTA={() => { setCategory(''); clear(); }} />
+          showError ? (
+            <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+          ) : query.trim().length >= 2 && !loading ? (
+            <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
           ) : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
-              <Text style={styles.muted}>
-                {query.trim() ? 'Searching…' : 'Type to search products'}
+              <Text style={[type.caption, { color: colors.textMuted }]}>
+                {loading ? 'Searching…' : config.searchPlaceholder}
               </Text>
             </View>
           )
@@ -288,35 +343,52 @@ export function SearchScreen() {
           />
         )}
       />
+      <FiltersSheet
+        visible={filtersOpen}
+        filters={filters}
+        brands={brands}
+        onApply={setFilters}
+        onClose={() => setFiltersOpen(false)}
+      />
       {dialog}
     </View>
+    </KeyboardAvoidingView>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center' },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
-    muted: { color: colors.textMuted, fontSize: 13 },
+    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    title: { ...type.title, color: colors.text, marginBottom: 12 },
     input: {
       borderWidth: 1,
       borderColor: colors.borderStrong,
-      borderRadius: 8,
+      borderRadius: 10,
       padding: 8,
-      backgroundColor: colors.surfaceHigh,
+      backgroundColor: colors.surface,
       color: colors.text,
-      fontSize: 14,
+      fontSize: 15,
     },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8 },
-    status: { marginTop: 8, color: colors.statusInfo, fontSize: 12 },
-    loadingMore: { textAlign: 'center', color: colors.textMuted, fontSize: 12, paddingVertical: 8 },
-    section: { marginTop: 16, fontWeight: '700', color: colors.text },
-    card: {
-      flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    row: { flexDirection: 'row', alignItems: 'center' },
+    status: { marginTop: 8 },
+    section: { ...type.section, marginTop: 16, color: colors.text },
+    termChip: {
+      paddingHorizontal: 12,
+      minHeight: 44,
+      justifyContent: 'center',
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
     },
-    productName: { fontWeight: '600', color: colors.text },
-    actions: { gap: 4, alignItems: 'flex-end' },
+    catChip: {
+      paddingHorizontal: 12,
+      minHeight: 44,
+      justifyContent: 'center',
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
     empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
+    filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    filterBadge: { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+    filterBadgeText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
   });
 }

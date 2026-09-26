@@ -27,5 +27,6 @@
     "shims.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx"
-  ]
+  ],
+  "extends": "expo/tsconfig.base"
 }

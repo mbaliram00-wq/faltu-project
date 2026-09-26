@@ -11,6 +11,15 @@ import { ProductDetailScreen } from '../screens/ProductDetailScreen';
 import { AddressPickerScreen } from '../screens/AddressPickerScreen';
 import { OrderDetailScreen } from '../screens/OrderDetailScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
+import { CartScreen } from '../screens/CartScreen';
+import { CheckoutScreen } from '../screens/CheckoutScreen';
+import { OrderSuccessScreen } from '../screens/OrderSuccessScreen';
+import { OrderTrackingScreen } from '../screens/OrderTrackingScreen';
+import { OffersScreen } from '../screens/OffersScreen';
+import { FavoritesScreen } from '../screens/FavoritesScreen';
+import { WalletScreen } from '../screens/WalletScreen';
+import { ReturnsScreen } from '../screens/ReturnsScreen';
+import { HelpScreen } from '../screens/HelpScreen';
 
 const Stack = createNativeStackNavigator();
 const opts = { headerShown: false };
@@ -23,6 +32,7 @@ export function HomeStack() {
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="categories" component={CategoryGridScreen} />
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
+      <Stack.Screen name="offers" component={OffersScreen} />
     </Stack.Navigator>
   );
 }
@@ -37,11 +47,24 @@ export function SearchStack() {
   );
 }
 
+export function CartStack() {
+  return (
+    <Stack.Navigator screenOptions={opts}>
+      <Stack.Screen name="cartMain" component={CartScreen} />
+      <Stack.Screen name="checkout" component={CheckoutScreen} />
+      <Stack.Screen name="orderSuccess" component={OrderSuccessScreen} />
+      <Stack.Screen name="offers" component={OffersScreen} />
+    </Stack.Navigator>
+  );
+}
+
 export function OrdersStack() {
   return (
     <Stack.Navigator screenOptions={opts}>
       <Stack.Screen name="ordersMain" component={OrdersScreen} />
       <Stack.Screen name="orderDetail" component={OrderDetailScreen} />
+      <Stack.Screen name="orderTracking" component={OrderTrackingScreen} />
+      <Stack.Screen name="returns" component={ReturnsScreen} />
     </Stack.Navigator>
   );
 }
@@ -53,6 +76,11 @@ export function ProfileStack() {
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
       <Stack.Screen name="notifications" component={NotificationsScreen} />
       <Stack.Screen name="settings" component={SettingsScreen} />
+      <Stack.Screen name="wallet" component={WalletScreen} />
+      <Stack.Screen name="favorites" component={FavoritesScreen} />
+      <Stack.Screen name="offers" component={OffersScreen} />
+      <Stack.Screen name="returns" component={ReturnsScreen} />
+      <Stack.Screen name="help" component={HelpScreen} />
     </Stack.Navigator>
   );
 }

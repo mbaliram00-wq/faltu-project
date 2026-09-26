@@ -16,6 +16,7 @@ import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
 import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
 import { parseSearchIntent } from '../search-intent';
+import { useService } from './ServiceContext';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
@@ -39,6 +40,8 @@ export interface SearchContextValue {
   loadStores: () => Promise<string | void>;
   refresh: () => void;
   clear: () => void;
+  clearQuery: () => void;
+  commitRecent: () => void;
   loadMore: () => void;
 }
 
@@ -46,6 +49,7 @@ const SearchCtx = createContext<SearchContextValue | null>(null);
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
+  const { mode } = useService();
 
   const [query, setQueryState] = useState('');
   const [category, setCategoryState] = useState('');
@@ -149,10 +153,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
           setCategories(result.categories ?? []);
           offsetRef.current = result.products.length;
           setHasMore(result.products.length === PAGE_SIZE);
-          if (text.trim()) {
-            const updated = await addRecentSearch(text.trim());
-            setRecentSearches(updated);
-          }
           logEvent('search.query', { q: text.trim() || null, category: category ?? null, resultCount: result.products.length });
           if (result.products.length === 0) logEvent('search.no_results', { q: text.trim() || null, category: category ?? null });
         } catch (e: any) {
@@ -177,17 +177,27 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     });
   }, [hasMore, storeId, query, category, loadProducts]);
 
-  const clear = useCallback(() => {
+  const clearQuery = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     setQueryState('');
-    setCategoryState('');
     setProducts([]);
     setCategories([]);
     setStatus('');
-    void clearRecentSearches();
-    setRecentSearches([]);
     resetPagination();
   }, [resetPagination]);
+
+  const commitRecent = useCallback(() => {
+    const q = query.trim();
+    if (!q) return;
+    void addRecentSearch(q).then(setRecentSearches);
+  }, [query]);
+
+  const clear = useCallback(() => {
+    clearQuery();
+    setCategoryState('');
+    void clearRecentSearches();
+    setRecentSearches([]);
+  }, [clearQuery]);
 
   // PG-01/PG-15: cancel pending debounce on unmount
   useEffect(() => {
@@ -201,8 +211,16 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!storeId || !query.trim()) return;
+    resetPagination();
+    void loadProducts(storeId, query, category);
+    // ponytail: re-run catalog when Food/Grocery flips; recents stay
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
   return (
-    <SearchCtx.Provider value={{ query, setQuery, category, setCategory, storeId, products, categories, stores, loading, refreshing, hasMore, loadingMore, status, recentSearches, loadProducts, loadStores, refresh, clear, loadMore }}>
+    <SearchCtx.Provider value={{ query, setQuery, category, setCategory, storeId, products, categories, stores, loading, refreshing, hasMore, loadingMore, status, recentSearches, loadProducts, loadStores, refresh, clear, clearQuery, commitRecent, loadMore }}>
       {children}
     </SearchCtx.Provider>
   );

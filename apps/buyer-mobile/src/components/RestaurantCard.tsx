@@ -18,7 +18,7 @@ interface RestaurantCardProps {
 }
 
 export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl }: RestaurantCardProps) {
-  const { colors } = useTheme();
+  const { colors, radius } = useTheme();
 
   const isOpen = store.openNow ?? true;
   const rating = store.rating?.average;
@@ -26,10 +26,12 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
 
   return (
     <TouchableOpacity
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg }]}
       activeOpacity={0.7}
       onPress={onPress}
-      accessibilityLabel={`${store.name}${!isOpen ? ', currently closed' : ''}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${store.slaMinutes ? `, ${store.slaMinutes} min` : ''}${!isOpen ? ', currently closed' : ''}`}
+      accessibilityState={{ disabled: !isOpen }}
     >
       {imageUrl ? (
         <Image
@@ -77,7 +79,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             </Text>
           ) : null}
 
-          {store.minOrderPaisa != null ? (
+          {store.minOrderPaisa != null && store.minOrderPaisa > 0 ? (
             <Text style={[styles.price, { color: colors.textMuted }]}>
               · {formatPaisa(store.minOrderPaisa)} min
             </Text>
@@ -86,12 +88,12 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
 
         <View style={styles.badges}>
           {!isOpen ? (
-            <View style={[styles.pill, { backgroundColor: colors.statusErrorSurface }]}>
-              <Text style={[styles.pillText, { color: colors.textOnError }]}>Closed</Text>
+            <View style={[styles.pill, { backgroundColor: colors.statusErrorSurface, borderRadius: radius.xs }]}>
+              <Text style={[styles.pillText, { color: colors.statusError }]}>Closed</Text>
             </View>
           ) : store.deliveryFeePaisa != null && store.deliveryFeePaisa > 0 ? (
-            <View style={[styles.pill, { backgroundColor: colors.statusInfoSurface }]}>
-              <Text style={[styles.pillText, { color: colors.textOnInfo }]}>
+            <View style={[styles.pill, { backgroundColor: colors.statusInfoSurface, borderRadius: radius.xs }]}>
+              <Text style={[styles.pillText, { color: colors.statusInfo }]}>
                 Delivery {formatPaisa(store.deliveryFeePaisa)}
               </Text>
             </View>
@@ -106,16 +108,12 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     minWidth: 160,
-    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    marginRight: 10,
   },
   image: {
     width: '100%',
     height: 100,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
   },
   info: {
     padding: 10,
@@ -123,8 +121,8 @@ const styles = StyleSheet.create({
   },
   name: {
     fontWeight: '700',
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
   },
   cuisine: {
     fontSize: 12,

@@ -1,7 +1,9 @@
 import React, { useRef, useEffect } from 'react';
 import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 import { useToast, type ToastKind, type ToastItem } from '../state/ToastProvider';
 
 export { toast } from '../state/ToastProvider';
@@ -19,7 +21,7 @@ const kindColor = (colors: ReturnType<typeof useTheme>['colors'], kind: ToastKin
   ({ success: colors.statusSuccess, info: colors.statusInfo, warning: colors.statusWarning, error: colors.statusError })[kind];
 
 function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
   const A = Animated as any;
   const slide = useRef<any>(new A.Value(-120)).current;
 
@@ -34,13 +36,33 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
   };
 
   return (
-    <Animated.View style={[styles.toast, { transform: [{ translateY: slide }], backgroundColor: colors.surfaceHighest, borderColor: colors.border, shadowColor: colors.shadow }]}>
+    <Animated.View
+      style={[
+        styles.toast,
+        {
+          transform: [{ translateY: slide }],
+          backgroundColor: colors.surfaceHighest,
+          borderColor: colors.border,
+          shadowColor: colors.shadow,
+          borderRadius: radius.md,
+          padding: space.sm,
+          gap: space.xs + 2,
+        },
+      ]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
       <Feather name={KIND_ICON[item.kind]} size={18} color={kindColor(colors, item.kind)} />
       <View style={styles.toastBody}>
-        <Text style={[styles.toastTitle, { color: colors.text }]}>{item.title}</Text>
-        {item.body ? <Text style={[styles.toastBody2, { color: colors.textMuted }]}>{item.body}</Text> : null}
+        <Text style={[type.label, { color: colors.text }]}>{item.title}</Text>
+        {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{item.body}</Text> : null}
       </View>
-      <TouchableOpacity onPress={dismiss} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+      <TouchableOpacity
+        onPress={dismiss}
+        style={styles.dismiss}
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss notification"
+      >
         <Feather name="x" size={14} color={colors.textMuted} />
       </TouchableOpacity>
     </Animated.View>
@@ -49,8 +71,13 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
 
 export function ToastContainer() {
   const { toasts, dismiss } = useToast();
+  const insets = useSafeAreaInsets();
+  const { z, space } = useTheme();
   return (
-    <View style={styles.container} pointerEvents="none">
+    <View
+      style={[styles.container, { top: insets.top + 8, zIndex: z.toast, gap: space.xs, paddingHorizontal: space.sm }]}
+      pointerEvents="box-none"
+    >
       {toasts.map((t) => (
         <ToastRow key={t.id} item={t} onDismiss={dismiss} />
       ))}
@@ -59,9 +86,16 @@ export function ToastContainer() {
 }
 
 const styles = StyleSheet.create({
-  container: { position: 'absolute', top: 60, left: 0, right: 0, zIndex: 9999, gap: 8, paddingHorizontal: 12 },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, borderWidth: 1, shadowOpacity: 0.1, shadowRadius: 4, elevation: 4 },
+  container: { position: 'absolute', left: 0, right: 0 },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
   toastBody: { flex: 1 },
-  toastTitle: { fontSize: 14, fontWeight: '600' },
-  toastBody2: { fontSize: 12, marginTop: 2 },
+  dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
 });

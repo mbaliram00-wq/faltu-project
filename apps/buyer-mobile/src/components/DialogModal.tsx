@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } fr
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { MIN_TAP_TARGET, type } from '../theme/type';
 
 export interface DialogAction {
   label: string;
@@ -24,34 +25,51 @@ const btnStyle = (colors: ReturnType<typeof useTheme>['colors'], kind: DialogAct
   ({ primary: { bg: colors.accent, text: colors.textOnAccent }, secondary: { bg: 'transparent', text: colors.textMuted }, destructive: { bg: colors.danger, text: colors.textOnAccent } })[kind];
 
 export function DialogModal({ visible, title, body, actions, onClose, loading }: DialogModalProps) {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={loading ? undefined : onClose} aria-modal="true">
-      <View style={[styles.overlay, { backgroundColor: colors.scrim }]}>
-        <View style={[styles.panel, { backgroundColor: colors.surfaceHighest, borderColor: colors.border }]}>
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+      <View style={[styles.overlay, { backgroundColor: colors.scrim }]} accessibilityViewIsModal>
+        <View style={[styles.panel, { backgroundColor: colors.surfaceHighest, borderColor: colors.border, borderRadius: radius.lg, padding: space.lg }]}>
+          <View style={[styles.header, { marginBottom: space.sm }]}>
+            <Text style={[type.section, styles.title, { color: colors.text }]}>{title}</Text>
             {loading ? (
               <ActivityIndicator size="small" color={colors.accent} />
             ) : (
-              <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Close dialog"
+              >
                 <Feather name="x" size={18} color={colors.textMuted} />
               </TouchableOpacity>
             )}
           </View>
-          {body ? <Text style={[styles.body, { color: colors.textMuted }]}>{body}</Text> : null}
-          <View style={styles.actions}>
+          {body ? <Text style={[type.body, { color: colors.textMuted, marginBottom: space.md }]}>{body}</Text> : null}
+          <View style={[styles.actions, { gap: space.xs + 2 }]}>
             {actions.map((a) => {
               const s = btnStyle(colors, a.kind);
               return (
                 <TouchableOpacity
                   key={a.label}
-                  style={[styles.btn, { backgroundColor: s.bg, borderColor: colors.border }, loading && styles.btnDisabled]}
+                  style={[
+                    styles.btn,
+                    {
+                      backgroundColor: s.bg,
+                      borderColor: a.kind === 'secondary' ? colors.border : 'transparent',
+                      borderRadius: radius.sm,
+                      paddingHorizontal: space.md,
+                    },
+                    loading && styles.btnDisabled,
+                  ]}
                   onPress={() => { a.onPress(); onClose(); }}
                   disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityLabel={a.label}
+                  accessibilityState={{ disabled: Boolean(loading) }}
                 >
-                  <Text style={[styles.btnText, { color: s.text }]}>{a.label}</Text>
+                  <Text style={[type.label, { color: s.text }]}>{a.label}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -64,12 +82,11 @@ export function DialogModal({ visible, title, body, actions, onClose, loading }:
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
-  panel: { borderRadius: 14, padding: 20, borderWidth: 1 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
-  title: { fontSize: 17, fontWeight: '700', flex: 1 },
-  body: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
-  actions: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end' },
-  btn: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8, borderWidth: 1, borderColor: 'transparent' },
+  panel: { borderWidth: 1 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  title: { flex: 1 },
+  closeBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginTop: -12, marginRight: -12 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end' },
+  btn: { minHeight: MIN_TAP_TARGET, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   btnDisabled: { opacity: DISABLED_OPACITY },
-  btnText: { fontSize: 14, fontWeight: '600' },
 });

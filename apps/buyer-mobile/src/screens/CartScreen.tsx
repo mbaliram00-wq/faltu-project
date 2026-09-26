@@ -4,7 +4,6 @@
  */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
-  FlatList,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -16,12 +15,14 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useFeatureFlag } from '../state/ConfigProvider';
-import { requireBiometric } from '../infrastructure/biometric';
-import { ProductCard } from '../components/ProductCard';
+import { CartItemRow } from '../components/CartItemRow';
+import { BillSummary } from '../components/BillSummary';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
@@ -31,13 +32,11 @@ import { useNavigation } from '@react-navigation/native';
 import { useCatalog } from '../state/CatalogContext';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import type { StoreProduct } from '@faltu/api-client';
 
 
 
 export function CartScreen() {
   const { colors } = useTheme();
-  const { checkout: doCheckout } = useCart();
   const checkoutV2 = useFeatureFlag('checkout_v2');
   const [deliveryNote, setDeliveryNote] = useState('');
   const [promoCode, setPromoCode] = useState('');
@@ -47,11 +46,12 @@ export function CartScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [timeline, setTimeline] = useState<{ orderId: string; events: any[] } | null>(null);
   const [riderLocation, setRiderLocation] = useState<string | null>(null);
-  const { cart, addToCart, setQty, removeFromCart, clearCart, reorder, loadCart, checkoutState } = useCart();
+  const { cart, addToCart, setQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError } = useCart();
   const [lastOrder, setLastOrder] = useState<any>(null);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
   // P2-05: track prices at load time to detect changes
   const priceSnapshotRef = useRef<Record<string, number>>({});
   // G3: snapshot once on first cart load, not on every cart change
@@ -60,9 +60,7 @@ export function CartScreen() {
   const api = useBuyerApi();
   const { token } = useSecureAuth();
   const navigation = useNavigation();
-  const { stores } = useCatalog();
-
-  const checkoutInFlight = useMemo(() => ({ current: false }), []);
+  const { stores, products } = useCatalog();
 
   // G3: snapshot prices once on first cart load only
   useEffect(() => {
@@ -91,8 +89,8 @@ export function CartScreen() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([loadOrders()]).finally(() => setRefreshing(false));
-  }, [loadOrders]);
+    void Promise.all([loadOrders(), loadCart()]).finally(() => setRefreshing(false));
+  }, [loadOrders, loadCart]);
 
   const handleSetQty = useCallback(
     async (productId: string, next: number) => {
@@ -146,51 +144,18 @@ export function CartScreen() {
     [reorder],
   );
 
-  const checkoutCart = useCallback(async () => {
-    if (checkoutInFlight.current) return;
+  const goCheckout = useCallback(() => {
     if (!token) {
       toast('info', 'Sign in to pay. Your cart is saved.');
       (navigation as any).navigate('orders');
       return;
     }
-    // P3-05: biometric gate before checkout
-    const authed = await requireBiometric('Authenticate to checkout');
-    if (!authed) { toast('info', 'Checkout cancelled'); return; }
-    // P2-05: detect price changes since load
-    const items = cart?.items ?? [];
-    const priceChanged = items.some((item: any) => {
-      const snap = priceSnapshotRef.current[item.productId];
-      return snap !== undefined && snap !== (item.unitPricePaisa ?? 0);
+    (navigation as any).navigate('checkout', {
+      promoCode,
+      deliveryNote,
+      tipRupees,
     });
-    if (priceChanged) {
-      toast('info', 'Prices changed since load — reviewing cart');
-      return;
-    }
-    checkoutInFlight.current = true;
-    setLoading(true);
-    try {
-      const tip = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
-      const order = await doCheckout({
-        citySlug: cart?.storeId ?? '',
-        ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
-        ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
-        ...(tip > 0 ? { tipPaisa: tip } : {}),
-        ...(addresses[0] ? { lat: addresses[0].lat, lng: addresses[0].lng } : {}),
-      });
-      const full = await api.getOrderById(order.id).catch(() => order);
-      setLastOrder(full);
-      await Promise.all([loadCart(), loadOrders()]);
-      toast('success', 'Order placed!');
-      setStatus(`Cart paid · ${full?.status ?? order.status}`);
-      (navigation as any).navigate('orders', { screen: 'orderDetail', params: { orderId: order.id } });
-    } catch (e) {
-      toast('error', 'Payment failed. Your cart is safe.');
-      setStatus(errorMessage(e));
-    } finally {
-      checkoutInFlight.current = false;
-      setLoading(false);
-    }
-  }, [doCheckout, deliveryNote, promoCode, tipRupees, addresses, checkoutInFlight, loadCart, loadOrders, cart, token, api, navigation]);
+  }, [token, navigation, promoCode, deliveryNote, tipRupees]);
 
   const track = useCallback(
     async (orderId: string) => {
@@ -204,8 +169,27 @@ export function CartScreen() {
     [api],
   );
 
-  const cartLines = cart?.items ?? [];
+  // Cart API returns thin lines (id + qty); merge catalog data so rows show
+  // name, price and image instead of "Item 33333333 · ₹0".
+  const cartLines = useMemo(
+    () =>
+      (cart?.items ?? []).map((line: any) => {
+        const p = products.find((x: any) => String(x.id) === String(line.productId));
+        return {
+          ...line,
+          name: line.name ?? p?.name,
+          pricePaisa: line.pricePaisa ?? p?.pricePaisa,
+          unitPricePaisa: line.unitPricePaisa ?? p?.pricePaisa,
+          imageUrl: line.imageUrl ?? p?.imageUrl,
+          weight: line.weight ?? p?.weight,
+          available: line.available ?? p?.available,
+          savingsPaisa: line.savingsPaisa ?? p?.savingsPaisa,
+        };
+      }),
+    [cart, products],
+  );
   const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
+  const savingsPaisa = cartLines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
   const cartStore = stores.find((s: any) => String(s.id) === String(cart?.storeId));
   const minOrderPaisa = cartStore?.minOrderPaisa ?? 0;
   const needMorePaisa = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - subtotalPaisa) : 0;
@@ -233,45 +217,29 @@ export function CartScreen() {
         <Text style={styles.status}>Add {formatPaisa(needMorePaisa)} more to meet the minimum order.</Text>
       ) : null}
 
-      <FlatList
-        style={{ maxHeight: 400 }}
-        scrollEnabled={false}
-        data={cartLines}
-        keyExtractor={(i: any) => String(i.productId)}
-        accessibilityRole="list"
-        accessibilityLabel={`Cart items, ${cartLines.length} items`}
-        ListEmptyComponent={<EmptyStateView kind="cart" />}
-        renderItem={({ item }: { item: any }) => {
-          const product: StoreProduct = {
-            id: item.productId,
-            storeId: item.storeId ?? '',
-            name: item.name ?? `Item ${String(item.productId).slice(0, 8)}`,
-            pricePaisa: item.pricePaisa ?? 0,
-            available: item.available ?? true,
-            imageUrl: item.imageUrl,
-            weight: item.weight,
-            category: item.category,
-            veg: item.veg,
-            description: item.description,
-            deliveryTime: item.deliveryTime,
-            rating: item.rating,
-            ordersCount: item.ordersCount,
-            savingsPaisa: item.savingsPaisa,
-            brand: item.brand,
-          };
-          return (
-            <ProductCard
-              product={product}
-              cartQty={item.quantity ?? 0}
-              isFavorite={false}
-              onAdd={() => void handleSetQty(String(item.productId), (item.quantity ?? 0) + 1)}
+      {cartLines.length === 0 ? (
+        loadError ? (
+          <EmptyStateView kind="offline" onCTA={() => void loadCart()} />
+        ) : (
+          <EmptyStateView kind="cart" onCTA={() => (navigation as any).navigate('home')} />
+        )
+      ) : (
+        <View accessibilityRole="list" accessibilityLabel={`Cart items, ${cartLines.length} items`}>
+          {cartLines.map((item: any) => (
+            <CartItemRow
+              key={String(item.productId)}
+              item={item}
+              onPress={() => (navigation as any).navigate('home', { screen: 'productDetail', params: { productId: String(item.productId) } })}
               onDec={() => void handleSetQty(String(item.productId), Math.max(0, (item.quantity ?? 0) - 1))}
               onInc={() => void handleSetQty(String(item.productId), (item.quantity ?? 0) + 1)}
-              onToggleFavorite={() => {}}
             />
-          );
-        }}
-      />
+          ))}
+        </View>
+      )}
+
+      {cartLines.length > 0 ? (
+        <BillSummary subtotalPaisa={subtotalPaisa} savingsPaisa={savingsPaisa} />
+      ) : null}
 
       <TextInput
         style={styles.input}
@@ -300,25 +268,25 @@ export function CartScreen() {
           accessibilityLabel="Tip amount in rupees"
         />
       </View>
-      <TouchableOpacity
-        style={[styles.fillBtn, { backgroundColor: colors.accent, marginTop: 12, minHeight: 44, justifyContent: 'center' }]}
-        disabled={loading || cartLines.length === 0 || needMorePaisa > 0 || placing}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: loading || cartLines.length === 0 || needMorePaisa > 0 || placing, busy: loading || placing }}
-        accessibilityLabel="Place order"
-        onPress={() => void checkoutCart()}
-      >
-        <Text style={styles.fillBtnText}>{loading || placing ? 'Placing…' : 'Place order'}</Text>
-      </TouchableOpacity>
       <View style={styles.row}>
-        <TouchableOpacity onPress={() => {
-          if (cartLines.length) setReorderOpen(true);
-          else void handleReorder();
-        }}>
-          <Text style={{ color: colors.textMuted, fontWeight: '600' }}>Order again</Text>
+        <TouchableOpacity
+          style={styles.textBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Order again"
+          onPress={() => {
+            if (cartLines.length) setReorderOpen(true);
+            else void handleReorder();
+          }}
+        >
+          <Text style={[type.label, { color: colors.textMuted }]}>Order again</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => void handleClearCart()}>
-          <Text style={{ color: colors.danger, fontWeight: '600' }}>Clear</Text>
+        <TouchableOpacity
+          style={styles.textBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Clear cart"
+          onPress={() => setClearOpen(true)}
+        >
+          <Text style={[type.label, { color: colors.danger }]}>Clear</Text>
         </TouchableOpacity>
       </View>
 
@@ -369,7 +337,55 @@ export function CartScreen() {
           { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
         ]}
       />
+      <DialogModal
+        visible={clearOpen}
+        title="Clear cart?"
+        body="This removes all items from your cart."
+        onClose={() => setClearOpen(false)}
+        actions={[
+          { label: 'Keep items', kind: 'secondary', onPress: () => {} },
+          { label: 'Clear cart', kind: 'destructive', onPress: () => { void handleClearCart(); } },
+        ]}
+      />
     </ScrollView>
+
+    {cartLines.length > 0 ? (
+      <View
+        style={[
+          styles.checkoutBar,
+          {
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+            paddingBottom: 8,
+            maxWidth: maxContentWidth(),
+          },
+        ]}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={[type.caption, { color: colors.textMuted }]}>To pay</Text>
+          <Text style={[type.section, { color: colors.price }]}>{formatPaisa(subtotalPaisa)}</Text>
+        </View>
+        <TouchableOpacity
+          style={[
+            styles.checkoutBtn,
+            {
+              backgroundColor: colors.accent,
+              opacity: loading || needMorePaisa > 0 || placing ? DISABLED_OPACITY : 1,
+            },
+          ]}
+          disabled={loading || needMorePaisa > 0 || placing}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: loading || needMorePaisa > 0 || placing, busy: loading || placing }}
+          accessibilityLabel={`Proceed to checkout, ${formatPaisa(subtotalPaisa)}`}
+          onPress={goCheckout}
+        >
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>
+            {loading || placing ? 'Placing…' : 'Proceed to checkout'}
+          </Text>
+          {!loading && !placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccent} /> : null}
+        </TouchableOpacity>
+      </View>
+    ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -393,7 +409,26 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
     },
     fillBtn: { borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' },
-    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 12 },
-    empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
+    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
+    textBtn: { minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
+    checkoutBar: {
+      alignSelf: 'center',
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      borderTopWidth: 1,
+    },
+    checkoutBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: MIN_TAP_TARGET + 4,
+      paddingHorizontal: 22,
+      borderRadius: 12,
+    },
   });
 }
