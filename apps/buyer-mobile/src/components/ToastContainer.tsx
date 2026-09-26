@@ -1,7 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useToast, type ToastKind, type ToastItem } from '../state/ToastProvider';
@@ -71,11 +71,10 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
 
 export function ToastContainer() {
   const { toasts, dismiss } = useToast();
-  const insets = useSafeAreaInsets();
   const { z, space } = useTheme();
   return (
     <View
-      style={[styles.container, { top: insets.top + 8, zIndex: z.toast, gap: space.xs, paddingHorizontal: space.sm }]}
+      style={[styles.container, { top: 8, zIndex: z.toast, gap: space.xs, paddingHorizontal: space.sm }]}
       pointerEvents="box-none"
     >
       {toasts.map((t) => (

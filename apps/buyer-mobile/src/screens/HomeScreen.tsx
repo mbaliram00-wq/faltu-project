@@ -37,7 +37,6 @@ import type { SkeletonBlock } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const HOME_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.5, heightPx: 28 },
@@ -59,7 +58,6 @@ export function HomeScreen() {
   const { handleAddToCart: addWithConflict, dialog: conflictDialog } = useCartConflict(storeId);
 
   const { space } = useTheme();
-  const insets = useSafeAreaInsets();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(cartCount > 0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -370,7 +368,7 @@ export function HomeScreen() {
       {compactSwitch ? (
         <View
           pointerEvents="box-none"
-          style={[styles.floatSwitch, { top: Math.max(insets.top, 8) + 6 }]}
+          style={[styles.floatSwitch, { top: 8 }]}
         >
           <ServiceSwitcher compact available={switcherAvailable} loading={locLoading} />
         </View>

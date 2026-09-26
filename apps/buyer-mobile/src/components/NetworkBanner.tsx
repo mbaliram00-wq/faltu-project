@@ -6,7 +6,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 
 export type NetworkState = 'online' | 'slow' | 'offline';
@@ -47,8 +46,7 @@ interface NetworkBannerProps {
 
 export function NetworkBanner({ state }: NetworkBannerProps) {
   const { colors, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const padTop = { paddingTop: insets.top + 6 };
+  const padTop = { paddingTop: 6 };
   // networkSlow/networkOffline are bright in dark mode — dark text stays legible
   const onNetwork = isDark ? colors.textOnWarning : colors.textOnAccent;
 

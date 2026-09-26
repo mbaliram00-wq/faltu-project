@@ -10,9 +10,12 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.faltu.buyer",
+      "buildNumber": "1",
       "associatedDomains": ["applinks:faltu.com", "applinks:www.faltu.com"],
       "infoPlist": {
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": ["remote-notification"],
+        "NSLocationWhenInUseUsageDescription": "Faltu uses your location to show nearby stores and delivery times.",
+        "NSFaceIDUsageDescription": "Faltu uses Face ID to confirm checkout."
       }
     },
     "android": {
@@ -33,6 +36,19 @@
       ]
     },
     "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Faltu uses your location to show nearby stores and delivery times."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Faltu uses Face ID to confirm checkout."
+        }
+      ],
+      "expo-secure-store",
       [
         "expo-notifications",
         {

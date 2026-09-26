@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { LogBox, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider } from './src/theme/ThemeProvider';
 import { AuthProvider } from './src/hooks/useAuth';
@@ -42,6 +42,7 @@ const _appStartTime = Date.now();
 function AppShell() {
   const networkState = useNetworkStatus();
   const { cartCount } = useCart();
+  const insets = useSafeAreaInsets();
   const startupLoggedRef = useRef(false);
 
   // PG-22/35: measure cold-start time — fire exactly once via ref guard
@@ -56,7 +57,7 @@ function AppShell() {
   }, []);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingTop: insets.top }}>
       <NetworkBanner state={networkState} />
       <RootNavigator cartCount={cartCount} />
       <ToastContainer />
