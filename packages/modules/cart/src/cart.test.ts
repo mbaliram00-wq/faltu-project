@@ -205,6 +205,23 @@ describe('cart store', () => {
     expect((await getCart('u1')).items).toHaveLength(0);
   });
 
+  it('checkout forwards paymentMethod to createOrder (COD)', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'oCod',
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      subtotalPaisa: 4500,
+      appliedDeliveryFeePaisa: 0,
+    });
+    await checkout('u1', { createOrder }, { paymentMethod: 'COD' });
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentMethod: 'COD' }),
+    );
+  });
+
   it('checkout passes city delivery fees', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';

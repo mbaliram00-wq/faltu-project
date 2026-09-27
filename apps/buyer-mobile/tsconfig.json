@@ -19,6 +19,9 @@
       ],
       "@faltu/config": [
         "../../packages/modules/config/src"
+      ],
+      "@faltu/config/defaults": [
+        "../../packages/modules/config/src/defaults.ts"
       ]
     }
   },

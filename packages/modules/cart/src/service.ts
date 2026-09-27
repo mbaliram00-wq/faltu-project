@@ -24,6 +24,8 @@ export type CreateOrderFromCart = (input: {
   deliveryNote?: string;
   /** Stage 38 */
   deliveryNoteCode?: string;
+  /** COD = pay at delivery; order confirms without a PSP capture. */
+  paymentMethod?: 'PREPAID' | 'COD';
 }) => Promise<{
   id: string;
   status: string;
@@ -614,6 +616,8 @@ export async function checkout(
      * (empty cart after trim → still EMPTY_CART / insufficient).
      */
     trimStock?: boolean;
+    /** COD = pay at delivery (default PREPAID). */
+    paymentMethod?: 'PREPAID' | 'COD';
   } = {},
 ): Promise<CheckoutResult> {
   let cart = await store.getCart(userId);
@@ -805,6 +809,7 @@ export async function checkout(
     promoCode: promoCode ?? undefined,
     deliveryNote,
     deliveryNoteCode,
+    paymentMethod: opts.paymentMethod,
   });
   const tipApplied = order.tipPaisa ?? tipPaisa;
   const discountApplied = order.discountPaisa ?? discountPaisa;

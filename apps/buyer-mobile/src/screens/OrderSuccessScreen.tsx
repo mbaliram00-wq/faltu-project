@@ -30,7 +30,17 @@ export function OrderSuccessScreen() {
 
       <TouchableOpacity
         style={[styles.btn, { backgroundColor: colors.accent, borderRadius: radius.sm, marginTop: space.md }]}
-        onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId } })}
+        onPress={() => {
+          const nav = navigation as any;
+          // Focus the orders tab bare first: a deep {screen} navigate against an
+          // unfocused tab REPLACES its stack (singleton → back bubbles to the
+          // previous tab), so the push must follow a separate tab focus.
+          nav.navigate('orders');
+          setTimeout(
+            () => nav.navigate('orders', { screen: 'orderTracking', params: { orderId } }),
+            0,
+          );
+        }}
         accessibilityRole="button"
         accessibilityLabel="Track order"
       >

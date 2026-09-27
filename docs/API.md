@@ -586,7 +586,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md) |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture) |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |

@@ -429,6 +429,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         deliveryNote?: string;
         deliveryNoteCode?: string;
         trimStock?: boolean;
+        paymentMethod?: 'PREPAID' | 'COD';
       };
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
       // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
@@ -467,6 +468,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           deliveryNote: body.deliveryNote,
           deliveryNoteCode: body.deliveryNoteCode,
           trimStock: body.trimStock,
+          paymentMethod: body.paymentMethod,
         });
         // Store orderId under idem key so concurrent requests can find it
         if (kv) {

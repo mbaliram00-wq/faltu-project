@@ -4595,6 +4595,13 @@ paths:
                   type: boolean
                   default: false
                   description: Stage 46 — auto-trim short stock before checkout
+                paymentMethod:
+                  type: string
+                  enum:
+                  - PREPAID
+                  - COD
+                  default: PREPAID
+                  description: COD = pay at delivery; order confirms without a PSP capture
       responses:
         '201':
           description: Order + empty cart + pricing meta
@@ -4617,6 +4624,11 @@ paths:
                         type: string
                       totalPaisa:
                         type: integer
+                      paymentMethod:
+                        type: string
+                        enum:
+                        - PREPAID
+                        - COD
                       deliveryNote:
                         type: string
                         nullable: true

@@ -6622,6 +6622,15 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Stage 46 \u2014 auto-trim short stock before checkout"
+                  },
+                  "paymentMethod": {
+                    "type": "string",
+                    "enum": [
+                      "PREPAID",
+                      "COD"
+                    ],
+                    "default": "PREPAID",
+                    "description": "COD = pay at delivery; order confirms without a PSP capture"
                   }
                 }
               }
@@ -6653,6 +6662,13 @@
                         },
                         "totalPaisa": {
                           "type": "integer"
+                        },
+                        "paymentMethod": {
+                          "type": "string",
+                          "enum": [
+                            "PREPAID",
+                            "COD"
+                          ]
                         },
                         "deliveryNote": {
                           "type": "string",

@@ -186,6 +186,70 @@ describe('createOrder (service)', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('COD: advances to PAYMENT_CONFIRMED at creation (store can accept without PSP)', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const id = crypto.randomUUID();
+    let status = 'CREATED';
+    const row = () => ({
+      id,
+      buyerId,
+      storeId,
+      status,
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    });
+    vi.mocked(prisma.order.create).mockImplementation((async () => row()) as never);
+    vi.mocked(prisma.order.findUnique).mockImplementation((async () => row()) as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    // stateful CAS: findUnique must see the status each transition just wrote
+    vi.mocked(prisma.order.updateMany).mockImplementation(
+      (async (args: { data: { status: string } }) => {
+        status = args.data.status;
+        return { count: 1 };
+      }) as never,
+    );
+    vi.mocked(prisma.order.update).mockImplementation(
+      (async (args: { data: { status: string } }) => {
+        status = args.data.status;
+        return row();
+      }) as never,
+    );
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: 'COD',
+    });
+    expect(order.status).toBe('PAYMENT_CONFIRMED');
+    expect(prisma.order.updateMany).toHaveBeenCalled();
+  });
+
+  it('prepaid: stays CREATED until payment hook confirms', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: 'PREPAID',
+    });
+    expect(order.status).toBe('CREATED');
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+
   it('prices from Product.pricePaisa for product in store', async () => {
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
     vi.mocked(prisma.order.create).mockResolvedValue({

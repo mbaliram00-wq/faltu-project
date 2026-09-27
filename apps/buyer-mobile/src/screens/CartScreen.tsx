@@ -356,7 +356,8 @@ export function CartScreen() {
           {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
-            paddingBottom: 8,
+            // clear the floating TabBar dock, otherwise it covers this CTA
+            paddingBottom: bottomPad,
             maxWidth: maxContentWidth(),
           },
         ]}

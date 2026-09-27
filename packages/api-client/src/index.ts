@@ -1179,6 +1179,8 @@ export interface FaltuApiClient {
     deliveryNoteCode?: string;
     /** Stage 46: auto-trim stock shortfalls before checkout */
     trimStock?: boolean;
+    /** COD = pay at delivery (order confirms without a PSP capture). */
+    paymentMethod?: 'PREPAID' | 'COD';
   }) => Promise<{
     order: {
       id: string;
@@ -2920,6 +2922,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         promoCode?: string;
         deliveryNote?: string;
         trimStock?: boolean;
+        paymentMethod?: 'PREPAID' | 'COD';
       } = {};
       if (opts?.citySlug) body.citySlug = opts.citySlug;
       if (opts?.lat !== undefined) body.lat = opts.lat;
@@ -2929,6 +2932,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
       if (opts?.trimStock) body.trimStock = true;
+      if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
       return request<{
         order: {
           id: string;

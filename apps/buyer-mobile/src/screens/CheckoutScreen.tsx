@@ -21,6 +21,7 @@ import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
+import { useLocation } from '../state/LocationContext';
 import { requireBiometric } from '../infrastructure/biometric';
 import { BillSummary } from '../components/BillSummary';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -40,6 +41,7 @@ export function CheckoutScreen() {
   const { products, stores } = useCatalog();
   const api = useBuyerApi();
   const { token } = useSecureAuth();
+  const { citySlug } = useLocation();
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
   const [deliveryNote, setDeliveryNote] = useState(String(route.params?.deliveryNote ?? ''));
@@ -110,7 +112,9 @@ export function CheckoutScreen() {
     try {
       const tip = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
       const order = await doCheckout({
-        citySlug: cart?.storeId ?? '',
+        // citySlug = city ("gurgaon"), NOT storeId; '' lets server use its default
+        citySlug: citySlug ?? '',
+        paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
         ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         ...(tip > 0 ? { tipPaisa: tip } : {}),
@@ -125,7 +129,7 @@ export function CheckoutScreen() {
     } finally {
       inFlight.current = false;
     }
-  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta]);
+  }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const store = stores.find((s: any) => String(s.id) === String(cart?.storeId));

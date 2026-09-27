@@ -347,8 +347,15 @@ export async function createOrder(
         /* order still created */
       }
     }
+    // COD: no PSP capture happens later — confirm at creation, otherwise the
+    // order is stuck at CREATED and the store can never accept it
+    // (state machine allows STORE_ACCEPTED only from PAYMENT_CONFIRMED).
+    const confirmed =
+      input.paymentMethod === 'COD'
+        ? (await advanceToPaymentConfirmed(order.id, input.buyerId, deps)) ?? order
+        : order;
     return {
-      ...order,
+      ...confirmed,
       subtotalPaisa: priced.subtotalPaisa,
       appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
       tipPaisa,

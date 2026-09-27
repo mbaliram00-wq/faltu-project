@@ -82,7 +82,12 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       try {
         const items = await api.listOrders({ limit: PAGE_SIZE, offset: currentOffset });
         if (!loadMoreRef.current) return; // guard check
-        setOrders((prev) => [...prev, ...items]);
+        // onEndReached can fire before the initial load resolves (empty list),
+        // so this page may overlap `orders` — dedupe or FlatList gets twin keys
+        setOrders((prev) => {
+          const seen = new Set(prev.map((o) => o.id));
+          return [...prev, ...items.filter((i) => !seen.has(i.id))];
+        });
         offsetRef.current = currentOffset + items.length;
         setHasMore(items.length === PAGE_SIZE);
       } catch (e: unknown) {
