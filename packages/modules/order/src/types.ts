@@ -23,6 +23,16 @@ export interface Order {
   codCollectedPaisa?: number;
   /** NONE | UNPAID | PARTIAL | PAID | FAILED | PENDING | RECONCILIATION_REQUIRED. */
   codStatus?: string;
+  /**
+   * Drop-off address as entered by the buyer. Rider-facing navigation input
+   * (maps handoff); store-scoped staff already see the order.
+   */
+  deliveryAddress?: string | null;
+  /**
+   * Pickup anchor for rider navigation: store name + coords (nullable — a
+   * store without coords falls back to address-only handoff).
+   */
+  store?: { name: string; lat: number | null; lng: number | null } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +48,8 @@ export interface OrderItem {
   /** Line id — referenced by partial-line returns (`ReturnRequest.orderItemIds`). */
   id: string;
   productId: string;
+  /** Product name hydrated at read time (null only if relation missing). */
+  name?: string | null;
   quantity: number;
   unitPricePaisa: number;
   /** Original product id when substituted during picking (null = original). */

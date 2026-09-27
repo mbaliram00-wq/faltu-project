@@ -277,7 +277,7 @@ export function OrdersScreen() {
                       <Text style={styles.label}>Items</Text>
                       {order.items.map((it: any, idx: number) => (
                         <Text key={idx} style={styles.muted}>
-                          {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
+                          {String(it.name ?? 'item').slice(0, 40)} × {it.quantity}
                           {it.unitPricePaisa != null ? ` @ ${it.unitPricePaisa}p` : ''}
                           {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
                         </Text>

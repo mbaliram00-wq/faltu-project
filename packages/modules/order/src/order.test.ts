@@ -250,6 +250,26 @@ describe('createOrder (service)', () => {
     expect(prisma.order.findUnique).not.toHaveBeenCalled();
   });
 
+  it('hydrates item product name at read; missing relation degrades to null', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const base = { buyerId, storeId, status: 'CREATED', totalPaisa: 4500, createdAt: new Date(), updatedAt: new Date() };
+    vi.mocked(prisma.order.create).mockResolvedValueOnce({
+      ...base,
+      id: crypto.randomUUID(),
+      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g' } }],
+    } as never);
+    const withName = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
+    expect(withName.items[0]?.name).toBe('Amul Butter 100g');
+
+    vi.mocked(prisma.order.create).mockResolvedValueOnce({
+      ...base,
+      id: crypto.randomUUID(),
+      items: [{ id: 'li2', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    const legacy = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
+    expect(legacy.items[0]?.name).toBeNull();
+  });
+
   it('prices from Product.pricePaisa for product in store', async () => {
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
     vi.mocked(prisma.order.create).mockResolvedValue({

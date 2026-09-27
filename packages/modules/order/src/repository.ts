@@ -3,6 +3,17 @@ import { conflict } from '@faltu/utils/error';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
 
 /**
+ * Shared read projection: line items + store anchor. The store coords/name are
+ * rider navigation inputs (maps handoff); no buyer PII beyond the address the
+ * store staff already handle.
+ */
+const ORDER_INCLUDE = {
+  // product name hydrated at read time so line items render as names, not raw UUIDs
+  items: { include: { product: { select: { name: true } } } },
+  store: { select: { name: true, lat: true, lng: true } },
+} as const;
+
+/**
  * Defensive normalizer for the `OrderItem.customizations` JSON column. Malformed
  * or legacy rows degrade to null rather than throwing on read.
  */
@@ -37,6 +48,8 @@ function toOrder(row: {
   codDuePaisa?: number;
   codCollectedPaisa?: number;
   codStatus?: string;
+  deliveryAddress?: string | null;
+  store?: { name: string; lat: number | null; lng: number | null } | null;
   createdAt: Date;
   updatedAt: Date;
   items: {
@@ -46,6 +59,7 @@ function toOrder(row: {
     unitPricePaisa: number;
     substituteOfProductId?: string | null;
     customizations?: unknown;
+    product?: { name: string } | null;
   }[];
 }): Order {
   return {
@@ -62,6 +76,8 @@ function toOrder(row: {
     codDuePaisa: row.codDuePaisa ?? 0,
     codCollectedPaisa: row.codCollectedPaisa ?? 0,
     codStatus: row.codStatus ?? 'NONE',
+    deliveryAddress: row.deliveryAddress ?? null,
+    store: row.store ?? null,
     items: row.items.map((i) => ({
       id: i.id,
       productId: i.productId,
@@ -69,6 +85,7 @@ function toOrder(row: {
       unitPricePaisa: i.unitPricePaisa,
       substituteOfProductId: i.substituteOfProductId,
       customizations: toCustomizations(i.customizations),
+      name: i.product?.name ?? null,
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -166,7 +183,7 @@ export async function applySubstitution(
 }
 
 export async function findOrderById(id: string): Promise<Order | null> {
-  const row = await prisma.order.findUnique({ where: { id }, include: { items: true } });
+  const row = await prisma.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
   if (!row) return null;
   return toOrder(row);
 }
@@ -392,7 +409,7 @@ export async function findOrdersByBuyer(
       ...(createdAt ? { createdAt } : {}),
       ...(updatedAt ? { updatedAt } : {}),
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
     orderBy: listOrderBy(filter),
     take: listTake(filter),
     skip: listSkip(filter),
@@ -429,7 +446,7 @@ export async function findOrdersByStore(
       ...(createdAt ? { createdAt } : {}),
       ...(updatedAt ? { updatedAt } : {}),
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
     orderBy: listOrderBy(filter),
     take: listTake(filter),
     skip: listSkip(filter),
@@ -497,7 +514,7 @@ export async function createOrder(
       codStatus: method === 'COD' ? 'UNPAID' : 'NONE',
       items: { create: items },
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
   });
   return toOrder(row);
 }
@@ -509,7 +526,7 @@ export async function updateOrderStatus(
   opts: { note?: string } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
-    const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
+    const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
     const expected = current.version ?? 0;
     const now = new Date();
@@ -572,7 +589,7 @@ export async function appendOrderItems(
   const row = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: ORDER_INCLUDE,
     });
     if (!current) return null;
 
@@ -598,7 +615,7 @@ export async function appendOrderItems(
     return tx.order.update({
       where: { id: orderId },
       data: { totalPaisa: current.totalPaisa + addTotalPaisa },
-      include: { items: true },
+      include: ORDER_INCLUDE,
     });
   });
   return row ? toOrder(row) : null;
@@ -718,7 +735,7 @@ export async function updateCod(
       ...(patch.collectedPaisa !== undefined ? { codCollectedPaisa: patch.collectedPaisa } : {}),
       ...(patch.status !== undefined ? { codStatus: patch.status } : {}),
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
   });
   return row ? toOrder(row) : null;
 }

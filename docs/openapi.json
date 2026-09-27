@@ -16243,6 +16243,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Product name hydrated at read time (clients fall back to catalog lookup when absent)"
+          },
           "quantity": {
             "type": "integer",
             "minimum": 1
