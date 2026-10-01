@@ -1,0 +1,33 @@
+appId: app.faltu.buyer
+name: Payment UPI — PREPAID mock checkout (create + client confirm, no PSP)
+tags:
+  - payment
+---
+# UPI is the default chip → paymentMethod PREPAID → runCheckoutCart does
+# createPaymentCheckout + confirmPayment (disableClientConfirm=false locally).
+# Wrapper asserts newest order status = PAYMENT_CONFIRMED after this flow.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- assertVisible:
+    id: "checkout-payment"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- assertVisible: "Order placed"
+- assertVisible: "Track order"
+- takeScreenshot: "payment-upi"

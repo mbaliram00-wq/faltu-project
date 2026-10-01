@@ -1,0 +1,28 @@
+appId: app.faltu.buyer
+name: "Search setup (lite): launch + Discover, no backend probe"
+tags:
+  - search-network
+---
+# Lighter preamble for the offline flow: the backend is deliberately
+# unreachable there, so it must not run the signed-in probe (that probe waits
+# on a backend response and would time out). Does not pin Grocery mode —
+# offline assertions do not depend on search copy.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible:
+    id: "search-input"

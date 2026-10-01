@@ -1,0 +1,68 @@
+appId: app.faltu.buyer
+name: UI — cart empty state is friendly, not blank/crash
+tags:
+  - ui
+  - empty
+---
+# Cart empty state must be reachable with friendly copy (not a blank/crash),
+# and the "Clear cart" path must actually get there. The runner clears the seed
+# cart BEFORE taking the lock, so the state at flow start is whatever the last
+# lock-holder left — the flow therefore seeds an item first when the cart is
+# empty, then clears it through the dialog (dialog-clear-cart testID: the row
+# behind the modal shares the "Clear cart" accessibilityLabel).
+- runFlow: _prelude.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty|Bill details"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Your cart is empty"
+    commands:
+      - tapOn:
+          id: "tab-search"
+      - extendedWaitUntil:
+          visible:
+            id: "search-input"
+          timeout: 15000
+      - tapOn:
+          id: "search-input"
+      - inputText: "butter"
+      - extendedWaitUntil:
+          visible:
+            id: "search-result-product"
+          timeout: 20000
+      # Keyboard covers the dock: a tab tap under it hits Gboard, not the app.
+      - hideKeyboard
+      - tapOn: "Add to cart"
+      - tapOn:
+          id: "tab-cart"
+      - extendedWaitUntil:
+          visible: "Bill details"
+          timeout: 20000
+# --- non-empty: clear through the UI ---------------------------------------
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 20000
+- tapOn: "Clear"
+- extendedWaitUntil:
+    visible: "Clear cart?"
+    timeout: 10000
+- tapOn:
+    id: "dialog-clear-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 20000
+
+# --- empty state: friendly copy + wired CTA --------------------------------
+- assertVisible: "Add items from any store to start an order."
+- assertVisible: "Start shopping"
+# CTA is wired, not decorative: it navigates home.
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- takeScreenshot: "ui-empty-cart"

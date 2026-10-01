@@ -1,0 +1,62 @@
+appId: app.faltu.buyer
+name: Grocery cart persistence — survive app restart
+tags:
+  - grocery
+---
+# Cart is server-side; auth token is SecureStore — restart must restore both.
+- runFlow: _prelude.yaml
+
+# --- butter detail → qty 2 ---------------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+
+# --- hard restart ------------------------------------------------------------
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+
+# --- cart still has the line -------------------------------------------------
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 2"
+- takeScreenshot: "grocery-persistence-cart"

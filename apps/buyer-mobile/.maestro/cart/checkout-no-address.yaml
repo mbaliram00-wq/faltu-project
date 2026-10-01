@@ -1,0 +1,95 @@
+appId: app.faltu.buyer
+name: Cart checkout validation — no delivery address → no order
+tags:
+  - cart
+---
+# Fixture (run-no-address.sh) clears the seed buyer's address book first and
+# restores it afterwards. Checkout must refuse to place an order without a
+# delivery pin — the server's require_pin flag is off by default, so a client
+# that fires checkout would create an order against the city anchor.
+- runFlow: _prelude.yaml
+
+# --- butter detail → cart → checkout -------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+
+# --- address section says no address ------------------------------------------
+- assertVisible: "Add a delivery pin"
+- assertVisible: "Required for checkout"
+- assertVisible: "Add a delivery pin to place your order"
+
+# --- Pay must not go through ---------------------------------------------------
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 10000
+- assertVisible:
+    id: "checkout-address"
+- assertVisible:
+    id: "checkout-payment"
+- assertVisible: "Add a delivery pin to place your order"
+- assertNotVisible: "Order placed"
+
+# --- back to cart: line untouched, no order consumed it -------------------------
+- back
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- assertVisible: "Bill details"
+- takeScreenshot: "cart-no-address"

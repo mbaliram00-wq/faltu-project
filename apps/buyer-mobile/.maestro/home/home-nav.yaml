@@ -1,0 +1,153 @@
+appId: app.faltu.buyer
+name: "Home: navigation round-trips (hero, categories, product, restaurant)"
+tags:
+  - home
+---
+# Push/pop matrix: every home entry point must land on its screen and `back`
+# must return to Home without state loss. No arbitrary coordinates.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+- tapOn:
+    id: "home-service-grocery"
+- scrollUntilVisible:
+    element: "Shop by category"
+    direction: UP
+    timeout: 15000
+
+# --- hero navigation ---------------------------------------------------------
+# HeroBanner auto-advances every 4s, so "page 0 is showing" is a race (a fresh
+# launch can be mid-advance by the time the wait for home-search-entry ends).
+# Stabilise with a BARE centre swipe: probe3 proved bare RIGHT always lands
+# page 0 (from either page) and the drag pauses the carousel via
+# onScrollBeginDrag. byElement swipes (`from: id`) did not move the pager.
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-(grocery|savings)"
+    timeout: 15000
+- swipe:
+    direction: RIGHT
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-grocery"
+    timeout: 10000
+
+# page 0 → page 1 (savings); carousel is paused, so it holds
+- swipe:
+    direction: LEFT
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-savings"
+    timeout: 10000
+- tapOn:
+    id: "home-hero-promo-savings"
+- extendedWaitUntil:
+    visible: "Offers"
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-(grocery|savings)"
+    timeout: 15000
+# RIGHT from either resting page lands page 0, so this converges regardless of
+# whether the carousel was paused at savings or advanced while we were away
+- swipe:
+    direction: RIGHT
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-grocery"
+    timeout: 10000
+- tapOn:
+    id: "home-hero-promo-grocery"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+
+# --- category rail → Categories screen, back --------------------------------
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+# "See all" also renders on Under ₹300/Products — pin it to this section header
+- tapOn:
+    text: "See all"
+    rightOf:
+      text: "Shop by category"
+- extendedWaitUntil:
+    visible: "Categories"
+    timeout: 15000
+- assertVisible: "2 items"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+
+# --- product card → ProductDetail, back -------------------------------------
+- scrollUntilVisible:
+    element: "Products"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+    index: 0
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 15000
+- assertVisible: "₹45"
+- back
+- scrollUntilVisible:
+    element: "Search products, brands & essentials…"
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "tab-home"
+
+# --- food: store card → RestaurantDetail, back ------------------------------
+- tapOn:
+    id: "home-service-food"
+- extendedWaitUntil:
+    visible: "1 store delivering"
+    timeout: 15000
+# After the mode switch the Nearby card lands at y≈1769, underneath the
+# floating tab bar: Maestro taps its centre, which the tab bar intercepts
+# (it opened Cart). One swipe scrolls it clear of the nav first.
+- swipe:
+    direction: UP
+- extendedWaitUntil:
+    visible: "Faltu Demo Store"
+    timeout: 10000
+# relative selector picks the Nearby card, not the hero store slide
+- tapOn:
+    text: "Faltu Demo Store"
+    below:
+      text: "1 store delivering"
+- extendedWaitUntil:
+    visible: "Faltu Demo Store"
+    timeout: 15000
+- assertVisible: "Dairy \\(2\\)"
+- back
+# the pre-tap swipe left Home scrolled down, so the search bar is above the fold
+- scrollUntilVisible:
+    element:
+      id: "home-search-entry"
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "tab-home"
+- takeScreenshot: "home-nav-final"

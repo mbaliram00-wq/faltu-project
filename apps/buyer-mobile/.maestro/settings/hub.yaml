@@ -1,0 +1,52 @@
+appId: app.faltu.buyer
+name: Settings — hub exposes every supported category
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Grocery"
+    timeout: 30000
+- tapOn:
+    point: "88%,93%"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- scroll
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 12000
+- assertVisible: "Notifications"
+- assertVisible: "System"
+- assertVisible: "Light"
+- assertVisible: "Dark"
+- scrollUntilVisible:
+    element:
+      text: "Wallet"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- assertVisible: "Delivery & payments"
+- assertVisible: "Addresses"
+- scrollUntilVisible:
+    element:
+      text: "Help center"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- assertVisible: "Privacy"
+- assertVisible: "Location access"
+- assertVisible: "Support"
+- assertVisible: "Report an issue"
+- assertVisible: "Account"
+- assertVisible: "Log out"

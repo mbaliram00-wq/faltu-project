@@ -1,0 +1,61 @@
+appId: app.faltu.buyer
+name: "Search: text query → results, category chip, clear, no-results"
+tags:
+  - search
+---
+- runFlow:
+    file: "setup.yaml"
+
+# --- idle: prompt shown, no status, no skeleton ----------------------------
+- assertVisible: "Search products, brands & essentials…"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-loading"
+- assertNotVisible:
+    id: "search-result-product"
+
+# --- type a query (250ms debounce, then fetch) -----------------------------
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- assertVisible: "Dairy \\(2\\)"
+- assertVisible:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-01-results"
+
+# --- backspace to empty tears the query down -------------------------------
+- tapOn:
+    id: "search-clear"
+- assertVisible: "Search products, brands & essentials…"
+- assertNotVisible:
+    id: "search-result-product"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-clear"
+
+# --- no results ------------------------------------------------------------
+- tapOn:
+    id: "search-input"
+- inputText: "zzzzqqq"
+- extendedWaitUntil:
+    visible: "Nothing matched that"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Try a different spelling or browse categories."
+- assertVisible: "Browse categories"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-result-product"
+- takeScreenshot: "search-01-no-results"

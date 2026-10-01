@@ -1,0 +1,40 @@
+appId: app.faltu.buyer
+name: Orders — Track from confirmation opens tracking with status badge
+tags:
+  - payment
+---
+# COD order lands PAYMENT_CONFIRMED at creation → tracking badge must read
+# "PAYMENT CONFIRMED" (status with underscores stripped).
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- tapOn:
+    id: "order-track"
+- extendedWaitUntil:
+    visible:
+      id: "order-tracking"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "PAYMENT CONFIRMED"
+    timeout: 15000
+- assertVisible:
+    id: "order-tracking"
+- takeScreenshot: "payment-track"

@@ -1,0 +1,46 @@
+/**
+ * checkoutBlocked — the single rule for whether "Pay" may place an order.
+ *
+ * Address (delivery pin) is part of the gate: the server's `require_pin` flag
+ * is off by default, so a checkout without lat/lng silently falls back to the
+ * city anchor and creates an order with no delivery location. The client must
+ * refuse until the address book has loaded and holds at least one pin.
+ */
+export interface CheckoutGate {
+  /** Order submission in flight (CHECKING_OUT / PAYMENT_PENDING). */
+  placing: boolean;
+  /** Cart lines — empty cart has nothing to pay for. */
+  lineCount: number;
+  /** Paisa still needed to reach the store minimum (0 = satisfied). */
+  needMorePaisa: number;
+  /** false = pin is out of the delivery range; null = not checked yet. */
+  serviceable: boolean | null;
+  /** Address book fetch finished (success or error). */
+  pinsLoaded: boolean;
+  /** At least one saved delivery pin. */
+  hasPin: boolean;
+}
+
+/** Shown when the address book is loaded but empty. */
+export const NO_PIN_MESSAGE = 'Add a delivery pin to place your order';
+
+/** Closed-but-in-range vs actually outside the radius. */
+export function serviceabilityLabel(
+  serviceable: boolean,
+  nearest?: { distanceKm: number; radiusKm: number; openNow: boolean } | null,
+): string | null {
+  if (serviceable) return null;
+  if (nearest && nearest.distanceKm <= nearest.radiusKm && !nearest.openNow) return 'Store closed';
+  return 'Out of range';
+}
+
+export function checkoutBlocked(gate: CheckoutGate): boolean {
+  if (gate.placing) return true;
+  if (gate.lineCount === 0) return true;
+  if (gate.needMorePaisa > 0) return true;
+  // Never let Pay race ahead of the address book fetch.
+  if (!gate.pinsLoaded) return true;
+  if (!gate.hasPin) return true;
+  // Fail closed: null means the range check never finished (throw / no coords).
+  return gate.serviceable !== true;
+}

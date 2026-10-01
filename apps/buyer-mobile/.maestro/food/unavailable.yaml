@@ -1,0 +1,50 @@
+appId: app.faltu.buyer
+name: Food unavailable — out-of-stock menu item cannot be added
+tags:
+  - food
+---
+# REQUIRES the stock fixture: run via run-unavailable.sh (butter available=0).
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Faltu Demo Store"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Faltu Demo Store"
+- extendedWaitUntil:
+    visible:
+      id: "menu-item-33333333-3333-4333-8333-333333333333"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Out of stock"
+- assertVisible:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+
+# Disabled Add — tap must be a no-op (no stepper morph).
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- extendedWaitUntil:
+    visible: "Out of stock"
+    timeout: 5000
+- assertNotVisible:
+    id: "product-33333333-3333-4333-8333-333333333333-inc"
+
+- tapOn:
+    id: "restaurant-back"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-card"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "food-unavailable"

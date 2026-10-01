@@ -1,0 +1,38 @@
+appId: app.faltu.buyer
+name: "Home: offline empty state while backend is down"
+tags:
+  - home
+---
+# Only runnable via run-error-recovery.sh: monolith is STOPPED, device adb
+# reverse :3000 is dead, e2e-buyer.sh points API_URL at a health stub.
+# Home must degrade to the offline empty state — no hang, no crash, no
+# half-rendered shelves. No auth prelude: dev-login needs the backend too.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible: "You're offline"
+    timeout: 30000
+# this leg must run ON HOME — Cart's offline state shares the copy below
+- assertVisible:
+    id: "home-search-entry"
+- assertVisible: "Retry"
+# catalog must be empty, not stale/optimistic
+- assertNotVisible: "3 items"
+- assertNotVisible: "Shop by category"
+- takeScreenshot: "home-error-offline"
+# Retry while still down: land back on the offline state, never a spinner hang
+- scrollUntilVisible:
+    element: "Retry"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Retry"
+- extendedWaitUntil:
+    visible: "You're offline"
+    timeout: 15000
+- assertVisible: "Retry"
+- takeScreenshot: "home-error-retry"

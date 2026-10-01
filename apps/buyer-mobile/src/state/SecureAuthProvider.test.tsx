@@ -1,0 +1,175 @@
+/**
+ * SecureAuthProvider session lifecycle — what ends a session and what keeps it.
+ *
+ * Regression for: a 401 from the API (expired/invalid JWT) used to be swallowed
+ * by refreshAccessToken() when no refresh token was stored (the common case:
+ * dev-login stores none), leaving the app "signed in" with a token every call
+ * rejected. The UI must be gated back to sign-in instead.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
+import { render, act, cleanup } from '@testing-library/react';
+
+const store = new Map<string, string>();
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: vi.fn(async (key: string) => store.get(key) ?? null),
+  setItemAsync: vi.fn(async (key: string, value: string) => { store.set(key, value); }),
+  deleteItemAsync: vi.fn(async (key: string) => { store.delete(key); }),
+}));
+
+const hook = vi.hoisted(() => ({ onUnauthorized: null as null | (() => void | Promise<void>) }));
+vi.mock('../infrastructure/apiClient', () => ({
+  initApiClient: vi.fn(),
+  setOnUnauthorized: (cb: null | (() => void | Promise<void>)) => {
+    if (cb) hook.onUnauthorized = cb;
+  },
+  getApiClient: vi.fn(),
+}));
+
+import { AuthProvider } from '../hooks/useAuth';
+import { SecureAuthProvider, useSecureAuth, type SecureAuthContextValue } from './SecureAuthProvider';
+
+let ctx: SecureAuthContextValue;
+function Probe() {
+  ctx = useSecureAuth();
+  return null;
+}
+
+function renderProvider() {
+  render(
+    <AuthProvider>
+      <SecureAuthProvider>
+        <Probe />
+      </SecureAuthProvider>
+    </AuthProvider>,
+  );
+}
+
+async function flush() {
+  await act(async () => { await Promise.resolve(); });
+}
+
+async function signedIn(token: string, refreshToken?: string) {
+  renderProvider();
+  await flush(); // loadTokens
+  expect(ctx.loading).toBe(false);
+  await act(async () => { await ctx.setToken(token, refreshToken); });
+  expect(hook.onUnauthorized).not.toBeNull();
+}
+
+beforeEach(() => {
+  store.clear();
+  hook.onUnauthorized = null;
+  // default: no test should ever reach a real network — setToken now expires
+  // the ADR-024 session cookie via POST /auth/logout
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('SecureAuthProvider — 401 (unauthorized) path', () => {
+  it('ends the session when there is no refresh token to recover it', async () => {
+    await signedIn('valid-jwt');
+    expect(ctx.token).toBe('valid-jwt');
+
+    await act(async () => { await hook.onUnauthorized!(); });
+
+    expect(ctx.token).toBe('');
+    expect(store.has('faltu_auth_token')).toBe(false);
+    expect(store.has('faltu_refresh_token')).toBe(false);
+  });
+
+  it('renewed session when refresh succeeds', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ accessToken: 'renewed-jwt' }),
+    })));
+    await signedIn('valid-jwt', 'refresh-jwt');
+
+    await act(async () => { await hook.onUnauthorized!(); });
+
+    expect(ctx.token).toBe('renewed-jwt');
+    expect(store.get('faltu_auth_token')).toBe('renewed-jwt');
+    expect(store.get('faltu_refresh_token')).toBe('refresh-jwt');
+  });
+
+  it('ends the session when refresh is rejected by the server', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { code: 'UNAUTHORIZED' } }),
+    })));
+    await signedIn('valid-jwt', 'refresh-jwt');
+
+    await act(async () => { await hook.onUnauthorized!(); });
+
+    expect(ctx.token).toBe('');
+    expect(store.has('faltu_auth_token')).toBe(false);
+  });
+
+  it('is a no-op when there is no session to end', async () => {
+    renderProvider();
+    await flush();
+    expect(ctx.loading).toBe(false);
+
+    await act(async () => { await hook.onUnauthorized!(); });
+
+    expect(ctx.token).toBe('');
+  });
+});
+
+describe('SecureAuthProvider — proactive refresh wake-up', () => {
+  it('keeps a live session when there is no refresh token', async () => {
+    vi.useFakeTimers();
+    await signedIn('valid-jwt');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60 * 1000); });
+
+    expect(ctx.token).toBe('valid-jwt');
+    expect(store.get('faltu_auth_token')).toBe('valid-jwt');
+  });
+});
+
+describe('SecureAuthProvider — session cookie teardown (bearer-only, AD-02)', () => {
+  it('expires the dev-login cookie when a token is stored', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await signedIn('valid-jwt');
+
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt' },
+    });
+    expect(ctx.token).toBe('valid-jwt'); // cookie teardown must not end the session
+  });
+
+  it('expires a leftover cookie when a stored session is restored on launch', async () => {
+    store.set('faltu_auth_token', 'restored-jwt');
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderProvider();
+    await flush();
+
+    expect(ctx.token).toBe('restored-jwt');
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer restored-jwt' },
+    });
+  });
+
+  it('keeps the session when the backend is unreachable during sign-in', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
+
+    await signedIn('valid-jwt');
+
+    expect(ctx.token).toBe('valid-jwt');
+    expect(store.get('faltu_auth_token')).toBe('valid-jwt');
+  });
+});

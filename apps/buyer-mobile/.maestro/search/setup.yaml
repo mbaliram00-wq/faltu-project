@@ -1,0 +1,59 @@
+appId: app.faltu.buyer
+name: "Search setup: launch, logbox, signed-in, Grocery mode, Discover tab"
+tags:
+  - search
+---
+# Shared preamble for every search flow (runFlow: file: "setup.yaml").
+# Ends on the Discover screen, Grocery mode pinned so search copy and section
+# headers are deterministic.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+# --- ensure signed in (seed buyer; /catalog/search 401s for guests) --------
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Orders"
+          timeout: 20000
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+# --- pin Grocery mode (service mode is persisted, never assume the default) -
+- extendedWaitUntil:
+    visible:
+      id: "home-service-grocery"
+    timeout: 15000
+- tapOn:
+    id: "home-service-grocery"
+- assertVisible:
+    id: "home-search-entry"
+# --- open Discover --------------------------------------------------------
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible: "Search products, brands & essentials…"
+- assertVisible:
+    id: "tab-search"

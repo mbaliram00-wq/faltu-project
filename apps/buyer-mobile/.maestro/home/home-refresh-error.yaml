@@ -1,0 +1,44 @@
+appId: app.faltu.buyer
+name: "Home: pull-to-refresh fails cleanly while backend is down"
+tags:
+  - home
+---
+# Leg 3 of run-error-recovery.sh only: the app process is warm (signed in,
+# shelves loaded by leg 2's recovery), monolith is STOPPED. No launchApp —
+# a cold start would exercise the cold-load path (home-error.yaml) instead.
+- assertVisible:
+    id: "home-search-entry"
+- scrollUntilVisible:
+    element: "Search products, brands & essentials…|Search restaurants, dishes & cuisines…"
+    direction: UP
+    timeout: 15000
+- swipe:
+    direction: DOWN
+# load() must fail fast and visibly: status text proves the refresh completed
+# with an error (spinner released, no hang), and nothing navigates away.
+- extendedWaitUntil:
+    visible: "Network request failed"
+    timeout: 20000
+- assertVisible:
+    id: "home-search-entry"
+# spinner released after the failed refresh (testID flips with state —
+# home-refresh-spinner-active only exists while the pull is engaged)
+- extendedWaitUntil:
+    notVisible:
+      id: "home-refresh-spinner-active"
+    timeout: 15000
+- assertVisible:
+    id: "home-refresh-spinner"
+# warm behaviour: previously loaded shelves stay (stale but coherent) instead
+# of blanking to the cold-start offline state
+- runFlow:
+    when:
+      visible: "Search products, brands & essentials…"
+    commands:
+      - assertVisible: "Shop by category"
+- runFlow:
+    when:
+      visible: "Search restaurants, dishes & cuisines…"
+    commands:
+      - assertVisible: "Nearby"
+- takeScreenshot: "home-refresh-error"

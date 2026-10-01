@@ -1,0 +1,44 @@
+appId: app.faltu.buyer
+name: "Home: refresh recovers once backend is back"
+tags:
+  - home
+---
+# Leg 4 of run-error-recovery.sh: same warm process still showing leg 3's
+# "Network request failed", monolith is back up. Pull-to-refresh must clear
+# the error status and re-render the shelves.
+- assertVisible:
+    id: "home-search-entry"
+- extendedWaitUntil:
+    visible: "Network request failed"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Search products, brands & essentials…|Search restaurants, dishes & cuisines…"
+    direction: UP
+    timeout: 15000
+- swipe:
+    direction: DOWN
+# success signal: load() ends with setStatus(category ? Showing : '') — with
+# no filter the status line clears entirely
+- extendedWaitUntil:
+    notVisible: "Network request failed"
+    timeout: 20000
+- assertVisible:
+    id: "home-search-entry"
+# spinner released after the recovering refresh (state-flipped testID)
+- extendedWaitUntil:
+    notVisible:
+      id: "home-refresh-spinner-active"
+    timeout: 15000
+- assertVisible:
+    id: "home-refresh-spinner"
+- runFlow:
+    when:
+      visible: "Search products, brands & essentials…"
+    commands:
+      - assertVisible: "Shop by category"
+- runFlow:
+    when:
+      visible: "Search restaurants, dishes & cuisines…"
+    commands:
+      - assertVisible: "Nearby"
+- takeScreenshot: "home-refresh-recovery"

@@ -1,0 +1,94 @@
+appId: app.faltu.buyer
+name: "Home: chrome + mode-specific section render"
+tags:
+  - home
+---
+# Deep render pass: launch → auth → grocery chrome/shelves → food chrome/shelves.
+# Each mode asserts its own search copy, section headers and that the other
+# mode's markers are gone (state-leak detector beyond smoke's two markers).
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+
+# --- grocery ---------------------------------------------------------------
+- tapOn:
+    id: "home-service-grocery"
+- scrollUntilVisible:
+    element: "Search products, brands & essentials…"
+    direction: UP
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
+- assertVisible:
+    id: "home-search-entry"
+- assertVisible:
+    id: "home-location-bar"
+- assertVisible:
+    id: "home-service-grocery"
+- assertVisible: "Daily essentials in 10 minutes|Up to 30% off on every order"
+# grocery hero is promo-only: no restaurant slide, no food shelf
+- assertNotVisible: "Faltu Demo Store"
+- assertNotVisible: "Search restaurants, dishes & cuisines…"
+- assertNotVisible: "Nearby"
+- assertNotVisible: "Order again from your history"
+# deep shelves (order on screen: Under ₹300 → Products).
+# Anchor on the LOWER text (subtitle/count), not the header: scrollUntilVisible
+# direction DOWN stops the moment the element enters from the bottom edge, so
+# anchoring a header leaves the asserted line below the fold (flaky by design).
+- scrollUntilVisible:
+    element: "Everyday value picks"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Under ₹300"
+- assertVisible: "Everyday value picks"
+- scrollUntilVisible:
+    element: "3 items"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Products"
+- assertVisible: "3 items"
+# feed ("For you") is food-only — scroll past products, then confirm it's absent
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- assertNotVisible: "For you"
+- assertNotVisible: "Picked from your activity"
+- takeScreenshot: "home-grocery"
+
+# --- food -----------------------------------------------------------------
+- tapOn:
+    id: "home-service-food"
+- scrollUntilVisible:
+    element: "Search restaurants, dishes & cuisines…"
+    direction: UP
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Nearby"
+    timeout: 20000
+- assertVisible: "1 store delivering"
+- assertVisible: "Order again from your history"
+- assertNotVisible: "Shop by category"
+- assertNotVisible: "Search products, brands & essentials…"
+- assertNotVisible: "3 items"
+# Anchor on the feed subtitle, NOT "Faltu Demo Store": the hero store slide
+# carries the same title at the top of food home, so scrollUntilVisible used to
+# match it and stop with the feed still below the fold (intermittent failure
+# depending on which carousel page was showing).
+- scrollUntilVisible:
+    element: "Picked from your activity"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "For you"
+- takeScreenshot: "home-food"

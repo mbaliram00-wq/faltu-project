@@ -1,0 +1,89 @@
+appId: app.faltu.buyer
+name: Grocery journey — category → listing → detail → quantity → cart
+tags:
+  - grocery
+---
+# Golden path for the grocery purchase journey. Also the regression test for
+# the CategoryGrid numColumns crash (listing → back → grid must render
+# "Categories", not the ErrorBoundary fallback).
+- runFlow: _prelude.yaml
+
+# --- home → category grid ----------------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- assertVisible: "Categories"
+- assertVisible: "Dairy, 2 items"
+
+# --- grid → Dairy listing ----------------------------------------------------
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- assertVisible:
+    id: "product-card"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "In stock|Only [0-9]+ left"
+
+# --- listing → product detail ------------------------------------------------
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible:
+    id: "product-add-to-cart"
+- assertVisible: "In stock|Only [0-9]+ left"
+
+# --- add to cart → quantity +1 ----------------------------------------------
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- assertVisible:
+    id: "product-quantity-value"
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+
+# --- back navigation: detail → listing → grid (numColumns regression) --------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+# Pre-fix this render threw "Changing numColumns on the fly…" → ErrorBoundary.
+- assertVisible: "Categories"
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+
+# --- cart assertions ---------------------------------------------------------
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 2"
+- takeScreenshot: "grocery-journey-cart"

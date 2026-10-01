@@ -1,0 +1,91 @@
+appId: app.faltu.buyer
+name: Cart → checkout navigation — address + payment sections render
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+
+# --- butter detail → qty 1 → cart ----------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+
+# --- cart → checkout ------------------------------------------------------------
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+- assertVisible: "Checkout"
+
+# address section
+- assertVisible: "Deliver to"
+- assertVisible:
+    id: "checkout-address"
+
+# items carried over with their prices
+- assertVisible: "Items \\(1\\)"
+- assertVisible: "Amul Butter 100g × 1"
+- assertVisible: "₹45"
+
+# payment section
+- assertVisible: "Pay with"
+- assertVisible:
+    id: "checkout-payment"
+- assertVisible: "UPI"
+- assertVisible: "CARD"
+- assertVisible: "COD"
+
+# bill + place-order CTA (disabled until an address/range is confirmed)
+- assertVisible: "Bill details"
+- assertVisible: "Calculated at checkout"
+- assertVisible:
+    id: "checkout-place-order"
+- assertVisible: "Pay ₹45"
+- takeScreenshot: "cart-checkout-nav"

@@ -1,0 +1,31 @@
+appId: app.faltu.buyer
+name: Checkout — cart CTA opens address + payment + Pay (does not place)
+tags:
+  - cart
+---
+# Stops at the checkout screen. Placing the order is the payment workstream.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- assertVisible: "Deliver to"
+- assertVisible:
+    id: "checkout-address"
+- assertVisible: "Pay with"
+- assertVisible:
+    id: "checkout-payment"
+- assertVisible: "UPI"
+- assertVisible: "CARD"
+- assertVisible: "COD"
+- assertVisible: "Bill details"
+- assertVisible: "Amul Butter 100g × 1"
+- takeScreenshot: "cart-checkout"

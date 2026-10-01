@@ -1,0 +1,39 @@
+appId: app.faltu.buyer
+name: Checkout — double place-order tap creates exactly one order
+tags:
+  - payment
+---
+# inFlight ref + disabled button guard the second tap; api checkoutCart sends
+# no Idempotency-Key, so the wrapper's orders-count delta of +1 is the real
+# assertion. The conditional second tap only fires while the button is still
+# on screen (i.e. during the in-flight window) and never fails the flow.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- runFlow:
+    when:
+      visible:
+        id: "checkout-place-order"
+    commands:
+      - tapOn:
+          id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- assertVisible: "Order placed"
+- takeScreenshot: "payment-duplicate"

@@ -1,0 +1,41 @@
+appId: app.faltu.buyer
+---
+# Shared grocery prelude: cold start → LogBox guard → sign-in (seed buyer) →
+# grocery home ready. Every grocery flow starts with `runFlow: _prelude.yaml`.
+- stopApp
+- launchApp
+# Metro LogBox banner overlays the dock on cold launch (startup console
+# warnings; guarded coordinate tap — LogBox exposes no semantic handle).
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+# Auth guard: seed buyer via dev-login (catalog/cart APIs require auth).
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Addresses"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Addresses"
+          timeout: 20000
+# Grocery mode on (idempotent) → home catalog reloads with the fresh token.
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000

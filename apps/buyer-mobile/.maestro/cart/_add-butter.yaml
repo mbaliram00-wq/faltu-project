@@ -1,0 +1,33 @@
+appId: app.faltu.buyer
+---
+# Listing-path add: Dairy → Amul Butter 100g qty 1 → back to grocery home.
+# Leaves the cart with one butter line. Caller then taps tab-cart.
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-33333333-3333-4333-8333-333333333333-inc"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000

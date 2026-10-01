@@ -1,0 +1,56 @@
+appId: app.faltu.buyer
+name: "Search: back restores query, filters and results (sheet + product detail)"
+tags:
+  - search
+---
+- runFlow:
+    file: "setup.yaml"
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Amul Butter 100g"
+
+# --- dismissing the filter sheet with the system back key keeps the search ---
+- tapOn:
+    id: "search-filter"
+- extendedWaitUntil:
+    visible: "Sort & filter"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    notVisible: "Sort & filter"
+    timeout: 5000
+- assertVisible:
+    id: "search-clear"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- takeScreenshot: "search-06-sheet-dismissed"
+
+# --- pushing Product Detail and coming back keeps the search ----------------
+- tapOn:
+    id: "search-result-product"
+    index: "0"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- takeScreenshot: "search-06-product-detail"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+# query still in the box (clear button only renders when query is non-empty)
+# and results are still rendered — no silent reset on return
+- assertVisible:
+    id: "search-clear"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-06-back-restored"

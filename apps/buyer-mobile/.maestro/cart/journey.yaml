@@ -1,0 +1,23 @@
+appId: app.faltu.buyer
+name: Cart journey — add butter → line + bill + checkout CTA
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- assertVisible:
+    id: "cart-item"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- assertVisible: "Item total"
+- assertVisible: "To pay"
+- assertVisible: "₹45"
+- assertVisible:
+    id: "cart-checkout"
+- assertVisible: "Proceed to checkout"
+- takeScreenshot: "cart-journey"

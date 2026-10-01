@@ -1,0 +1,25 @@
+appId: app.faltu.buyer
+name: UI — search no-results shows friendly copy, not a blank list
+tags:
+  - ui
+  - empty
+---
+# Nonsense query with >=2 chars: SearchScreen renders EmptyStateView('search'),
+# not a crash/blank screen or a raw error string.
+- runFlow: _prelude.yaml
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- tapOn:
+    id: "search-input"
+- inputText: "zzqqxximprobable"
+- extendedWaitUntil:
+    visible: "Nothing matched that"
+    timeout: 25000
+- assertVisible: "Try a different spelling or browse categories."
+- assertVisible: "Browse categories"
+- assertNotVisible: "You're offline"
+- takeScreenshot: "ui-empty-search"

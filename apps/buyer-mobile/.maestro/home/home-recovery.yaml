@@ -1,0 +1,25 @@
+appId: app.faltu.buyer
+name: "Home: Retry recovers once backend is back"
+tags:
+  - home
+---
+# Second half of run-error-recovery.sh: monolith is back UP, but the app is
+# still the same process showing home-error's offline state. No launchApp —
+# a cold start would auto-load and never exercise the Retry button.
+- assertVisible:
+    id: "home-search-entry"
+- extendedWaitUntil:
+    visible: "You're offline"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Retry"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Retry"
+# mode-agnostic success signal: grocery renders the category rail, food the
+# Nearby shelf — both only appear once load() actually succeeds
+- extendedWaitUntil:
+    visible: "Shop by category|Nearby"
+    timeout: 20000
+- assertNotVisible: "You're offline"
+- takeScreenshot: "home-recovery"

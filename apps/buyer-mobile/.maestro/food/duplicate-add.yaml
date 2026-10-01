@@ -1,0 +1,36 @@
+appId: app.faltu.buyer
+name: Food duplicate add — double add converges to a single cart line
+tags:
+  - food
+---
+# Second tap while still "Add" (in-flight) or already morphed. Cart must have
+# ONE butter line at qty 1–2. Wrapper hammers API concurrent POSTs after.
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Faltu Demo Store"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Faltu Demo Store"
+- extendedWaitUntil:
+    visible:
+      id: "product-33333333-3333-4333-8333-333333333333-add"
+    timeout: 20000
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- runFlow:
+    when:
+      visible:
+        id: "product-33333333-3333-4333-8333-333333333333-add"
+    commands:
+      - tapOn:
+          id: "product-33333333-3333-4333-8333-333333333333-add"
+
+- tapOn: "View Cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × [12]"
+- takeScreenshot: "food-duplicate-add-cart"

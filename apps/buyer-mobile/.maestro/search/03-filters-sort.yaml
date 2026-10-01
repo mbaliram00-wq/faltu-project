@@ -1,0 +1,98 @@
+appId: app.faltu.buyer
+name: "Search: filter sheet — sort order, price filter, badge, reset"
+tags:
+  - search
+---
+- runFlow:
+    file: "setup.yaml"
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+# server order is Butter (4500) then Cheese (5000)
+- assertVisible:
+    text: "Amul Cheese 200g"
+    below:
+      text: "Amul Butter 100g"
+- assertNotVisible:
+    id: "search-filter-badge"
+
+# --- sheet contents ---------------------------------------------------------
+- tapOn:
+    id: "search-filter"
+- extendedWaitUntil:
+    visible: "Sort & filter"
+    timeout: 10000
+- assertVisible: "Sort by"
+- assertVisible: "Relevance"
+- assertVisible: "Price: low to high"
+- assertVisible: "Price: high to low"
+- assertVisible: "Veg only"
+- assertVisible: "In stock"
+- assertVisible: "Under ₹50"
+- assertVisible: "Reset"
+- assertVisible: "Apply"
+- takeScreenshot: "search-03-filter-sheet"
+
+# --- sort: price high → low reverses the list -------------------------------
+- tapOn: "Price: high to low"
+- tapOn: "Apply"
+- extendedWaitUntil:
+    notVisible: "Sort & filter"
+    timeout: 5000
+- assertVisible:
+    text: "Amul Butter 100g"
+    below:
+      text: "Amul Cheese 200g"
+# sort alone is not an active filter — no badge
+- assertNotVisible:
+    id: "search-filter-badge"
+
+# --- the chosen sort survives reopening the sheet ---------------------------
+- tapOn:
+    id: "search-filter"
+- extendedWaitUntil:
+    visible: "Sort & filter"
+    timeout: 10000
+- assertVisible:
+    text: "Price: high to low"
+    selected: true
+
+# --- a preference filter narrows the page -----------------------------------
+# Seed catalogue carries no `veg` flag, so Veg only must empty the page — a
+# state change that proves the chip actually reached applyFilters(). (Under ₹50
+# is inclusive of the ₹50 cheese, so it narrows nothing on this seed data.)
+- tapOn: "Veg only"
+- tapOn: "Apply"
+- assertVisible:
+    id: "search-filter-badge"
+- assertNotVisible: "Amul Butter 100g"
+- assertNotVisible: "Amul Cheese 200g"
+- extendedWaitUntil:
+    visible: "Nothing matched that"
+    timeout: 10000
+- takeScreenshot: "search-03-filter-applied"
+
+# --- reset restores everything ----------------------------------------------
+- tapOn:
+    id: "search-filter"
+- extendedWaitUntil:
+    visible: "Sort & filter"
+    timeout: 10000
+- tapOn: "Reset"
+- tapOn: "Apply"
+- assertNotVisible:
+    id: "search-filter-badge"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- assertVisible:
+    text: "Amul Cheese 200g"
+    below:
+      text: "Amul Butter 100g"
+- takeScreenshot: "search-03-filter-reset"

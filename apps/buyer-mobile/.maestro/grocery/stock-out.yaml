@@ -1,0 +1,72 @@
+appId: app.faltu.buyer
+name: Grocery stock-out — unavailable product cannot be added
+tags:
+  - grocery
+---
+# REQUIRES the stock fixture: run via run-stock-out.sh (butter available=0).
+# Asserts both surfaces: listing card "Out of stock" + detail badge
+# "Unavailable" with a disabled Add that never creates a cart line.
+- runFlow: _prelude.yaml
+
+# --- listing: butter renders out of stock ------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 2 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Out of stock"
+
+# --- detail: Unavailable badge, disabled Add ---------------------------------
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- assertVisible:
+    id: "product-detail-stock"
+- assertVisible: "Unavailable"
+- assertNotVisible: "In stock"
+- assertVisible:
+    id: "product-add-to-cart"
+# Disabled Add — tap must be a no-op (no stepper morph).
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible: "Unavailable"
+    timeout: 5000
+- assertNotVisible:
+    id: "product-quantity-increase"
+
+# --- cart stays empty --------------------------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "grocery-stock-out"

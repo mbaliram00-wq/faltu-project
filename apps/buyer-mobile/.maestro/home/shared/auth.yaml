@@ -1,0 +1,26 @@
+# Shared prelude: ensure the seed buyer is signed in, land on Home.
+# Guest home is empty (every catalog endpoint 401s), so every home flow runs this
+# after launch. Included via runFlow (path is relative to the calling flow).
+appId: app.faltu.buyer
+name: "shared: auth prelude"
+---
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Orders"
+          timeout: 20000
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000

@@ -1,0 +1,88 @@
+appId: app.faltu.buyer
+name: Settings — every category opens and back works
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Grocery"
+    timeout: 30000
+- tapOn:
+    point: "88%,93%"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- scroll
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 12000
+- tapOn:
+    id: "settings-notifications"
+- extendedWaitUntil:
+    visible: "Device permission"
+    timeout: 12000
+- assertVisible: "Channels"
+- assertVisible: "Quiet hours"
+- back
+- scrollUntilVisible:
+    element:
+      id: "settings-location-permission"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- assertVisible: "Location access"
+- scrollUntilVisible:
+    element:
+      id: "settings-help"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "settings-help"
+- extendedWaitUntil:
+    visible: "Where is my order?"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "settings-addresses"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "settings-addresses"
+- extendedWaitUntil:
+    visible: "Use current location"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "settings-wallet"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "settings-wallet"
+- extendedWaitUntil:
+    visible: "Wallet"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "settings-notifications"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000

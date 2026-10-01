@@ -1,0 +1,39 @@
+appId: app.faltu.buyer
+name: Food journey — restaurant → menu → add → cart
+tags:
+  - food
+---
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Faltu Demo Store"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Faltu Demo Store"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-back"
+    timeout: 20000
+- assertVisible:
+    id: "restaurant-menu-search"
+- assertVisible:
+    id: "product-card"
+
+# Add first menu item (listing stepper ids are product-<uuid>-add; text is stable)
+- tapOn:
+    text: "Add"
+    index: 0
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 15000
+
+# Restaurant is a stack screen — no tab dock. Sticky bar is the cart entry.
+- assertVisible: "₹45"
+- tapOn:
+    id: "sticky-cart-bar"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- takeScreenshot: "food-journey-cart"

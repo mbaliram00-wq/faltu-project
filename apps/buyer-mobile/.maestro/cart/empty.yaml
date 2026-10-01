@@ -1,0 +1,12 @@
+appId: app.faltu.buyer
+name: Cart empty state — runner-cleared cart shows empty + Start shopping
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- assertVisible: "Start shopping"
+- takeScreenshot: "cart-empty"

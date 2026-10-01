@@ -1,0 +1,50 @@
+appId: app.faltu.buyer
+name: "Search: store results above products, section headers, category chip select"
+tags:
+  - search
+---
+- runFlow:
+    file: "setup.yaml"
+
+# "to" matches the seeded store name (client-side) and one product (server)
+- tapOn:
+    id: "search-input"
+- inputText: "to"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-restaurant"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Faltu Demo Store"
+- assertVisible: "Stores"
+- assertVisible: "Products"
+- assertVisible: "Toned Milk 1L"
+- assertVisible: "Beverages \\(1\\)"
+- takeScreenshot: "search-04-store-section"
+
+# --- category chip drives a refetch and reports selection --------------------
+- tapOn: "Beverages \\(1\\)"
+- assertVisible:
+    text: "Beverages \\(1\\)"
+    selected: true
+- assertVisible: "Toned Milk 1L"
+- assertNotVisible:
+    id: "search-status"
+
+# --- a query with no store match renders product results only ----------------
+- tapOn:
+    id: "search-clear"
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- hideKeyboard
+- assertNotVisible:
+    id: "search-result-restaurant"
+- assertNotVisible: "Faltu Demo Store"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- takeScreenshot: "search-04-products-only"

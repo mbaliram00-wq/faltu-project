@@ -1,0 +1,25 @@
+appId: app.faltu.buyer
+name: Food — restaurant back returns to food Home
+tags:
+  - food
+---
+- runFlow: _prelude.yaml
+# Don't tap the hero title — same string as the Nearby card (home-render.yaml).
+- scrollUntilVisible:
+    element: "1 store delivering"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "restaurant-card"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-back"
+    timeout: 20000
+- tapOn:
+    id: "restaurant-back"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- assertVisible:
+    id: "restaurant-card"

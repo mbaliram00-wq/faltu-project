@@ -1,0 +1,43 @@
+appId: app.faltu.buyer
+name: Auth — dev sign-in opens a session
+tags:
+  - auth
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- gate → dev sign-in (seed buyer) ----------------------------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-dev-login"
+
+# --- signed in: profile screen replaces the gate ----------------------------
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+- assertNotVisible:
+    id: "auth-dev-login"
+- assertNotVisible: "Sign in to Faltu"
+
+# --- signed in: orders tab is no longer gated -------------------------------
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Orders \\([0-9]+\\)"
+    timeout: 20000
+- assertNotVisible: "Sign in to Faltu"
+- takeScreenshot: "auth-login"

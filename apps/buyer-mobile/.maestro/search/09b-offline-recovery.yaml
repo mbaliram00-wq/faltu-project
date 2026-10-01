@@ -1,0 +1,28 @@
+appId: app.faltu.buyer
+name: "Search failed network: Retry against the restored backend returns results"
+tags:
+  - search-network
+---
+# Phase 3 of bin/backend-break.sh destroy: backend is back; the Retry CTA from
+# 09a must re-run the same query and land on real results with no error left.
+# No launchApp (state persists across phases).
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible: "You're offline"
+
+# 09a leaves the IME open; the Retry CTA then sits behind the keyboard strip
+# (blind tap lands on a Gboard suggestion and rewrites the query). Close it first.
+- hideKeyboard
+- tapOn: "Retry"
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 20000
+- assertVisible: "Amul Cheese 200g"
+- assertNotVisible: "You're offline"
+- assertNotVisible:
+    id: "search-status"
+- assertVisible:
+    id: "search-clear"
+- takeScreenshot: "search-09-recovered"

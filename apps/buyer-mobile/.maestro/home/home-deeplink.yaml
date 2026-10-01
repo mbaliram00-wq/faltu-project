@@ -1,0 +1,108 @@
+appId: app.faltu.buyer
+name: "Home: deep-link entry matrix (guest gate, warm links, fallback, cold start)"
+tags:
+  - home
+---
+# faltu:// scheme (AndroidManifest VIEW intent) → DeepLinkProvider.
+# Legs: guest gate → sign-in → warm links (token changed since mount: the
+# stale-closure hunt) → invalid-id guard → unknown-route fallback → promo →
+# cold start with initial URL.
+- clearState
+- openLink: "faltu://cart"
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- guest gate: link must NOT open Cart, Home must say why ----------------
+- assertNotVisible: "Your cart is empty"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 20000
+- takeScreenshot: "home-deeplink-guest"
+
+- runFlow:
+    file: "shared/auth.yaml"
+
+# --- warm links: token changed after DeepLinkProvider mounted --------------
+- openLink: "faltu://cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- openLink: "faltu://orders"
+- extendedWaitUntil:
+    visible: "Orders \\([0-9]+\\)"
+    timeout: 15000
+- openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
+- extendedWaitUntil:
+    visible: "Dairy \\(2\\)"
+    timeout: 15000
+- takeScreenshot: "home-deeplink-restaurant"
+
+# --- invalid id param: guard must fall back to Home, popping the restaurant --
+# 'x@y' matches neither the UUID nor the slug shape, so the isValidId guard
+# applies; staying on the restaurant means the fallback never ran.
+- openLink: "faltu://restaurant/x@y"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- assertNotVisible: "Dairy \\(2\\)"
+
+# --- unknown route: falls back to Home, never a dead screen ----------------
+# Re-open the restaurant first so the fallback has a pushed screen to pop —
+# otherwise a no-op navigate would look like a pass.
+- openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
+- extendedWaitUntil:
+    visible: "Dairy \\(2\\)"
+    timeout: 15000
+- openLink: "faltu://not-a-route"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- assertNotVisible: "Your cart is empty"
+- assertNotVisible: "Dairy \\(2\\)"
+
+# --- promo → Offers (HomeStack), back pops to Home -------------------------
+# Poll for Home leaving the screen first: the hero carousel's eyebrow is also
+# the text "Offers", so a bare wait on it passes without any navigation.
+- openLink: "faltu://promo"
+- extendedWaitUntil:
+    notVisible:
+      id: "home-search-entry"
+    timeout: 15000
+- assertVisible: "Offers"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+
+# --- cold start with the deep link as the initial URL ----------------------
+# SecureStore session is hydrated before DeepLinkProvider mounts, so the
+# initial URL must route with the restored token.
+- killApp
+- openLink: "faltu://cart"
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 25000
+- takeScreenshot: "home-deeplink-cold-cart"
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000

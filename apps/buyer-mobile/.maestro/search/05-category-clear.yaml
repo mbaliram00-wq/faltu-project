@@ -1,0 +1,48 @@
+appId: app.faltu.buyer
+name: "Search: clearing the box must also drop the category filter"
+tags:
+  - search
+---
+# Regression: clearQuery() used to reset only the query, so the category chip
+# disappeared from the UI while `category` stayed set — the next search ran
+# with an invisible filter and returned nothing.
+- runFlow:
+    file: "setup.yaml"
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Dairy \\(2\\)"
+
+# apply the Dairy category (both seeded matches are Dairy, so results hold)
+- tapOn: "Dairy \\(2\\)"
+- assertVisible:
+    text: "Dairy \\(2\\)"
+    selected: true
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+
+# clear the box: idle again, no chip row, no leftover filter
+- tapOn:
+    id: "search-clear"
+- assertVisible: "Search products, brands & essentials…"
+- assertNotVisible: "Dairy \\(2\\)"
+- assertNotVisible:
+    id: "search-result-product"
+
+# a new search must not inherit the torn-down category. Toned Milk is
+# Beverages — invisible leftover Dairy filter would return nothing.
+- tapOn:
+    id: "search-input"
+- inputText: "milk"
+- extendedWaitUntil:
+    visible: "Toned Milk 1L"
+    timeout: 20000
+- hideKeyboard
+- assertNotVisible: "Nothing matched that"
+- assertVisible: "Toned Milk 1L"
+- takeScreenshot: "search-05-category-cleared"

@@ -1,0 +1,53 @@
+appId: app.faltu.buyer
+name: Auth — invalid sign-in input and server-side rejection never create a session
+tags:
+  - auth
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- real form: too-short phone number is rejected client-side ---------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-phone-input"
+- eraseText
+- inputText: "12345"
+- hideKeyboard
+- assertVisible:
+    id: "auth-send-otp"
+    enabled: false
+- assertVisible:
+    id: "auth-phone-input"
+- assertNotVisible:
+    id: "auth-otp-input"
+
+# --- real form: backend rejects the OTP request → error surfaced, no session -
+- tapOn:
+    id: "auth-phone-input"
+- eraseText
+- inputText: "9876543210"
+- hideKeyboard
+- tapOn:
+    id: "auth-send-otp"
+- extendedWaitUntil:
+    visible:
+      id: "auth-error"
+    timeout: 15000
+- assertNotVisible:
+    id: "auth-otp-input"
+- assertVisible: "Sign in to Faltu"
+- takeScreenshot: "auth-invalid"

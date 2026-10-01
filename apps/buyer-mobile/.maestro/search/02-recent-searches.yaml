@@ -1,0 +1,74 @@
+appId: app.faltu.buyer
+name: "Search: recent searches — commit, filter-as-you-type, tap, survive relaunch"
+tags:
+  - search
+---
+- runFlow:
+    file: "setup.yaml"
+
+# --- commit a recent search with the keyboard search key -------------------
+- tapOn:
+    id: "search-input"
+- inputText: "butter"
+- pressKey: "Enter"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+# no hideKeyboard here: the search key already dismissed the IME, and Maestro's
+# hideKeyboard falls back to a back event when the IME is gone — which pops the
+# tab back to Home.
+- assertVisible: "Amul Butter 100g"
+
+# --- cleared query shows the recent list ------------------------------------
+- tapOn:
+    id: "search-clear"
+- assertVisible: "Recent:"
+- assertVisible:
+    id: "search-recent-item"
+    index: "0"
+- assertVisible: "butter"
+
+# --- tapping a recent chip refills the box and re-searches ------------------
+- tapOn:
+    id: "search-recent-item"
+    index: "0"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- takeScreenshot: "search-02-recent-tap"
+
+# --- recents are filtered by the current prefix -----------------------------
+- tapOn:
+    id: "search-clear"
+- tapOn:
+    id: "search-input"
+- inputText: "b"
+- assertVisible: "butter"
+
+# --- recents survive a cold relaunch (AsyncStorage, not memory) -------------
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible: "Recent:"
+- assertVisible:
+    id: "search-recent-item"
+    index: "0"
+- assertVisible: "butter"
+- takeScreenshot: "search-02-recents-after-relaunch"

@@ -1,0 +1,40 @@
+appId: app.faltu.buyer
+name: Profile — edit display name persists
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "tab-profile"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- tapOn:
+    id: "profile-edit"
+- extendedWaitUntil:
+    visible:
+      id: "edit-name-input"
+    timeout: 12000
+- assertVisible: "Phone changes need OTP verification."
+- tapOn:
+    id: "edit-name-input"
+- eraseText
+- inputText: "Asha Rao"
+- hideKeyboard
+- tapOn:
+    id: "edit-save"
+- extendedWaitUntil:
+    visible: "Asha Rao"
+    timeout: 15000
+- assertVisible: "\\+919876543210"
