@@ -8,11 +8,11 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
 
 const FAQ = [
-  { q: 'Where is my order?', a: 'Open Orders → Track. Live status and rider pin show once the store hands off.' },
-  { q: 'How do I cancel?', a: 'Cancel from order details while status is CREATED through PACKED.' },
-  { q: 'How do refunds work?', a: 'Request a return from the order. Refund or replacement shows under Returns.' },
-  { q: 'Promo not applying?', a: 'Check min subtotal on Offers. Code is case-insensitive at checkout.' },
-  { q: 'Change address?', a: 'Profile → Addresses, or the pin on Checkout before you pay.' },
+  { q: 'Where is my order?', a: 'Open Orders, then Track. Status updates as the store packs and the rider picks up.' },
+  { q: 'How do I cancel?', a: 'Cancel from the order while the store is still packing. This cannot be undone.' },
+  { q: 'How do refunds work?', a: 'Request a return from the order. Progress shows under Returns.' },
+  { q: 'Promo not applying?', a: 'Check the minimum on Offers. Enter the code at checkout — any case works.' },
+  { q: 'Change address?', a: 'Profile → Addresses, or Deliver to on Checkout before you pay.' },
 ];
 
 export function HelpScreen() {
@@ -30,6 +30,7 @@ export function HelpScreen() {
           onPress={() => setOpen(open === i ? null : i)}
           style={[styles.item, { borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }]}
           accessibilityRole="button"
+          accessibilityLabel={f.q}
           accessibilityState={{ expanded: open === i }}
         >
           <View style={styles.qRow}>

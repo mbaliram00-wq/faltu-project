@@ -11,6 +11,9 @@ tags:
       id: "cart-checkout"
     timeout: 15000
 - assertVisible:
+    id: "cart-store-context"
+- assertVisible: "Faltu Demo Store · Grocery"
+- assertVisible:
     id: "cart-item"
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "₹45 × 1"

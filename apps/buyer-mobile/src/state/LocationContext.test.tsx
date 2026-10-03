@@ -61,4 +61,22 @@ describe('LocationContext', () => {
     const mod = await import('../state/LocationContext');
     expect(mod).toBeDefined();
   });
+
+  it('toDeliveryInfo: best hit wins, falls back to first hit, null with none', async () => {
+    const { toDeliveryInfo } = await import('../state/LocationContext');
+    const hit = (cityName: string) => ({
+      cityName,
+      etaMinutes: 10,
+      openNow: true,
+      openLocal: '07:00',
+      closeLocal: '23:30',
+    });
+    // best present → best wins
+    expect(toDeliveryInfo({ serviceable: true, hits: [hit('Far City')], best: hit('Gurgaon') })).toEqual(hit('Gurgaon'));
+    // best null (closed/out-of-range) → nearest hit still carries hours
+    expect(toDeliveryInfo({ serviceable: false, hits: [hit('Gurgaon')], best: null })).toEqual(hit('Gurgaon'));
+    // no hits at all → nothing to surface
+    expect(toDeliveryInfo({ serviceable: false, hits: [] })).toBeNull();
+    expect(toDeliveryInfo({ serviceable: true })).toBeNull();
+  });
 });

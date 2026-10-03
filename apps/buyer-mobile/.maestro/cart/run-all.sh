@@ -4,6 +4,8 @@
 #   apps/buyer-mobile/.maestro/cart/run-all.sh
 #
 # checkout-no-address.yaml lives in run-no-address.sh (pin-clear fixture).
+# oos-line.yaml lives in run-oos-line.sh (stock-0 mid-scenario, E2E_NO_CLEAR).
+# visual-filled.yaml is the size/font capture target for run-visual.sh.
 # Exit: 0 = all passed, 1 = a leg failed, 2 = environment.
 set -uo pipefail
 
@@ -20,4 +22,8 @@ ROOT="$(cd "$HERE/../../../.." && pwd)"
   "$HERE/add-to-cart.yaml" \
   "$HERE/back-stack.yaml" \
   "$HERE/bill-details.yaml" \
-  "$HERE/checkout-nav.yaml"
+  "$HERE/checkout-nav.yaml" \
+  "$HERE/rapid-qty.yaml" \
+  "$HERE/service-switch.yaml" \
+  "$HERE/oos-line-add.yaml" \
+  "$HERE/visual-dark.yaml"

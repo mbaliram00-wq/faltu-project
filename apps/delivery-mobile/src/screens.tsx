@@ -465,8 +465,8 @@ export function OffersScreen({ data }: { data: RiderData }) {
               <View style={{ gap: 2 }}>
                 {o.order?.storeName ? <Body strong>{o.order.storeName}</Body> : null}
                 <Body muted>
-                  {o.order && o.order.itemCount > 0
-                    ? `${i18n(o.order.itemCount === 1 ? 'offers.item' : 'offers.items', { count: o.order.itemCount })} · `
+                  {(o.order?.itemCount ?? 0) > 0
+                    ? `${i18n((o.order?.itemCount ?? 0) === 1 ? 'offers.item' : 'offers.items', { count: o.order?.itemCount ?? 0 })} · `
                     : ''}
                   Order {short(o.orderId)}
                 </Body>

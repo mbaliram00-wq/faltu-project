@@ -20,6 +20,12 @@ tags:
     visible:
       id: "checkout-place-order"
     timeout: 20000
+# "Pay with" sits below the fold — scroll to it before asserting.
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
 - assertVisible:
     id: "checkout-payment"
 - tapOn:

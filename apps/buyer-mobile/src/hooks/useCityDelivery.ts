@@ -1,0 +1,57 @@
+/**
+ * useCityDelivery — the city's real delivery fee (GET /config/cities/:slug).
+ *
+ * One fetch per city per app run, cached in-module: the fee drives the cart
+ * bill and the checkout "To pay" figure, and the server charges exactly this
+ * base amount (surge, when active, is applied server-side at checkout).
+ * Until it loads, callers keep showing "Calculated at checkout".
+ */
+import { useEffect, useState } from 'react';
+import type { CityConfig } from '@faltu/api-client';
+import { getApiClient } from '../infrastructure/apiClient';
+import { useLocation } from '../state/LocationContext';
+import { DEFAULT_CITY_SLUG } from '../utils/deliveryFee';
+
+const cache = new Map<string, CityConfig>();
+
+export interface CityDelivery {
+  /** null while unknown (no slug yet, fetch in flight, or request failed). */
+  city: CityConfig | null;
+  loading: boolean;
+}
+
+export function useCityDelivery(): CityDelivery {
+  const { citySlug } = useLocation();
+  const slug = citySlug ?? DEFAULT_CITY_SLUG;
+  const [city, setCity] = useState<CityConfig | null>(() => cache.get(slug) ?? null);
+  const [loading, setLoading] = useState(() => !cache.has(slug));
+
+  useEffect(() => {
+    const hit = cache.get(slug);
+    if (hit) {
+      setCity(hit);
+      setLoading(false);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    getApiClient()
+      .getCity(slug)
+      .then((c) => {
+        cache.set(slug, c);
+        if (live) {
+          setCity(c);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        // city config unavailable → fee stays unknown, never "free"
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+
+  return { city, loading };
+}

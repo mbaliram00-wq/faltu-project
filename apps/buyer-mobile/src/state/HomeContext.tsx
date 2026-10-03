@@ -5,10 +5,11 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
-import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
+import { useLocation } from '../state/LocationContext';
 import { runBuy } from '../domain/checkout';
 import type { ServiceMode } from '../components/ServiceSwitcher';
 import { useService } from './ServiceContext';
@@ -20,7 +21,9 @@ export interface HomeContextValue {
   status: string;
   loading: boolean;
   refreshing: boolean;
-  query: string;
+  /** Selected category rail value ('' = whole catalog). Home never carries a
+   *  free-text query: a recent-search chip used to write one here, which
+   *  silently filtered the shelf with no visible way back. */
   category: string;
   storeId: string;
   citySlug: string;
@@ -39,7 +42,6 @@ export interface HomeContextValue {
   isDark: boolean;
   // setters
   setServiceMode: (m: ServiceMode) => void;
-  setQuery: (q: string) => void;
   setSelectedProduct: (p: any) => void;
   setSelectedStore: (s: any) => void;
   setLoading: (v: boolean) => void;
@@ -49,6 +51,8 @@ export interface HomeContextValue {
   setCategory: (cat: string) => void;
   // callbacks
   onRefresh: () => void;
+  /** True when the last load hit a network/timeout error (vs a genuine empty result). */
+  loadFailed: boolean;
   handleAddToCart: (productId: string) => Promise<void>;
   handleSetQty: (productId: string, next: number) => Promise<void>;
   handleRemoveFromCart: (productId: string) => Promise<void>;
@@ -71,10 +75,12 @@ export function useHome(): HomeContextValue {
 export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
   const { mode: serviceMode, setMode: setServiceMode } = useService();
+  // Serviceability's city slug: the address picker only writes LocationContext,
+  // so without this Home would keep the previous city's store/catalog forever.
+  const { citySlug: locCitySlug } = useLocation();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [storeId, setStoreId] = useState('');
   const [citySlug, setCitySlug] = useState('gurgaon');
@@ -84,6 +90,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { cart, cartCount, cartItems, addToCart, setQty, removeFromCart, clearCart, reorder } = useCart();
   const [favorites, setFavorites] = useState<any[]>([]);
   const [feed, setFeed] = useState<any>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [selectedStore, setSelectedStore] = useState<any>(null);
 
@@ -92,53 +99,83 @@ export function HomeProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    // Swallowed per-request failures below would otherwise render as the
+    // "Nothing matched that" empty state while the backend is simply down.
+    let networkDown = false;
+    const track = (e: unknown) => {
+      if (normalizeError(e).retryable) networkDown = true;
+    };
     try {
       const me = await api.me().catch(() => null);
-      const cityList = await api.listCities().catch(() => []);
+      const cityList = await api.listCities().catch((e) => { track(e); return []; });
       setCities(cityList);
       const city = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
       if (city) setCitySlug(city.slug);
       const sid = (city?.defaultStoreId as string | undefined) || storeId || '';
       setStoreId(sid);
-      if (sid) await loadProducts(sid, query, category);
-      await loadStores().catch(() => []);
+      if (sid) {
+        try {
+          await loadProducts(sid, '', category);
+        } catch (e) {
+          track(e);
+          throw e;
+        }
+      }
+      await loadStores().catch((e) => { track(e); return []; });
       const orders = await api.loadOrders().catch(() => []);
       setRecentOrders(orders);
       if (orders[0]) setLastOrder(orders[0]);
       const favs = await api.listFavorites(storeId || undefined).catch(() => ({ items: [] }));
       setFavorites(favs.items ?? []);
-      setStatus(category ? `Showing ${category}` : '');
+      setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
     } catch (e) {
       setStatus(errorMessage(e));
     } finally {
+      setLoadFailed(networkDown);
       setLoading(false);
     }
-  }, [api, citySlug, storeId, query, category, loadProducts, loadStores]);
+  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores]);
 
-  useEffect(() => {
-    void load();
-    // ponytail: mount-only; load() writes storeId so cannot live in deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Auth hydrates from SecureStore asynchronously — reload once the token
-  // arrives so the first paint is not stuck in guest mode.
-  const { token } = useSecureAuth();
+  // Auth hydrates from SecureStore asynchronously — wait for it so cold start
+  // fires exactly one load (mount-load + token-load used to double-fetch every
+  // home endpoint). token still triggers reloads on sign-in/out.
+  const { token, loading: authLoading } = useSecureAuth();
   const loadRef = useRef(load);
   loadRef.current = load;
+
+  // Address → city: applied at most once per distinct city, so load()'s own
+  // city correction (listCities fallback) can never ping-pong this into a
+  // reload loop. A *changed* city is precisely the reload trigger: it re-derives
+  // storeId, products, stock and prices for the new address.
+  const locSeenRef = useRef('');
   useEffect(() => {
-    if (token) void loadRef.current();
-  }, [token]);
+    if (authLoading || !locCitySlug) return;
+    if (locSeenRef.current === locCitySlug) return;
+    locSeenRef.current = locCitySlug;
+    setCitySlug(locCitySlug);
+  }, [authLoading, locCitySlug]);
 
   useEffect(() => {
-    if (!feed) {
-      void (async () => {
-        try { setFeed(await api.getHomeFeed()); } catch { /* not available */ }
-      })();
-    }
-  }, [api, feed]);
+    if (authLoading) return;
+    void loadRef.current();
+  }, [authLoading, token, citySlug]);
+
+  useEffect(() => {
+    // /feed/home requires auth. Without the gate a cold start fetches before
+    // SecureStore hydration, 401s, and — because the failure leaves feed null —
+    // the effect never re-runs: food home keeps no "For you" all session.
+    if (authLoading) return;
+    if (!token) { setFeed(null); return; }
+    if (feed) return;
+    void (async () => {
+      try { setFeed(await api.getHomeFeed()); } catch { /* not available */ }
+    })();
+  }, [api, feed, token, authLoading]);
 
   const onRefresh = useCallback(() => {
+    // Drop the cached feed so pull-to-refresh revalidates it (effect above
+    // refetches when feed goes null) instead of serving a stale rail forever.
+    setFeed(null);
     setRefreshing(true);
     void load().finally(() => setRefreshing(false));
   }, [load]);
@@ -262,10 +299,10 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   return (
     <HomeCtx.Provider
       value={{
-        serviceMode, status, loading, refreshing, query, category, storeId, citySlug,
+        serviceMode, status, loading, refreshing, category, storeId, citySlug,
         cities, recentOrders, lastOrder, favorites, feed, selectedProduct, selectedStore,
-        cart, cartCount, cartItems, api, colors, isDark,
-        setServiceMode, setQuery, setSelectedProduct, setSelectedStore, setLoading, setStatus,
+        cart, cartCount, cartItems, api, colors, isDark, loadFailed,
+        setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,
         setCitySlug, setStoreId, setCategory,
         onRefresh, handleAddToCart, handleSetQty, handleRemoveFromCart,
         handleClearCart, handleReorder, toggleFavorite, buy, addOrderItems, load,

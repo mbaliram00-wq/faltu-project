@@ -7,6 +7,7 @@ export {
   getStore,
   listStoreProducts,
   searchProducts,
+  getProductById,
   parseProductSort,
   attachAvailableStock,
   reindexProductsToTypesense,

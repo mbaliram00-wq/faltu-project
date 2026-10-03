@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -16,8 +16,17 @@ export function OrderSuccessScreen() {
   const eta = route.params?.eta as number | null | undefined;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  useEffect(() => {
+    const unsub = navigation.addListener('beforeRemove', (e) => {
+      if (e.data.action.type !== 'GO_BACK' && e.data.action.type !== 'POP') return;
+      e.preventDefault();
+      (navigation as any).navigate('home');
+    });
+    return unsub;
+  }, [navigation]);
+
   return (
-    <View style={styles.root}>
+    <View style={styles.root} testID="order-confirmation">
       <View style={[styles.badge, { backgroundColor: colors.accentPale, borderRadius: radius.full }]}>
         <Feather name="check" size={36} color={colors.accent} />
       </View>
@@ -41,6 +50,7 @@ export function OrderSuccessScreen() {
             0,
           );
         }}
+        testID="order-track"
         accessibilityRole="button"
         accessibilityLabel="Track order"
       >

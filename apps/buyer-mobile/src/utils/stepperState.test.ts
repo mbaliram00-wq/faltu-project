@@ -62,5 +62,6 @@ describe('stepperState', () => {
   it('available=0 is oos treated as stockCapped', () => {
     const s = stepperState({ available: 0 }, 1);
     expect(s.canInc).toBe(false);
+    expect(s.caption).toBe('Out of stock');
   });
 });

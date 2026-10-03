@@ -28,7 +28,8 @@ step "$ROOT/scripts/e2e-buyer.sh" \
   "$HERE/home/home-nav.yaml" \
   "$HERE/home/home-refresh.yaml" \
   "$HERE/home/home-render.yaml" \
-  "$HERE/home/home-switch.yaml"
+  "$HERE/home/home-switch.yaml" \
+  "$HERE/home/cuisine-rail.yaml"
 step "$HERE/search/run-all.sh"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/ui"
 step "$HERE/cart/run-all.sh"

@@ -1,0 +1,93 @@
+appId: app.faltu.buyer
+name: "PDP — identity de-dup, price truth (MRP/save/unit), variant switch, SKU add"
+tags:
+  - grocery
+---
+- runFlow: _prelude.yaml
+
+# --- open butter detail (fast path via grid) --------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+
+# --- identity: pack stripped from title, shown once as caption ---------------
+- assertVisible: "Amul Butter"
+- assertVisible: "100 g"
+- assertVisible: "Amul"
+
+# --- price truth: price, MRP strike, save chip, unit price -------------------
+- assertVisible: "₹45"
+- assertVisible: "MRP ₹50"
+- assertVisible: "Save ₹5 (10% off)"
+- assertVisible: "₹450/kg"
+- assertVisible:
+    id: "product-detail-stock"
+- assertVisible:
+    id: "product-favorite"
+
+# --- variant chips: butter group = 3 packs ------------------------------------
+- assertVisible:
+    id: "product-variant-33333333-3333-4333-8333-333333333333"
+- tapOn:
+    id: "product-variant-33333333-3333-4333-8333-333333333302"
+- extendedWaitUntil:
+    visible: "₹88"
+    timeout: 15000
+# revalidated through GET /products/:id — every price line follows the SKU
+- assertVisible: "Amul Butter"
+- assertVisible: "200 g"
+- assertVisible: "MRP ₹95"
+- assertVisible: "Save ₹7 (7% off)"
+- assertVisible: "₹440/kg"
+
+# --- add the 200g SKU (cart payload must carry this productId) ---------------
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- assertVisible:
+    id: "product-quantity-value"
+
+# --- cart line proves SKU integrity ------------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 200g"
+- assertVisible: "₹88 × 1"
+- takeScreenshot: "grocery-pdp-variant-sku"

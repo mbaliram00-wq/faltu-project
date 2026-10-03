@@ -16,12 +16,15 @@ function parseProductQueryExtras(req: {
   offset?: number;
   minPricePaisa?: number;
   maxPricePaisa?: number;
+  /** Pack-size variant group filter (siblings = one row each). */
+  variantGroupId?: string;
 } {
   const out: {
     limit?: number;
     offset?: number;
     minPricePaisa?: number;
     maxPricePaisa?: number;
+    variantGroupId?: string;
   } = {};
   if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
     const n = Number(req.query['limit']);
@@ -58,6 +61,9 @@ function parseProductQueryExtras(req: {
     out.minPricePaisa > out.maxPricePaisa
   ) {
     throw badRequest('minPricePaisa must be ≤ maxPricePaisa');
+  }
+  if (req.query['variantGroupId'] !== undefined && req.query['variantGroupId'] !== '') {
+    out.variantGroupId = String(req.query['variantGroupId']).slice(0, 64);
   }
   return out;
 }
@@ -348,6 +354,20 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       }
       const { limit } = parseProductQueryExtras(req as { query: Record<string, unknown> });
       res.json(await listRecommendations(storeId, { productId, limit }, deps));
+    }),
+  );
+
+  // Authoritative single product — PDP deep link / cold start / revalidation
+  // (no storeId required; returns 404 for unknown or deleted ids).
+  catalogRoutes.get(
+    '/products/:productId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const productId = req.params['productId'] as string;
+      if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
+      const product = await service.getProductById(productId, deps);
+      if (!product) throw notFound('Product');
+      res.json(product);
     }),
   );
 

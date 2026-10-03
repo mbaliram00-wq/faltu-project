@@ -1,5 +1,5 @@
 appId: app.faltu.buyer
-name: Cart empty state — runner-cleared cart shows empty + Start shopping
+name: Cart empty state — runner-cleared cart shows empty + Browse Grocery
 tags:
   - cart
 ---
@@ -8,5 +8,5 @@ tags:
 - extendedWaitUntil:
     visible: "Your cart is empty"
     timeout: 15000
-- assertVisible: "Start shopping"
+- assertVisible: "Browse Grocery"
 - takeScreenshot: "cart-empty"

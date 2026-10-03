@@ -63,6 +63,9 @@ step "$ROOT/scripts/e2e-buyer.sh" "$HERE/track.yaml"
 step check_status "$HERE/cancel.yaml" CANCELLED
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/restart.yaml"
 step check_count "$HERE/duplicate.yaml"
+# Self-contained fixture (checkout + payment.failed webhook) — runs last so
+# its newest-status side effects don't mask the assertions above.
+step "$HERE/run-upi-failed.sh"
 
 echo ""
 echo "=== payment suite done rc=$RC ==="

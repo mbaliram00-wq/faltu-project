@@ -41,7 +41,7 @@ tags:
     timeout: 15000
 - openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
 - extendedWaitUntil:
-    visible: "Dairy \\(2\\)"
+    visible: "Beverages \\(3\\)"
     timeout: 15000
 - takeScreenshot: "home-deeplink-restaurant"
 
@@ -53,14 +53,14 @@ tags:
     visible:
       id: "home-search-entry"
     timeout: 15000
-- assertNotVisible: "Dairy \\(2\\)"
+- assertNotVisible: "Beverages \\(3\\)"
 
 # --- unknown route: falls back to Home, never a dead screen ----------------
 # Re-open the restaurant first so the fallback has a pushed screen to pop —
 # otherwise a no-op navigate would look like a pass.
 - openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
 - extendedWaitUntil:
-    visible: "Dairy \\(2\\)"
+    visible: "Beverages \\(3\\)"
     timeout: 15000
 - openLink: "faltu://not-a-route"
 - extendedWaitUntil:
@@ -68,7 +68,7 @@ tags:
       id: "home-search-entry"
     timeout: 15000
 - assertNotVisible: "Your cart is empty"
-- assertNotVisible: "Dairy \\(2\\)"
+- assertNotVisible: "Beverages \\(3\\)"
 
 # --- promo → Offers (HomeStack), back pops to Home -------------------------
 # Poll for Home leaving the screen first: the hero carousel's eyebrow is also

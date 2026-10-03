@@ -4,7 +4,6 @@
  */
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -49,7 +48,7 @@ export function CategoryGridScreen() {
   const api = useBuyerApi();
   const { cart, setQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
-  const { handleAddToCart } = useCartConflict(storeId);
+  const { handleAddToCart, dialog } = useCartConflict(storeId);
 
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -133,10 +132,11 @@ export function CategoryGridScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  const backBtn = (onPress: () => void, label: string) => (
+  const backBtn = (onPress: () => void, label: string, testID?: string) => (
     <TouchableOpacity
       onPress={onPress}
       style={styles.backBtn}
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
@@ -149,7 +149,7 @@ export function CategoryGridScreen() {
     return (
       <View style={styles.root}>
         <View style={styles.header}>
-          {backBtn(() => navigation.goBack(), 'Go back')}
+          {backBtn(() => navigation.goBack(), 'Go back', 'category-back')}
           <Text style={styles.title} accessibilityRole="header">Categories</Text>
         </View>
         {loading ? (
@@ -157,11 +157,12 @@ export function CategoryGridScreen() {
         ) : error ? (
           <EmptyStateView kind="offline" onCTA={() => { void onRefresh(); }} />
         ) : categories.length === 0 ? (
-          <EmptyStateView kind="search" onCTA={() => { void onRefresh(); }} />
+          <EmptyStateView kind="browse" onCTA={() => { void onRefresh(); }} />
         ) : (
           <FlatList
             data={categories}
             numColumns={2}
+            key="category-grid"
             keyExtractor={(c: CategoryItem) => c.value}
             contentContainerStyle={{ gap: space.xs + 2 }}
             columnWrapperStyle={{ gap: space.xs + 2 }}
@@ -190,7 +191,7 @@ export function CategoryGridScreen() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        {backBtn(() => setSelectedCategory(null), 'Back to categories')}
+        {backBtn(() => setSelectedCategory(null), 'Back to categories', 'category-list-back')}
         <Text style={styles.title} accessibilityRole="header">{selectedCategory}</Text>
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
@@ -202,14 +203,15 @@ export function CategoryGridScreen() {
         </TouchableOpacity>
       </View>
       {menuLoading ? (
-        <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
+        <SkeletonView blocks={GRID_SKELETON} count={3} />
       ) : error ? (
         <EmptyStateView kind="offline" onCTA={() => void loadProducts(selectedCategory)} />
       ) : products.length === 0 ? (
-        <EmptyStateView kind="search" onCTA={() => void loadProducts(selectedCategory)} />
+        <EmptyStateView kind="browse" onCTA={() => void loadProducts(selectedCategory)} />
       ) : (
         <FlatList
           data={shownProducts}
+          key="category-products"
           keyExtractor={(p: StoreProduct) => String(p.id)}
           accessibilityRole="list"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -222,7 +224,13 @@ export function CategoryGridScreen() {
               onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
               onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
               onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
-              onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
+              onPress={() =>
+                (navigation as any).navigate('productDetail', {
+                  productId: String(item.id),
+                  product: item,
+                  storeId,
+                })
+              }
             />
           )}
         />
@@ -234,6 +242,7 @@ export function CategoryGridScreen() {
         onApply={setFilters}
         onClose={() => setFiltersOpen(false)}
       />
+      {dialog}
     </View>
   );
 }

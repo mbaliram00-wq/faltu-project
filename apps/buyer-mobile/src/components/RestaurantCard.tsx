@@ -29,6 +29,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg }]}
       activeOpacity={0.7}
       onPress={onPress}
+      testID="restaurant-card"
       accessibilityRole="button"
       accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${store.slaMinutes ? `, ${store.slaMinutes} min` : ''}${!isOpen ? ', currently closed' : ''}`}
       accessibilityState={{ disabled: !isOpen }}

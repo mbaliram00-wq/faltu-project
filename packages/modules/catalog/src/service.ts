@@ -312,7 +312,7 @@ export async function listStores(
                                     },
                                   }
                                 : undefined,
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
     orderBy: {
       name:
         opts.sort === 'name_desc'
@@ -333,6 +333,8 @@ export async function listStores(
           id: s.id,
           name: s.name,
           location: s.location,
+          cuisine: s.cuisine,
+          imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
         },
@@ -389,7 +391,7 @@ export async function getStore(
 ): Promise<Store | null> {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
   });
   if (!store) return null;
   return attachRating(
@@ -397,6 +399,8 @@ export async function getStore(
       id: store.id,
       name: store.name,
       location: store.location,
+      cuisine: store.cuisine,
+      imageUrl: store.imageUrl,
       createdAt: store.createdAt.toISOString(),
       updatedAt: store.updatedAt.toISOString(),
     },
@@ -430,6 +434,8 @@ export interface ProductQuery {
   productIdPrefix?: string;
   /** Stage 490: exact product id */
   productId?: string;
+  /** Pack-size variant group — returns every sibling row (SKU stays id). */
+  variantGroupId?: string;
   /** Stage 288: product id endsWith */
   productIdSuffix?: string;
   /** Stage 308: exclude exact category (case-insensitive; ignored when category set) */
@@ -679,6 +685,9 @@ async function searchPostgres(
     where: {
       storeId,
       ...(opts.productId ? { id: opts.productId.trim().slice(0, 64) } : {}),
+      ...(opts.variantGroupId
+        ? { variantGroupId: opts.variantGroupId.trim().slice(0, 64) }
+        : {}),
       ...(q
         ? {
             OR: [
@@ -832,6 +841,13 @@ async function searchPostgres(
       pricePaisa: true,
       category: true,
       imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -845,6 +861,13 @@ async function searchPostgres(
     pricePaisa: p.pricePaisa,
     category: p.category,
     imageUrl: p.imageUrl,
+    brand: p.brand,
+    packSize: p.packSize,
+    unit: p.unit,
+    mrpPaisa: p.mrpPaisa,
+    images: p.images,
+    variantGroupId: p.variantGroupId,
+    variantLabel: p.variantLabel,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)
@@ -890,6 +913,42 @@ function applyInStockFilter(products: StoreProduct[], inStock?: boolean): StoreP
 }
 
 /**
+ * Authoritative single product — PDP deep link, cold start, revalidation.
+ * Returns null when the product id is unknown/deleted (caller maps to 404).
+ */
+export async function getProductById(
+  productId: string,
+  deps: CatalogServiceDeps = {},
+): Promise<StoreProduct | null> {
+  const p = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      storeId: true,
+      name: true,
+      description: true,
+      pricePaisa: true,
+      category: true,
+      imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
+    },
+  });
+  if (!p) return null;
+  const [withStock] = await attachAvailableStock(
+    p.storeId,
+    [{ ...p, available: null }],
+    deps,
+  );
+  return withStock ?? null;
+}
+
+/**
  * Product search: Typesense when TYPESENSE_URL is set and healthy, else PostgreSQL ILIKE.
  * Empty `q` uses Typesense `*` when configured (full store + facets); fail-open to Postgres.
  * Always includes `categories` facet for UI chips.
@@ -919,6 +978,10 @@ export async function searchProducts(
         opts.sort,
       );
       products = applyPriceFilter(products, opts.minPricePaisa, opts.maxPricePaisa);
+      if (opts.variantGroupId) {
+        const gid = opts.variantGroupId.trim().slice(0, 64);
+        products = products.filter((p) => p.variantGroupId === gid);
+      }
       if (!opts.category && opts.categoryPrefix) {
         const pref = opts.categoryPrefix.trim().toLowerCase();
         if (pref) {
@@ -1206,6 +1269,13 @@ export async function reindexProductsToTypesense(
       pricePaisa: true,
       category: true,
       imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
     },
     take: 10_000,
   });

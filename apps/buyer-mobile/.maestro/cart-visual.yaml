@@ -6,6 +6,12 @@ name: Cart + product detail visual check
 - extendedWaitUntil:
     visible: "Shop by category|Nearby"
     timeout: 20000
+# Mode persists across flows — pin Grocery so the Products section exists.
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       text: "Products"

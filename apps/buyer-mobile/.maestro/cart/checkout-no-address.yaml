@@ -17,7 +17,7 @@ tags:
       id: "category-back"
     timeout: 20000
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
@@ -78,9 +78,16 @@ tags:
     timeout: 10000
 - assertVisible:
     id: "checkout-address"
+- assertVisible: "Add a delivery pin to place your order"
+# Payment block sits below the fold now that the promo + fee rows are in the
+# bill — scroll to it rather than asserting an off-screen node.
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
 - assertVisible:
     id: "checkout-payment"
-- assertVisible: "Add a delivery pin to place your order"
 - assertNotVisible: "Order placed"
 
 # --- back to cart: line untouched, no order consumed it -------------------------

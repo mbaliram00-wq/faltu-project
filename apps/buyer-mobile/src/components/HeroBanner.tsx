@@ -1,9 +1,12 @@
 /**
  * HeroBanner — paged promo carousel at the top of Home.
  * Slides are text/gradient cards (no remote assets): accent-deep base with a
- * soft highlight, auto-advance every 4s, tappable, with page dots.
+ * soft highlight, tappable, with page dots.
+ * ponytail: no auto-advance — the 4s timer raced taps (finger lands on the
+ * slide that slid under it; seen in E2E and reproducible by users). If product
+ * insists, restore with pause-on-touch AND pause-on-blur, not a bare interval.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -27,22 +30,8 @@ interface HeroBannerProps {
 export function HeroBanner({ slides, onPress }: HeroBannerProps) {
   const { colors, radius, space, isDark } = useTheme();
   const { width } = useWindowDimensions();
-  const scroller = useRef<any>(null);
   const [page, setPage] = useState(0);
-  const [paused, setPaused] = useState(false);
   const cardWidth = Math.min(width - 32, 928);
-
-  useEffect(() => {
-    if (slides.length < 2 || paused) return;
-    const timer = setInterval(() => {
-      setPage((prev) => {
-        const next = (prev + 1) % slides.length;
-        scroller.current?.scrollTo?.({ x: next * (cardWidth + space.sm), animated: true });
-        return next;
-      });
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [slides.length, paused, cardWidth, space.sm]);
 
   if (slides.length === 0) return null;
 
@@ -52,13 +41,11 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
   return (
     <View style={{ marginTop: space.xs }}>
       <ScrollView
-        ref={scroller}
         horizontal
         showsHorizontalScrollIndicator={false}
         snapToInterval={cardWidth + space.sm}
         decelerationRate="fast"
         contentContainerStyle={{ gap: space.sm }}
-        onScrollBeginDrag={() => setPaused(true)}
         onMomentumScrollEnd={(e: any) => {
           const x = e?.nativeEvent?.contentOffset?.x ?? 0;
           setPage(Math.round(x / (cardWidth + space.sm)));
@@ -75,6 +62,7 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
               elevation(colors.shadow, 'raised'),
               { width: cardWidth, backgroundColor: bg, borderRadius: radius.lg, padding: space.md },
             ]}
+            testID={`home-hero-${slide.id}`}
             accessibilityRole="button"
             accessibilityLabel={`${slide.title}${slide.subtitle ? `. ${slide.subtitle}` : ''}`}
           >

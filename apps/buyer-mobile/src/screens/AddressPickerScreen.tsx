@@ -22,7 +22,9 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation } from '@react-navigation/native';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useLocation } from '../state/LocationContext';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
@@ -40,6 +42,7 @@ export function AddressPickerScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const api = useBuyerApi();
+  const { lat, lng, requestLocation, setLocation } = useLocation();
 
   const [addresses, setAddresses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +76,9 @@ export function AddressPickerScreen() {
     if (!line1.trim()) { toast('info', 'Enter an address'); return; }
     setAdding(true);
     try {
-      await api.addDeliveryPin(0, 0, label.trim() || line1.trim());
+      const fix = lat != null && lng != null ? { lat, lng } : await requestLocation();
+      if (!fix) { toast('error', 'Location unavailable — allow GPS to save a pin'); return; }
+      await api.addDeliveryPin(fix.lat, fix.lng, label.trim() || line1.trim());
       setLine1('');
       setLabel('');
       await load();
@@ -83,7 +88,7 @@ export function AddressPickerScreen() {
     } finally {
       setAdding(false);
     }
-  }, [api, line1, label, load]);
+  }, [api, line1, label, load, lat, lng, requestLocation]);
 
   const removeAddress = useCallback(async (id: string) => {
     try {
@@ -112,17 +117,21 @@ export function AddressPickerScreen() {
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Feather name="arrow-left" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Addresses</Text>
-      </View>
+      <ScreenHeader title="Addresses" onBack={() => navigation.goBack()} />
+
+      <TouchableOpacity
+        style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+        onPress={() => {
+          void requestLocation().then((fix) => {
+            if (fix) navigation.goBack();
+          });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Use current location"
+      >
+        <Feather name="navigation" size={16} color={colors.accent} />
+        <Text style={[type.bodyStrong, { color: colors.accent }]}>Use current location</Text>
+      </TouchableOpacity>
 
       {/* Add form */}
       <View style={styles.form}>
@@ -144,12 +153,12 @@ export function AddressPickerScreen() {
           accessibilityLabel="Label (home, work)"
         />
         <TouchableOpacity
-          style={[styles.addBtn, { backgroundColor: colors.accent }, adding && { opacity: DISABLED_OPACITY }]}
+          style={[styles.addBtn, { backgroundColor: colors.accent }, (adding || !line1.trim()) && { opacity: DISABLED_OPACITY }]}
           onPress={() => void addAddress()}
-          disabled={adding}
+          disabled={adding || !line1.trim()}
           accessibilityRole="button"
           accessibilityLabel="Add address"
-          accessibilityState={{ disabled: adding, busy: adding }}
+          accessibilityState={{ disabled: adding || !line1.trim(), busy: adding }}
         >
           {adding ? (
             <ActivityIndicator size="small" color={colors.textOnAccent} />
@@ -167,14 +176,35 @@ export function AddressPickerScreen() {
       ) : addresses.length === 0 ? (
         <EmptyStateView kind="address" onCTA={() => line1Ref.current?.focus?.()} />
       ) : (
-        addresses.map((a) => (
-          <View key={a.id} style={[styles.card, styles.cardBg]}>
-            <View style={styles.cardBody}>
+        addresses.map((a) => {
+          const selected =
+            lat != null &&
+            lng != null &&
+            a.lat != null &&
+            a.lng != null &&
+            Math.abs(Number(a.lat) - lat) < 1e-4 &&
+            Math.abs(Number(a.lng) - lng) < 1e-4;
+          return (
+          <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
+            <TouchableOpacity
+              style={styles.cardBody}
+              onPress={() => {
+                if (a.lat == null || a.lng == null) {
+                  toast('info', 'This pin has no GPS — add a new address');
+                  return;
+                }
+                void setLocation(Number(a.lat), Number(a.lng), a.label);
+                navigation.goBack();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Deliver to ${a.label ?? 'address'}`}
+              accessibilityState={{ selected }}
+            >
               <Text style={[styles.addrLabel, styles.addrLabelText]}>{a.label ?? '—'}</Text>
               <Text style={[styles.addrDetail, styles.addrDetailText]}>
                 {a.citySlug ?? '—'} · {a.lat || a.lng ? `${Number(a.lat ?? 0).toFixed(3)}, ${Number(a.lng ?? 0).toFixed(3)}` : 'No GPS pin'}
               </Text>
-            </View>
+            </TouchableOpacity>
             <TouchableOpacity
               onPress={() => confirmRemove(a.id)}
               style={styles.iconBtn}
@@ -184,7 +214,8 @@ export function AddressPickerScreen() {
               <Feather name="trash-2" size={16} color={colors.danger} />
             </TouchableOpacity>
           </View>
-        ))
+          );
+        })
       )}
     </ScrollView>
     </KeyboardAvoidingView>
@@ -197,6 +228,10 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
     backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
     title: { ...type.title, color: colors.text },
+    gpsBtn: {
+      flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12,
+      borderWidth: 1, borderRadius: 10, marginBottom: 16, minHeight: MIN_TAP_TARGET,
+    },
     form: { gap: 8, marginBottom: 16 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 10, padding: 10,

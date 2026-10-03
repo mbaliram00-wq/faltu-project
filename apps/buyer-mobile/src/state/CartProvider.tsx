@@ -46,6 +46,10 @@ export interface CartContextValue {
   checkoutState: CheckoutState;
   /** Set when the last cart fetch failed — lets screens show error, not "empty". */
   loadError: string;
+  /** Cache read finished — screens may leave the skeleton. */
+  hydrated: boolean;
+  /** A cart fetch is in flight (initial load or pull-to-refresh). */
+  loading: boolean;
   loadCart: () => Promise<void>;
   addToCart: (storeId: string, productId: string) => Promise<void>;
   setQty: (productId: string, next: number) => Promise<void>;
@@ -64,6 +68,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [checkoutState, setCheckoutState] = useState<CheckoutState>(IDLE);
   const [loadError, setLoadError] = useState('');
+  const [hydrated, setHydrated] = useState(false);
+  const [loading, setLoading] = useState(false);
   const { token } = useAuth();
 
   const api = getApiClient();
@@ -109,7 +115,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   // In-flight mutation guards — prevent double-fire on rapid tap
   const addToCartInFlight = useRef<Set<string>>(new Set());
-  const setQtyRef = useRef<Record<string, boolean>>({});
   const removeFromCartRef = useRef<boolean>(false);
   const clearCartRef = useRef<boolean>(false);
   const checkoutRef = useRef<boolean>(false);
@@ -125,6 +130,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const loadCartReqId = useRef(0);
   const loadCart = useCallback(async () => {
     const reqId = ++loadCartReqId.current;
+    setLoading(true);
     try {
       const c = await api.getCart();
       if (reqId === loadCartReqId.current) {
@@ -136,25 +142,36 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       logEvent('cart.load_error', { error: msg });
-      if (reqId === loadCartReqId.current) {
-        setCart(null);
-        setLoadError(msg);
-      }
+      // Keep whatever cart we already show: a failed refresh must not wipe it
+      if (reqId === loadCartReqId.current) setLoadError(msg);
+    } finally {
+      if (reqId === loadCartReqId.current) setLoading(false);
     }
   }, [api]);
 
   // P2-07: load cached cart on boot for instant UI
   // G2: also recover pending order from last session
+  const bootedRef = useRef(false);
   useEffect(() => {
-    void AsyncStorage.getItem(CART_CACHE_KEY).then((cached) => {
-      if (cached) {
+    let live = true;
+    // Cache read runs once (guarded) so a token change re-fetches without
+    // letting a stale cache overwrite the fresh cart it just downloaded.
+    const hydrate = async () => {
+      if (!bootedRef.current) {
+        bootedRef.current = true;
         try {
-          const parsed = JSON.parse(cached) as Cart;
-          setCart(parsed);
-        } catch { /* corrupt cache — ignore */ }
+          const cached = await AsyncStorage.getItem(CART_CACHE_KEY);
+          if (live && cached) {
+            try {
+              setCart(JSON.parse(cached) as Cart);
+            } catch { /* corrupt cache — ignore */ }
+          }
+        } catch { /* cache unreadable — ignore */ }
+        if (live) setHydrated(true);
       }
-      if (token) void loadCart();
-    });
+      if (live && token) await loadCart();
+    };
+    void hydrate();
     if (!token) return;
     // G2: recover pending order
     void AsyncStorage.getItem(PENDING_ORDER_KEY).then((orderId) => {
@@ -173,13 +190,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         });
       }
     });
+    return () => {
+      live = false;
+    };
   }, [token, loadCart, api]);
 
-  // Revalidate cart on mount/token change (CartProvider sits above the
-  // NavigationContainer, so useFocusEffect cannot be used here)
+  // Account switch: drop the previous buyer's cached cart (never show it to
+  // the next signed-in account). Mirrors clearCachedOrders() on auth changes.
+  const prevTokenRef = useRef(token);
   useEffect(() => {
-    if (token) void loadCart();
-  }, [token, loadCart]);
+    const was = prevTokenRef.current;
+    prevTokenRef.current = token;
+    if (was && !token) {
+      setCart(null);
+      setLoadError('');
+      void AsyncStorage.removeItem(CART_CACHE_KEY);
+    }
+  }, [token]);
 
   const addToCart = useCallback(async (storeId: string, productId: string) => {
     if (addToCartInFlight.current.has(productId)) return;
@@ -218,30 +245,73 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [api]);
 
-  const setQty = useCallback(async (productId: string, next: number) => {
-    if (setQtyRef.current[productId]) return;
-    setQtyRef.current[productId] = true;
+  /**
+   * Quantity changes are optimistic and coalesced: every tap updates the cart
+   * immediately (badge + bill follow), and only the newest target for a
+   * product is sent — a tap while a request is in flight is replayed after it
+   * finishes instead of being dropped by the old in-flight guard.
+   */
+  const qtyTarget = useRef<Record<string, number>>({});
+  const qtyRunner = useRef<Record<string, Promise<void>>>({});
+
+  const applyQtyLocal = useCallback((productId: string, quantity: number) => {
+    setCart((prev) => {
+      if (!prev) return prev;
+      const items = prev.items
+        .map((i) => (String(i.productId) === productId ? { ...i, quantity } : i))
+        .filter((i) => i.quantity > 0);
+      return { ...prev, items };
+    });
+  }, []);
+
+  const runQty = useCallback(async (productId: string): Promise<void> => {
+    let attempted = 0;
     try {
-      const c = await api.setCartItemQuantity(productId, Math.min(Math.max(next, 0), 99));
-      setCart(c);
-      logEvent('cart.qty_change', { productId, next, cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0) });
+      for (;;) {
+        if (!(productId in qtyTarget.current)) break;
+        attempted = qtyTarget.current[productId];
+        delete qtyTarget.current[productId];
+        const c = await api.setCartItemQuantity(productId, attempted);
+        // One event per server mutation, not per tap (rapid taps coalesce).
+        logEvent('cart.qty_change', {
+          productId,
+          quantity: attempted,
+          cartCount: c.items.reduce((s: number, i: any) => s + i.quantity, 0),
+        });
+        // A newer tap arrived while we were waiting — keep the optimistic view
+        if (!(productId in qtyTarget.current)) setCart(c);
+      }
     } catch (e) {
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'setQty', productId, quantity: next });
-        setCart((prev) => {
-          if (!prev) return prev;
-          const items = prev.items
-            .map((i) => (String(i.productId) === productId ? { ...i, quantity: next } : i))
-            .filter((i) => i.quantity > 0);
-          return { ...prev, items };
-        });
+        const pending = qtyTarget.current[productId] ?? attempted;
+        if (pending > 0) await enqueueCartOp({ type: 'setQty', productId, quantity: pending });
         return;
       }
+      const msg = e instanceof Error ? e.message : String(e);
+      logEvent('cart.qty_error', { productId, error: msg });
+      setLoadError(msg);
       throw e;
     } finally {
-      setQtyRef.current[productId] = false;
+      delete qtyRunner.current[productId];
+      if (productId in qtyTarget.current) {
+        const p = runQty(productId).catch(() => {
+          // error already surfaced through loadError
+        });
+        qtyRunner.current[productId] = p;
+      }
     }
   }, [api]);
+
+  const setQty = useCallback(async (productId: string, next: number) => {
+    const target = Math.min(Math.max(next, 0), 99);
+    qtyTarget.current[productId] = target;
+    applyQtyLocal(productId, target);
+    const running = qtyRunner.current[productId];
+    if (running) return running;
+    const p = runQty(productId);
+    qtyRunner.current[productId] = p;
+    return p;
+  }, [applyQtyLocal, runQty]);
 
   const removeFromCart = useCallback(async (productId: string) => {
     if (removeFromCartRef.current) return;
@@ -346,7 +416,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [api, pendingOrderId]);
 
   return (
-    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
+    <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, removeFromCart, clearCart, reorder, checkout }}>
       {children}
     </CartCtx.Provider>
   );

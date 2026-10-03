@@ -61,6 +61,14 @@ export interface Order {
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
+  /** Hydrated store on rider-facing reads; absent on plain order payloads. */
+  store?: {
+    id?: string;
+    name?: string | null;
+    address?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -112,6 +120,18 @@ export interface StoreProduct {
   weight?: string;
   /** Stage 24: brand name. */
   brand?: string;
+  /** Catalogued pack size ("500 g", "1 L") — input to unit price. */
+  packSize?: string | null;
+  /** Base unit "g" | "ml" | "pieces". */
+  unit?: string | null;
+  /** MRP paisa — discount only when > pricePaisa. */
+  mrpPaisa?: number | null;
+  /** Gallery URLs beyond imageUrl. */
+  images?: string[];
+  /** Pack-size variant group (siblings = separate rows, SKU = id). */
+  variantGroupId?: string | null;
+  /** Variant chip label ("500 g", "1 kg"). */
+  variantLabel?: string | null;
   [key: string]: unknown;
 }
 
@@ -128,8 +148,10 @@ export interface Store {
   updatedAt?: string;
   /** Stage 18: aggregate from order ratings; null when none. */
   rating?: StoreRating | null;
-  /** Stage 126: cuisine type (e.g. "north-indian"). */
+  /** Stage 126: cuisine type; null = grocery store (real since FOOD_HOME). */
   cuisine?: string | null;
+  /** Restaurant cover image path (`/images/{storeId}` SVG placeholder). */
+  imageUrl?: string | null;
   /** Stage 126: whether store is currently open. */
   openNow?: boolean;
   /** Stage 126: average prep time in minutes. */
@@ -249,14 +271,34 @@ export interface AuthUser {
   sub: string;
   role: string;
   storeId?: string;
+  name?: string;
+  phone?: string;
+  email?: string;
   [key: string]: unknown;
 }
 
 export interface Cart {
   userId: string;
   storeId: string | null;
-  items: { productId: string; quantity: number; unitPricePaisa?: number }[];
+  items: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa?: number;
+    /** Food modifiers/variants/add-ons carried on the line. */
+    customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
+  }[];
   updatedAt: string;
+  [key: string]: unknown;
+}
+
+/** Result of POST /cart/apply-promo — a validation preview, not a mutation. */
+export interface PromoPreview {
+  code: string;
+  discountPaisa: number;
+  discountPercent: number;
+  minSubtotalPaisa: number;
+  freeDelivery: boolean;
+  description?: string | null;
   [key: string]: unknown;
 }
 
@@ -292,7 +334,8 @@ export interface Notification {
 export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
-  me: () => Promise<AuthUser>;
+    me: () => Promise<AuthUser>;
+    updateMe: (input: { name?: string; email?: string }) => Promise<AuthUser>;
   listOrders: (opts?: {
     buyerId?: string;
     status?: string;
@@ -748,9 +791,17 @@ export interface FaltuApiClient {
       excludeDescriptionSuffix?: string;
       /** Stage 490 */
       productId?: string;
+      /** Pack-size variant group — returns every sibling row. */
+      variantGroupId?: string;
       /** Stage 521 */
       excludeDescription?: string;
 }) => Promise<StoreProduct[]>;
+  /** Authoritative single product — PDP deep link / cold start / revalidation. */
+  getProduct: (productId: string) => Promise<StoreProduct>;
+  listStoreRecommendations: (
+    storeId: string,
+    opts?: { productId?: string; limit?: number },
+  ) => Promise<StoreProduct[]>;
   getHomeFeed: () => Promise<{
     sections: {
       id: string;
@@ -1100,6 +1151,11 @@ export interface FaltuApiClient {
   setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
   removeCartItem: (productId: string) => Promise<Cart>;
   clearCart: () => Promise<Cart>;
+  /**
+   * Preview a promo against the current cart (`POST /cart/apply-promo`).
+   * Validation-only: the discount is applied for real at checkout.
+   */
+  applyPromo: (code: string) => Promise<PromoPreview>;
   /** Stage 19/47: buyer favorites; optional store filter. */
   listFavorites: (opts?: {
     storeId?: string;
@@ -2161,6 +2217,15 @@ export interface DispatchOffer {
   status: string;
   expiresAt: string;
   createdAt: string;
+  /**
+   * Hydrated order summary when the dispatch read includes it. Absent on
+   * `/dispatch/my-offers` (offers carry factors, not order money).
+   */
+  order?: {
+    totalPaisa?: number;
+    storeName?: string | null;
+    itemCount?: number;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -2247,6 +2312,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     baseUrl,
     health: () => request<HealthResponse>('GET', '/health'),
     me: () => request<AuthUser>('GET', '/me'),
+    updateMe: (input: { name?: string; email?: string }) => request<AuthUser>('PATCH', '/me', input),
     listOrders: (opts) => {
       const params = new URLSearchParams();
       if (opts?.buyerId) params.set('buyerId', opts.buyerId);
@@ -2592,8 +2658,17 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.productId) params.set('productId', opts.productId);
       if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
       if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.variantGroupId) params.set('variantGroupId', opts.variantGroupId);
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<StoreProduct[]>('GET', `/stores/${storeId}/products${q}`);
+    },
+    getProduct: (productId) => request<StoreProduct>('GET', `/products/${productId}`),
+    listStoreRecommendations: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.productId) params.set('productId', opts.productId);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<StoreProduct[]>('GET', `/stores/${storeId}/recommendations${q}`);
     },
     getHomeFeed: () => request('GET', '/feed/home'),
     listStores: (opts) => {
@@ -2860,6 +2935,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<Cart>('PATCH', '/cart/items', { items }),
     removeCartItem: (productId) => request<Cart>('DELETE', `/cart/items/${productId}`),
     clearCart: () => request<Cart>('DELETE', '/cart'),
+    applyPromo: (code) => request<PromoPreview>('POST', '/cart/apply-promo', { code }),
     listFavorites: (opts) => {
       const params = new URLSearchParams();
       if (opts?.storeId) params.set('storeId', opts.storeId);

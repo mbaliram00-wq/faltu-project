@@ -7,6 +7,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { apiBaseUrl } from '../config/apiBaseUrl';
 
 export type NetworkState = 'online' | 'slow' | 'offline';
 
@@ -20,10 +21,12 @@ export function useNetworkStatus(): NetworkState {
       if (AppState.currentState !== 'active') return;
       startRef.current = Date.now();
       try {
-        const r = await fetch('https://www.google.com/generate_204', { method: 'HEAD' });
+        // ponytail: ping Faltu, not Google — emulator has API via adb reverse
+        // and no outbound 204; a Google HEAD made every launch look offline.
+        const r = await fetch(`${apiBaseUrl()}/health`);
         if (!mounted) return;
         const elapsed = Date.now() - startRef.current;
-        if (r.status === 204 || r.ok) {
+        if (r.ok) {
           setState(elapsed > 3000 ? 'slow' : 'online');
         } else {
           setState('offline');

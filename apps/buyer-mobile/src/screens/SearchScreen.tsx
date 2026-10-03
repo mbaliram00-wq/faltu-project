@@ -88,7 +88,8 @@ export function SearchScreen() {
   }, [products]);
 
   // Deep link / Home chip: prefill the query and run the search.
-  const routeQuery = (route.params as { q?: string } | undefined)?.q;
+  const routeParams = route.params as { q?: string; focus?: boolean } | undefined;
+  const routeQuery = routeParams?.q;
   useEffect(() => {
     if (!routeQuery) return;
     setQuery(routeQuery);
@@ -175,6 +176,8 @@ export function SearchScreen() {
           placeholder={config.searchPlaceholder}
           autoCapitalize="none"
           placeholderTextColor={colors.textMuted}
+          testID="search-input"
+          autoFocus={Boolean(routeParams?.focus || routeQuery)}
           accessibilityLabel={config.searchPlaceholder}
           accessibilityRole="search"
           accessibilityState={{ busy: loading }}
@@ -185,19 +188,20 @@ export function SearchScreen() {
           }}
         />
         {query ? (
-          <TouchableOpacity onPress={() => clearQuery()} accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityLabel="Clear search" style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
             <Feather name="x" size={20} color={colors.textMuted} />
           </TouchableOpacity>
         ) : null}
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
+          testID="search-filter"
           accessibilityRole="button"
           accessibilityLabel={`Sort and filter${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
           style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
         >
           <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
           {activeFilterCount ? (
-            <View style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
+            <View testID="search-filter-badge" style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
               <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
             </View>
           ) : null}
@@ -216,7 +220,12 @@ export function SearchScreen() {
             {terms.map((term) => (
               <TouchableOpacity
                 key={term}
-                onPress={() => { setQuery(term); void refresh(); }}
+                // setQuery alone drives the (debounced) fetch. Calling refresh()
+                // here too fired a second request with the *previous* query —
+                // its response landed after the chip's query and briefly showed
+                // results for the wrong term.
+                onPress={() => setQuery(term)}
+                testID="search-recent-item"
                 style={[styles.termChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityRole="button"
                 accessibilityLabel={`Search for ${term}`}
@@ -229,7 +238,7 @@ export function SearchScreen() {
       })()}
 
       {loading && products.length === 0 ? (
-        <View style={{ marginTop: 8 }}>
+        <View testID="search-loading" style={{ marginTop: 8 }}>
           <SkeletonView blocks={SEARCH_SKELETON_BLOCKS} />
         </View>
       ) : null}
@@ -237,6 +246,7 @@ export function SearchScreen() {
         <Text style={[type.caption, styles.status, { color: colors.statusInfo }]} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
       ) : statusText ? (
         <Text
+          testID="search-status"
           style={[type.caption, styles.status, { color: showError ? colors.statusError : colors.statusInfo }]}
           accessibilityLiveRegion="polite"
         >
@@ -284,12 +294,13 @@ export function SearchScreen() {
         <View style={{ marginTop: 8 }}>
           <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Restaurants' : 'Stores'}</Text>
           {shownStores.slice(0, 5).map((s: any) => (
-            <RestaurantCard
-              key={String(s.id)}
-              store={s}
-              imageUrl={s.imageUrl}
-              onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
-            />
+            <View key={String(s.id)} testID="search-result-restaurant">
+              <RestaurantCard
+                store={s}
+                imageUrl={s.imageUrl}
+                onPress={() => (navigation as any).navigate('restaurant', { storeId: String(s.id) })}
+              />
+            </View>
           ))}
           <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Dishes' : 'Products'}</Text>
         </View>
@@ -328,19 +339,27 @@ export function SearchScreen() {
         accessibilityRole="list"
         accessibilityLabel={`Search results, ${shownProducts.length} items`}
         renderItem={({ item }: { item: any }) => (
-          <ProductCard
-            product={item}
-            cartQty={cartItems[String(item.id)] ?? 0}
-            isFavorite={favorites.has(String(item.id))}
-            onAdd={() => void handleAddToCart(String(item.id))}
-            onDec={() => {
-              const qty = cartItems[String(item.id)] ?? 0;
-              void handleSetQty(String(item.id), Math.max(0, qty - 1));
-            }}
-            onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-            onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
-            onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id) })}
-          />
+          <View testID="search-result-product">
+            <ProductCard
+              product={item}
+              cartQty={cartItems[String(item.id)] ?? 0}
+              isFavorite={favorites.has(String(item.id))}
+              onAdd={() => void handleAddToCart(String(item.id))}
+              onDec={() => {
+                const qty = cartItems[String(item.id)] ?? 0;
+                void handleSetQty(String(item.id), Math.max(0, qty - 1));
+              }}
+              onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
+              onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+              onPress={() =>
+                (navigation as any).navigate('productDetail', {
+                  productId: String(item.id),
+                  product: item,
+                  storeId: String(item.storeId ?? ''),
+                })
+              }
+            />
+          </View>
         )}
       />
       <FiltersSheet

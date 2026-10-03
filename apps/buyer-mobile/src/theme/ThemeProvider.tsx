@@ -1,19 +1,47 @@
 /**
  * ThemeProvider — wraps useFaltuTheme into a React context so all screens
  * and components can consume tokens without prop-drilling.
+ *
+ * Appearance: user choice (light | dark | system) is persisted in
+ * AsyncStorage and wins over the OS scheme unless set to `system`.
  */
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFaltuTheme, type FaltuTheme } from '@faltu/web-tokens/rn';
+
+export type AppearanceMode = 'system' | 'light' | 'dark';
+
+export const APPEARANCE_KEY = 'faltu:settings:appearance';
 
 interface ThemeContextValue extends FaltuTheme {
   isDark: boolean;
+  appearance: AppearanceMode;
+  setAppearance: (mode: AppearanceMode) => void;
 }
 
 const ThemeCtx = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const theme = useFaltuTheme();
-  return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
+  const [appearance, setAppearanceState] = useState<AppearanceMode>('system');
+
+  useEffect(() => {
+    void AsyncStorage.getItem(APPEARANCE_KEY).then((stored) => {
+      if (stored === 'light' || stored === 'dark' || stored === 'system') setAppearanceState(stored);
+    });
+  }, []);
+
+  const setAppearance = useCallback((mode: AppearanceMode) => {
+    setAppearanceState(mode);
+    void AsyncStorage.setItem(APPEARANCE_KEY, mode);
+  }, []);
+
+  // undefined lets the hook follow the OS scheme (mode = system).
+  const theme = useFaltuTheme({
+    dark: appearance === 'dark' ? true : appearance === 'light' ? false : undefined,
+  });
+  return (
+    <ThemeCtx.Provider value={{ ...theme, appearance, setAppearance }}>{children}</ThemeCtx.Provider>
+  );
 }
 
 export function useTheme(): ThemeContextValue {

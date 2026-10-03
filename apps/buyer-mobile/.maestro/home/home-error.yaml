@@ -22,7 +22,7 @@ tags:
     id: "home-search-entry"
 - assertVisible: "Retry"
 # catalog must be empty, not stale/optimistic
-- assertNotVisible: "3 items"
+- assertNotVisible: "8 items"
 - assertNotVisible: "Shop by category"
 - takeScreenshot: "home-error-offline"
 # Retry while still down: land back on the offline state, never a spinner hang

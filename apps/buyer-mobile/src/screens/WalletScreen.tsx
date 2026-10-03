@@ -6,6 +6,7 @@ import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { AppButton } from '../components/AppButton';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { SkeletonView } from '../components/SkeletonView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
@@ -19,6 +20,8 @@ export function WalletScreen() {
   const [code, setCode] = useState('');
   const [issued, setIssued] = useState('');
   const [error, setError] = useState('');
+  // First load must not flash ₹0 + "No membership yet" — skeletons hold the space.
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -29,6 +32,8 @@ export function WalletScreen() {
       setError('');
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setLoading(false);
     }
   }, [api]);
 
@@ -58,6 +63,22 @@ export function WalletScreen() {
     }
   };
 
+  if (loading) {
+    return (
+      <View style={styles.root}>
+        <ScreenHeader title="Wallet" onBack={() => navigation.goBack()} />
+        <SkeletonView
+          blocks={[
+            { kind: 'image', widthRatio: 1, heightPx: 84 },
+            { kind: 'text', widthRatio: 0.5, heightPx: 18 },
+            { kind: 'text', widthRatio: 0.8, heightPx: 16 },
+            { kind: 'button', widthRatio: 0.4, heightPx: 44 },
+          ]}
+        />
+      </View>
+    );
+  }
+
   return (
     <ScrollView style={styles.root} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}>
       <ScreenHeader title="Wallet" onBack={() => navigation.goBack()} />
@@ -72,7 +93,8 @@ export function WalletScreen() {
 
       {membership ? (
         <Text style={[type.body, { color: colors.text, marginTop: 12 }]}>
-          {membership.tier ?? 'Pro'} · {membership.status} till {membership.expiresAt ? new Date(membership.expiresAt).toLocaleDateString() : '—'}
+          {membership.tier ?? 'Pro'}
+          {membership.expiresAt ? ` · till ${new Date(membership.expiresAt).toLocaleDateString()}` : ''}
         </Text>
       ) : (
         <Text style={[type.caption, { color: colors.textMuted, marginTop: 12 }]}>No membership yet. Claim an invite below.</Text>
@@ -89,8 +111,8 @@ export function WalletScreen() {
         accessibilityLabel="Invite code"
       />
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-        <AppButton title="Claim" onPress={() => void claim()} />
-        <AppButton title="Issue mine" variant="ghost" onPress={() => void issue()} />
+        <AppButton title="Claim" disabled={!code.trim()} onPress={() => void claim()} />
+        {__DEV__ ? <AppButton title="Issue mine" variant="ghost" onPress={() => void issue()} /> : null}
       </View>
       {issued ? <Text style={[type.caption, { color: colors.accent, marginTop: 8 }]}>Share {issued}</Text> : null}
       {error ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>{error}</Text> : null}

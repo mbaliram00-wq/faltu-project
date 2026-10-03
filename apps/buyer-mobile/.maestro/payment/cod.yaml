@@ -18,6 +18,12 @@ tags:
     visible:
       id: "checkout-place-order"
     timeout: 20000
+# "Pay with" sits below the fold (address + instructions + tip fill the screen).
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
 - tapOn: "COD"
 - tapOn:
     id: "checkout-place-order"

@@ -13,6 +13,12 @@ model Store {
   location  String?
   state     String           @default("KARNATAKA")
   /**
+   * Food discovery (FOOD_HOME.md): null = grocery, set = restaurant cuisine.
+   */
+  cuisine   String?
+  /** Restaurant cover image path — `/images/{id}` serves an SVG placeholder. */
+  imageUrl  String?
+  /**
    * Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set.
    */
   lat       Float?
@@ -40,6 +46,20 @@ model Product {
   pricePaisa  Int
   category    String?
   imageUrl    String?
+  /** Grocery identity (PRODUCT_DETAILS.md): brand, pack, unit — display + unit price. */
+  brand       String?
+  /** Pack size as catalogued ("500 g", "1 L", "6 pieces") — never inferred from an image. */
+  packSize    String?
+  /** Base unit of measure: "g" | "ml" | "pieces". null = no unit economics. */
+  unit        String?
+  /** MRP in paisa; null = no discount story. Only shown when > pricePaisa. */
+  mrpPaisa    Int?
+  /** Extra gallery images beyond imageUrl (front/back/nutrition…). Authoritative only. */
+  images      String[]    @default([])
+  /** Variant group: pack-size siblings are separate Product rows sharing this id. */
+  variantGroupId String?
+  /** Chip label for the variant selector ("500 g", "1 kg"). */
+  variantLabel   String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   store       Store       @relation(fields: [storeId], references: [id])
@@ -47,11 +67,13 @@ model Product {
 
   @@index([category])
   @@index([storeId, category])
+  @@index([variantGroupId])
 }
 
 model User {
   id                     String                  @id @default(uuid())
   role                   String                  @default("buyer")
+  name                   String?
   phone                  String?
   email                  String?
   accountAgeDays         Int                     @default(0)

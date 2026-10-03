@@ -85,6 +85,9 @@ async function typesenseFetch(
   }
 }
 
+// ponytail: only creates the collection — a pre-existing collection keeps its old
+// schema and rejects new-field docs on import. Search profile is opt-in dev;
+// recreate (`DELETE /collections/products` then reindex) when fields change.
 /** Ensure products collection exists (idempotent). */
 export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<boolean> {
   const get = await typesenseFetch(cfg, `/collections/${COLLECTION}`);
@@ -101,6 +104,13 @@ export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<bo
         { name: 'pricePaisa', type: 'int32' },
         { name: 'category', type: 'string', facet: true, optional: true },
         { name: 'imageUrl', type: 'string', optional: true },
+        { name: 'brand', type: 'string', optional: true },
+        { name: 'packSize', type: 'string', optional: true },
+        { name: 'unit', type: 'string', optional: true },
+        { name: 'mrpPaisa', type: 'int32', optional: true },
+        { name: 'images', type: 'string[]', optional: true },
+        { name: 'variantGroupId', type: 'string', optional: true },
+        { name: 'variantLabel', type: 'string', optional: true },
         { name: 'embedding', type: 'float[]', optional: true },
       ],
       default_sorting_field: 'pricePaisa',
@@ -127,6 +137,14 @@ export async function upsertProducts(
         description: p.description ?? '',
         pricePaisa: p.pricePaisa,
         category: p.category ?? '',
+        ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}),
+        ...(p.brand ? { brand: p.brand } : {}),
+        ...(p.packSize ? { packSize: p.packSize } : {}),
+        ...(p.unit ? { unit: p.unit } : {}),
+        ...(typeof p.mrpPaisa === 'number' ? { mrpPaisa: p.mrpPaisa } : {}),
+        ...(p.images && p.images.length > 0 ? { images: p.images } : {}),
+        ...(p.variantGroupId ? { variantGroupId: p.variantGroupId } : {}),
+        ...(p.variantLabel ? { variantLabel: p.variantLabel } : {}),
         ...(embeddings?.[p.id] ? { embedding: embeddings[p.id] } : {}),
       }),
     )
@@ -178,6 +196,18 @@ function parseSearchBody(body: SearchResponseBody, storeId: string): TypesenseSe
       pricePaisa: Number(d['pricePaisa'] ?? 0),
       category: d['category'] != null && d['category'] !== '' ? String(d['category']) : null,
       imageUrl: d['imageUrl'] != null && d['imageUrl'] !== '' ? String(d['imageUrl']) : null,
+      brand: d['brand'] != null && d['brand'] !== '' ? String(d['brand']) : null,
+      packSize: d['packSize'] != null && d['packSize'] !== '' ? String(d['packSize']) : null,
+      unit: d['unit'] != null && d['unit'] !== '' ? String(d['unit']) : null,
+      mrpPaisa: d['mrpPaisa'] != null ? Number(d['mrpPaisa']) : null,
+      variantGroupId:
+        d['variantGroupId'] != null && d['variantGroupId'] !== ''
+          ? String(d['variantGroupId'])
+          : null,
+      variantLabel:
+        d['variantLabel'] != null && d['variantLabel'] !== ''
+          ? String(d['variantLabel'])
+          : null,
       available: null,
     };
   });

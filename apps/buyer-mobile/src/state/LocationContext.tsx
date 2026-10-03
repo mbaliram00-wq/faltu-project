@@ -12,6 +12,16 @@ import { logEvent } from '../observability/logger';
 
 const LOCATION_CACHE_KEY = 'faltu_location';
 
+/** Nearest city hit — real delivery context for Food Home (ETA, hours, name). */
+export interface DeliveryInfo {
+  cityName: string;
+  /** City SLA minutes; null when not serviceable. */
+  etaMinutes: number | null;
+  openNow: boolean;
+  openLocal: string;
+  closeLocal: string;
+}
+
 export interface LocationState {
   lat: number | null;
   lng: number | null;
@@ -20,6 +30,8 @@ export interface LocationState {
   /** null = not yet checked, true/false after serviceability API call */
   serviceable: boolean | null;
   serviceModes: ('food' | 'grocery')[];
+  /** Nearest city hit after a serviceability check; null before/without one. */
+  delivery: DeliveryInfo | null;
   /** GPS permission granted but no fix yet, or fetching serviceability */
   loading: boolean;
   /** Human-readable error (permission denied, GPS off, etc.) */
@@ -27,8 +39,8 @@ export interface LocationState {
 }
 
 interface LocationContextValue extends LocationState {
-  /** Request GPS permission and acquire current position */
-  requestLocation: () => Promise<void>;
+  /** Request GPS permission and acquire current position; null if unavailable */
+  requestLocation: () => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
@@ -36,6 +48,36 @@ interface LocationContextValue extends LocationState {
 }
 
 const LocationCtx = createContext<LocationContextValue | null>(null);
+
+/** Serviceability result shape (subset the delivery line reads). */
+export interface ServiceabilityLike {
+  serviceable: boolean;
+  hits?: Array<{
+    cityName: string;
+    etaMinutes: number | null;
+    openNow: boolean;
+    openLocal: string;
+    closeLocal: string;
+  }>;
+  best?: { cityName: string; etaMinutes: number | null; openNow: boolean; openLocal: string; closeLocal: string } | null;
+}
+
+/**
+ * Nearest usable hit → DeliveryInfo. `best` is null when closed/out-of-range —
+ * the first hit still carries open/close hours so the UI can say
+ * "Opens 07:00" instead of nothing. Pure for unit tests (no RN renderer).
+ */
+export function toDeliveryInfo(result: ServiceabilityLike): DeliveryInfo | null {
+  const hit = result.best ?? result.hits?.[0] ?? null;
+  if (!hit) return null;
+  return {
+    cityName: hit.cityName,
+    etaMinutes: hit.etaMinutes,
+    openNow: hit.openNow,
+    openLocal: hit.openLocal,
+    closeLocal: hit.closeLocal,
+  };
+}
 
 interface PersistedLocation {
   lat: number;
@@ -52,6 +94,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     citySlug: null,
     serviceable: null,
     serviceModes: [],
+    delivery: null,
     loading: false,
     error: null,
   });
@@ -85,6 +128,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         serviceable: result.serviceable,
         serviceModes: result.hits?.length ? ['food', 'grocery'] as const : [],
         citySlug: citySlug ?? s.citySlug,
+        delivery: toDeliveryInfo(result),
         error: null,
       }));
       logEvent('location.serviceability', {
@@ -109,14 +153,24 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
-          return;
+          return null;
         }
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        // ponytail: getCurrentPositionAsync can hang indefinitely (cold GPS,
+        // flaky emulator fix) — bound it, then accept any last-known fix.
+        const fresh = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+        ]);
+        const loc = fresh ?? (await Location.getLastKnownPositionAsync());
+        if (!loc) {
+          setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+          return null;
+        }
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
       } catch {
         setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
-        return;
+        return null;
       }
 
       // Reverse geocoding does not exist: @faltu/api-client has no
@@ -143,10 +197,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       // Check serviceability
       void checkServiceability(lat, lng);
       logEvent('location.gps_acquired', { lat, lng, label });
+      return { lat, lng };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setState((s) => ({ ...s, loading: false, error: msg }));
       logEvent('location.gps_error', { error: msg });
+      return null;
     }
   }, [checkServiceability]);
 
@@ -165,6 +221,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       label: finalLabel,
       citySlug,
       serviceable: null, // re-check
+      delivery: null,
       error: null,
     }));
 
@@ -180,6 +237,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       citySlug: null,
       serviceable: null,
       serviceModes: [],
+      delivery: null,
       loading: false,
       error: null,
     });

@@ -1,19 +1,17 @@
 /**
- * ProfileScreen — Phase 8.
- * User profile: me, addresses, favorites, membership, coins, invites.
- * Security surfaces (passkeys, sessions, login history) live in SettingsScreen.
+ * ProfileScreen — account command center.
+ * Identity, grouped actions, logout. Child screens own their own forms.
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -22,9 +20,9 @@ import { useSecureAuth } from '../state/SecureAuthProvider';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { AppButton } from '../components/AppButton';
-import { EmptyStateView } from '../components/EmptyStateView';
 import { DialogModal } from '../components/DialogModal';
 import { formatPaisa } from '../components/PriceText';
+import { useOrders } from '../state/OrdersContext';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
 
@@ -37,136 +35,77 @@ const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.5, heightPx: 16 },
 ];
 
+type Row = {
+  icon: React.ComponentProps<typeof Feather>['name'];
+  label: string;
+  sub?: string;
+  to: string;
+};
+
 export function ProfileScreen() {
   const { colors, radius, space } = useTheme();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
+  const { orders } = useOrders();
   const [status, setStatus] = useState('');
-  const [statusIsError, setStatusIsError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [me, setMe] = useState<any>(null);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [favorites, setFavorites] = useState<any[]>([]);
-  const [membership, setMembership] = useState<any>(null);
   const [coinsPaisa, setCoinsPaisa] = useState(0);
-  const [inviteCode, setInviteCode] = useState('');
-  const [newAddressLine1, setNewAddressLine1] = useState('');
-  const [newAddressLabel, setNewAddressLabel] = useState('');
+  const [coinsLoaded, setCoinsLoaded] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
 
   const api = useBuyerApi();
-
-  const setStatusMsg = useCallback((msg: string, isError = false) => {
-    setStatus(msg);
-    setStatusIsError(isError);
-  }, []);
+  const booted = useRef(false);
 
   const loadProfile = useCallback(async () => {
-    setLoading(true);
+    if (!booted.current) setLoading(true);
     try {
       const [meData, r] = await Promise.all([api.me(), api.listDeliveryPins().catch(() => ({ items: [] }))]);
       setMe(meData);
       setAddresses(r.items ?? []);
-      setStatusMsg('');
+      setStatus('');
+      booted.current = true;
     } catch (e) {
-      setStatusMsg(errorMessage(e), true);
+      setStatus(errorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, [api, setStatusMsg]);
+  }, [api]);
 
   const loadFavorites = useCallback(async () => {
     try {
       const f = await api.listFavorites();
       setFavorites(f.items ?? []);
-    } catch (e) {
+    } catch {
       setFavorites([]);
-      setStatusMsg(errorMessage(e), true);
     }
-  }, [api, setStatusMsg]);
+  }, [api]);
 
   const loadMembership = useCallback(async () => {
     try {
-      const m = await api.getMembership();
       const c = await api.getCoins();
-      setMembership(m);
       setCoinsPaisa(c.balancePaisa);
-      setStatusMsg(m ? `Pro ${(m as any).status} till ${new Date((m as any).expiresAt).toLocaleDateString()} · coins ${formatPaisa(c.balancePaisa)}` : 'No membership');
-    } catch (e) {
-      setStatusMsg(errorMessage(e), true);
+      setCoinsLoaded(true);
+    } catch {
+      /* wallet row still opens, without a balance */
     }
-  }, [api, setStatusMsg]);
+  }, [api]);
 
-  useEffect(() => {
-    void loadProfile();
-    void loadFavorites();
-    void loadMembership();
-  }, [loadProfile, loadFavorites, loadMembership]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadProfile();
+      void loadFavorites();
+      if (!booted.current) void loadMembership();
+    }, [loadProfile, loadFavorites, loadMembership]),
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     void Promise.all([loadProfile(), loadFavorites(), loadMembership()]).finally(() => setRefreshing(false));
   }, [loadProfile, loadFavorites, loadMembership]);
-
-  const addAddress = useCallback(async () => {
-    if (!newAddressLine1.trim()) { setStatusMsg('Enter an address', true); return; }
-    try {
-      await api.addDeliveryPin(0, 0, newAddressLabel.trim() || newAddressLine1.trim());
-      setNewAddressLine1('');
-      setNewAddressLabel('');
-      const r = await api.listDeliveryPins();
-      setAddresses(r.items ?? []);
-      setStatusMsg('Address added');
-    } catch (e) {
-      setStatusMsg(errorMessage(e), true);
-    }
-  }, [api, newAddressLine1, newAddressLabel, setStatusMsg]);
-
-  const removeAddress = useCallback(
-    async (id: string) => {
-      try {
-        const r = await api.removeDeliveryPin(id);
-        setAddresses(r.items ?? []);
-      } catch (e) {
-        setStatusMsg(errorMessage(e), true);
-      }
-    },
-    [api, setStatusMsg],
-  );
-
-  const removeFavorite = useCallback(
-    async (productId: string) => {
-      try {
-        const r = await api.removeFavorite(productId);
-        setFavorites(r.items ?? []);
-      } catch (e) {
-        setStatusMsg(errorMessage(e), true);
-      }
-    },
-    [api, setStatusMsg],
-  );
-
-  const favsToCart = useCallback(async () => {
-    try {
-      const r = await api.favsToCart();
-      setStatusMsg(`${r.added} favorite(s) added to cart`);
-    } catch (e) {
-      setStatusMsg(errorMessage(e), true);
-    }
-  }, [api, setStatusMsg]);
-
-  const claimInvite = useCallback(async () => {
-    if (!inviteCode.trim()) { setStatusMsg('Enter an invite code', true); return; }
-    try {
-      await api.claimInvite(inviteCode.trim());
-      const c = await api.getCoins();
-      setCoinsPaisa(c.balancePaisa);
-      setStatusMsg('Pro claimed!');
-    } catch (e: any) {
-      setStatusMsg(`Claim failed: ${errorMessage(e)}`, true);
-    }
-  }, [api, inviteCode, setStatusMsg]);
 
   const handleLogout = useCallback(async () => {
     setLogoutOpen(false);
@@ -175,9 +114,32 @@ export function ProfileScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
+  const displayName = me?.name?.trim() || me?.phone || 'Your account';
 
-  const fmtCoords = (a: any) =>
-    a.lat || a.lng ? `${Number(a.lat ?? 0).toFixed(3)}, ${Number(a.lng ?? 0).toFixed(3)}` : 'No GPS pin';
+  const account: Row[] = [
+    {
+      icon: 'clipboard',
+      label: 'Orders',
+      sub: orders[0] ? String(orders[0].status).replace(/_/g, ' ') : undefined,
+      to: 'orders',
+    },
+    // ponytail: no coins backend exists, so show a balance only when one loaded —
+    // never render a fabricated ₹0.
+    { icon: 'credit-card', label: 'Wallet', sub: coinsLoaded ? formatPaisa(coinsPaisa) : undefined, to: 'wallet' },
+    { icon: 'map-pin', label: 'Addresses', sub: addresses[0]?.label ?? 'Add a delivery pin', to: 'addressPicker' },
+    { icon: 'heart', label: 'Favourites', sub: favorites.length ? `${favorites.length} saved` : 'None yet', to: 'favorites' },
+    { icon: 'tag', label: 'Offers', to: 'offers' },
+    { icon: 'rotate-ccw', label: 'Returns', to: 'returns' },
+  ];
+  const prefs: Row[] = [
+    { icon: 'bell', label: 'Notifications', to: 'notifications' },
+    { icon: 'settings', label: 'Settings', to: 'settings' },
+  ];
+  const support: Row[] = [
+    { icon: 'help-circle', label: 'Help', to: 'help' },
+  ];
+
+  const go = (to: string) => (navigation as any).navigate(to);
 
   return (
     <ScrollView
@@ -185,10 +147,11 @@ export function ProfileScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={{ paddingBottom: bottomPad + MIN_TAP_TARGET }}
     >
-      <Text style={styles.title}>Profile</Text>
+      <Text style={styles.title} accessibilityRole="header">Profile</Text>
       {status ? (
         <Text
-          style={[type.caption, styles.status, { color: statusIsError ? colors.statusError : colors.statusInfo }]}
+          style={[type.caption, styles.status, { color: colors.statusError }]}
+          accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
           {status}
@@ -196,55 +159,42 @@ export function ProfileScreen() {
       ) : null}
 
       {me ? (
-        <View style={[styles.card, { borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, padding: space.sm }]}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(me.name ?? me.phone ?? 'U').charAt(0).toUpperCase()}</Text>
+        <TouchableOpacity
+          style={[styles.identity, { borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Signed in as ${displayName}. Edit profile`}
+          onPress={() => go('editProfile')}
+          testID="profile-edit"
+        >
+          <View style={styles.avatar} accessibilityLabel="Avatar">
+            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.bodyStrong}>{me.name ?? me.phone ?? String(me.sub).slice(0, 24)}</Text>
-            {me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
-            {me.email ? <Text style={styles.muted}>{me.email}</Text> : null}
+            <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{displayName}</Text>
+            {me.phone && displayName !== me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
+            {me.email ? <Text style={styles.muted} numberOfLines={1}>{me.email}</Text> : null}
           </View>
-        </View>
+          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
       ) : loading ? (
         <SkeletonView blocks={PROFILE_SKELETON_BLOCKS} />
       ) : (
         <AppButton title="Retry profile" onPress={() => void loadProfile()} />
       )}
 
-      <View style={[styles.menu, { borderColor: colors.border, borderRadius: radius.md }]}>
-        {[
-          { icon: 'credit-card' as const, label: 'Wallet', sub: membership ? `${membership.tier ?? 'Pro'} · ${formatPaisa(coinsPaisa)}` : formatPaisa(coinsPaisa), to: 'wallet' },
-          { icon: 'heart' as const, label: 'Favourites', sub: favorites.length ? `${favorites.length} saved` : 'None yet', to: 'favorites' },
-          { icon: 'tag' as const, label: 'Offers', to: 'offers' },
-          { icon: 'rotate-ccw' as const, label: 'Returns', to: 'returns' },
-          { icon: 'map-pin' as const, label: 'Addresses', sub: addresses[0]?.label ?? 'Add a pin', to: 'addressPicker' },
-          { icon: 'bell' as const, label: 'Notifications', to: 'notifications' },
-          { icon: 'help-circle' as const, label: 'Help', to: 'help' },
-          { icon: 'settings' as const, label: 'Settings', to: 'settings' },
-        ].map((row) => (
-          <TouchableOpacity
-            key={row.to}
-            style={styles.menuRow}
-            onPress={() => navigation.navigate(row.to as never)}
-            accessibilityRole="button"
-            accessibilityLabel={row.label}
-          >
-            <View style={[styles.menuIcon, { backgroundColor: colors.accentPale }]}>
-              <Feather name={row.icon} size={16} color={colors.accentDeep} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[type.bodyStrong, { color: colors.text }]}>{row.label}</Text>
-              {row.sub ? <Text style={styles.muted}>{row.sub}</Text> : null}
-            </View>
-            <Feather name="chevron-right" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Text style={styles.section} accessibilityRole="header">Account</Text>
+      <Menu rows={account} colors={colors} styles={styles} onPress={go} />
+
+      <Text style={styles.section} accessibilityRole="header">Preferences</Text>
+      <Menu rows={prefs} colors={colors} styles={styles} onPress={go} />
+
+      <Text style={styles.section} accessibilityRole="header">Support</Text>
+      <Menu rows={support} colors={colors} styles={styles} onPress={go} />
 
       <TouchableOpacity
-        style={[styles.menuRow, { marginTop: 12 }]}
+        style={[styles.menuRow, styles.logoutRow, { borderColor: colors.border, borderRadius: radius.md }]}
         onPress={() => setLogoutOpen(true)}
+        testID="profile-logout"
         accessibilityRole="button"
         accessibilityLabel="Log out"
       >
@@ -268,27 +218,57 @@ export function ProfileScreen() {
   );
 }
 
+function Menu({
+  rows,
+  colors,
+  styles,
+  onPress,
+}: {
+  rows: Row[];
+  colors: ReturnType<typeof useTheme>['colors'];
+  styles: ReturnType<typeof makeStyles>;
+  onPress: (to: string) => void;
+}) {
+  return (
+    <View style={[styles.menu, { borderColor: colors.border }]}>
+      {rows.map((row, i) => (
+        <TouchableOpacity
+          key={row.to}
+          style={[styles.menuRow, i === rows.length - 1 && { borderBottomWidth: 0 }]}
+          onPress={() => onPress(row.to)}
+          accessibilityRole="button"
+          accessibilityLabel={row.sub ? `${row.label}, ${row.sub}` : row.label}
+        >
+          <View style={[styles.menuIcon, { backgroundColor: colors.accentPale }]}>
+            <Feather name={row.icon} size={16} color={colors.accentDeep} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{row.label}</Text>
+            {row.sub ? <Text style={styles.muted}>{row.sub}</Text> : null}
+          </View>
+          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    title: { ...type.title, color: colors.text, marginBottom: 12 },
+    title: { ...type.title, color: colors.text, marginBottom: 8 },
     muted: { color: colors.textMuted, fontSize: 13 },
-    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
-    input: {
-      borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 14,
-    },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
-    status: { marginTop: 4 },
-    section: { ...type.section, marginTop: 16, marginBottom: 8, color: colors.text },
-    card: {
-      flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    status: { marginTop: 4, marginBottom: 8 },
+    section: { ...type.caption, color: colors.textMuted, marginTop: 14, marginBottom: 6, fontWeight: '700' },
+    identity: {
+      flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8,
+      borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surface,
     },
     avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
     avatarText: { color: colors.textOnAccent, fontSize: 18, fontWeight: '700' },
-    menu: { marginTop: 16, borderWidth: 1, backgroundColor: colors.surface, overflow: 'hidden' },
-    menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+    menu: { borderWidth: 1, backgroundColor: colors.surface, overflow: 'hidden', borderRadius: 12 },
+    menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
     menuIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+    logoutRow: { marginTop: 10, borderWidth: 1, backgroundColor: colors.surface },
   });
 }

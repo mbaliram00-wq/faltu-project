@@ -15,3 +15,15 @@ uploads/
 test-results.xml
 ECC/
 .expo/
+
+# Generated — tsc emits beside sources; vitest configs compile (lessons-ledger 2026-09-29)
+**/*.d.ts
+**/*.d.ts.map
+**/*.js.map
+**/vitest.config.js
+**/vitest.setup.js
+**/vitest.integration.js
+packages/db/prisma/*.js
+packages/modules/web-tokens/*.js
+scripts/*.js
+e2e-artifacts/

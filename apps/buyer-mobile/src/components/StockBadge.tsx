@@ -10,9 +10,10 @@ import { useTheme } from '../theme/ThemeProvider';
 interface StockBadgeProps {
   stock: number;
   restockEta?: string | null;
+  testID?: string;
 }
 
-export function StockBadge({ stock, restockEta }: StockBadgeProps) {
+export function StockBadge({ stock, restockEta, testID }: StockBadgeProps) {
   const { colors, radius, space } = useTheme();
   const badge = stockBadge(stock, restockEta ?? null);
 
@@ -31,6 +32,7 @@ export function StockBadge({ stock, restockEta }: StockBadgeProps) {
   return (
     <View
       style={[styles.badge, { backgroundColor: bgColor, borderRadius: radius.xs, paddingHorizontal: space['2xs'] + 2 }]}
+      testID={testID}
       accessible
       accessibilityRole="text"
       accessibilityLabel={badge.label}

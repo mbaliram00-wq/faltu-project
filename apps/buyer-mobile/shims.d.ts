@@ -6,6 +6,10 @@ declare module 'react-native' {
   export const TextInput: ComponentType<Record<string, unknown>>;
   export const Button: ComponentType<Record<string, unknown>>;
   export const FlatList: ComponentType<Record<string, unknown>>;
+  export const SectionList: ComponentType<Record<string, unknown>>;
+  export const Share: {
+    share: (options: { message: string; url?: string; title?: string }) => Promise<unknown>;
+  };
   export const SafeAreaView: ComponentType<Record<string, unknown>>;
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
   export const ScrollView: ComponentType<Record<string, unknown>>;
@@ -26,9 +30,19 @@ declare module 'react-native' {
     hairlineWidth: number;
   };
   export const RefreshControl: ComponentType<Record<string, unknown>>;
-  export const AppState: { currentState: string };
+  export const AppState: {
+    currentState: string;
+    addEventListener: (
+      type: 'change',
+      handler: (state: string) => void,
+    ) => { remove: () => void };
+  };
   export const LogBox: { ignoreAllLogs: (value?: boolean) => void };
   export const AccessibilityInfo: { isReduceMotionEnabled: () => Promise<boolean> };
+  export const Linking: {
+    openURL: (url: string) => Promise<unknown>;
+    openSettings: () => Promise<void>;
+  };
   export const useWindowDimensions: () => { width: number; height: number };
   export const KeyboardAvoidingView: ComponentType<Record<string, unknown>>;
   export const Platform: { OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native'; select: <T>(defs: Record<string, T>) => T };
@@ -50,9 +64,11 @@ declare module 'expo' {
 declare module 'expo-location' {
   export const Accuracy: { Balanced: number };
   export function requestForegroundPermissionsAsync(): Promise<{ status: string }>;
+  export function getForegroundPermissionsAsync(): Promise<{ status: string }>;
   export function getCurrentPositionAsync(opts?: {
     accuracy?: number;
   }): Promise<{ coords: { latitude: number; longitude: number } }>;
+  export function getLastKnownPositionAsync(): Promise<{ coords: { latitude: number; longitude: number } } | null>;
 }
 
 declare const process: { env?: Record<string, string | undefined> };

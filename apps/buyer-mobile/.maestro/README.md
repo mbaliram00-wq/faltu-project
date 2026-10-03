@@ -49,13 +49,16 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 |---|---|
 | `grocery/run-all.sh` `food/run-all.sh` | stock fixtures |
 | `cart/run-no-address.sh` | pin-clear |
-| `payment/run-all.sh` | city hours 00:00–23:59 + wrapper asserts (upi/cancel status, duplicate +1 count) |
+| `cart/run-oos-line.sh` | stock 0 **after** seeding the line (`E2E_NO_CLEAR=1` on phase 2 — the runner's per-flow clear would wipe it) |
+| `cart/run-rapid-qty.sh` | post-run server qty assert (`cart/check-qty.mjs`) |
+| `cart/run-visual.sh` | font_scale 1.3 + `wm size` 960x1706/1236x2751 (traps restore baseline 1080x1920) |
+| `payment/run-all.sh` | city hours 00:00–23:59 + wrapper asserts (upi/cancel status, duplicate +1 count, upi-failed checkout→webhook→CANCELLED+stock) |
 | `search/run-all.sh` | `backend-break.sh` destroy + hold |
 | `home/run-error-recovery.sh` | monolith down |
 
 ## Fixtures / test-data policy
 
-- **Seed buyer** `11111111-1111-4111-8111-111111111111` — cart cleared per yaml (`DELETE /cart/`).
+- **Seed buyer** `11111111-1111-4111-8111-111111111111` — cart cleared per yaml (`DELETE /cart/`), skipped only under `E2E_NO_CLEAR=1` (phase-2 reruns).
 - **Fresh accounts**: `node scripts/e2e-fixtures.mjs fresh-account <tag>`.
 - Never real payment credentials. `AUTH_DEV_LOGIN=1` (compose default), `EXPO_PUBLIC_DEV_LOGIN=1`.
 - Service mode + auth session persist across flows — each flow pins Grocery/Food and signs in itself. Never `tapOn: "Home"` (pin label collision) — use `id: tab-home`.
@@ -71,16 +74,23 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `tab-home` `tab-search` `tab-cart` `tab-orders` `tab-profile` | bottom tabs |
 | `home-service-food` `home-service-grocery` | service switcher pills |
 | `home-search-entry` | home search row → Discover |
+| `home-delivery-context` | city-level `Delivering in … · n min` line |
+| `home-hero-<slide-id>` | hero slide (`store-<id>`, `promo-grocery`, `promo-savings`) — no auto-advance, swipe `from:` the id |
+| `home-cuisine-rail` `home-cuisine-<name>` | food cuisines chip row / chip |
+| `home-feed` `home-compact-switch` | food For-you feed / floating service twin |
 | `search-input` `search-clear` | Discover search field / clear |
 | `auth-dev-login` | "Continue as seed buyer (dev)" |
 | `product-card` `product-<uuid>-{add,inc,dec,qty}` | home/listing tiles |
 | `product-add-to-cart` `product-quantity-{increase,decrease,value}` | product detail |
+| `product-favorite` `product-detail-stock` `product-cta-hint` | PDP heart / stock badge / blocked-CTA caption |
+| `product-variant-<uuid>` `product-gallery-dot-<n>` | PDP pack-size chip / gallery dot (gallery only when `images[]` > 1) |
 | `category-back` `category-list-back` `product-detail-back` `restaurant-back` | stack backs |
 | `menu-item-<id>` `restaurant-card` | food |
 | `sticky-cart-bar` | View Cart bar |
-| `cart-item` `cart-item-inc` `cart-item-dec` `cart-checkout` | cart |
+| `cart-item` `cart-item-inc` `cart-item-dec` `cart-checkout` `cart-to-pay` | cart |
+| `cart-promo` `cart-promo-status` `cart-blocker` `cart-load-error` `cart-item-oos` `cart-item-remove` | cart promo / stock gate / error banner |
 | `checkout-address` `checkout-payment` `checkout-place-order` | checkout |
-| `checkout-coupon` `checkout-error` | checkout promo input / error message |
+| `checkout-coupon` `checkout-error` `checkout-promo-status` | checkout promo input / error message / preview |
 | `order-confirmation` `order-track` | order success |
 | `order-card` `order-cancel` `orders-count` | orders list card / cancel / header count |
 | `order-tracking` | order tracking root |
@@ -92,6 +102,7 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 - `apps/buyer-app` in planning docs is a TypeScript domain shell, NOT the UI app.
 - NetworkBanner always "No internet" in the emulator (out of scope).
 - Loading-skeleton determinism is BLOCKED—ENV.
+- Offline cart E2E is BLOCKED—ENV (no reliable network cut on the emulator); contract covered by unit test `src/infrastructure/cartQueue.test.ts`.
 - Flaky? Classify FAIL—TEST / FAIL—PRODUCT / BLOCKED—ENV / FLAKY. Don't weaken asserts.
 
 ## CI

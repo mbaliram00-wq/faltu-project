@@ -4,7 +4,7 @@ import { getBreakerState, getTypesenseConfig, resetBreakerForTests, searchTypese
 
 vi.mock('@faltu/db', () => {
   const store = { findMany: vi.fn(), findUnique: vi.fn() };
-  const product = { findMany: vi.fn() };
+  const product = { findMany: vi.fn(), findUnique: vi.fn() };
   return { prisma: { store, product } };
 });
 
@@ -15,6 +15,7 @@ import {
   searchProducts,
   listStoreProducts,
   attachAvailableStock,
+  getProductById,
 } from './service.js';
 
 describe('isUuid', () => {
@@ -45,6 +46,36 @@ describe('catalog service', () => {
     expect(rows[0]?.name).toBe('Demo');
     expect(rows[0]?.createdAt).toContain('2026');
     expect(rows[0]?.rating).toBeNull();
+  });
+
+  it('listStores carries cuisine + imageUrl (restaurant provenance)', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([
+      {
+        id: '61000000-0000-4000-8000-000000000001',
+        name: 'Spice Route Biryani',
+        location: 'Gurgaon',
+        cuisine: 'Biryani',
+        imageUrl: '/images/61000000-0000-4000-8000-000000000001',
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Faltu Demo Store',
+        location: 'Gurgaon',
+        cuisine: null,
+        imageUrl: null,
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+    ] as never);
+    const rows = await listStores();
+    expect(rows[0]).toMatchObject({
+      cuisine: 'Biryani',
+      imageUrl: '/images/61000000-0000-4000-8000-000000000001',
+    });
+    // null cuisine = grocery store (discriminator for food home + cart kind)
+    expect(rows[1]).toMatchObject({ cuisine: null, imageUrl: null });
   });
 
   it('listStores attaches Stage 18 rating when hook provided', async () => {
@@ -423,6 +454,92 @@ describe('typesense circuit breaker', () => {
     await vi.advanceTimersByTimeAsync(0);
     await expect(trial2).resolves.toMatchObject({ products: [] });
     expect(getBreakerState()).toBe('CLOSED');
+  });
+});
+
+describe('PDP catalog fields', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env['TYPESENSE_URL'];
+    delete process.env['TYPESENSE_API_KEY'];
+  });
+
+  it('searchProducts maps brand/pack/unit/mrp/images/variant fields', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Amul Butter 100g',
+        description: null,
+        pricePaisa: 4500,
+        category: 'Dairy',
+        imageUrl: '/images/p1',
+        brand: 'Amul',
+        packSize: '100 g',
+        unit: 'g',
+        mrpPaisa: 5000,
+        images: ['/images/p1a', '/images/p1b'],
+        variantGroupId: 'vg-amul-butter',
+        variantLabel: '100 g',
+      },
+    ] as never);
+    const { products } = await searchProducts('s1', {});
+    expect(products[0]).toMatchObject({
+      brand: 'Amul',
+      packSize: '100 g',
+      unit: 'g',
+      mrpPaisa: 5000,
+      images: ['/images/p1a', '/images/p1b'],
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '100 g',
+    });
+  });
+
+  it('searchProducts variantGroupId filters the where clause', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    await searchProducts('s1', { variantGroupId: 'vg-amul-butter' });
+    expect(prisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ variantGroupId: 'vg-amul-butter' }),
+      }),
+    );
+  });
+
+  it('getProductById returns the mapped row with stock attached', async () => {
+    vi.mocked(prisma.product.findUnique).mockResolvedValue({
+      id: 'p1',
+      storeId: 's1',
+      name: 'Amul Butter 200g',
+      description: null,
+      pricePaisa: 8800,
+      category: 'Dairy',
+      imageUrl: '/images/p1',
+      brand: 'Amul',
+      packSize: '200 g',
+      unit: 'g',
+      mrpPaisa: 9500,
+      images: [],
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '200 g',
+    } as never);
+    const p = await getProductById('p1');
+    expect(prisma.product.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'p1' } }),
+    );
+    expect(p).toMatchObject({
+      id: 'p1',
+      brand: 'Amul',
+      packSize: '200 g',
+      mrpPaisa: 9500,
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '200 g',
+      available: null,
+    });
+  });
+
+  it('getProductById null when the id is unknown/deleted', async () => {
+    vi.mocked(prisma.product.findUnique).mockResolvedValue(null as never);
+    await expect(getProductById('not-there')).resolves.toBeNull();
   });
 });
 

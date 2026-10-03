@@ -5,9 +5,11 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { SkeletonView } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
+import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
 
@@ -15,8 +17,11 @@ export function OffersScreen() {
   const { colors, radius } = useTheme();
   const navigation = useNavigation();
   const api = useBuyerApi();
+  const { cart } = useCart();
   const [promos, setPromos] = useState<PromoCode[]>([]);
   const [error, setError] = useState('');
+  // First load must not flash "No offers right now" — skeletons hold the space.
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -27,6 +32,8 @@ export function OffersScreen() {
     } catch (e) {
       setError(errorMessage(e));
       setPromos([]);
+    } finally {
+      setLoading(false);
     }
   }, [api]);
 
@@ -35,7 +42,9 @@ export function OffersScreen() {
 
   const apply = (code: string) => {
     toast('success', `${code} ready at checkout`);
-    (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
+    if (cart?.items?.length) {
+      (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
+    }
   };
 
   return (
@@ -43,16 +52,33 @@ export function OffersScreen() {
       <ScreenHeader title="Offers" onBack={() => navigation.goBack()} />
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
       <FlatList
+        style={{ flex: 1 }}
         data={promos.filter((p: PromoCode) => p.enabled !== false)}
         keyExtractor={(p: PromoCode) => p.code}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
-        ListEmptyComponent={error ? null : <EmptyStateView kind="search" onCTA={() => (navigation as any).navigate('home')} />}
+        contentContainerStyle={{ flexGrow: 1 }}
+        ListEmptyComponent={
+          error ? null : loading ? (
+            <SkeletonView
+              count={3}
+              blocks={[
+                { kind: 'text', widthRatio: 0.3, heightPx: 26 },
+                { kind: 'text', widthRatio: 0.7, heightPx: 16 },
+                { kind: 'text', widthRatio: 0.5, heightPx: 16 },
+              ]}
+            />
+          ) : (
+            <EmptyStateView kind="offers" onCTA={() => (navigation as any).navigate('home')} />
+          )
+        }
         renderItem={({ item }: { item: PromoCode }) => (
           <View style={[styles.card, { borderRadius: radius.md, borderColor: colors.accent, backgroundColor: colors.surface }]}>
             <View style={[styles.code, { backgroundColor: colors.accentPale, borderRadius: radius.sm }]}>
               <Text style={[type.bodyStrong, { color: colors.accentDeep }]}>{item.code}</Text>
             </View>
-            <Text style={[type.body, { color: colors.text, marginTop: 8 }]}>{item.description || item.kind}</Text>
+            <Text style={[type.body, { color: colors.text, marginTop: 8 }]}>
+              {item.description || String(item.kind ?? '').replace(/_/g, ' ')}
+            </Text>
             {item.discountPaisa ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} off</Text> : null}
             <TouchableOpacity
               onPress={() => apply(item.code)}

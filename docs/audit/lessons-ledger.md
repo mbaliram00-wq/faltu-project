@@ -322,3 +322,11 @@
 - **Fix:** `backend-break.sh` now touches `$LOG_DIR/docker-restore.disabled` before `docker compose stop monolith` and `rm -f`s it in `restore_backend` (after `/health` is green), same as `run-error-recovery.sh`. Search suite (destroy + hold legs) passed with the marker in place.
 - **Prevention rule:** new E2E legs that stop the backend must pair the stop with the marker (touch before stop, rm after healthy) — grep for `docker compose.*stop monolith` when reviewing fixtures; the watchdog wins any race it is allowed to enter.
 - **Promoted:** not yet.
+
+### 2026-10-03 — rebuild the monolith image after backend changes, or E2E silently tests stale code
+
+- **Symptom:** new `grocery/pdp-detail.yaml` failed with `"Amul Butter" is visible` on a screen showing the un-de-duped title, no MRP/save/unit lines, no variant chips — while the same asserts passed as unit tests and the app bundle was current.
+- **Root cause:** `scripts/e2e-up.sh` runs `docker compose up -d monolith`, which reuses the image built 2026-10-01; the container predates the `GET /products/:productId` route (404) and the new catalog fields, so the PDP fell back to route params seeded by the same stale list API (no `packSize`/`mrpPaisa`/`variantGroupId` → split, discount, and chips all degraded).
+- **Fix:** `docker compose build monolith && docker compose up -d monolith`; API then returned full fields and `pdp-detail`/`smoke` passed first try.
+- **Prevention rule:** any E2E run after backend edits must start with `docker compose build monolith` (or a compose `build:` on up); when device asserts contradict green unit tests, check API shape with a `dev-login` token before suspecting the flow — `GET /products/:id` 404 vs 401 tells you instantly whether the route exists in the running image.
+- **Promoted:** not yet.

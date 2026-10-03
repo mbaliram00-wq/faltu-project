@@ -19,6 +19,23 @@ interface CartStepperProps {
   onDec: () => void;
   onInc: () => void;
   disabled?: boolean;
+  /**
+   * Product identity for the screen-reader label ("Amul Taaza Milk, ₹65,
+   * Add to cart"). Without it the button announces a bare "Add to cart",
+   * which is meaningless when a screen lists twenty of them.
+   */
+  productLabel?: string;
+  testIds?: { add?: string; inc?: string; dec?: string; qty?: string };
+}
+
+/** E2E ids for a product-scoped stepper (`product-<uuid>-add` etc.). */
+export function productStepTestIds(productId: string) {
+  return {
+    add: `product-${productId}-add`,
+    inc: `product-${productId}-inc`,
+    dec: `product-${productId}-dec`,
+    qty: `product-${productId}-qty`,
+  };
 }
 
 export const CartStepper = React.memo(function CartStepper({
@@ -28,6 +45,8 @@ export const CartStepper = React.memo(function CartStepper({
   onDec,
   onInc,
   disabled,
+  productLabel,
+  testIds,
 }: CartStepperProps) {
   const { colors, radius, space } = useTheme();
   const state = stepperState({ available }, cartQty);
@@ -55,6 +74,7 @@ export const CartStepper = React.memo(function CartStepper({
         activeOpacity={0.7}
         onPress={handleAdd}
         disabled={disabled}
+        testID={testIds?.add}
         accessibilityRole="button"
         accessibilityLabel="Add to cart"
         accessibilityState={{ disabled }}
@@ -71,6 +91,7 @@ export const CartStepper = React.memo(function CartStepper({
         style={[styles.stepBtn, { borderColor: colors.accent, borderRadius: radius.sm }]}
         activeOpacity={0.7}
         onPress={handleDec}
+        testID={testIds?.dec}
         accessibilityRole="button"
         accessibilityLabel={cartQty === 1 ? 'Remove from cart' : 'Decrease quantity'}
       >
@@ -83,6 +104,7 @@ export const CartStepper = React.memo(function CartStepper({
 
       <Text
         style={[type.bodyStrong, styles.qty, { color: colors.accent }]}
+        testID={testIds?.qty}
         accessibilityLabel={`Quantity ${state.qty}`}
         accessibilityLiveRegion="polite"
       >
@@ -97,6 +119,7 @@ export const CartStepper = React.memo(function CartStepper({
         activeOpacity={0.7}
         onPress={handleInc}
         disabled={!state.canInc}
+        testID={testIds?.inc}
         accessibilityRole="button"
         accessibilityLabel="Increase quantity"
         accessibilityState={{ disabled: !state.canInc }}

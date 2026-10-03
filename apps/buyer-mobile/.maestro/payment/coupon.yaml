@@ -23,6 +23,11 @@ tags:
     id: "checkout-coupon"
 - inputText: "FREEDEL"
 - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
 - tapOn: "COD"
 - tapOn:
     id: "checkout-place-order"

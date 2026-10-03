@@ -53,6 +53,26 @@ async function clearTokens(): Promise<void> {
   ]);
 }
 
+/**
+ * POST /auth/dev-login (ADR-024) always drops an faltu_session cookie, and the
+ * OkHttp transport shares Android's WebView cookie jar — so without this, a
+ * plaintext duplicate of the session keeps every fetch authenticated even after
+ * the SecureStore bearer is poisoned or cleared (signed-out UI, authenticated
+ * API). This app is a bearer client (AD-02): expire the cookie whenever a
+ * session becomes active so the SecureStore token is the only credential.
+ * Needs the Authorization header to skip csrfGuard (cookies.ts:91).
+ */
+async function expireSessionCookie(token: string): Promise<void> {
+  try {
+    await fetch(`${apiBaseUrl()}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // backend unreachable — the cookie survives until the next sign-in
+  }
+}
+
 export function SecureAuthProvider({ children }: { children: React.ReactNode }) {
   const { token: parentToken, setToken: parentSetToken } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -67,13 +87,17 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     initApiClient(getToken);
-    setOnUnauthorized(refreshAccessToken);
+    setOnUnauthorized(() => refreshAccessToken('unauthorized'));
     return () => { setOnUnauthorized(null); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void loadTokens().then(({ token, refreshToken }) => {
-      if (token) parentSetToken(token);
+      if (token) {
+        parentSetToken(token);
+        // restore path never logs in — still drop any leftover cookie session
+        void expireSessionCookie(token);
+      }
       if (refreshToken) refreshTokenRef.current = refreshToken;
       setLoading(false);
     });
@@ -83,35 +107,51 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     if (!parentToken) return;
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => {
-      void refreshAccessToken();
+      void refreshAccessToken('proactive');
     }, Math.max(TOKEN_TTL_MS - REFRESH_BEFORE_MS, 0));
     return () => { if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current); };
   }, [parentToken]);
 
-  async function refreshAccessToken(): Promise<void> {
+  /**
+   * `unauthorized` — the API just rejected the current token (expired/invalid):
+   * the session is dead unless a refresh token revives it, so end it and gate
+   * the UI to sign-in instead of leaving the app stuck calling with a dead JWT.
+   * `proactive` — timer wake-up before nominal expiry: with no refresh token
+   * there is nothing to renew, but the access token is still valid until the
+   * server says otherwise, so the session must survive.
+   */
+  async function refreshAccessToken(reason: 'proactive' | 'unauthorized'): Promise<void> {
     const rt = refreshTokenRef.current;
-    if (!rt) return;
-    try {
-      const res = await fetch(`${apiBaseUrl()}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: rt }),
-      });
-      if (!res.ok) throw new Error(`refresh ${res.status}`);
-      const { accessToken } = await res.json() as { accessToken: string };
-      await saveTokens(accessToken, rt);
-      parentSetToken(accessToken);
-    } catch {
-      // refresh failed — clear tokens, require re-login
-      await clearTokens();
-      parentSetToken('');
-      clearCachedOrders();
+    if (rt) {
+      try {
+        const res = await fetch(`${apiBaseUrl()}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: rt }),
+        });
+        if (!res.ok) throw new Error(`refresh ${res.status}`);
+        const { accessToken } = await res.json() as { accessToken: string };
+        await saveTokens(accessToken, rt);
+        parentSetToken(accessToken);
+        return;
+      } catch {
+        // refresh failed — fall through: clear tokens, require re-login
+      }
+    } else if (reason === 'proactive' || !tokenRef.current) {
+      return;
     }
+    await clearTokens();
+    refreshTokenRef.current = null;
+    parentSetToken('');
+    clearCachedOrders();
   }
 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
     await saveTokens(t, refreshToken);
     if (refreshToken) refreshTokenRef.current = refreshToken;
+    // await, not fire-and-forget: the sign-in must not complete while a cookie
+    // could still authenticate the next call (E2E 401 semantics depend on it)
+    await expireSessionCookie(t);
     parentSetToken(t);
   }
 

@@ -6,7 +6,8 @@ tags:
 - runFlow:
     file: "setup.yaml"
 
-# "to" matches the seeded store name (client-side) and one product (server)
+# "to" matches the seeded store name (client-side) and the three Toned Milk
+# pouches (server) — Beverages facet = 3
 - tapOn:
     id: "search-input"
 - inputText: "to"
@@ -19,13 +20,13 @@ tags:
 - assertVisible: "Stores"
 - assertVisible: "Products"
 - assertVisible: "Toned Milk 1L"
-- assertVisible: "Beverages \\(1\\)"
+- assertVisible: "Beverages \\(3\\)"
 - takeScreenshot: "search-04-store-section"
 
 # --- category chip drives a refetch and reports selection --------------------
-- tapOn: "Beverages \\(1\\)"
+- tapOn: "Beverages \\(3\\)"
 - assertVisible:
-    text: "Beverages \\(1\\)"
+    text: "Beverages \\(3\\)"
     selected: true
 - assertVisible: "Toned Milk 1L"
 - assertNotVisible:

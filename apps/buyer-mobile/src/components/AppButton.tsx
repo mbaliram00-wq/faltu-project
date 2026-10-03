@@ -11,11 +11,13 @@ export function AppButton({
   onPress,
   variant = 'primary',
   disabled,
+  testID,
 }: {
   title: string;
   onPress: () => void;
   variant?: Variant;
   disabled?: boolean;
+  testID?: string;
 }) {
   const { colors, radius, space } = useTheme();
   const bg = variant === 'primary' ? colors.accent : variant === 'danger' ? colors.danger : 'transparent';
@@ -27,6 +29,7 @@ export function AppButton({
     <TouchableOpacity
       onPress={onPress}
       disabled={disabled}
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: Boolean(disabled) }}

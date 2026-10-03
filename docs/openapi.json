@@ -368,7 +368,7 @@
           "Health"
         ],
         "summary": "Current JWT principal",
-        "description": "Returns sub, role, optional storeId from verified Bearer token.",
+        "description": "Returns sub, role, optional storeId from verified Bearer token, plus best-effort profile fields (name, phone, email) from the user record.",
         "operationId": "getMe",
         "security": [
           {
@@ -391,6 +391,16 @@
                     },
                     "storeId": {
                       "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
                     }
                   }
                 }
@@ -399,6 +409,83 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update own profile",
+        "description": "Updates the caller's display name (0\u201360 chars, empty clears) and/or email (validated, empty clears). Phone is identity and not updatable here. Rate-limited per IP.\n",
+        "operationId": "updateMe",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sub": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -5647,6 +5734,54 @@
         }
       }
     },
+    "/products/{productId}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Get one product by id",
+        "description": "Authoritative single product for the buyer PDP \u2014 deep link, cold\nstart, and revalidation. Returns the row with identity fields (brand,\npackSize, unit, mrpPaisa, variantGroupId/variantLabel) and live `available`\nstock. 404 when the id is unknown or deleted. Any authenticated JWT.\n",
+        "operationId": "getProduct",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreProduct"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/stores/{storeId}/products": {
       "get": {
         "tags": [
@@ -5754,6 +5889,16 @@
               "minimum": 0,
               "maximum": 10000,
               "default": 0
+            }
+          },
+          {
+            "name": "variantGroupId",
+            "in": "query",
+            "required": false,
+            "description": "Pack-size variant group \u2014 returns every sibling row (SKU stays Product.id)",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
             }
           },
           {
@@ -16838,6 +16983,17 @@
             "type": "string",
             "nullable": true
           },
+          "cuisine": {
+            "type": "string",
+            "nullable": true,
+            "description": "Food discovery \u2014 restaurant cuisine (e.g. Biryani); null = grocery store",
+            "example": "Biryani"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Restaurant cover image (`/images/{storeId}` serves an SVG placeholder)"
+          },
           "lat": {
             "type": "number",
             "nullable": true,
@@ -17063,6 +17219,53 @@
             "nullable": true,
             "minimum": 0,
             "description": "Stage 24 AVAILABLE stock units (null when stock hook unwired)"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Primary product image path (`/images/{productId}`)"
+          },
+          "brand": {
+            "type": "string",
+            "nullable": true,
+            "description": "Catalogued brand \u2014 never inferred from the image"
+          },
+          "packSize": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pack size display ('500 g', '1 L') \u2014 input to unit price"
+          },
+          "unit": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "g",
+              "ml",
+              "pieces"
+            ],
+            "description": "Base unit of measure (null = no unit economics)"
+          },
+          "mrpPaisa": {
+            "type": "integer",
+            "nullable": true,
+            "description": "MRP in paisa \u2014 discount shown only when > pricePaisa"
+          },
+          "images": {
+            "type": "array",
+            "description": "Gallery beyond imageUrl",
+            "items": {
+              "type": "string"
+            }
+          },
+          "variantGroupId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pack-size siblings share a group; SKU stays id (ADR-005)"
+          },
+          "variantLabel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Variant chip label ('500 g', '1 kg')"
           }
         }
       },

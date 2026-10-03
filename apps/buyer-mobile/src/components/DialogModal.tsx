@@ -8,7 +8,8 @@ import { MIN_TAP_TARGET, type } from '../theme/type';
 export interface DialogAction {
   label: string;
   kind: 'primary' | 'secondary' | 'destructive';
-  onPress: () => void;
+  /** Return a promise to keep the dialog open (spinner via `loading`) until it settles; the caller closes. */
+  onPress: () => void | Promise<void>;
 }
 
 interface DialogModalProps {
@@ -53,6 +54,10 @@ export function DialogModal({ visible, title, body, actions, onClose, loading }:
               return (
                 <TouchableOpacity
                   key={a.label}
+                  // Stable id: a dialog action's label often equals an
+                  // accessibilityLabel already used behind the modal (e.g.
+                  // CartScreen's "Clear cart" row) — text matching is ambiguous.
+                  testID={`dialog-${a.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`}
                   style={[
                     styles.btn,
                     {
@@ -63,7 +68,11 @@ export function DialogModal({ visible, title, body, actions, onClose, loading }:
                     },
                     loading && styles.btnDisabled,
                   ]}
-                  onPress={() => { a.onPress(); onClose(); }}
+                  onPress={() => {
+                    const out = a.onPress();
+                    // sync actions close as before; async actions close themselves when settled
+                    if (!(out instanceof Promise)) onClose();
+                  }}
                   disabled={loading}
                   accessibilityRole="button"
                   accessibilityLabel={a.label}

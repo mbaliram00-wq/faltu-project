@@ -13,7 +13,7 @@ tags:
       id: "category-back"
     timeout: 20000
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
@@ -74,18 +74,38 @@ tags:
 - assertVisible: "Amul Butter 100g × 1"
 - assertVisible: "₹45"
 
-# payment section
+# payment section — below the fold, same trap as the bill below
 - assertVisible: "Pay with"
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - assertVisible:
     id: "checkout-payment"
 - assertVisible: "UPI"
 - assertVisible: "CARD"
 - assertVisible: "COD"
 
-# bill + place-order CTA (disabled until an address/range is confirmed)
+# delivery-instruction presets (one tap writes the note, tap again clears)
+- assertVisible: "Delivery instructions"
+- tapOn: "Leave at the door"
+- assertVisible: "Leave at the door"
+
+# bill + place-order CTA.
+# Trap: saving a delivery pin adds a "Deliver to" card, pushing the bill under
+# the sticky Pay bar — `assertVisible` never scrolls, so scroll to it first.
+# Totals come from the city fee (Gurgaon 2900 paisa), the same record the
+# server charges: 4500 (butter) + 2900 (delivery) = 7400 → Pay ₹74.
+- scrollUntilVisible:
+    element: "Delivery"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "Bill details"
-- assertVisible: "Calculated at checkout"
+- assertVisible: "Delivery"
+- assertVisible: "₹29"
 - assertVisible:
     id: "checkout-place-order"
-- assertVisible: "Pay ₹45"
+- assertVisible: "Pay ₹74"
 - takeScreenshot: "cart-checkout-nav"

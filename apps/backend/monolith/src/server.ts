@@ -726,10 +726,22 @@ app.use(
         where: { id: productId },
         select: { id: true, name: true, category: true },
       });
-      if (!product) return undefined;
+      if (product) {
+        return {
+          svg: placeholderSvg(product.name, product.category),
+          etag: placeholderEtag(product.id, product.name, product.category),
+        };
+      }
+      // Restaurant cover (`Store.imageUrl = /images/{storeId}`) — same
+      // deterministic SVG, cuisine stands in as the colour category.
+      const store = await prisma.store.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, cuisine: true },
+      });
+      if (!store) return undefined;
       return {
-        svg: placeholderSvg(product.name, product.category),
-        etag: placeholderEtag(product.id, product.name, product.category),
+        svg: placeholderSvg(store.name, store.cuisine),
+        etag: placeholderEtag(store.id, store.name, store.cuisine),
       };
     },
   }),
@@ -1434,10 +1446,69 @@ app.use(
   }),
 );
 
-app.get('/me', requireAuth, (req: Request, res: Response) => {
-  const user = (req as unknown as Record<string, unknown>).user;
-  res.json(user);
-});
+app.get('/me', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+  let profile: { name?: string; phone?: string; email?: string } = {};
+  try {
+    const row = await prisma.user.findUnique({
+      where: { id: user.sub },
+      select: { name: true, phone: true, email: true },
+    });
+    if (row) profile = { name: row.name ?? undefined, phone: row.phone ?? undefined, email: row.email ?? undefined };
+  } catch {
+    // ponytail: profile fields are best-effort; principal alone still answers
+  }
+  res.json({ ...user, ...profile });
+}));
+
+// Profile edit: display name + email only. Phone is identity — change needs OTP
+// flow (not built); never allow PATCH to rewrite it.
+app.patch('/me', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+  const body = (req.body ?? {}) as { name?: unknown; email?: unknown };
+  const data: { name?: string | null; email?: string | null } = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== 'string') throw new AppError(400, 'BAD_REQUEST', 'name must be a string');
+    const trimmed = body.name.trim();
+    if (trimmed.length === 0) data.name = null;
+    else if (trimmed.length > 60) throw new AppError(400, 'BAD_REQUEST', 'name must be 60 characters or fewer');
+    else data.name = trimmed;
+  }
+  if (body.email !== undefined) {
+    if (typeof body.email !== 'string') throw new AppError(400, 'BAD_REQUEST', 'email must be a string');
+    const trimmed = body.email.trim().toLowerCase();
+    if (trimmed.length === 0) data.email = null;
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) || trimmed.length > 254) {
+      throw new AppError(400, 'BAD_REQUEST', 'email must be a valid address');
+    } else data.email = trimmed;
+  }
+  if (Object.keys(data).length === 0) throw new AppError(400, 'BAD_REQUEST', 'nothing to update');
+  if (data.email != null) {
+    const taken = await prisma.user.findFirst({ where: { email: data.email, NOT: { id: user.sub } }, select: { id: true } });
+    if (taken) throw new AppError(409, 'ALREADY_REGISTERED', 'Email already in use');
+  }
+  try {
+    await prisma.user.update({ where: { id: user.sub }, data });
+  } catch (e) {
+    // Only a missing user is a 404 — DB outages/timeouts must surface as 500.
+    if (e && typeof e === 'object' && 'code' in e && (e as { code?: unknown }).code === 'P2025') {
+      throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+    throw e;
+  }
+  const row = await prisma.user.findUnique({
+    where: { id: user.sub },
+    select: { name: true, phone: true, email: true },
+  });
+  res.json({
+    sub: user.sub,
+    role: user.role,
+    ...(user.restricted ? { restricted: true } : {}),
+    name: row?.name ?? undefined,
+    phone: row?.phone ?? undefined,
+    email: row?.email ?? undefined,
+  });
+}));
 
 // ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
 app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {

@@ -79,10 +79,19 @@ vi.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
 }));
 
+// Real expo-image drags react-native's entry graph through a path vite cannot
+// resolve; the row only needs a placeholder node here.
+vi.mock('expo-image', () => {
+  const Image = () => null;
+  (Image as { __host?: boolean }).__host = true;
+  return { Image };
+});
+
 import { TabBar } from './nav/TabBar';
 import { StickyCartBar } from './components/StickyCartBar';
 import { CartStepper } from './components/CartStepper';
 import { EmptyStateView } from './components/EmptyStateView';
+import { CartItemRow } from './components/CartItemRow';
 import { AppButton } from './components/AppButton';
 
 interface Seen {
@@ -259,6 +268,14 @@ describe('EmptyStateView', () => {
     const button = render(el).find((n) => n.label === cta);
     expect(button?.role).toBe('button');
   });
+
+  it('ctaLabel overrides the kind default (service-adaptive CTA)', () => {
+    const override = render(
+      React.createElement(EmptyStateView, { kind: 'cart', onCTA: () => undefined, ctaLabel: 'Browse Food' }),
+    );
+    expect(override.find((n) => n.label === 'Browse Food')?.role).toBe('button');
+    expect(override.find((n) => n.label === 'Start shopping')).toBeUndefined();
+  });
 });
 
 describe('AppButton', () => {
@@ -267,5 +284,37 @@ describe('AppButton', () => {
     const btn = render(el).find((n) => n.label === 'Retry');
     expect(btn?.role).toBe('button');
     expect(btn?.state?.disabled).toBe(true);
+  });
+});
+
+describe('CartItemRow', () => {
+  const item = { productId: 'p1', name: 'Amul Butter 100g', unitPricePaisa: 4500, quantity: 2 };
+
+  it('out-of-stock line swaps the stepper for a labelled Remove + explains why', () => {
+    const nodes = render(
+      React.createElement(CartItemRow, {
+        item: { ...item, available: 0 },
+        onInc: () => undefined,
+        onDec: () => undefined,
+        onRemove: () => undefined,
+      }),
+    );
+    expect(nodes.find((n) => n.label === 'Remove Amul Butter 100g from cart')?.role).toBe('button');
+    expect(nodes.find((n) => n.label === 'Amul Butter 100g, quantity 2, ₹90, out of stock')).toBeTruthy();
+    expect(nodes.some((n) => n.label === 'Increase quantity')).toBe(false);
+  });
+
+  it('in-stock line keeps the stepper and drops the OOS copy', () => {
+    const nodes = render(
+      React.createElement(CartItemRow, {
+        item: { ...item, available: 5 },
+        onInc: () => undefined,
+        onDec: () => undefined,
+        onRemove: () => undefined,
+      }),
+    );
+    expect(nodes.some((n) => n.label === 'Increase quantity')).toBe(true);
+    expect(nodes.some((n) => n.label === 'Remove Amul Butter 100g from cart')).toBe(false);
+    expect(nodes.some((n) => n.label?.includes('out of stock'))).toBe(false);
   });
 });

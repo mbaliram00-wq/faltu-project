@@ -61,9 +61,10 @@ export function OrderTrackingScreen() {
   return (
     <ScrollView
       style={styles.root}
+      testID="order-tracking"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
     >
-      <ScreenHeader title="Tracking" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={orderId ? `Tracking · #${orderId.slice(0, 8)}` : 'Tracking'} onBack={() => navigation.goBack()} />
       <View style={[styles.badge, { backgroundColor: colors.statusInfoSurface }]}>
         <Text style={[type.label, { color: colors.statusInfo }]}>{status.replace(/_/g, ' ')}</Text>
       </View>
@@ -73,7 +74,7 @@ export function OrderTrackingScreen() {
       {rider ? (
         <View style={[styles.card, { borderRadius: radius.md }]}>
           <Feather name="navigation" size={16} color={colors.accent} />
-          <Text style={[type.body, { color: colors.text, flex: 1 }]}>Rider · {rider}</Text>
+          <Text style={[type.body, { color: colors.text, flex: 1 }]}>Rider on the way</Text>
         </View>
       ) : null}
       {cod ? <Text style={[type.caption, { color: colors.textSecondary, marginTop: 8 }]}>COD due {cod}</Text> : null}

@@ -7,6 +7,7 @@ import { useCatalog } from '../state/CatalogContext';
 import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { SkeletonView } from '../components/SkeletonView';
 import { ProductCard } from '../components/ProductCard';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
@@ -22,6 +23,8 @@ export function FavoritesScreen() {
   const { toggleFavorite } = useFavorites();
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState('');
+  // First load must not flash "Nothing saved yet" — skeletons hold the space.
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -32,6 +35,8 @@ export function FavoritesScreen() {
     } catch (e) {
       setError(errorMessage(e));
       setItems([]);
+    } finally {
+      setLoading(false);
     }
   }, [api]);
 
@@ -61,10 +66,24 @@ export function FavoritesScreen() {
       />
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
         <FlatList
+          style={{ flex: 1 }}
           data={items}
           keyExtractor={(f: any) => String(f.productId)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
-          ListEmptyComponent={<EmptyStateView kind="search" onCTA={() => (navigation as any).navigate('home')} />}
+          contentContainerStyle={{ flexGrow: 1 }}
+          ListEmptyComponent={
+            loading ? (
+              <SkeletonView
+                count={4}
+                blocks={[
+                  { kind: 'image', widthRatio: 1, heightPx: 96 },
+                  { kind: 'text', widthRatio: 0.6, heightPx: 16 },
+                ]}
+              />
+            ) : (
+              <EmptyStateView kind="favorites" onCTA={() => (navigation as any).navigate('home')} />
+            )
+          }
           renderItem={({ item }: { item: any }) => {
             const p = products.find((x: any) => String(x.id) === String(item.productId));
             if (!p) return null;
@@ -80,7 +99,7 @@ export function FavoritesScreen() {
                 onDec={() => void setQty(id, Math.max(0, qty - 1))}
                 onInc={() => void setQty(id, qty + 1)}
                 onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
-                onPress={() => (navigation as any).navigate('home', { screen: 'productDetail', params: { productId: id } })}
+                onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
               />
             );
           }}

@@ -46,6 +46,7 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
         return (
           <TouchableOpacity
             onPress={() => onPress(item.value)}
+            testID={`home-category-${item.value}`}
             style={{ width: 76, alignItems: 'center', gap: 6 }}
             accessibilityRole="button"
             accessibilityState={{ selected }}

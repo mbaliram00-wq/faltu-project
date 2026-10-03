@@ -57,7 +57,7 @@ tags:
 
 # --- empty state: friendly copy + wired CTA --------------------------------
 - assertVisible: "Add items from any store to start an order."
-- assertVisible: "Start shopping"
+- assertVisible: "Browse Grocery|Browse Food"
 # CTA is wired, not decorative: it navigates home.
 - tapOn:
     id: "tab-home"

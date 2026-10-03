@@ -11,9 +11,7 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ActivityIndicator,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -23,6 +21,7 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { DialogModal } from '../components/DialogModal';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
@@ -151,21 +150,10 @@ export function OrderDetailScreen() {
   const isTransit = order?.status === 'IN_TRANSIT' || order?.status === 'PICKED_UP';
   const isDelivered = order?.status === 'DELIVERED';
 
-  const backBtn = (
-    <TouchableOpacity
-      onPress={() => navigation.goBack()}
-      style={styles.backBtn}
-      accessibilityRole="button"
-      accessibilityLabel="Go back"
-    >
-      <Feather name="arrow-left" size={20} color={colors.text} />
-    </TouchableOpacity>
-  );
-
   if (loading && !order) {
     return (
       <View style={styles.root}>
-        <View style={styles.header}>{backBtn}</View>
+        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
         <SkeletonView blocks={ORDER_SKELETON} />
       </View>
     );
@@ -174,7 +162,7 @@ export function OrderDetailScreen() {
   if (!order) {
     return (
       <View style={styles.root}>
-        <View style={styles.header}>{backBtn}</View>
+        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
         {error ? (
           <EmptyStateView kind="offline" onCTA={() => { setLoading(true); void load().finally(() => setLoading(false)); }} />
         ) : (
@@ -190,14 +178,11 @@ export function OrderDetailScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.header}>
-        {backBtn}
-        <Text style={styles.title}>Order {String(order.id).slice(0, 8)}…</Text>
-      </View>
+      <ScreenHeader title={`Order #${String(order.id).slice(0, 8)}`} onBack={() => navigation.goBack()} />
 
       {/* Status */}
       <View style={[styles.statusBadge, { backgroundColor: colors.statusInfoSurface }]}>
-        <Text style={[type.label, { color: colors.statusInfo }]}>{String(order.status)}</Text>
+        <Text style={[type.label, { color: colors.statusInfo }]}>{String(order.status).replace(/_/g, ' ')}</Text>
       </View>
 
       {/* Timeline */}
@@ -226,7 +211,7 @@ export function OrderDetailScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle} accessibilityRole="header">Payment</Text>
         <Text style={styles.muted}>Total: {formatPaisa(order.totalPaisa ?? 0)}</Text>
-        {payment ? <Text style={styles.muted}>Status: {payment.status}</Text> : null}
+        {payment ? <Text style={styles.muted}>Status: {String(payment.status).replace(/_/g, ' ')}</Text> : null}
       </View>
 
       {/* Address */}
@@ -240,13 +225,9 @@ export function OrderDetailScreen() {
       {/* Rider tracking */}
       {isTransit ? (
         <View style={styles.section}>
-          {riderLocation ? (
-            <Text style={styles.muted}>Rider: {riderLocation}</Text>
-          ) : (
-            <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => (navigation as any).navigate('orderTracking', { orderId })} accessibilityRole="button">
-              <Text style={styles.actionBtnText}>Open tracking</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => (navigation as any).navigate('orderTracking', { orderId })} accessibilityRole="button" accessibilityLabel="Open tracking">
+            <Text style={styles.actionBtnText}>Open tracking</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 

@@ -8,11 +8,13 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { MIN_TAP_TARGET, type } from '../theme/type';
 
-type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications';
+type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog';
 
 interface EmptyStateViewProps {
   kind: EmptyKind;
   onCTA?: () => void;
+  /** Override the CTA copy (e.g. "Browse Grocery" vs "Browse Food"). */
+  ctaLabel?: string;
 }
 
 const CONFIG: Record<
@@ -55,11 +57,46 @@ const CONFIG: Record<
     body: 'Order updates and offers will show up here.',
     cta: 'Browse stores',
   },
+  favorites: {
+    icon: 'heart',
+    title: 'Nothing saved yet',
+    body: 'Tap the heart on a product to find it here later.',
+    cta: 'Start shopping',
+  },
+  offers: {
+    icon: 'tag',
+    title: 'No offers right now',
+    body: 'New codes show up here. You can still check out without one.',
+    cta: 'Back to shopping',
+  },
+  browse: {
+    icon: 'grid',
+    title: 'Nothing in this aisle',
+    body: 'Try another category or pull to refresh.',
+    cta: 'Retry',
+  },
+  // Grocery/serviceability: the selected address is outside every delivery
+  // zone, so nothing on the shelf behind this card could be ordered anyway.
+  serviceable: {
+    icon: 'map-pin',
+    title: 'Not delivering to this address yet',
+    body: 'Pick another address and we will show the products you can order right now.',
+    cta: 'Change address',
+  },
+  // Grocery catalog loaded cleanly and came back empty — different from
+  // "serviceable=no" (covered above) and from a search miss (nothing searched).
+  catalog: {
+    icon: 'shopping-bag',
+    title: 'No products here yet',
+    body: 'We could not stock this address with anything right now. Refresh, or pick another address.',
+    cta: 'Retry',
+  },
 };
 
-export function EmptyStateView({ kind, onCTA }: EmptyStateViewProps) {
+export function EmptyStateView({ kind, onCTA, ctaLabel }: EmptyStateViewProps) {
   const { colors, radius, space } = useTheme();
   const c = CONFIG[kind];
+  const cta = ctaLabel ?? c.cta;
 
   return (
     <View style={styles.wrap} accessibilityRole="text">
@@ -76,9 +113,10 @@ export function EmptyStateView({ kind, onCTA }: EmptyStateViewProps) {
           activeOpacity={0.7}
           onPress={onCTA}
           accessibilityRole="button"
-          accessibilityLabel={c.cta}
+          accessibilityLabel={cta}
+          testID="empty-state-cta"
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{c.cta}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{cta}</Text>
         </TouchableOpacity>
       ) : null}
     </View>

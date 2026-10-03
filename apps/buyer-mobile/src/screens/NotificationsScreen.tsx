@@ -11,6 +11,7 @@ import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
 import type { Notification } from '@faltu/api-client';
 
@@ -29,13 +30,14 @@ export function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const seen = React.useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
+      if (!seen.current) setLoading(true);
       setError('');
       loadInbox()
-        .then(setItems)
+        .then((res) => { seen.current = true; setItems(Array.isArray(res) ? res : []); })
         .catch((e) => setError(errorMessage(e)))
         .finally(() => setLoading(false));
     }, [loadInbox]),
@@ -44,7 +46,7 @@ export function NotificationsScreen() {
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadInbox()
-      .then((res) => { setItems(res); setError(''); })
+      .then((res) => { setItems(Array.isArray(res) ? res : []); setError(''); })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setRefreshing(false));
   }, [loadInbox]);
@@ -53,10 +55,19 @@ export function NotificationsScreen() {
     const kind = (item.data as Record<string, unknown>)?.kind as string | undefined;
     const icon = ICON_MAP[kind ?? ''] ?? ICON_MAP.default;
     const unread = !item.read;
+    const orderId = item.data?.orderId ?? item.data?.order_id;
+    const open = () => {
+      if (orderId) {
+        (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String(orderId) } });
+        return;
+      }
+      if (item.type === 'promo' || kind === 'promo') (navigation as any).navigate('offers');
+    };
     return (
-      <View
+      <TouchableOpacity
         style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
-        accessibilityRole="listitem"
+        onPress={open}
+        accessibilityRole="button"
         accessibilityLabel={`${unread ? 'Unread. ' : ''}${item.title}. ${item.body ?? ''}`}
       >
         <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
@@ -70,25 +81,13 @@ export function NotificationsScreen() {
           </Text>
         </View>
         {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
-      </View>
+      </TouchableOpacity>
     );
-  }, [colors, radius, space]);
+  }, [colors, radius, space, navigation]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  const header = (
-    <View style={styles.header}>
-      <TouchableOpacity
-        onPress={() => navigation.goBack()}
-        style={styles.backBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-      >
-        <Feather name="arrow-left" size={20} color={colors.text} />
-      </TouchableOpacity>
-      <Text style={styles.title}>Notifications</Text>
-    </View>
-  );
+  const header = <ScreenHeader title="Notifications" onBack={() => navigation.goBack()} />;
 
   if (loading) {
     return (
@@ -112,10 +111,11 @@ export function NotificationsScreen() {
     <View style={styles.root}>
       {header}
       <FlatList
+        style={{ flex: 1 }}
         data={items}
         keyExtractor={(item: Notification) => String(item.id)}
         renderItem={renderItem}
-        contentContainerStyle={{ gap: space.xs, paddingBottom: space.xl }}
+        contentContainerStyle={{ flexGrow: 1, gap: space.xs, paddingBottom: space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         accessibilityRole="list"
         ListEmptyComponent={

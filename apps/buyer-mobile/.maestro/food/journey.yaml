@@ -7,10 +7,11 @@ tags:
 
 - scrollUntilVisible:
     element:
-      text: "Faltu Demo Store"
+      text: "Burger Block"
     direction: DOWN
     timeout: 20000
-- tapOn: "Faltu Demo Store"
+    centerElement: true
+- tapOn: "Burger Block"
 - extendedWaitUntil:
     visible:
       id: "restaurant-back"
@@ -29,11 +30,14 @@ tags:
     timeout: 15000
 
 # Restaurant is a stack screen — no tab dock. Sticky bar is the cart entry.
-- assertVisible: "₹45"
+- assertVisible: "₹159"
 - tapOn:
     id: "sticky-cart-bar"
 - extendedWaitUntil:
     visible: "Bill details"
     timeout: 15000
-- assertVisible: "Amul Butter 100g"
+- assertVisible:
+    id: "cart-store-context"
+- assertVisible: "Burger Block · Burgers"
+- assertVisible: "Cheese Burger"
 - takeScreenshot: "food-journey-cart"

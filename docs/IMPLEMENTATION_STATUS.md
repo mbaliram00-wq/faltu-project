@@ -212,7 +212,7 @@ Browser testing via CDP identified 26 UX issues. First batch fixed:
 | Store card enhanced styles          | ✅     | Image (120px), offer badge, content layout                            |
 | Discovery rail styles               | ✅     | Horizontal scroll with snap                                           |
 | Home feed API                       | ✅     | GET /feed/home with trending/top/fast/popular + personalization       |
-| StoreProduct packSize field         | ✅     | Added to types for grocery display                                    |
+| StoreProduct packSize field         | ✅     | Prisma + API + client + PDP/variant chips (2026-10-03 overhaul)        |
 | on() function fix                   | ✅     | Accept EventListenerOrEventListenerObject for event handlers          |
 | Full-screen search overlay          | ✅     | Dedicated discovery: recent, trending, categories, live results       |
 | Mode-specific visual personalities  | ✅     | Food=warm orange, Grocery=cool blue via data-mode attribute           |

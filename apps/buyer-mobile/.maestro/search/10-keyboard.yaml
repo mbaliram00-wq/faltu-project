@@ -22,7 +22,7 @@ tags:
 - assertVisible:
     id: "search-clear"
 - assertVisible: "Amul Butter 100g"
-- assertVisible: "Dairy \\(2\\)"
+- assertVisible: "Dairy \\(5\\)"
 - takeScreenshot: "search-10-keyboard-open"
 
 # --- tapping a result with the keyboard still up ----------------------------
@@ -39,6 +39,13 @@ tags:
 - back
 - extendedWaitUntil:
     visible:
+      id: "search-result-product"
+    timeout: 15000
+# the list comes back scrolled (IME resize shifts the offset) — reveal header
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
       id: "search-input"
     timeout: 15000
 - assertVisible:
@@ -52,10 +59,19 @@ tags:
 # --- dismissing the IME by scrolling the list must not navigate away --------
 # (keyboardDismissMode="on-drag"; avoids Maestro hideKeyboard, which degrades
 # to a back event when the IME is already gone and would pop the tab)
+# With 5 seeded results the header scrolls with the list, so assert tab +
+# results first (the non-navigation proof), then scroll back to the header.
 - swipe:
     direction: UP
 - assertVisible:
-    id: "search-input"
-- assertVisible:
     id: "tab-search"
-- assertVisible: "Amul Butter 100g"
+- assertVisible:
+    id: "search-result-product"
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 10000
+- assertVisible:
+    id: "search-clear"

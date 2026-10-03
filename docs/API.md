@@ -480,7 +480,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/health` | No | Liveness/readiness of DB and Redis |
 | `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
-| `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) |
+| `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
+| `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
@@ -563,9 +564,10 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/favorites/to-cart` | Yes | Stage 23/42/45/48: → cart (`productId?`, `clear?`, `storeId?`, `quantity?`) |
 | `DELETE` | `/favorites/:productId` | Yes | Stage 19: unsave product |
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
-| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation |
-| `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` |
-| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory |
+| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) |
+| `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` + `cuisine`/`imageUrl` |
+| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` = pack-size siblings |
+| `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |

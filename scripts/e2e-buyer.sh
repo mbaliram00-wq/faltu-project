@@ -38,6 +38,7 @@ skip_auto() {
     stock-out.yaml|stock-cap.yaml|stock-change-before.yaml|stock-change-after.yaml) return 0 ;;
     duplicate-add.yaml|unavailable.yaml) return 0 ;;
     checkout-no-address.yaml) return 0 ;;
+    oos-line.yaml) return 0 ;;
     cod.yaml|orders.yaml|coupon.yaml|coupon-invalid.yaml|upi.yaml|track.yaml|cancel.yaml|restart.yaml|duplicate.yaml) [[ "$f" == */payment/* ]] && return 0; return 1 ;;
     *) return 1 ;;
   esac
@@ -93,7 +94,9 @@ echo "E2E lock acquired: $LOCK (${#FILES[@]} flow(s))"
 mkdir -p "$OUT"
 RC=0
 for f in "${FILES[@]}"; do
-  node scripts/e2e-fixtures.mjs clear-cart || fail "fixtures clear-cart ($f)"
+  # E2E_NO_CLEAR=1: keep a cart seeded by a previous run (cart/run-oos-line.sh
+  # phase 2). Never set it for a directory/tag sweep — isolation is the default.
+  [ -n "${E2E_NO_CLEAR:-}" ] || node scripts/e2e-fixtures.mjs clear-cart || fail "fixtures clear-cart ($f)"
   name="$(basename "$f" .yaml)"
   set +e
   maestro test --format JUNIT --output "$OUT/junit-$name.xml" \

@@ -10,7 +10,7 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { elevation } from '../theme/elevation';
-import { CartStepper } from './CartStepper';
+import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
@@ -46,9 +46,14 @@ export function ProductTile({
   const offerPct = savings > 0 && mrp > 0 ? Math.round((savings / mrp) * 100) : 0;
   const outOfStock = product.available != null && product.available <= 0;
   const rating = product.rating;
+  const priceLabel = formatPaisa(product.pricePaisa);
+  const a11yLabel =
+    `${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}` +
+    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
 
   return (
     <TouchableOpacity
+      testID="product-tile"
       style={[
         styles.tile,
         elevation(colors.shadow, 'card'),
@@ -65,7 +70,7 @@ export function ProductTile({
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${product.name}, ${formatPaisa(product.pricePaisa)}${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`}
+      accessibilityLabel={a11yLabel}
     >
       <View>
         {product.imageUrl ? (
@@ -140,10 +145,19 @@ export function ProductTile({
         ) : null}
       </View>
 
-      {product.available != null && !outOfStock ? <StockBadge stock={product.available} /> : null}
+      {product.available != null && !outOfStock ? <StockBadge stock={product.available} testID={`product-stock-${product.id}`} /> : null}
 
       <View style={styles.stepperRow}>
-        <CartStepper cartQty={cartQty} available={product.available} onAdd={onAdd} onDec={onDec} onInc={onInc} disabled={outOfStock} />
+        <CartStepper
+          cartQty={cartQty}
+          available={product.available}
+          onAdd={onAdd}
+          onDec={onDec}
+          onInc={onInc}
+          disabled={outOfStock}
+          productLabel={`${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}`}
+          testIds={productStepTestIds(String(product.id))}
+        />
       </View>
     </TouchableOpacity>
   );

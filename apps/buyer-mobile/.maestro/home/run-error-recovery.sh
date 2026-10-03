@@ -23,9 +23,18 @@ STUB_PID=""
 MONO_DOWN=0
 RC=0
 
+# keep-stack must stay ON (the emulator dies of OOM on this box and only it
+# brings it back), but its docker-restore block would undo the outage these
+# legs need — it fired 7s after the stop on 2026-10-01. Drop the marker it
+# honours instead of pausing the whole watchdog.
+KEEP_DOCKER_FLAG="${FALTU_E2E_LOG_DIR:-$HOME/.cache/faltu-e2e}/docker-restore.disabled"
+mkdir -p "$(dirname "$KEEP_DOCKER_FLAG")"
+touch "$KEEP_DOCKER_FLAG"
+
 cleanup() {
   [ -n "$STUB_PID" ] && kill "$STUB_PID" 2>/dev/null
   [ "$MONO_DOWN" = 1 ] && docker compose start monolith >/dev/null 2>&1
+  rm -f "$KEEP_DOCKER_FLAG"
 }
 trap cleanup EXIT
 

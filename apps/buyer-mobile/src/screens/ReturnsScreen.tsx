@@ -12,6 +12,13 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 
 const REASONS = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+const REASON_LABEL: Record<(typeof REASONS)[number], string> = {
+  DAMAGED: 'Damaged',
+  WRONG_ITEM: 'Wrong item',
+  EXPIRED: 'Expired',
+  QUALITY: 'Quality',
+  OTHER: 'Other',
+};
 
 export function ReturnsScreen() {
   const { colors, radius } = useTheme();
@@ -65,14 +72,8 @@ export function ReturnsScreen() {
     <View style={styles.root}>
       <ScreenHeader title="Returns" onBack={() => navigation.goBack()} />
 
-      <TextInput
-        style={styles.input}
-        value={orderId}
-        onChangeText={setOrderId}
-        placeholder="Order id"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Order id"
-      />
+      {orderId ? (
+        <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {REASONS.map((r) => (
           <TouchableOpacity
@@ -80,9 +81,10 @@ export function ReturnsScreen() {
             onPress={() => setReason(r)}
             style={[styles.chip, { borderColor: reason === r ? colors.accent : colors.border, backgroundColor: reason === r ? colors.accentPale : colors.surface, borderRadius: radius.full }]}
             accessibilityRole="button"
+            accessibilityLabel={REASON_LABEL[r]}
             accessibilityState={{ selected: reason === r }}
           >
-            <Text style={[type.label, { color: reason === r ? colors.accentDeep : colors.text }]}>{r}</Text>
+            <Text style={[type.label, { color: reason === r ? colors.accentDeep : colors.text }]}>{REASON_LABEL[r]}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -95,6 +97,12 @@ export function ReturnsScreen() {
         accessibilityLabel="Return description"
       />
       <View style={{ marginTop: 8 }}><AppButton title="Submit return" onPress={() => void submit()} /></View>
+        </>
+      ) : (
+        <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]}>
+          Request a return from an order in Orders.
+        </Text>
+      )}
 
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
         <FlatList
@@ -106,7 +114,9 @@ export function ReturnsScreen() {
           renderItem={({ item }: { item: any }) => (
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
-                <Text style={[type.bodyStrong, { color: colors.text }]}>{item.status} · {item.reasonCode}</Text>
+                <Text style={[type.bodyStrong, { color: colors.text }]}>
+                  {String(item.status ?? '').replace(/_/g, ' ')} · {REASON_LABEL[item.reasonCode as (typeof REASONS)[number]] ?? item.reasonCode}
+                </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {String(item.orderId).slice(0, 8)} · {item.resolutionType ?? '—'}
                   {item.resolutionAmountPaisa ? ` · ${formatPaisa(item.resolutionAmountPaisa)}` : ''}

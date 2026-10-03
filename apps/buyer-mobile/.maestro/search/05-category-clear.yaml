@@ -16,12 +16,12 @@ tags:
       id: "search-result-product"
     timeout: 20000
 - hideKeyboard
-- assertVisible: "Dairy \\(2\\)"
+- assertVisible: "Dairy \\(5\\)"
 
-# apply the Dairy category (both seeded matches are Dairy, so results hold)
-- tapOn: "Dairy \\(2\\)"
+# apply the Dairy category (all seeded matches are Dairy, so results hold)
+- tapOn: "Dairy \\(5\\)"
 - assertVisible:
-    text: "Dairy \\(2\\)"
+    text: "Dairy \\(5\\)"
     selected: true
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "Amul Cheese 200g"
@@ -30,7 +30,7 @@ tags:
 - tapOn:
     id: "search-clear"
 - assertVisible: "Search products, brands & essentials…"
-- assertNotVisible: "Dairy \\(2\\)"
+- assertNotVisible: "Dairy \\(5\\)"
 - assertNotVisible:
     id: "search-result-product"
 

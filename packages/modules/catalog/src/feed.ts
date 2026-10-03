@@ -41,10 +41,14 @@ function storeToFeed(s: Store, avgEta = 10): FeedStore {
   return {
     id: s.id,
     name: s.name,
-    imageUrl: null,
+    imageUrl: s.imageUrl ?? null,
     rating: s.rating?.average ?? null,
     ratingCount: s.rating?.count ?? 0,
-    cuisine: s.location,
+    // ponytail: real cuisine once Store.cuisine exists; null = grocery (the
+    // old `s.location` mapping was a lie the UI displayed as cuisine.
+    cuisine: s.cuisine ?? null,
+    // ponytail: no per-store prep times yet — default equals the Gurgaon
+    // CityConfig slaMinutes (defaults.ts), so the promise matches checkout.
     etaMinutes: avgEta,
     priceLevel: 2,
     tags: [],
@@ -56,7 +60,7 @@ export async function getHomeFeed(
   opts: { lat?: number; lng?: number; mode?: string; userId?: string } = {},
 ): Promise<HomeFeed> {
   const stores = await prisma.store.findMany({
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
     take: 50,
   });
 
@@ -81,6 +85,8 @@ export async function getHomeFeed(
       id: s.id,
       name: s.name,
       location: s.location,
+      cuisine: s.cuisine,
+      imageUrl: s.imageUrl,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
     };

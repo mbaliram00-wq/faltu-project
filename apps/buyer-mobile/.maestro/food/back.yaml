@@ -4,9 +4,9 @@ tags:
   - food
 ---
 - runFlow: _prelude.yaml
-# Don't tap the hero title — same string as the Nearby card (home-render.yaml).
+# Don't tap the hero title — the Nearby subtitle is the card-list anchor.
 - scrollUntilVisible:
-    element: "1 store delivering"
+    element: "[0-9]+ stores delivering"
     direction: DOWN
     timeout: 20000
 - tapOn:
@@ -17,9 +17,14 @@ tags:
     timeout: 20000
 - tapOn:
     id: "restaurant-back"
+# Home keeps its scroll offset (stack keeps the screen mounted) — the Nearby
+# list is still on screen after back; scroll up to reach the search entry.
 - extendedWaitUntil:
     visible:
-      id: "home-search-entry"
+      id: "restaurant-card"
     timeout: 15000
-- assertVisible:
-    id: "restaurant-card"
+- scrollUntilVisible:
+    element:
+      id: "home-search-entry"
+    direction: UP
+    timeout: 15000

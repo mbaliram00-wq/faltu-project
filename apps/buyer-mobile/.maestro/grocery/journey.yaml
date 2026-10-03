@@ -16,11 +16,11 @@ tags:
       id: "category-back"
     timeout: 20000
 - assertVisible: "Categories"
-- assertVisible: "Dairy, 2 items"
+- assertVisible: "Dairy, 5 items"
 
 # --- grid → Dairy listing ----------------------------------------------------
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
@@ -37,7 +37,9 @@ tags:
     visible:
       id: "product-detail-back"
     timeout: 15000
-- assertVisible: "Amul Butter 100g"
+# PDP de-dups the pack from the name: title "Amul Butter" + pack caption "100 g".
+- assertVisible: "Amul Butter"
+- assertVisible: "100 g"
 - assertVisible:
     id: "product-add-to-cart"
 - assertVisible: "In stock|Only [0-9]+ left"

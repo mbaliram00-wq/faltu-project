@@ -122,6 +122,8 @@ export function AuthScreen() {
   }, [setToken]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const phoneDigits = phone.replace(/\D/g, '');
+  const phoneReady = phoneDigits.length === 10;
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -132,7 +134,7 @@ export function AuthScreen() {
           {phase === 'phone' ? 'Enter your phone number' : `OTP sent to ${phone}`}
         </Text>
 
-        {error ? <Text style={[styles.error, styles.errorCol]} accessibilityRole="alert">{error}</Text> : null}
+        {error ? <Text style={[styles.error, styles.errorCol]} accessibilityRole="alert" testID="auth-error">{error}</Text> : null}
 
         {phase === 'phone' ? (
           <View style={styles.form}>
@@ -141,21 +143,24 @@ export function AuthScreen() {
               <TextInput
                 style={[styles.input, { flex: 1 }]}
                 value={phone}
-                onChangeText={setPhone}
-                placeholder="98765 43210"
+                onChangeText={(t: string) => setPhone(t.replace(/\D/g, '').slice(0, 10))}
+                placeholder="9876543210"
                 keyboardType="phone-pad"
                 maxLength={10}
+                autoComplete="tel"
                 placeholderTextColor={colors.textMuted}
                 accessibilityLabel="Phone number"
+                testID="auth-phone-input"
               />
             </View>
             <TouchableOpacity
-              style={[styles.btn, { backgroundColor: colors.accent }, loading && styles.btnDisabled]}
+              style={[styles.btn, { backgroundColor: colors.accent }, (loading || !phoneReady) && styles.btnDisabled]}
               onPress={() => void requestOtp()}
-              disabled={loading}
+              disabled={loading || !phoneReady}
+              testID="auth-send-otp"
               accessibilityRole="button"
               accessibilityLabel="Send OTP"
-              accessibilityState={{ disabled: loading, busy: loading }}
+              accessibilityState={{ disabled: loading || !phoneReady, busy: loading }}
             >
               {loading ? <ActivityIndicator size="small" color={colors.textOnAccent} /> : <Text style={styles.btnText}>Send OTP</Text>}
             </TouchableOpacity>
@@ -165,12 +170,16 @@ export function AuthScreen() {
             <TextInput
               style={styles.input}
               value={otp}
-              onChangeText={setOtp}
-              placeholder="Enter OTP"
+              onChangeText={(t: string) => setOtp(t.replace(/\D/g, '').slice(0, 6))}
+              placeholder="6-digit OTP"
               keyboardType="number-pad"
               maxLength={6}
+              autoFocus
+              autoComplete="sms-otp"
+              textContentType="oneTimeCode"
               placeholderTextColor={colors.textMuted}
               accessibilityLabel="One-time password"
+              testID="auth-otp-input"
             />
             <TouchableOpacity
               style={[styles.btn, { backgroundColor: colors.accent }, loading && styles.btnDisabled]}
@@ -210,6 +219,7 @@ export function AuthScreen() {
             style={[styles.btn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border, marginTop: 20 }, devLoading && styles.btnDisabled]}
             onPress={() => void devLogin()}
             disabled={devLoading}
+            testID="auth-dev-login"
             accessibilityRole="button"
             accessibilityLabel="Continue as seed buyer (dev)"
             accessibilityState={{ disabled: devLoading, busy: devLoading }}
@@ -227,7 +237,7 @@ export function AuthScreen() {
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    content: { padding: 24, flexGrow: 1, justifyContent: 'center' },
+    content: { padding: 24, paddingTop: 72, flexGrow: 1 },
     title: { ...type.title, color: colors.text, textAlign: 'center', marginBottom: 4 },
     subtitle: { ...type.body, color: colors.textMuted, textAlign: 'center', marginBottom: 24 },
     error: { ...type.label, textAlign: 'center', marginBottom: 12 },

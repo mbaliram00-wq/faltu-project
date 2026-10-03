@@ -98,6 +98,7 @@ export function useBuyerApi() {
     removeDeliveryPin: (id: string): Promise<{ items: any[] }> => api.removeDeliveryPin(id),
     // auth / profile
     me: (): Promise<AuthUser> => api.me(),
+    updateMe: (input: { name?: string; email?: string }): Promise<AuthUser> => api.updateMe(input),
     listCredentials: () => api.listCredentials(),
     deleteCredential: (credentialId: string): Promise<void> => api.deleteCredential(credentialId),
     listSessions: () => api.listSessions(),

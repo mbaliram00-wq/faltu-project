@@ -46,10 +46,12 @@ tags:
 - extendedWaitUntil:
     notVisible: "Sort & filter"
     timeout: 5000
+# price high→low: ₹105 cheese above ₹88 butter — both stay above the fold,
+# and relevance order had butter200 first, so this proves the reversal
 - assertVisible:
-    text: "Amul Butter 100g"
+    text: "Amul Butter 200g"
     below:
-      text: "Amul Cheese 200g"
+      text: "Amul Cheese 400g"
 # sort alone is not an active filter — no badge
 - assertNotVisible:
     id: "search-filter-badge"

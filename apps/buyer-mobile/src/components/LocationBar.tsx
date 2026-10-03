@@ -29,6 +29,7 @@ export function LocationBar() {
           navigation.navigate('addressPicker' as never);
         }
       }}
+      testID="home-location-bar"
       accessibilityRole="button"
       accessibilityLabel={displayLabel ? `Delivering to ${displayLabel}` : 'Set delivery location'}
       accessibilityLiveRegion="polite"

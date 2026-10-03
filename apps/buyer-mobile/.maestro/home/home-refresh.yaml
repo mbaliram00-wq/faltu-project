@@ -61,7 +61,7 @@ tags:
     id: "home-refresh-spinner"
 # catalog re-rendered with the filter still applied
 - scrollUntilVisible:
-    element: "2 items"
+    element: "5 items"
     direction: DOWN
     timeout: 15000
 - takeScreenshot: "home-refresh-filtered"

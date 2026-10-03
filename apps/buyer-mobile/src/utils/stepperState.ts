@@ -16,5 +16,7 @@ export function stepperState(product: StepperProduct, cartQty: number): StepperS
   const stockCapped = available != null && Number.isFinite(available) && qty >= available;
   const hardCapped = qty >= MAX_QTY;
   const canInc = !stockCapped && !hardCapped;
-  return { mode: 'stepper', qty, canDec: true, canInc, caption: stockCapped ? `Only ${available} left` : '' };
+  // available 0 = out of stock: "Only 0 left" reads like a bug, say what it is
+  const caption = stockCapped ? (available === 0 ? 'Out of stock' : `Only ${available} left`) : '';
+  return { mode: 'stepper', qty, canDec: true, canInc, caption };
 }

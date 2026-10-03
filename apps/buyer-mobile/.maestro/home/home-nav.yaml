@@ -26,25 +26,44 @@ tags:
     timeout: 15000
 
 # --- hero navigation ---------------------------------------------------------
-# HeroBanner auto-advances every 4s, so "page 0 is showing" is a race (a fresh
-# launch can be mid-advance by the time the wait for home-search-entry ends).
-# Stabilise with a BARE centre swipe: probe3 proved bare RIGHT always lands
-# page 0 (from either page) and the drag pauses the carousel via
-# onScrollBeginDrag. byElement swipes (`from: id`) did not move the pager.
+# No auto-advance (removed 2026-10-01: the 4s timer raced taps). Swipes anchor
+# to a VISIBLE slide element — bare centre swipes miss the hero whenever the
+# root scroll position puts it off centre. Page state after a back is either
+# preserved (savings visible) or reset (grocery visible): converge with a
+# conditional RIGHT-from-savings, then proceed.
+# The grocery hero now sits BELOW categories + Buy Again (D2), so scroll down
+# to it first; scrollUntilVisible exits immediately if a scroll got us there.
+# centerElement is load-bearing: with the hero at the fold edge the from:-
+# anchored swipes below clamped off the carousel and swiped the root scroll
+# instead (seen 2026-10-01: assert savings visible failed).
+- scrollUntilVisible:
+    element:
+      id: "home-hero-promo-(grocery|savings)"
+    direction: DOWN
+    centerElement: true
+    timeout: 15000
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-(grocery|savings)"
     timeout: 15000
-- swipe:
-    direction: RIGHT
+- runFlow:
+    when:
+      visible:
+        id: "home-hero-promo-savings"
+    commands:
+      - swipe:
+          direction: RIGHT
+          from:
+            id: "home-hero-promo-savings"
+# page 0 (grocery) → page 1 (savings)
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-grocery"
     timeout: 10000
-
-# page 0 → page 1 (savings); carousel is paused, so it holds
 - swipe:
     direction: LEFT
+    from:
+      id: "home-hero-promo-grocery"
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-savings"
@@ -55,14 +74,23 @@ tags:
     visible: "Offers"
     timeout: 15000
 - back
-- extendedWaitUntil:
-    visible:
+# Back may restore Home at a scroll position that no longer has the hero in
+# view (it now sits below the shelves) — bring it back before swiping.
+- scrollUntilVisible:
+    element:
       id: "home-hero-promo-(grocery|savings)"
+    direction: DOWN
+    centerElement: true
     timeout: 15000
-# RIGHT from either resting page lands page 0, so this converges regardless of
-# whether the carousel was paused at savings or advanced while we were away
-- swipe:
-    direction: RIGHT
+- runFlow:
+    when:
+      visible:
+        id: "home-hero-promo-savings"
+    commands:
+      - swipe:
+          direction: RIGHT
+          from:
+            id: "home-hero-promo-savings"
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-grocery"
@@ -73,17 +101,31 @@ tags:
     visible:
       id: "search-input"
     timeout: 15000
-- back
-- extendedWaitUntil:
-    visible:
+# The search screen auto-focuses, so the IME is usually up — and Android routes
+# hardware `back` to the IME first, leaving us parked on Search instead of
+# Home (seen 2026-09-29 ×2 and 2026-09-30 ×1: "home-search-entry is visible"
+# fails for 15s). hideKeyboard + an explicit tab tap lands on Home either way:
+# IME up → it just closes and the tap navigates; IME already gone →
+# hideKeyboard falls back to a back event that itself navigates Home, and the
+# tap is then a no-op on the tab we're already on.
+- hideKeyboard
+- tapOn:
+    id: "tab-home"
+# Returning from Search can land mid-scroll (hero sits below the fold now),
+# so walk back UP instead of assuming the top of Home is on screen.
+- scrollUntilVisible:
+    element:
       id: "home-search-entry"
+    direction: UP
     timeout: 15000
 
 # --- category rail → Categories screen, back --------------------------------
-- extendedWaitUntil:
-    visible: "Shop by category"
+- scrollUntilVisible:
+    element: "Shop by category"
+    direction: UP
     timeout: 15000
-# "See all" also renders on Under ₹300/Products — pin it to this section header
+# "See all" also renders on the Products section header (and on Under ₹300
+# when that rail narrows the catalog) — pin it to this section header
 - tapOn:
     text: "See all"
     rightOf:
@@ -91,11 +133,12 @@ tags:
 - extendedWaitUntil:
     visible: "Categories"
     timeout: 15000
-- assertVisible: "2 items"
+- assertVisible: "5 items"
 - back
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "home-search-entry"
+    direction: UP
     timeout: 15000
 
 # --- product card → ProductDetail, back -------------------------------------
@@ -121,26 +164,30 @@ tags:
 # --- food: store card → RestaurantDetail, back ------------------------------
 - tapOn:
     id: "home-service-food"
+# Hero store slide renders once restaurants load (Nearby is below the fold).
 - extendedWaitUntil:
-    visible: "1 store delivering"
+    visible: "Delivering now"
     timeout: 15000
-# After the mode switch the Nearby card lands at y≈1769, underneath the
-# floating tab bar: Maestro taps its centre, which the tab bar intercepts
-# (it opened Cart). One swipe scrolls it clear of the nav first.
+- scrollUntilVisible:
+    element: "[0-9]+ stores delivering"
+    direction: DOWN
+    timeout: 20000
+# The Nearby card sits under the floating tab bar: Maestro taps its centre,
+# which the tab bar intercepts (it opened Cart). One swipe scrolls it clear.
 - swipe:
     direction: UP
 - extendedWaitUntil:
-    visible: "Faltu Demo Store"
+    visible: "Burger Block"
     timeout: 10000
-# relative selector picks the Nearby card, not the hero store slide
+# below-subtitle picks the Nearby card — feed rails carry the same name above it
 - tapOn:
-    text: "Faltu Demo Store"
+    text: "Burger Block"
     below:
-      text: "1 store delivering"
+      text: "[0-9]+ stores delivering"
 - extendedWaitUntil:
-    visible: "Faltu Demo Store"
+    visible: "Burger Block"
     timeout: 15000
-- assertVisible: "Dairy \\(2\\)"
+- assertVisible: "Burgers \\(4\\)"
 - back
 # the pre-tap swipe left Home scrolled down, so the search bar is above the fold
 - scrollUntilVisible:

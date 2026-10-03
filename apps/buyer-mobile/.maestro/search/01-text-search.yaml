@@ -26,7 +26,7 @@ tags:
 - hideKeyboard
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "Amul Cheese 200g"
-- assertVisible: "Dairy \\(2\\)"
+- assertVisible: "Dairy \\(5\\)"
 - assertVisible:
     id: "search-clear"
 - assertNotVisible:

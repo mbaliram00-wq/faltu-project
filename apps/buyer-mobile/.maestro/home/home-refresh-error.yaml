@@ -40,5 +40,5 @@ tags:
     when:
       visible: "Search restaurants, dishes & cuisines…"
     commands:
-      - assertVisible: "Nearby"
+      - assertVisible: "Delivering now"
 - takeScreenshot: "home-refresh-error"

@@ -49,6 +49,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false }:
         return (
           <TouchableOpacity
             key={opt.key}
+            testID={`home-service-${opt.key}`}
             style={[
               styles.pill,
               compact ? styles.pillCompact : styles.pillFull,

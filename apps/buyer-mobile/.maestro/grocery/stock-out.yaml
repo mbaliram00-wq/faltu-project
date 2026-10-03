@@ -16,12 +16,17 @@ tags:
       id: "category-back"
     timeout: 20000
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
     timeout: 20000
 - assertVisible: "Amul Butter 100g"
+# five Dairy rows now — butter sits below the fold, scroll its badge up
+- scrollUntilVisible:
+    element: "Out of stock"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "Out of stock"
 
 # --- detail: Unavailable badge, disabled Add ---------------------------------

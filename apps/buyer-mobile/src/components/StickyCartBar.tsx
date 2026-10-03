@@ -20,7 +20,7 @@ interface StickyCartBarProps {
   aboveTab?: boolean;
 }
 
-export function StickyCartBar({ cartCount, subtotalPaisa, onPress }: StickyCartBarProps) {
+export function StickyCartBar({ cartCount, subtotalPaisa, onPress, aboveTab = true }: StickyCartBarProps) {
   const { colors, radius, space } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -28,12 +28,13 @@ export function StickyCartBar({ cartCount, subtotalPaisa, onPress }: StickyCartB
 
   return (
     <TouchableOpacity
+      testID="sticky-cart-bar"
       style={[
         styles.bar,
         {
           backgroundColor: colors.accent,
           paddingBottom: space.xs + 2,
-          marginBottom: TAB_BAR_HEIGHT + TAB_BAR_FLOAT_GAP + Math.max(insets.bottom, 8),
+          marginBottom: (aboveTab ? TAB_BAR_HEIGHT + TAB_BAR_FLOAT_GAP : 0) + Math.max(insets.bottom, 8),
           maxWidth: maxContentWidth(),
           borderTopLeftRadius: radius.lg,
           borderTopRightRadius: radius.lg,

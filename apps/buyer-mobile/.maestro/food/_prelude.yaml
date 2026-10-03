@@ -31,6 +31,8 @@ appId: app.faltu.buyer
     id: "tab-home"
 - tapOn:
     id: "home-service-food"
+# Hero store slide ("Delivering now") renders only once restaurants load —
+# Nearby/order-again sit below the fold since the cuisine + feed rails landed.
 - extendedWaitUntil:
-    visible: "Nearby|Faltu Demo Store|Order again from your history"
+    visible: "Delivering now|Cuisines"
     timeout: 25000

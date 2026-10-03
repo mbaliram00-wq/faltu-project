@@ -23,7 +23,8 @@ step "$ROOT/scripts/e2e-buyer.sh" \
   "$HERE/journey.yaml" \
   "$HERE/quantity.yaml" \
   "$HERE/persistence.yaml" \
-  "$HERE/multi-product.yaml"
+  "$HERE/multi-product.yaml" \
+  "$HERE/pdp-detail.yaml"
 step "$HERE/run-duplicate-add.sh"
 step "$HERE/run-stock-out.sh"
 step "$HERE/run-stock-cap.sh"

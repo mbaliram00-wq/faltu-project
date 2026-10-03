@@ -16,7 +16,7 @@ tags:
       id: "category-back"
     timeout: 20000
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"

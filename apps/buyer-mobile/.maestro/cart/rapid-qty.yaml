@@ -1,0 +1,38 @@
+appId: app.faltu.buyer
+name: Cart rapid quantity — burst of taps lands exactly N (no lost updates)
+tags:
+  - cart
+---
+# §12/§35: 5 inc taps in a burst. Optimistic UI must converge on the final
+# target, the server must end at the same qty (asserted by run-rapid-qty.sh →
+# check-qty.mjs), and no intermediate request may drop.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "₹45 × 1"
+
+# 5 discrete taps (no repeat: the repeat form dropped one press on-device).
+- tapOn:
+    id: "cart-item-inc"
+- tapOn:
+    id: "cart-item-inc"
+- tapOn:
+    id: "cart-item-inc"
+- tapOn:
+    id: "cart-item-inc"
+- tapOn:
+    id: "cart-item-inc"
+
+# UI converges to the final target even though the burst coalesces requests.
+- extendedWaitUntil:
+    visible: "₹45 × 6"
+    timeout: 15000
+- assertVisible: "₹45 × 6"
+# The subtotal/bill tracks the same qty — one source of truth on screen.
+- assertVisible: "₹270"
+- takeScreenshot: "cart-rapid-qty"

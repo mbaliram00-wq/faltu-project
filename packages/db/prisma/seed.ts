@@ -2,7 +2,7 @@ import net from 'node:net';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pkg from 'pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { SEED } from './seed-ids.js';
+import { SEED, RESTAURANTS } from './seed-ids.js';
 
 const { Pool } = pkg;
 
@@ -153,7 +153,12 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
     delinquentCount: 0, createdAt: now,
   });
 
-  console.log('  kv: seeded kitchen/pharmacy/supplier/gourmet/subs/ads/images/bnpl');
+  // Store rating aggregates (FOOD_HOME.md) — shape {sum,count} per rating.ts
+  for (const r of RESTAURANTS) {
+    if (r.rating) await set(`faltu:store:rating:${r.id}`, { sum: r.rating.sum, count: r.rating.count });
+  }
+
+  console.log('  kv: seeded kitchen/pharmacy/supplier/gourmet/subs/ads/images/bnpl/ratings');
 }
 
 async function main() {
@@ -347,6 +352,12 @@ async function main() {
       category: 'Dairy',
       description: 'Seed product used in API.md examples',
       imageUrl: '/images/' + SEED.productId,
+      brand: 'Amul',
+      packSize: '100 g',
+      unit: 'g',
+      mrpPaisa: 5000,
+      variantGroupId: SEED.variantGroups.butter,
+      variantLabel: '100 g',
     },
     create: {
       id: SEED.productId,
@@ -356,6 +367,12 @@ async function main() {
       pricePaisa: SEED.productPricePaisa,
       category: 'Dairy',
       imageUrl: '/images/' + SEED.productId,
+      brand: 'Amul',
+      packSize: '100 g',
+      unit: 'g',
+      mrpPaisa: 5000,
+      variantGroupId: SEED.variantGroups.butter,
+      variantLabel: '100 g',
     },
   });
 
@@ -367,6 +384,13 @@ async function main() {
       storeId: store.id,
       category: 'Beverages',
       imageUrl: '/images/' + SEED.product2Id,
+      brand: 'Amul',
+      packSize: '1 L',
+      unit: 'ml',
+      mrpPaisa: 13_500,
+      variantGroupId: SEED.variantGroups.milk,
+      variantLabel: '1 L',
+      description: 'Double-toned milk, homogenised, pouch',
     },
     create: {
       id: SEED.product2Id,
@@ -375,6 +399,13 @@ async function main() {
       pricePaisa: SEED.product2PricePaisa,
       category: 'Beverages',
       imageUrl: '/images/' + SEED.product2Id,
+      brand: 'Amul',
+      packSize: '1 L',
+      unit: 'ml',
+      mrpPaisa: 13_500,
+      variantGroupId: SEED.variantGroups.milk,
+      variantLabel: '1 L',
+      description: 'Double-toned milk, homogenised, pouch',
     },
   });
 
@@ -423,6 +454,13 @@ async function main() {
       storeId: store.id,
       category: 'Dairy',
       imageUrl: '/images/' + SEED.product3Id,
+      brand: 'Amul',
+      packSize: '200 g',
+      unit: 'g',
+      mrpPaisa: 5500,
+      variantGroupId: SEED.variantGroups.cheese,
+      variantLabel: '200 g',
+      description: 'Processed cheddar cheese block',
     },
     create: {
       id: SEED.product3Id,
@@ -431,6 +469,13 @@ async function main() {
       pricePaisa: SEED.product3PricePaisa,
       category: 'Dairy',
       imageUrl: '/images/' + SEED.product3Id,
+      brand: 'Amul',
+      packSize: '200 g',
+      unit: 'g',
+      mrpPaisa: 5500,
+      variantGroupId: SEED.variantGroups.cheese,
+      variantLabel: '200 g',
+      description: 'Processed cheddar cheese block',
     },
   });
 
@@ -445,6 +490,83 @@ async function main() {
       status: 'AVAILABLE',
     },
   });
+
+  // Pack-size variants (PRODUCT_DETAILS.md §variants): sibling rows sharing a
+  // variantGroupId; SKU stays productId so cart/order payloads don't change.
+  const variantSeeds = [
+    { id: SEED.butter200Id, slotId: SEED.butter200SlotId, name: 'Amul Butter 200g', pricePaisa: 8800, mrpPaisa: 9500, category: 'Dairy', packSize: '200 g', unit: 'g', variantGroupId: SEED.variantGroups.butter, variantLabel: '200 g', qty: 30, description: 'Pasteurised table butter' },
+    { id: SEED.butter500Id, slotId: SEED.butter500SlotId, name: 'Amul Butter 500g', pricePaisa: 21_000, mrpPaisa: 22_500, category: 'Dairy', packSize: '500 g', unit: 'g', variantGroupId: SEED.variantGroups.butter, variantLabel: '500 g', qty: 25, description: 'Pasteurised table butter, family pack' },
+    { id: SEED.milk500Id, slotId: SEED.milk500SlotId, name: 'Toned Milk 500ml', pricePaisa: 6500, mrpPaisa: 7000, category: 'Beverages', packSize: '500 ml', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '500 ml', qty: 80, description: 'Double-toned milk, homogenised, pouch' },
+    { id: SEED.milk2lId, slotId: SEED.milk2lSlotId, name: 'Toned Milk 2L', pricePaisa: 24_000, mrpPaisa: 25_500, category: 'Beverages', packSize: '2 L', unit: 'ml', variantGroupId: SEED.variantGroups.milk, variantLabel: '2 L', qty: 40, description: 'Double-toned milk, family pack' },
+    { id: SEED.cheese400Id, slotId: SEED.cheese400SlotId, name: 'Amul Cheese 400g', pricePaisa: 9500, mrpPaisa: 10_500, category: 'Dairy', packSize: '400 g', unit: 'g', variantGroupId: SEED.variantGroups.cheese, variantLabel: '400 g', qty: 35, description: 'Processed cheddar cheese block, family pack' },
+  ];
+  for (const v of variantSeeds) {
+    const product = {
+      storeId: store.id,
+      name: v.name,
+      description: v.description,
+      pricePaisa: v.pricePaisa,
+      category: v.category,
+      imageUrl: `/images/${v.id}`,
+      brand: 'Amul',
+      packSize: v.packSize,
+      unit: v.unit,
+      mrpPaisa: v.mrpPaisa,
+      variantGroupId: v.variantGroupId,
+      variantLabel: v.variantLabel,
+    };
+    await prisma.product.upsert({
+      where: { id: v.id },
+      update: product,
+      create: { id: v.id, ...product },
+    });
+    await prisma.stockSlot.upsert({
+      where: { id: v.slotId },
+      update: { quantity: v.qty, status: 'AVAILABLE', storeId: store.id, productId: v.id },
+      create: { id: v.slotId, storeId: store.id, productId: v.id, quantity: v.qty, status: 'AVAILABLE' },
+    });
+  }
+  console.log(`  variants: ${variantSeeds.length} sibling rows across 3 groups (butter/milk/cheese)`);
+
+  // Food Home restaurants (FOOD_HOME.md): cuisine set = food, demo store stays
+  // grocery (cuisine null). Category = cuisine so chip→search lands real hits.
+  for (const r of RESTAURANTS) {
+    const base = {
+      name: r.name,
+      location: r.location,
+      cuisine: r.cuisine,
+      imageUrl: `/images/${r.id}`,
+      lat: r.lat,
+      lng: r.lng,
+      partnerId: SEED.partnerId,
+    };
+    await prisma.store.upsert({
+      where: { id: r.id },
+      update: base,
+      create: { id: r.id, ...base },
+    });
+    for (const p of r.products) {
+      const product = {
+        storeId: r.id,
+        name: p.name,
+        pricePaisa: p.pricePaisa,
+        category: r.cuisine,
+        imageUrl: `/images/${p.id}`,
+        description: `${r.cuisine} special`,
+      };
+      await prisma.product.upsert({
+        where: { id: p.id },
+        update: product,
+        create: { id: p.id, ...product },
+      });
+      await prisma.stockSlot.upsert({
+        where: { id: p.slotId },
+        update: { quantity: 50, status: 'AVAILABLE', storeId: r.id, productId: p.id },
+        create: { id: p.slotId, storeId: r.id, productId: p.id, quantity: 50, status: 'AVAILABLE' },
+      });
+    }
+  }
+  console.log(`  restaurants ${RESTAURANTS.length} (${RESTAURANTS.reduce((n, r) => n + r.products.length, 0)} dishes)`);
 
   console.log('Seeded demo data aligned with docs/API.md:');
   console.log(`  buyerId   ${SEED.buyerId}  (role=buyer)`);

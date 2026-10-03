@@ -89,6 +89,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKi
           return (
             <TouchableOpacity
               key={tab.key}
+              testID={`tab-${tab.key}`}
               style={styles.tab}
               activeOpacity={0.75}
               onPress={() => onTabPress(tab.key)}

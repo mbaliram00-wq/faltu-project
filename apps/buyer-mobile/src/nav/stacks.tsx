@@ -4,7 +4,9 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { SearchScreen } from '../screens/SearchScreen';
 import { OrdersScreen } from '../screens/OrdersScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { NotificationSettingsScreen } from '../screens/NotificationSettingsScreen';
 import { RestaurantDetailScreen } from '../screens/RestaurantDetailScreen';
 import { CategoryGridScreen } from '../screens/CategoryGridScreen';
 import { ProductDetailScreen } from '../screens/ProductDetailScreen';
@@ -52,6 +54,8 @@ export function CartStack() {
     <Stack.Navigator screenOptions={opts}>
       <Stack.Screen name="cartMain" component={CartScreen} />
       <Stack.Screen name="checkout" component={CheckoutScreen} />
+      <Stack.Screen name="productDetail" component={ProductDetailScreen} />
+      <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
       <Stack.Screen name="orderSuccess" component={OrderSuccessScreen} />
       <Stack.Screen name="offers" component={OffersScreen} />
     </Stack.Navigator>
@@ -73,11 +77,14 @@ export function ProfileStack() {
   return (
     <Stack.Navigator screenOptions={opts}>
       <Stack.Screen name="profileMain" component={ProfileScreen} />
+      <Stack.Screen name="editProfile" component={EditProfileScreen} />
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
       <Stack.Screen name="notifications" component={NotificationsScreen} />
       <Stack.Screen name="settings" component={SettingsScreen} />
+      <Stack.Screen name="notificationSettings" component={NotificationSettingsScreen} />
       <Stack.Screen name="wallet" component={WalletScreen} />
       <Stack.Screen name="favorites" component={FavoritesScreen} />
+      <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="offers" component={OffersScreen} />
       <Stack.Screen name="returns" component={ReturnsScreen} />
       <Stack.Screen name="help" component={HelpScreen} />

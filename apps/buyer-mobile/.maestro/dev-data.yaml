@@ -8,16 +8,24 @@ name: Dev sign-in + data check
     commands:
       - tapOn:
           point: "92%,90%"
-- tapOn: "Profile"
+- tapOn:
+    id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Sign in to Faltu|Addresses"
     timeout: 20000
-- tapOn: "Continue as seed buyer (dev)"
-- extendedWaitUntil:
-    visible: "Addresses"
-    timeout: 20000
+# Session may already be live (auth flows ran) — only sign in at the gate.
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn: "Continue as seed buyer (dev)"
+      - extendedWaitUntil:
+          visible: "Addresses"
+          timeout: 20000
 - takeScreenshot: "v2-profile-signedin"
-- tapOn: "Home"
+# Text "Home" also matches the delivery-pin label on Addresses — use the tab id.
+- tapOn:
+    id: "tab-home"
 - extendedWaitUntil:
     visible: "Shop by category|Nearby"
     timeout: 20000

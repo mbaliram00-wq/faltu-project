@@ -9,7 +9,7 @@ import { Text, View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
-import { CartStepper } from './CartStepper';
+import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
@@ -28,6 +28,8 @@ interface ProductCardProps {
   onToggleFavorite: () => void;
   onPress?: () => void;
   loading?: boolean;
+  /** false = store closed → ADD disabled (stepper dims). Default true. */
+  orderable?: boolean;
 }
 
 export const ProductCard = React.memo(function ProductCard({
@@ -40,6 +42,7 @@ export const ProductCard = React.memo(function ProductCard({
   onToggleFavorite,
   onPress,
   loading,
+  orderable = true,
 }: ProductCardProps) {
   const { colors, radius, space } = useTheme();
   const unit = perUnitPrice(product.pricePaisa, product.weight ?? null, 1);
@@ -50,14 +53,22 @@ export const ProductCard = React.memo(function ProductCard({
   const rating = product.rating;
 
   const pressable = Boolean(onPress);
+  // One announcement for the whole row: what it is, which pack, what it costs,
+  // whether you can have it. The stepper repeats name+price so its own
+  // "Add to cart" is never a floating, unnamed action.
+  const priceLabel = formatPaisa(product.pricePaisa);
+  const a11yLabel =
+    `${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}` +
+    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
   return (
     <TouchableOpacity
       onPress={onPress}
+      testID="product-card"
       activeOpacity={0.85}
       disabled={!pressable}
       style={[styles.row, { borderBottomColor: colors.border, gap: space.sm }]}
       accessibilityRole={pressable ? 'button' : undefined}
-      accessibilityLabel={`${product.name}, ${formatPaisa(product.pricePaisa)}${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`}
+      accessibilityLabel={a11yLabel}
     >
       {/* Image */}
       <View>
@@ -131,21 +142,23 @@ export const ProductCard = React.memo(function ProductCard({
         </View>
 
         {product.available != null && !outOfStock ? (
-          <StockBadge stock={product.available} />
+          <StockBadge stock={product.available} testID={`product-stock-${product.id}`} />
         ) : outOfStock ? (
           <Text style={[type.caption, { color: colors.stockUnavailable, fontWeight: '700' }]}>Out of stock</Text>
         ) : null}
       </View>
 
       {/* Quick-add */}
-      <View style={styles.addWrap}>
-        <CartStepper
+        <View style={styles.addWrap} onStartShouldSetResponder={() => true}>
+          <CartStepper
           cartQty={cartQty}
           available={product.available}
           onAdd={onAdd}
           onDec={onDec}
           onInc={onInc}
-          disabled={loading || outOfStock}
+          disabled={loading || outOfStock || !orderable}
+          productLabel={`${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}`}
+          testIds={productStepTestIds(String(product.id))}
         />
       </View>
     </TouchableOpacity>

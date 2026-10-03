@@ -33,9 +33,21 @@ tags:
     timeout: 20000
 
 # --- poison the stored token via the Developer field ------------------------
+# Profile grew (profile card, Wallet/Addresses rows) — Settings now sits under
+# the floating tab bar, so a bare tap hits the Cart tab instead. The bare
+# `scroll` (same trick settings/hub.yaml uses) lifts the row above the bar.
+- scroll
 - tapOn: "Settings"
 - extendedWaitUntil:
-    visible: "Developer"
+    visible: "Appearance"
+    timeout: 15000
+# The Developer block sits last on a screen that grew a profile card, Wallet
+# row and address summary — it is below the fold, and `extendedWaitUntil`
+# never scrolls (it timed out at "Developer" on 2026-09-30). Scroll it up
+# before touching the field underneath.
+- scrollUntilVisible:
+    element: "Developer"
+    direction: DOWN
     timeout: 15000
 - tapOn:
     below:

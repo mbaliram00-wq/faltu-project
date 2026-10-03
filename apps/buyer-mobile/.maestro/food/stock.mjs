@@ -12,7 +12,7 @@
  */
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
-const STORE = '22222222-2222-4222-8222-222222222222';
+const STORE = '61000000-0000-4000-8000-000000000005'; // Burger Block (food suite)
 const ADMIN = '99999999-9999-4999-8999-999999999999';
 
 async function req(method, path, { token, body } = {}) {

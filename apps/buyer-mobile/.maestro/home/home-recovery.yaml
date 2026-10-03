@@ -17,9 +17,9 @@ tags:
     timeout: 10000
 - tapOn: "Retry"
 # mode-agnostic success signal: grocery renders the category rail, food the
-# Nearby shelf — both only appear once load() actually succeeds
+# cuisine rail — both only appear once load() actually succeeds
 - extendedWaitUntil:
-    visible: "Shop by category|Nearby"
+    visible: "Shop by category|Cuisines"
     timeout: 20000
 - assertNotVisible: "You're offline"
 - takeScreenshot: "home-recovery"

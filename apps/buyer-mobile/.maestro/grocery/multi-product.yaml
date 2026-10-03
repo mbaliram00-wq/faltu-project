@@ -18,7 +18,7 @@ tags:
     timeout: 20000
 - assertVisible: "Categories"
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
@@ -39,7 +39,9 @@ tags:
     visible:
       id: "product-detail-back"
     timeout: 15000
-- assertVisible: "Amul Cheese 200g"
+# PDP de-dups the pack: title "Amul Cheese" + pack caption "200 g".
+- assertVisible: "Amul Cheese"
+- assertVisible: "200 g"
 - assertVisible: "₹50"
 - tapOn:
     id: "product-add-to-cart"

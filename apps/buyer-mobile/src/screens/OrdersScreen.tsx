@@ -209,7 +209,7 @@ export function OrdersScreen() {
         accessibilityLabel={`Orders list, ${orders.length} orders`}
         ListHeaderComponent={
           <View>
-            <Text style={styles.title}>Orders ({orders.length})</Text>
+            <Text style={styles.title} testID="orders-count">Orders ({orders.length})</Text>
             {status ? (
               <Text
                 style={[type.caption, styles.status, { color: statusIsError ? colors.statusError : colors.statusInfo }]}
@@ -250,14 +250,17 @@ export function OrdersScreen() {
                 style={styles.card}
                 activeOpacity={0.7}
                 onPress={() => void toggleExpandOrder(String(order.id))}
+                testID="order-card"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: isExpanded }}
                 accessibilityLabel={`Order ${String(order.id).slice(0, 8)}, ${n} items, ${String(order.status)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.mono}>{n} item{n === 1 ? '' : 's'}</Text>
+                  <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
+                    {String(order.items?.[0]?.name ?? `${n} item${n === 1 ? '' : 's'}`)}
+                  </Text>
                   <Text style={styles.muted}>
-                    {String(order.status)} · {formatPaisa(order.totalPaisa ?? 0)}
+                    {String(order.status).replace(/_/g, ' ')} · {formatPaisa(order.totalPaisa ?? 0)}
                     {subbed > 0 ? ` · ${subbed} substituted` : ''}
                     {String(order.status) === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number'
                       ? ` · return window ${fmtWindow(order.returnWindowMsRemaining)}`
@@ -278,7 +281,7 @@ export function OrdersScreen() {
                       {order.items.map((it: any, idx: number) => (
                         <Text key={idx} style={styles.muted}>
                           {String(it.name ?? 'item').slice(0, 40)} × {it.quantity}
-                          {it.unitPricePaisa != null ? ` @ ${it.unitPricePaisa}p` : ''}
+                          {it.unitPricePaisa != null ? ` · ${formatPaisa(it.unitPricePaisa)}` : ''}
                           {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
                         </Text>
                       ))}
@@ -303,7 +306,7 @@ export function OrdersScreen() {
                     <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
                     <AppButton title="Track" variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: String(order.id) })} />
                     {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(order.status)) ? (
-                      <AppButton title="Cancel" variant="danger" onPress={() => setCancelTarget(String(order.id))} />
+                      <AppButton title="Cancel" variant="danger" testID="order-cancel" onPress={() => setCancelTarget(String(order.id))} />
                     ) : null}
                     {String(order.status) === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
                       <AppButton title="Return" variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: String(order.id) })} />

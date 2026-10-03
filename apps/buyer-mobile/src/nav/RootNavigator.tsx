@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import {
   NavigationContainer,
   type NavigationContainerRef,
@@ -81,7 +81,13 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
     || leafRouteName === 'cartMain'
   );
 
-  if (authLoading) return null;
+  if (authLoading) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Loading">
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    );
+  }
 
   const signedIn = Boolean(token);
 

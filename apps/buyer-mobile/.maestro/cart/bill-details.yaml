@@ -3,10 +3,12 @@ name: Cart bill details — item totals sum to To pay in integer paisa
 tags:
   - cart
 ---
-# Math the code implements (BillSummary + CartScreen):
+# Math the code implements (BillSummary + CartScreen + useCityDelivery):
 #   Item total = Σ(unitPricePaisa × qty)  = 4500×2 + 5000×1 = 14000 paisa = ₹140
-#   Delivery   = not known before checkout → "Calculated at checkout" (0 added)
-#   To pay     = Item total + delivery(0) = ₹140
+#   Delivery   = city fee (GET /config/cities/gurgaon) = 2900 paisa = ₹29
+#                (free only above freeDeliveryAbovePaisa 19900 → not here)
+#   To pay     = Item total + delivery = 16900 paisa = ₹169
+# Same fee the server charges at checkout — see payment/coupon.yaml.
 - runFlow: _prelude.yaml
 
 # --- Dairy listing → butter qty 2 ---------------------------------------------
@@ -17,7 +19,7 @@ tags:
       id: "category-back"
     timeout: 20000
 - tapOn:
-    text: "Dairy, 2 items"
+    text: "Dairy, 5 items"
 - extendedWaitUntil:
     visible:
       id: "category-list-back"
@@ -94,12 +96,15 @@ tags:
 # Item total = ₹90 + ₹50
 - assertVisible: "Item total"
 - assertVisible: "₹140"
-# Delivery fee is server-side at checkout — never invented client-side.
+# Delivery = the city's configured fee (never invented, never assumed free).
 - assertVisible: "Delivery"
-- assertVisible: "Calculated at checkout"
-# To pay = Item total + delivery(0)
+- assertVisible: "₹29"
+# To pay = Item total + delivery
 - assertVisible: "To pay"
-# Sticky bar mirrors the same subtotal.
+- assertVisible:
+    id: "cart-to-pay"
+- assertVisible: "₹169"
+# Sticky bar carries the same total as the bill.
 - assertVisible:
     id: "cart-checkout"
 - assertVisible: "Proceed to checkout"
