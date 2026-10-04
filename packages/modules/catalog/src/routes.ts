@@ -647,6 +647,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (!service.isUuid(storeId)) throw badRequest('storeId query must be a UUID');
       const q = req.query['q'] ? String(req.query['q']) : undefined;
       const category = req.query['category'] ? String(req.query['category']) : undefined;
+      const brand =
+        req.query['brand'] !== undefined && req.query['brand'] !== ''
+          ? String(req.query['brand']).slice(0, 64)
+          : undefined;
       const categoryPrefix =
         req.query['categoryPrefix'] !== undefined && req.query['categoryPrefix'] !== ''
           ? String(req.query['categoryPrefix']).slice(0, 64)
@@ -859,6 +863,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           {
             q,
             category,
+            brand,
             categoryPrefix,
             categorySuffix,
             excludeCategory,
@@ -890,6 +895,56 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
             inStock,
             sort,
             ...pq,
+          },
+          deps,
+        ),
+      );
+    }),
+  );
+
+  /**
+   * Buyer App global search — cross-store products + matched stores.
+   * Mode scopes the store pool (food = cuisine set, grocery = null).
+   */
+  catalogRoutes.get(
+    '/catalog/search/global',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const modeRaw =
+        req.query['mode'] !== undefined && req.query['mode'] !== ''
+          ? String(req.query['mode'])
+          : undefined;
+      if (modeRaw && modeRaw !== 'food' && modeRaw !== 'grocery') {
+        throw badRequest('mode must be food or grocery');
+      }
+      const q = req.query['q'] ? String(req.query['q']) : undefined;
+      const category = req.query['category'] ? String(req.query['category']) : undefined;
+      const brand =
+        req.query['brand'] !== undefined && req.query['brand'] !== ''
+          ? String(req.query['brand']).slice(0, 64)
+          : undefined;
+      const rawIn = String(req.query['inStock'] ?? '').toLowerCase();
+      const inStock = rawIn === 'true' || rawIn === '1' || rawIn === 'yes';
+      const sortRaw = req.query['sort'] ? String(req.query['sort']) : undefined;
+      const sort =
+        sortRaw === 'relevance' ? 'relevance' : service.parseProductSort(sortRaw);
+      if (sortRaw && !sort) {
+        throw badRequest('sort must be relevance, name, price_asc, or price_desc');
+      }
+      const pq = parseProductQueryExtras(req);
+      res.json(
+        await service.searchGlobal(
+          {
+            q,
+            mode: modeRaw === 'food' || modeRaw === 'grocery' ? modeRaw : undefined,
+            category,
+            brand,
+            inStock,
+            sort,
+            minPricePaisa: pq.minPricePaisa,
+            maxPricePaisa: pq.maxPricePaisa,
+            limit: pq.limit,
+            offset: pq.offset,
           },
           deps,
         ),

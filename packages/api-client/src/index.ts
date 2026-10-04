@@ -152,18 +152,26 @@ export interface Store {
   cuisine?: string | null;
   /** Restaurant cover image path (`/images/{storeId}` SVG placeholder). */
   imageUrl?: string | null;
-  /** Stage 126: whether store is currently open. */
-  openNow?: boolean;
+  /** Server-clock open state from the store's city anchor; null = unknown. */
+  openNow?: boolean | null;
   /** Stage 126: average prep time in minutes. */
   prepMinutes?: number;
   /** Stage 126: minimum order in paisa. */
   minOrderPaisa?: number;
-  /** Stage 126: free delivery above this amount in paisa. */
-  freeDeliveryAbovePaisa?: number;
-  /** Stage 126: delivery fee in paisa. */
-  deliveryFeePaisa?: number;
+  /** City-anchor free-delivery threshold; null = none/unknown. */
+  freeDeliveryAbovePaisa?: number | null;
+  /** City-anchor delivery fee; null = unknown. */
+  deliveryFeePaisa?: number | null;
   /** Stage 169: SLA minutes for this store. */
   slaMinutes?: number;
+  /** City-anchor delivery ETA in minutes; null = no promise (STORE_DETAILS.md). */
+  etaMinutes?: number | null;
+  /** City-anchor opening time HH:MM in `timezone`; null = no anchor. */
+  openLocal?: string | null;
+  /** City-anchor closing time HH:MM in `timezone`; null = no anchor. */
+  closeLocal?: string | null;
+  /** IANA timezone of the store's city anchor; null = no anchor. */
+  timezone?: string | null;
   [key: string]: unknown;
 }
 
@@ -937,7 +945,23 @@ export interface FaltuApiClient {
       excludeDescriptionSuffix?: string;
       /** Stage 490 */
       productId?: string;
+      /** Exact brand (case-insensitive). */
+      brand?: string;
 }) => Promise<CatalogSearchResult>;
+  /** Cross-store search — mode scopes store pool (food = cuisine, grocery = null). */
+  searchGlobal: (opts?: {
+    q?: string;
+    mode?: 'food' | 'grocery';
+    category?: string;
+    brand?: string;
+    inStock?: boolean;
+    /** relevance (default) | name | price_asc | price_desc */
+    sort?: string;
+    minPricePaisa?: number;
+    maxPricePaisa?: number;
+    limit?: number;
+    offset?: number;
+  }) => Promise<CatalogGlobalSearchResult>;
   getCart: (opts?: {
     includeMeta?: boolean;
     /** Stage 125 */
@@ -2200,6 +2224,16 @@ export interface CatalogSearchResult {
   categories: CatalogCategoryFacet[];
 }
 
+export interface CatalogGlobalSearchResult {
+  backend: string;
+  /** Exact matches after filters. */
+  total: number;
+  products: StoreProduct[];
+  /** Stores matching q (cap 8); empty when q empty. */
+  stores: Store[];
+  categories: CatalogCategoryFacet[];
+}
+
 export interface DispatchAssignment {
   id: string;
   orderId: string;
@@ -2745,7 +2779,27 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
       if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
       if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.brand) params.set('brand', opts.brand);
       return request<CatalogSearchResult>('GET', `/catalog/search?${params.toString()}`);
+    },
+    searchGlobal: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.mode) params.set('mode', opts.mode);
+      if (opts?.category) params.set('category', opts.category);
+      if (opts?.brand) params.set('brand', opts.brand);
+      if (opts?.inStock) params.set('inStock', 'true');
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.minPricePaisa !== undefined) {
+        params.set('minPricePaisa', String(opts.minPricePaisa));
+      }
+      if (opts?.maxPricePaisa !== undefined) {
+        params.set('maxPricePaisa', String(opts.maxPricePaisa));
+      }
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<CatalogGlobalSearchResult>('GET', `/catalog/search/global${q}`);
     },
     getCart: (opts) => {
       const params = new URLSearchParams();

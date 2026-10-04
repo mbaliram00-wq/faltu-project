@@ -139,6 +139,8 @@ let categories: CatalogCategoryFacet[] = [];
 let cities: CityConfig[] = [];
 let selectedCitySlug = 'gurgaon';
 let searchBackend = '';
+/** Store hits from the last cross-store search (q-scoped, cap 8). */
+let searchStores: Store[] = [];
 let selectedStoreId = '';
 let productQuery = '';
 /** Service mode: grocery (10-min q-commerce) vs restaurants (food delivery). */
@@ -361,10 +363,16 @@ async function setServiceMode(next: 'grocery' | 'restaurants') {
       try { await client().clearCart(); } catch {}
       serviceMode = next;
       try { localStorage.setItem('faltu_service_mode', serviceMode); } catch { /* noop */ }
-      productQuery = '';
-      productCategory = '';
+      // On /search the query lives in the URL — keep it and re-run against the
+      // new mode's store pool; elsewhere a flip resets the catalog browse.
+      const onSearch = typeof window !== 'undefined' && window.location.pathname === '/search';
+      if (!onSearch) {
+        productQuery = '';
+        productCategory = '';
+      }
       setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
       await loadCart();
+      if (onSearch) { try { await loadProducts(); } catch { /* keep previous results */ } }
       render();
     });
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.remove(); });
@@ -372,9 +380,13 @@ async function setServiceMode(next: 'grocery' | 'restaurants') {
   }
   serviceMode = next;
   try { localStorage.setItem('faltu_service_mode', serviceMode); } catch { /* noop */ }
-  productQuery = '';
-  productCategory = '';
+  const onSearch = typeof window !== 'undefined' && window.location.pathname === '/search';
+  if (!onSearch) {
+    productQuery = '';
+    productCategory = '';
+  }
   setStatus(serviceMode === 'restaurants' ? 'Restaurants mode' : 'Grocery mode');
+  if (onSearch) { try { await loadProducts(); } catch { /* keep previous results */ } }
   render();
 }
 
@@ -431,6 +443,8 @@ interface CartTotalsResult {
   freeAbove: number;
   remaining: number;
   progress: number;
+  /** false = no city config → fee unknown, UI must not claim "free". */
+  feeKnown: boolean;
 }
 let cartTotalsCache: CartTotalsResult | null = null;
 let cartTotalsCacheKey = '';
@@ -829,8 +843,44 @@ let addrRequestId = 0;
 let favRequestId = 0;
 let listLoading = false;
 async function loadProducts() {
+  // Cross-store search: on /search the query spans the mode's whole store
+  // pool (GET /catalog/search/global) — no selectedStoreId needed.
+  if (typeof window !== 'undefined' && window.location.pathname === '/search') {
+    // Idle /search (no query, no category): clear instead of dumping the pool.
+    if (!productQuery && !productCategory) {
+      products = [];
+      categories = [];
+      searchStores = [];
+      return;
+    }
+    const reqId = ++productsRequestId;
+    productsLoading = true;
+    listLoading = true;
+    const intent = parseSearchIntent(productQuery);
+    const q = (intent.text || productQuery).trim();
+    const budget = intent.budgetPaisa ?? null;
+    try {
+      const result = await client().searchGlobal({
+        ...(q ? { q } : {}),
+        mode: serviceMode === 'restaurants' ? 'food' : 'grocery',
+        ...(productCategory ? { category: productCategory } : {}),
+        ...(productInStockOnly ? { inStock: true } : {}),
+        ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
+        ...(budget != null ? { maxPricePaisa: budget } : {}),
+      });
+      if (reqId !== productsRequestId) return; // stale — newer request in flight
+      products = result.products;
+      categories = result.categories ?? [];
+      searchStores = result.stores ?? [];
+      searchBackend = result.backend ?? '';
+    } finally {
+      productsLoading = false;
+      listLoading = false;
+    }
+    return;
+  }
   if (!selectedStoreId) return;
-  if (searchMode === 'restaurants' && productQuery) {
+  if (serviceMode === 'restaurants' && searchMode === 'restaurants' && productQuery) {
     const q = productQuery.toLowerCase();
     const match = stores.find(
       (s) =>
@@ -850,7 +900,10 @@ async function loadProducts() {
   if (listEl) listEl.innerHTML = skeletonRows(4, 'li');
   const reqId = ++productsRequestId;
   const result = await client().searchCatalog(selectedStoreId, {
-    ...(productQuery && searchMode === 'dishes' ? { q: productQuery } : {}),
+    // Grocery search is product search — send q always. Restaurants mode with
+    // searchMode='restaurants' treats q as a store name (handled above) and
+    // must not filter products by it.
+    ...(productQuery && (searchMode === 'dishes' || serviceMode === 'grocery') ? { q: productQuery } : {}),
     ...(productCategory ? { category: productCategory } : {}),
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
@@ -890,18 +943,18 @@ async function placeAndPay(productId: string) {
 async function addToCart(productId: string, storeId?: string) {
   if (storeId) selectedStoreId = storeId;
   if (!selectedStoreId) return;
-  // P1-3: restaurant cart conflict — confirm before swapping restaurants
-  if (serviceMode === 'restaurants' && cart?.items?.length && cart.storeId && cart.storeId !== selectedStoreId) {
+  // Cart conflict — any mode: cross-store search adds from a different store.
+  if (cart?.items?.length && cart.storeId && cart.storeId !== selectedStoreId) {
     const currentStore = stores.find((s) => String(s.id) === cart!.storeId);
     const newStore = stores.find((s) => String(s.id) === selectedStoreId);
     const dialog = document.createElement('div');
     dialog.className = 'cart-clear-confirm';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Switch restaurant');
+    dialog.setAttribute('aria-label', 'Switch store');
     dialog.innerHTML = `<div class="cart-clear-dialog">
-      <h3>Switch restaurant?</h3>
-      <p>Your cart has items from <strong>${escapeHtml(currentStore?.name ?? 'another restaurant')}</strong>.<br>Adding from <strong>${escapeHtml(newStore?.name ?? selectedStoreId)}</strong> will clear your cart.</p>
+      <h3>Switch store?</h3>
+      <p>Your cart has items from <strong>${escapeHtml(currentStore?.name ?? 'another store')}</strong>.<br>Adding from <strong>${escapeHtml(newStore?.name ?? selectedStoreId)}</strong> will clear your cart.</p>
       <div class="row" style="gap:.5rem">
         <button type="button" class="ghost" id="cancelSwap">Cancel</button>
         <button type="button" class="danger" id="confirmSwap">Switch &amp; add</button>
@@ -1431,7 +1484,7 @@ function cartTotals() {
   const remaining = Math.max(0, freeAbove - subtotal);
   const progress = freeAbove > 0 ? Math.min(1, subtotal / freeAbove) : 0;
 
-  cartTotalsCache = { subtotalPaisa: subtotal, savingsPaisa, feePaisa, taxPaisa, totalPaisa, freeAbove, remaining, progress };
+  cartTotalsCache = { subtotalPaisa: subtotal, savingsPaisa, feePaisa, taxPaisa, totalPaisa, freeAbove, remaining, progress, feeKnown: city != null };
   cartTotalsCacheKey = cacheKey;
   return cartTotalsCache;
 }
@@ -3721,12 +3774,32 @@ document.addEventListener('click', (e) => {
   }
 });
 
-  // P4-23: Voice search with recording visual feedback
+  // P4-23/P5: Voice search — recording feedback, cancel toggle, honest error copy.
   const voiceBtn = document.querySelector('#voiceSearch');
+  const VOICE_WEB_ERRORS: Record<string, string> = {
+    'no-speech': "Didn't catch that. Try again.",
+    nomatch: "Didn't catch that. Try again.",
+    'not-allowed': 'Microphone access is needed for voice search. Check your browser permissions.',
+    network: 'Voice recognition needs a connection. Retry, or type instead.',
+    'service-not-allowed': 'Voice service is unavailable in this browser. Type instead.',
+    aborted: '',
+    default: 'Voice input failed. Try again.',
+  };
+  // ponytail: single-module recognition; second click cancels (toggle) instead of double-start.
+  let activeVoice: any = null;
   if (voiceBtn) {
+    const resetVoiceBtn = () => {
+      voiceBtn.classList.remove('icon-btn--recording');
+      voiceBtn.setAttribute('aria-label', 'Voice search');
+    };
     bindEvent(voiceBtn, 'click', async () => {
+      if (activeVoice) {
+        activeVoice.abort();
+        resetVoiceBtn();
+        return;
+      }
       if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-        setStatus('Voice search not supported in this browser');
+        setStatus('Voice search not supported in this browser', 'error');
         return;
       }
       // @ts-ignore — SpeechRecognition API types vary by browser
@@ -3734,8 +3807,9 @@ document.addEventListener('click', (e) => {
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.lang = 'en-IN';
+      activeVoice = recognition;
       voiceBtn.classList.add('icon-btn--recording');
-      (voiceBtn as HTMLElement).setAttribute('aria-label', 'Listening…');
+      voiceBtn.setAttribute('aria-label', 'Listening… tap to cancel');
 
       recognition.onresult = (event: any) => {
         const transcript = event.results[0][0].transcript;
@@ -3749,18 +3823,17 @@ document.addEventListener('click', (e) => {
       };
 
       recognition.onerror = (event: any) => {
-        setStatus('Voice recognition error: ' + event.error);
+        const copy = VOICE_WEB_ERRORS[event.error] ?? VOICE_WEB_ERRORS['default']!;
+        if (copy) setStatus(copy, 'error');
       };
 
       recognition.onspeechend = () => {
         recognition.stop();
-        voiceBtn.classList.remove('icon-btn--recording');
-        (voiceBtn as HTMLElement).setAttribute('aria-label', 'Voice search');
       };
 
       recognition.onend = () => {
-        voiceBtn.classList.remove('icon-btn--recording');
-        (voiceBtn as HTMLElement).setAttribute('aria-label', 'Voice search');
+        activeVoice = null;
+        resetVoiceBtn();
       };
 
       recognition.start();
@@ -5151,6 +5224,7 @@ function syncReactState(): void {
     cartStock,
     products,
     stores,
+    searchStores,
     recentOrders,
     notifications,
     notifUnread: notifications.filter((n) => !n.read).length,

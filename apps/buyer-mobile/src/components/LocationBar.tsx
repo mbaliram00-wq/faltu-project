@@ -13,7 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 export function LocationBar() {
   const { colors, radius, space } = useTheme();
   const navigation = useNavigation();
-  const { lat, lng, label, citySlug, serviceable, loading, error, requestLocation } = useLocation();
+  const { lat, lng, label, citySlug, serviceable, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
   const displayLabel =
     label ?? citySlug ?? (lat != null && lng != null ? `${lat.toFixed(3)}, ${lng.toFixed(3)}` : null);
@@ -23,7 +23,11 @@ export function LocationBar() {
       style={[styles.bar, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space.sm }]}
       onPress={() => {
         // After a failed lookup, go straight to manual entry instead of retrying the same call.
-        if (!lat && !error) {
+        if (serviceError && lat != null && lng != null) {
+          // Check failed with a fix already on hand — retry the check, not
+          // the address book (the sub-line promises a retry).
+          recheckServiceability();
+        } else if (!lat && !error) {
           void requestLocation();
         } else {
           navigation.navigate('addressPicker' as never);
@@ -38,14 +42,19 @@ export function LocationBar() {
       {loading ? (
         <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 6 }} />
       ) : error ? (
-        <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={1}>
+        <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
           {error} — tap to set address
         </Text>
       ) : displayLabel ? (
         <View style={styles.label}>
-          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{displayLabel}</Text>
-          {citySlug ? (
-            <Text style={[type.caption, { color: serviceable === false ? colors.danger : colors.textMuted }]} numberOfLines={1}>
+          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>{displayLabel}</Text>
+          {serviceError ? (
+            // The check failed — never claimed as "not delivering here".
+            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              Can't check delivery — tap to retry
+            </Text>
+          ) : citySlug ? (
+            <Text style={[type.caption, { color: serviceable === false ? colors.danger : colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
               {serviceable === false ? 'Not delivering here' : citySlug}
             </Text>
           ) : null}

@@ -20,11 +20,22 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.md, marginBottom: space.xs }}>
       <View style={{ flex: 1 }}>
-        <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">
+        <Text
+          style={[type.section, { color: colors.text }]}
+          accessibilityRole="header"
+          // Heads-up display text grows with the OS font scale; without a cap
+          // a 4× setting pushes "See all" off the row entirely.
+          maxFontSizeMultiplier={1.6}
+        >
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{subtitle}</Text>
+          <Text
+            style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}
+            maxFontSizeMultiplier={1.6}
+          >
+            {subtitle}
+          </Text>
         ) : null}
       </View>
       {actionLabel && onAction ? (
@@ -34,7 +45,7 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
           accessibilityRole="button"
           accessibilityLabel={`${actionLabel}, ${title}`}
         >
-          <Text style={[type.label, { color: colors.accent }]}>{actionLabel}</Text>
+          <Text style={[type.label, { color: colors.accent }]} maxFontSizeMultiplier={1.6}>{actionLabel}</Text>
           <Feather name="chevron-right" size={16} color={colors.accent} />
         </TouchableOpacity>
       ) : null}

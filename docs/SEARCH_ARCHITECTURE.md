@@ -25,6 +25,24 @@
 
 ---
 
+## Current implementation (2026-10)
+
+What is **live now** — the rest of this doc is target design:
+
+| Surface | Endpoint / code | Behavior |
+| --- | --- | --- |
+| Store-scoped search | `GET /catalog/search?storeId=&q=` | Per-store products + categories; `inStock`, `brand`; Typesense when configured, PG fallback |
+| Cross-store search | `GET /catalog/search/global` (auth, `searchGlobalProducts`) | `mode=food\|grocery` picks the store pool (`cuisine != null` / `= null`); relevance ranking (exact > prefix > token > fuzzy, OOS demoted), `total` exact, store hits capped at 8, empty `q` returns stores only |
+| Engine | `searchTypesenseGlobal` / PG path in `service.ts` | Typesense opt-in (`TYPESENSE_URL`, flag `typesense_search`) with fail-open to PG; PG ranks ≤10k rows in memory (`GLOBAL_PG_WINDOW` — upgrade to SQL/Typesense ranking when pools outgrow it) |
+| Typo tolerance | `packages/utils/src/search.ts` | Shared `correctQuery`/`COMMON_MISSPELLINGS` + `fuzzyMatch` applied client-side (buyer-mobile, buyer-web) before fetch; server-side fuzzy covers the rest |
+| Clients | buyer-mobile `SearchContext`, buyer-web `SearchPage` | Both call `searchGlobal` with server-side filters (`category/brand/inStock/sort/maxPricePaisa`); budget parsed from intent (`budgetPaisa`) |
+
+Not built (out of scope for this round): semantic/RRF fusion, OpenSearch product index, voice ASR
+(mobile), Hindi/Bhojpuri lexicon, trending/personalized ranking — sections below describe the target
+design only.
+
+---
+
 ## Architecture Overview
 
 ```

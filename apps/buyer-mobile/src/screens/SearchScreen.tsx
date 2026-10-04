@@ -1,8 +1,13 @@
 /**
  * SearchScreen — Phase 2.
- * Debounced search (250ms) with ProductCard rows.
+ * Debounced cross-store search (250ms) with ProductCard rows.
  * Empty / loading / no-results states.
  * AD-06: search state extracted to SearchContext.
+ *
+ * Global search results span stores: cart adds and favorites use the
+ * item's own storeId; filters (sort/price/stock/brand) are applied
+ * server-side via SearchContext.filters. Grocery + idle query shows a
+ * "Buy again" rail from recent orders instead of the placeholder.
  */
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
@@ -26,10 +31,12 @@ import { useCartConflict } from '../hooks/useCartConflict';
 import { useSearch } from '../state/SearchContext';
 import { useService } from '../state/ServiceContext';
 import { useFavorites } from '../state/FavoritesContext';
+import { useCatalog } from '../state/CatalogContext';
+import { useHome } from '../state/HomeContext';
 
 import { ProductCard } from '../components/ProductCard';
 import { RestaurantCard } from '../components/RestaurantCard';
-import { FiltersSheet, DEFAULT_FILTERS, applyFilters, type Filters } from '../components/FiltersSheet';
+import { FiltersSheet } from '../components/FiltersSheet';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
@@ -37,6 +44,22 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { parseSearchIntent, parseShoppingList, intentSummary } from '../search-intent';
+import { useVoiceSession } from '../voice/useVoiceSession';
+import { overlayVisible, type VoiceErrorCode } from '../voice/types';
+import { buyAgainProducts } from '../utils/groceryHome';
+
+const VOICE_ERROR_COPY: Record<VoiceErrorCode, string> = {
+  'no-speech': "Didn't catch that. Try again.",
+  'speech-timeout': 'Too quiet. Try again.',
+  'not-allowed': 'Microphone access is needed for voice search. Enable it in Settings.',
+  'language-not-supported': 'Voice input is not supported for this language yet.',
+  network: 'Voice recognition needs a connection. Retry, or type instead.',
+  'service-not-allowed': 'Voice service is unavailable on this device. Type instead.',
+  busy: 'Voice is busy — try again.',
+  nomatch: "Didn't catch that. Try again.",
+  unknown: 'Voice input failed. Try again.',
+  aborted: '',
+};
 
 const SEARCH_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.8, heightPx: 16 },
@@ -54,7 +77,8 @@ export function SearchScreen() {
     setQuery,
     category,
     setCategory,
-    storeId,
+    filters,
+    setFilters,
     products,
     categories,
     loading,
@@ -64,6 +88,7 @@ export function SearchScreen() {
     recentSearches,
     stores,
     status,
+    corrected,
     loadMore,
     refresh,
     clearQuery,
@@ -71,11 +96,13 @@ export function SearchScreen() {
   } = useSearch();
   const { favorites, toggleFavorite, refresh: refreshFavorites } = useFavorites();
   const { cartItems, setQty, removeFromCart, cartCount } = useCart();
-  const { handleAddToCart, dialog } = useCartConflict(storeId);
+  // Store fallback is unused — global results always pass their own storeId.
+  const { handleAddToCart, dialog } = useCartConflict('');
   const [localStatus, setLocalStatus] = useState('');
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { config, mode } = useService();
+  const { products: catalogProducts } = useCatalog();
+  const { recentOrders } = useHome();
 
   // P2-13: prefetch images for first 5 visible products
   useEffect(() => {
@@ -88,7 +115,9 @@ export function SearchScreen() {
   }, [products]);
 
   // Deep link / Home chip: prefill the query and run the search.
-  const routeParams = route.params as { q?: string; focus?: boolean } | undefined;
+  // `voice` = nonce from the Home mic entry — each tap changes it so the
+  // auto-start below re-fires even while this screen stays mounted.
+  const routeParams = route.params as { q?: string; focus?: boolean; voice?: number } | undefined;
   const routeQuery = routeParams?.q;
   useEffect(() => {
     if (!routeQuery) return;
@@ -98,6 +127,20 @@ export function SearchScreen() {
   const onRefresh = useCallback(() => {
     void Promise.all([refresh(), refreshFavorites()]);
   }, [refresh, refreshFavorites]);
+
+  const voice = useVoiceSession({
+    onCommit: (text) => {
+      setQuery(text);
+      commitRecent(text);
+    },
+  });
+
+  // Home mic entry (spec Surface 1): land here and start listening directly.
+  const voiceNonce = routeParams?.voice;
+  useEffect(() => {
+    if (!voiceNonce) return;
+    voice.start();
+  }, [voiceNonce, voice.start]);
 
   const handleSetQty = useCallback(
     async (productId: string, next: number) => {
@@ -124,43 +167,38 @@ export function SearchScreen() {
   );
 
   const handleToggleFavorite = useCallback(
-    async (productId: string) => {
-      if (!storeId) return;
+    async (productId: string, itemStoreId: string) => {
+      if (!itemStoreId) return;
       const was = favorites.has(productId);
-      await toggleFavorite(storeId, productId);
+      await toggleFavorite(itemStoreId, productId);
       toast(was ? 'info' : 'success', was ? 'Removed from favorites' : 'Saved');
     },
-    [storeId, favorites, toggleFavorite],
+    [favorites, toggleFavorite],
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(cartCount > 0);
   const shoppingList = query.trim() ? parseShoppingList(query) : [];
   const intent = query.trim() ? parseSearchIntent(query) : null;
-  const budgetFiltered = intent?.budgetPaisa != null
-    ? products.filter((p: { pricePaisa?: number }) => (p.pricePaisa ?? 0) <= intent.budgetPaisa!)
-    : products;
-  const shownProducts = useMemo(() => applyFilters(budgetFiltered as any[], filters) as typeof budgetFiltered, [budgetFiltered, filters]);
   const brands = useMemo(
     () => Array.from(new Set(products.map((p: any) => p.brand).filter(Boolean))).slice(0, 20) as string[],
     [products],
   );
   const activeFilterCount =
-    (filters.vegOnly ? 1 : 0) + (filters.inStockOnly ? 1 : 0) +
-    (filters.maxPricePaisa != null ? 1 : 0) + (filters.minRating != null ? 1 : 0) + filters.brands.length;
+    (filters.inStockOnly ? 1 : 0) +
+    (filters.maxPricePaisa != null ? 1 : 0) + filters.brands.length;
+  // Server already scoped store hits to q (cap 8); only guard the noise floor.
   const qMatch = (intent?.text || query).trim().toLowerCase();
-  const shownStores = qMatch.length >= 2
-    ? stores.filter((s: { name?: string }) => (s.name ?? '').toLowerCase().includes(qMatch))
-    : [];
+  const shownStores = qMatch.length >= 2 ? stores.slice(0, 5) : [];
 
-  // Budget/diet filters run client-side on the loaded page. If everything on the
-  // page was filtered out but more pages exist, pull the next page so the filter
-  // is not a dead end.
-  useEffect(() => {
-    if (!hasMore || loadingMore || loading) return;
-    if (query.trim().length < 2) return;
-    if (shownProducts.length === 0 && products.length > 0) void loadMore();
-  }, [shownProducts.length, products.length, hasMore, loadingMore, loading, query, loadMore]);
+  // Idle grocery: rail of recently ordered products still in the catalog.
+  const buyAgain = useMemo(
+    () =>
+      mode === 'grocery' && !query.trim() && recentOrders.length > 0
+        ? buyAgainProducts(catalogProducts, recentOrders, 5)
+        : [],
+    [mode, query, recentOrders, catalogProducts],
+  );
 
   const statusText = localStatus || status;
   const showError = statusText && products.length === 0 && !loading;
@@ -193,6 +231,15 @@ export function SearchScreen() {
           </TouchableOpacity>
         ) : null}
         <TouchableOpacity
+          onPress={voice.start}
+          testID="voice-mic"
+          accessibilityRole="button"
+          accessibilityLabel="Search by voice"
+          style={[styles.filterBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+        >
+          <Feather name="mic" size={18} color={colors.accentDeep} />
+        </TouchableOpacity>
+        <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
           testID="search-filter"
           accessibilityRole="button"
@@ -200,13 +247,166 @@ export function SearchScreen() {
           style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
         >
           <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
-          {activeFilterCount ? (
-            <View testID="search-filter-badge" style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
-              <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-      </View>
+            {activeFilterCount ? (
+              <View testID="search-filter-badge" style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
+                <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        </View>
+
+        {overlayVisible(voice.state.status) ? (
+          <View style={styles.voicePanel} testID="voice-panel">
+            {voice.state.status === 'requesting_permission' || voice.state.status === 'starting' ? (
+              <View style={styles.voiceRow} testID="voice-status">
+                <ActivityIndicator size="small" color={colors.accentDeep} />
+                <Text style={styles.voiceText}>Getting ready…</Text>
+              </View>
+            ) : null}
+
+            {voice.state.status === 'listening' ? (
+              <View testID="voice-status">
+                <View style={styles.voiceRow}>
+                  <Feather name="mic" size={16} color={colors.accentDeep} />
+                  <Text
+                    style={[styles.voiceText, voice.state.partial ? undefined : styles.voiceMuted]}
+                    numberOfLines={2}
+                  >
+                    {voice.state.partial || 'Listening…'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={voice.cancel}
+                  testID="voice-stop"
+                  accessibilityRole="button"
+                  accessibilityLabel="Stop voice search"
+                  style={styles.voiceBtn}
+                >
+                  <Feather name="square" size={12} color="#ffffff" />
+                  <Text style={styles.voiceBtnText}>Stop</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {voice.state.status === 'finalizing' ? (
+              <View style={styles.voiceRow} testID="voice-status">
+                <ActivityIndicator size="small" color={colors.accentDeep} />
+                <Text style={styles.voiceText}>Searching…</Text>
+              </View>
+            ) : null}
+
+            {voice.state.status === 'low_confidence' ? (
+              <View testID="voice-low-confidence">
+                <Text style={styles.voiceText} numberOfLines={3}>
+                  Heard “{voice.state.finalText}” — not sure I got it.
+                </Text>
+                <View style={styles.voiceRow}>
+                  <TouchableOpacity
+                    onPress={voice.confirm}
+                    testID="voice-confirm"
+                    accessibilityRole="button"
+                    style={styles.voiceBtn}
+                  >
+                    <Text style={styles.voiceBtnText}>Search anyway</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={voice.retry}
+                    testID="voice-retry"
+                    accessibilityRole="button"
+                    style={styles.voiceBtnGhost}
+                  >
+                    <Text style={styles.voiceBtnGhostText}>Try again</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setQuery(voice.state.finalText);
+                      commitRecent(voice.state.finalText);
+                      voice.reset();
+                    }}
+                    testID="voice-edit"
+                    accessibilityRole="button"
+                    style={styles.voiceBtnGhost}
+                  >
+                    <Text style={styles.voiceBtnGhostText}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
+
+            {voice.state.status === 'denied' ? (
+              <View testID="voice-denied">
+                <Text style={styles.voiceText}>{VOICE_ERROR_COPY['not-allowed']}</Text>
+                <TouchableOpacity
+                  onPress={voice.reset}
+                  testID="voice-dismiss"
+                  accessibilityRole="button"
+                  style={styles.voiceBtnGhost}
+                >
+                  <Text style={styles.voiceBtnGhostText}>Dismiss</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {voice.state.status === 'error' ? (
+              <View testID="voice-error">
+                <Text style={styles.voiceText}>
+                  {VOICE_ERROR_COPY[voice.state.errorKind ?? 'unknown']}
+                </Text>
+                <View style={styles.voiceRow}>
+                  <TouchableOpacity
+                    onPress={voice.start}
+                    testID="voice-retry"
+                    accessibilityRole="button"
+                    style={styles.voiceBtn}
+                  >
+                    <Text style={styles.voiceBtnText}>Try again</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={voice.reset}
+                    testID="voice-dismiss"
+                    accessibilityRole="button"
+                    style={styles.voiceBtnGhost}
+                  >
+                    <Text style={styles.voiceBtnGhostText}>Dismiss</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
+
+            {__DEV__ ? (
+              <View style={styles.voiceRow} testID="voice-test-seam">
+                <TouchableOpacity
+                  onPress={() => voice.send({ type: 'PARTIAL', text: 'but' })}
+                  testID="voice-test-partial"
+                  style={styles.voiceBtnGhost}
+                >
+                  <Text style={styles.voiceBtnGhostText}>partial</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => voice.send({ type: 'FINAL', text: 'butter 500ml', confidence: 1 })}
+                  testID="voice-test-final"
+                  style={styles.voiceBtnGhost}
+                >
+                  <Text style={styles.voiceBtnGhostText}>final</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => voice.send({ type: 'FINAL', text: 'blurr', confidence: 0.2 })}
+                  testID="voice-test-final-low"
+                  style={styles.voiceBtnGhost}
+                >
+                  <Text style={styles.voiceBtnGhostText}>low</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => voice.send({ type: 'ERROR', kind: 'no-speech' })}
+                  testID="voice-test-nospeech"
+                  style={styles.voiceBtnGhost}
+                >
+                  <Text style={styles.voiceBtnGhostText}>no-speech</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
       {(() => {
         const terms = (query.trim().length >= 1
@@ -237,6 +437,35 @@ export function SearchScreen() {
         );
       })()}
 
+      {buyAgain.length > 0 ? (
+        <View style={{ marginTop: 12 }}>
+          <Text style={styles.section} accessibilityRole="header">Buy again</Text>
+          {buyAgain.map((p: any) => (
+            <View key={`buy-${String(p.id)}`} testID="search-buy-again-item">
+              <ProductCard
+                product={p}
+                cartQty={cartItems[String(p.id)] ?? 0}
+                isFavorite={favorites.has(String(p.id))}
+                onAdd={() => void handleAddToCart(String(p.id), undefined, String(p.storeId ?? ''))}
+                onDec={() => {
+                  const qty = cartItems[String(p.id)] ?? 0;
+                  void handleSetQty(String(p.id), Math.max(0, qty - 1));
+                }}
+                onInc={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) + 1)}
+                onToggleFavorite={() => void handleToggleFavorite(String(p.id), String(p.storeId ?? ''))}
+                onPress={() =>
+                  (navigation as any).navigate('productDetail', {
+                    productId: String(p.id),
+                    product: p,
+                    storeId: String(p.storeId ?? ''),
+                  })
+                }
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {loading && products.length === 0 ? (
         <View testID="search-loading" style={{ marginTop: 8 }}>
           <SkeletonView blocks={SEARCH_SKELETON_BLOCKS} />
@@ -251,6 +480,15 @@ export function SearchScreen() {
           accessibilityLiveRegion="polite"
         >
           {statusText}
+        </Text>
+      ) : null}
+      {corrected ? (
+        <Text
+          testID="search-corrected"
+          style={[type.caption, styles.status, { color: colors.textMuted }]}
+          accessibilityLiveRegion="polite"
+        >
+          Showing results for “{corrected}”
         </Text>
       ) : null}
 
@@ -293,7 +531,7 @@ export function SearchScreen() {
       {shownStores.length > 0 ? (
         <View style={{ marginTop: 8 }}>
           <Text style={styles.section} accessibilityRole="header">{mode === 'food' ? 'Restaurants' : 'Stores'}</Text>
-          {shownStores.slice(0, 5).map((s: any) => (
+          {shownStores.map((s: any) => (
             <View key={String(s.id)} testID="search-result-restaurant">
               <RestaurantCard
                 store={s}
@@ -314,7 +552,7 @@ export function SearchScreen() {
       <FlatList
         style={{ flex: 1 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        data={shownProducts}
+        data={products}
         keyExtractor={(p: any) => String(p.id)}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -327,7 +565,7 @@ export function SearchScreen() {
             <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
           ) : query.trim().length >= 2 && !loading ? (
             <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
-          ) : (
+          ) : buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
               <Feather name="search" size={32} color={colors.textMuted} />
               <Text style={[type.caption, { color: colors.textMuted }]}>
@@ -337,20 +575,20 @@ export function SearchScreen() {
           )
         }
         accessibilityRole="list"
-        accessibilityLabel={`Search results, ${shownProducts.length} items`}
+        accessibilityLabel={`Search results, ${products.length} items`}
         renderItem={({ item }: { item: any }) => (
           <View testID="search-result-product">
             <ProductCard
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
-              onAdd={() => void handleAddToCart(String(item.id))}
+              onAdd={() => void handleAddToCart(String(item.id), undefined, String(item.storeId ?? ''))}
               onDec={() => {
                 const qty = cartItems[String(item.id)] ?? 0;
                 void handleSetQty(String(item.id), Math.max(0, qty - 1));
               }}
               onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-              onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+              onToggleFavorite={() => void handleToggleFavorite(String(item.id), String(item.storeId ?? ''))}
               onPress={() =>
                 (navigation as any).navigate('productDetail', {
                   productId: String(item.id),
@@ -409,5 +647,38 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
     filterBadge: { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
     filterBadgeText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+    voicePanel: {
+      marginTop: 8,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 10,
+      backgroundColor: colors.surface,
+      padding: 12,
+      gap: 8,
+    },
+    voiceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+    voiceText: { color: colors.text, fontSize: 14, flexShrink: 1 },
+    voiceMuted: { color: colors.textMuted, fontStyle: 'italic' },
+    voiceBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: 36,
+      paddingHorizontal: 12,
+      borderRadius: 18,
+      backgroundColor: colors.accentDeep,
+      justifyContent: 'center',
+    },
+    voiceBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '600' },
+    voiceBtnGhost: {
+      minHeight: 36,
+      paddingHorizontal: 12,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    voiceBtnGhostText: { color: colors.textSecondary, fontSize: 13, fontWeight: '600' },
   });
 }

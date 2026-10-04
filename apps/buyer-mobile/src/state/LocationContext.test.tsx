@@ -2,6 +2,8 @@
  * LocationContext tests — load cached, requestLocation, serviceability, clearLocation.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, waitFor, act } from '@testing-library/react';
+import { LocationProvider, useLocation } from '../state/LocationContext';
 
 // Mock AsyncStorage
 const store: Record<string, string> = {};
@@ -22,7 +24,14 @@ vi.mock('expo-location', () => ({
   Accuracy: { Balanced: 1 },
 }));
 
-// Mock API client
+// Mock API client — stable instance so a test can reprogram the next call.
+const apiMock = vi.hoisted(() => ({
+  checkServiceability: vi.fn(async () => ({
+    serviceable: true,
+    hits: [],
+    best: null,
+  })),
+}));
 vi.mock('../infrastructure/apiClient', () => ({
   getApiClient: vi.fn(() => ({
     reverseGeocode: vi.fn(async () => ({
@@ -32,11 +41,7 @@ vi.mock('../infrastructure/apiClient', () => ({
       state: 'Delhi',
       pincode: '110001',
     })),
-    checkServiceability: vi.fn(async () => ({
-      serviceable: true,
-      hits: [],
-      best: null,
-    })),
+    checkServiceability: apiMock.checkServiceability,
   })),
 }));
 
@@ -78,5 +83,74 @@ describe('LocationContext', () => {
     // no hits at all → nothing to surface
     expect(toDeliveryInfo({ serviceable: false, hits: [] })).toBeNull();
     expect(toDeliveryInfo({ serviceable: true })).toBeNull();
+  });
+});
+
+/**
+ * G1: a failed serviceability CALL used to be written back as
+ * `serviceable:false`, so an offline user with a saved address saw
+ * "Not delivering to this address yet". The three outcomes below are the
+ * contract that keeps those apart.
+ */
+describe('serviceability check failure ≠ out of delivery range', () => {
+  let ctx: ReturnType<typeof useLocation>;
+  function Probe() {
+    ctx = useLocation();
+    return null;
+  }
+  const CACHED = JSON.stringify({ lat: 28.46, lng: 77.01, label: 'Home', citySlug: 'gurgaon' });
+  const tree = () => (
+    <LocationProvider>
+      <Probe />
+    </LocationProvider>
+  );
+
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    apiMock.checkServiceability.mockReset();
+    apiMock.checkServiceability.mockResolvedValue({ serviceable: true, hits: [], best: null });
+  });
+
+  it('rejected check → serviceable stays null, serviceError carries the reason', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockRejectedValueOnce(new Error('network down'));
+    render(tree());
+    await waitFor(() => expect(ctx.serviceError).not.toBeNull());
+    expect(ctx.serviceError).toContain('network down');
+    expect(ctx.serviceable).toBeNull();
+    expect(ctx.serviceModes).toEqual([]);
+    expect(ctx.delivery).toBeNull();
+  });
+
+  it('a real "we do not deliver here" answer → serviceable=false, no serviceError', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: false, hits: [], best: null });
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(false));
+    expect(ctx.serviceError).toBeNull();
+  });
+
+  it('recheckServiceability retries in place and clears the error', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockRejectedValueOnce(new Error('boom'));
+    render(tree());
+    await waitFor(() => expect(ctx.serviceError).not.toBeNull());
+
+    apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
+    await act(async () => {
+      ctx.recheckServiceability();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ctx.serviceError).toBeNull());
+    expect(ctx.serviceable).toBe(true);
+  });
+
+  it('recheckServiceability is a no-op without a fix to check', async () => {
+    render(tree());
+    await act(async () => {
+      ctx.recheckServiceability();
+      await Promise.resolve();
+    });
+    expect(apiMock.checkServiceability).not.toHaveBeenCalled();
   });
 });

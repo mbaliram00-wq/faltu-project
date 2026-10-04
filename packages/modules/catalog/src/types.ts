@@ -4,6 +4,26 @@ export interface StoreRating {
   count: number;
 }
 
+/**
+ * Fulfillment promise for a store, derived from its city anchor
+ * (`CityConfig.defaultStoreId === store.id`). Injected at the composition
+ * root so catalog stays free of the config module.
+ *
+ * All fields null = store has no city anchor → the UI must show no promise
+ * rather than invent one (STORE_DETAILS.md D3).
+ */
+export interface StoreFulfillment {
+  /** Delivery ETA in minutes (city `slaMinutes`). */
+  etaMinutes: number | null;
+  /** Server-clock open state — same hours source checkout enforces. */
+  openNow: boolean | null;
+  openLocal: string | null;
+  closeLocal: string | null;
+  timezone: string | null;
+  deliveryFeePaisa: number | null;
+  freeDeliveryAbovePaisa: number | null;
+}
+
 export interface Store {
   id: string;
   name: string;
@@ -16,6 +36,15 @@ export interface Store {
   updatedAt: string;
   /** Stage 18: null when no ratings yet. */
   rating: StoreRating | null;
+  /** Delivery ETA (city anchor); null = no promise. */
+  etaMinutes: number | null;
+  /** Server-clock hours; null = unknown (no city anchor). */
+  openNow: boolean | null;
+  openLocal: string | null;
+  closeLocal: string | null;
+  timezone: string | null;
+  deliveryFeePaisa: number | null;
+  freeDeliveryAbovePaisa: number | null;
 }
 
 export interface StoreProduct {

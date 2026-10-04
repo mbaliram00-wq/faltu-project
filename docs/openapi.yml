@@ -7500,6 +7500,13 @@ paths:
           type: string
           maxLength: 64
         description: Stage 448
+      - name: brand
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+        description: Exact brand (case-insensitive)
       responses:
         '200':
           description: Search result
@@ -7521,6 +7528,148 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/StoreProduct'
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - value
+                      - count
+                      properties:
+                        value:
+                          type: string
+                        count:
+                          type: integer
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /catalog/search/global:
+    get:
+      tags:
+      - Catalog
+      summary: Cross-store search (products + matched stores)
+      description: >-
+        Buyer App global search. `mode` scopes the store pool (food = stores with
+        cuisine, grocery = cuisine null; omitted = all stores, cap 100).
+
+        Returns matching products across stores + stores whose name/location/
+        cuisine match `q` (cap 8, empty when `q` empty) + exact category facet
+        counts over the full match set.
+
+        Backend: Typesense typo-tolerant relevance when configured (skipped when
+        `inStock=true` — stock lives outside Typesense); else PostgreSQL relevance
+        rank (exact → prefix → token → contains → description → category, out-of-
+        stock demoted). Fail-open to Postgres. `total` is exact.
+      operationId: searchGlobalProducts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: mode
+        in: query
+        required: false
+        description: Store pool scope
+        schema:
+          type: string
+          enum:
+          - food
+          - grocery
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: brand
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: inStock
+        in: query
+        required: false
+        description: Only products with available > 0 (forces Postgres path)
+        schema:
+          type: boolean
+          default: false
+      - name: sort
+        in: query
+        required: false
+        description: relevance (default), name, price_asc, price_desc
+        schema:
+          type: string
+          enum:
+          - relevance
+          - name
+          - price_asc
+          - price_desc
+          default: relevance
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 200
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+      - name: minPricePaisa
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      - name: maxPricePaisa
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      responses:
+        '200':
+          description: Cross-store search result
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - backend
+                - total
+                - products
+                - stores
+                - categories
+                properties:
+                  backend:
+                    type: string
+                    enum:
+                    - postgres
+                    - typesense
+                  total:
+                    type: integer
+                  products:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StoreProduct'
+                  stores:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Store'
                   categories:
                     type: array
                     items:
@@ -11829,6 +11978,13 @@ components:
       required:
       - id
       - name
+      - etaMinutes
+      - openNow
+      - openLocal
+      - closeLocal
+      - timezone
+      - deliveryFeePaisa
+      - freeDeliveryAbovePaisa
       properties:
         id:
           type: string
@@ -11879,6 +12035,44 @@ components:
             count:
               type: integer
               minimum: 0
+        etaMinutes:
+          type: integer
+          nullable: true
+          description: >-
+            Delivery ETA in minutes from the store's city anchor
+            (`CityConfig.slaMinutes`). null = store has no city anchor —
+            clients must show no promise rather than invent one.
+          example: 10
+        openNow:
+          type: boolean
+          nullable: true
+          description: >-
+            Server-clock open state (city openLocal/closeLocal/timezone, same
+            hours checkout enforces). null = unknown (no city anchor).
+        openLocal:
+          type: string
+          nullable: true
+          description: Opening time HH:MM in the store city timezone
+          example: '07:00'
+        closeLocal:
+          type: string
+          nullable: true
+          description: Closing time HH:MM in the store city timezone
+          example: '23:30'
+        timezone:
+          type: string
+          nullable: true
+          example: Asia/Kolkata
+        deliveryFeePaisa:
+          type: integer
+          nullable: true
+          description: City delivery fee in paisa (ADR-005 integers); null unknown
+          example: 2900
+        freeDeliveryAbovePaisa:
+          type: integer
+          nullable: true
+          description: Free delivery threshold in paisa; null/0 = no threshold
+          example: 19900
     FeedStore:
       type: object
       required:

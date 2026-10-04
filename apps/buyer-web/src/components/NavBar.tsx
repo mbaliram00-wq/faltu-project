@@ -15,7 +15,6 @@ export function NavBar() {
   const cities = useStore((s) => s.cities ?? []);
   const citySlug = useStore((s) => s.selectedCitySlug ?? 'gurgaon');
   const selectCity = useStore((s) => s.selectCity);
-  const searchProducts = useStore((s) => s.searchProducts);
   const token = useStore((s) => s.token);
   const devLogin = useStore((s) => s.devLogin);
   const logout = useStore((s) => s.logout);
@@ -46,7 +45,8 @@ export function NavBar() {
 
   const runSearch = (query: string) => {
     setQ(query);
-    void searchProducts?.(query);
+    // URL is the fetch driver: SearchPage's effect calls searchProducts, so
+    // calling it here fired the search twice (once now, once on mount/update).
     navigate(`/search?q=${encodeURIComponent(query)}`);
   };
 

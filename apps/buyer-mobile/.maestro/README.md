@@ -17,7 +17,7 @@
 apps/buyer-mobile/.maestro/
   smoke.yaml dev-data.yaml cart-visual.yaml
   run-all.sh            # full regression (suites serial — one emulator)
-  auth/ home/ search/ grocery/ food/ cart/ payment/ ui/
+  auth/ home/ search/ grocery/ food/ cart/ payment/ ui/ voice/
 scripts/e2e-up.sh       # idempotent env restore (docker + emulator + metro + adb)
 scripts/e2e-buyer.sh    # preflight + lock + per-flow cart reset + artifacts
 scripts/e2e-fixtures.mjs
@@ -56,6 +56,11 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `search/run-all.sh` | `backend-break.sh` destroy + hold |
 | `home/run-error-recovery.sh` | monolith down |
 
+`voice/` runs plain (no wrapper): `scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/voice` —
+6 flows (real mic permission + real ASR start; transcripts via the `__DEV__` seam;
+home-row entry included).
+See `docs/apps/buyer-voice.md` for the capability matrix.
+
 ## Fixtures / test-data policy
 
 - **Seed buyer** `11111111-1111-4111-8111-111111111111` — cart cleared per yaml (`DELETE /cart/`), skipped only under `E2E_NO_CLEAR=1` (phase-2 reruns).
@@ -73,7 +78,7 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 |---|---|
 | `tab-home` `tab-search` `tab-cart` `tab-orders` `tab-profile` | bottom tabs |
 | `home-service-food` `home-service-grocery` | service switcher pills |
-| `home-search-entry` | home search row → Discover |
+| `home-search-entry` `home-voice` | home search row → Discover / mic → Discover + auto-listen |
 | `home-delivery-context` | city-level `Delivering in … · n min` line |
 | `home-hero-<slide-id>` | hero slide (`store-<id>`, `promo-grocery`, `promo-savings`) — no auto-advance, swipe `from:` the id |
 | `home-cuisine-rail` `home-cuisine-<name>` | food cuisines chip row / chip |
@@ -95,6 +100,8 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 | `order-card` `order-cancel` `orders-count` | orders list card / cancel / header count |
 | `order-tracking` | order tracking root |
 | `dialog-clear-cart` | store-switch confirm |
+| `voice-mic` `voice-panel` `voice-stop` `voice-retry` `voice-dismiss` `voice-confirm` `voice-low-confidence` `voice-denied` `voice-error` | voice panel states |
+| `voice-test-seam` `voice-test-partial` `voice-test-final` `voice-test-final-low` `voice-test-nospeech` | `__DEV__` voice test seam (never in release) |
 
 ## Known quirks
 
@@ -102,6 +109,7 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 - `apps/buyer-app` in planning docs is a TypeScript domain shell, NOT the UI app.
 - NetworkBanner always "No internet" in the emulator (out of scope).
 - Loading-skeleton determinism is BLOCKED—ENV.
+- Permission flows: bare `launchApp` **re-grants** revoked runtime permissions — denied flows must be self-contained (never run a preamble with its own `launchApp`). Android deny button id varies: `permission_deny_button` vs `permission_deny_and_dont_ask_again_button` — guard both, and tap fast (Maestro's dialog automation may auto-GRANT otherwise).
 - Offline cart E2E is BLOCKED—ENV (no reliable network cut on the emulator); contract covered by unit test `src/infrastructure/cartQueue.test.ts`.
 - Flaky? Classify FAIL—TEST / FAIL—PRODUCT / BLOCKED—ENV / FLAKY. Don't weaken asserts.
 

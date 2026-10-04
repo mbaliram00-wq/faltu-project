@@ -218,12 +218,12 @@ function parseSearchBody(body: SearchResponseBody, storeId: string): TypesenseSe
   return { products, categories };
 }
 
-/** storeId + optional category → Typesense filter_by clause. */
-function storeFilter(storeId: string, category?: string): string {
-  const base = `storeId:=${storeId}`;
-  return category?.trim()
-    ? `${base} && category:=\`${category.trim()}\``
-    : base;
+/** storeId + optional category/brand → Typesense filter_by clause. */
+function storeFilter(storeId: string, category?: string, brand?: string): string {
+  const parts = [`storeId:=${storeId}`];
+  if (category?.trim()) parts.push(`category:=\`${category.trim()}\``);
+  if (brand?.trim()) parts.push(`brand:=\`${brand.trim()}\``);
+  return parts.join(' && ');
 }
 
 /**
@@ -231,7 +231,7 @@ function storeFilter(storeId: string, category?: string): string {
  */
 export async function searchTypesenseProducts(
   storeId: string,
-  opts: { q?: string; category?: string },
+  opts: { q?: string; category?: string; brand?: string },
   cfg: TypesenseConfig = getTypesenseConfig()!,
 ): Promise<TypesenseSearchResult | null> {
   if (!cfg) return null;
@@ -240,7 +240,7 @@ export async function searchTypesenseProducts(
     const params = new URLSearchParams({
       q,
       query_by: 'name,description,category',
-      filter_by: storeFilter(storeId, opts.category),
+      filter_by: storeFilter(storeId, opts.category, opts.brand),
       per_page: '200',
       facet_by: 'category',
       max_facet_values: '50',
@@ -252,6 +252,80 @@ export async function searchTypesenseProducts(
     if (!res.ok) return null;
     const body = (await res.json()) as SearchResponseBody;
     return parseSearchBody(body, storeId);
+  } catch {
+    return null;
+  }
+}
+
+export interface TypesenseGlobalResult {
+  products: StoreProduct[];
+  categories: { value: string; count: number }[];
+  /** Total matches for the filters (not page size). */
+  total: number;
+}
+
+/**
+ * Cross-store search over a mode-scoped store pool. Price filters ride in
+ * `filter_by` so `found` stays exact; pagination is page/per_page.
+ * Returns null on any failure (caller falls back to Postgres).
+ */
+export async function searchTypesenseGlobal(
+  storeIds: string[],
+  opts: {
+    q?: string;
+    category?: string;
+    brand?: string;
+    /** absent = relevance (Typesense _text_match). */
+    sort?: string;
+    minPricePaisa?: number;
+    maxPricePaisa?: number;
+    limit: number;
+    offset: number;
+  },
+  cfg: TypesenseConfig = getTypesenseConfig()!,
+): Promise<TypesenseGlobalResult | null> {
+  if (!cfg) return null;
+  if (storeIds.length === 0) return { products: [], categories: [], total: 0 };
+  try {
+    const filters = [`storeId:=[${storeIds.join(',')}]`];
+    if (opts.category?.trim()) filters.push(`category:=\`${opts.category.trim()}\``);
+    if (opts.brand?.trim()) filters.push(`brand:=\`${opts.brand.trim()}\``);
+    if (opts.minPricePaisa !== undefined && Number.isFinite(opts.minPricePaisa)) {
+      filters.push(`pricePaisa:>=${Math.floor(opts.minPricePaisa)}`);
+    }
+    if (opts.maxPricePaisa !== undefined && Number.isFinite(opts.maxPricePaisa)) {
+      filters.push(`pricePaisa:<=${Math.floor(opts.maxPricePaisa)}`);
+    }
+    const q = opts.q?.trim() || '*';
+    const explicitSort =
+      opts.sort === 'price_asc'
+        ? 'pricePaisa:asc'
+        : opts.sort === 'price_desc'
+          ? 'pricePaisa:desc'
+          : opts.sort === 'name'
+            ? 'name:asc'
+            : undefined;
+    // q=* has no text match to sort by — fall back to name so paging is stable.
+    const sortBy = explicitSort ?? (q === '*' ? 'name:asc' : undefined);
+    const params = new URLSearchParams({
+      q,
+      query_by: 'name,description,category',
+      filter_by: filters.join(' && '),
+      per_page: String(Math.min(250, Math.max(1, opts.limit))),
+      page: String(Math.floor(Math.max(0, opts.offset) / Math.max(1, opts.limit)) + 1),
+      facet_by: 'category',
+      max_facet_values: '50',
+      prefix: 'true',
+    });
+    if (sortBy) params.set('sort_by', sortBy);
+    const res = await typesenseFetch(
+      cfg,
+      `/collections/${COLLECTION}/documents/search?${params.toString()}`,
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as SearchResponseBody & { found?: number };
+    const parsed = parseSearchBody(body, '');
+    return { ...parsed, total: Number(body.found ?? parsed.products.length) };
   } catch {
     return null;
   }

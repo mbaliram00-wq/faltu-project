@@ -5,7 +5,7 @@
  * ponytail: one provider, one hook. No separate GPS/geocode/serviceability
  * modules until the logic actually needs splitting.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent } from '../observability/logger';
@@ -27,7 +27,9 @@ export interface LocationState {
   lng: number | null;
   label: string | null;
   citySlug: string | null;
-  /** null = not yet checked, true/false after serviceability API call */
+  /** null = not yet checked, true/false after serviceability API call.
+   *  Stays null when the check itself *fails* — a network error is NOT
+   *  "we don't deliver here" (see serviceError). */
   serviceable: boolean | null;
   serviceModes: ('food' | 'grocery')[];
   /** Nearest city hit after a serviceability check; null before/without one. */
@@ -36,6 +38,9 @@ export interface LocationState {
   loading: boolean;
   /** Human-readable error (permission denied, GPS off, etc.) */
   error: string | null;
+  /** The serviceability *call* failed (offline, 5xx). Distinct from
+   *  `serviceable === false`, which is a real "out of range" answer. */
+  serviceError: string | null;
 }
 
 interface LocationContextValue extends LocationState {
@@ -45,6 +50,8 @@ interface LocationContextValue extends LocationState {
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
   clearLocation: () => Promise<void>;
+  /** Re-run the serviceability check for the current fix (error retry). */
+  recheckServiceability: () => void;
 }
 
 const LocationCtx = createContext<LocationContextValue | null>(null);
@@ -97,6 +104,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     delivery: null,
     loading: false,
     error: null,
+    serviceError: null,
   });
 
   // Load cached location on boot
@@ -130,6 +138,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         citySlug: citySlug ?? s.citySlug,
         delivery: toDeliveryInfo(result),
         error: null,
+        serviceError: null,
       }));
       logEvent('location.serviceability', {
         serviceable: result.serviceable,
@@ -137,7 +146,17 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setState((s) => ({ ...s, serviceable: false, serviceModes: [], error: `Service check failed: ${msg}` }));
+      // The CHECK failed — we still do not know whether we deliver here.
+      // Reporting serviceable:false here made an offline user with a saved
+      // address see "Not delivering to this address yet".
+      setState((s) => ({
+        ...s,
+        serviceable: null,
+        serviceModes: [],
+        delivery: null,
+        serviceError: `Service check failed: ${msg}`,
+      }));
+      logEvent('location.serviceability_error', { error: msg });
     }
   }, []);
 
@@ -223,6 +242,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       serviceable: null, // re-check
       delivery: null,
       error: null,
+      serviceError: null,
     }));
 
     void checkServiceability(lat, lng);
@@ -240,11 +260,30 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       delivery: null,
       loading: false,
       error: null,
+      serviceError: null,
     });
   }, []);
 
+  // Retry for a failed serviceability call — no-op without a fix to check.
+  // Coords live in a ref mirror so the retry never fires the check from
+  // inside a setState updater (StrictMode double-invokes updaters, which
+  // would double-fire the network call).
+  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    coordsRef.current =
+      state.lat != null && state.lng != null ? { lat: state.lat, lng: state.lng } : null;
+  }, [state.lat, state.lng]);
+
+  const recheckServiceability = useCallback(() => {
+    const c = coordsRef.current;
+    if (!c) return;
+    void checkServiceability(c.lat, c.lng);
+  }, [checkServiceability]);
+
   return (
-    <LocationCtx.Provider value={{ ...state, requestLocation, setLocation, clearLocation }}>
+    <LocationCtx.Provider
+      value={{ ...state, requestLocation, setLocation, clearLocation, recheckServiceability }}
+    >
       {children}
     </LocationCtx.Provider>
   );

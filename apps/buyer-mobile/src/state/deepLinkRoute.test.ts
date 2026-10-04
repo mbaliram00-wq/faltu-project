@@ -11,6 +11,11 @@ describe('parseDeepLink', () => {
     expect(parseDeepLink('faltu://product/prod-456')).toEqual({ route: 'product', param: 'prod-456' });
     expect(parseDeepLink('faltu://promo/WELCOME50')).toEqual({ route: 'promo', param: 'WELCOME50' });
     expect(parseDeepLink('faltu://search')).toEqual({ route: 'search' });
+    expect(parseDeepLink('faltu://store/store-123')).toEqual({ route: 'store', param: 'store-123' });
+    expect(parseDeepLink('https://faltu.com/store/49dbe1ac-53aa-4339-986f-4c5a11c8725b')).toEqual({
+      route: 'store',
+      param: '49dbe1ac-53aa-4339-986f-4c5a11c8725b',
+    });
   });
 
   it('supports the triple-slash form where the route is the first path segment', () => {

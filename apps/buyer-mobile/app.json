@@ -21,7 +21,7 @@
     "android": {
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.faltu.buyer",
-      "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE"],
+      "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE", "RECORD_AUDIO"],
       "useNextNotificationsApi": true,
       "intentFilters": [
         {
@@ -40,6 +40,13 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Faltu uses your location to show nearby stores and delivery times."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Faltu uses your microphone so you can search by voice.",
+          "speechRecognitionPermission": "Faltu uses speech recognition to turn your voice into search text."
         }
       ],
       [

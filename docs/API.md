@@ -564,12 +564,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/favorites/to-cart` | Yes | Stage 23/42/45/48: → cart (`productId?`, `clear?`, `storeId?`, `quantity?`) |
 | `DELETE` | `/favorites/:productId` | Yes | Stage 19: unsave product |
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
-| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) |
-| `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` + `cuisine`/`imageUrl` |
+| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) · fulfillment from city anchor: `etaMinutes`/`openNow`/`openLocal`/`closeLocal`/`timezone`/`deliveryFeePaisa`/`freeDeliveryAbovePaisa` (all nullable — null = no city anchor, show no promise) |
+| `GET` | `/stores/:storeId` | Yes | Store profile + `rating` `{ average, count }` + `cuisine`/`imageUrl` + same fulfillment fields as `GET /stores` (server-clock `openNow`; address-dependent serviceability stays on `GET /config/serviceability?storeId=`) |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` = pack-size siblings |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
-| `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory |
+| `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
+| `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
 | `GET` | `/cart/stock-check` | Yes | Stage 25 stock; Stage 101 `?shortOnly=` |
 | `POST` | `/cart/trim-stock` | Yes | Stage 26: reduce qtys / remove zero-stock lines |

@@ -104,7 +104,7 @@ ${intRows}
 
 - Pact / contract tests beyond \`check:api-contract\`
 - k6 load suites wired to CI
-- Detox / mobile E2E
+- Detox / mobile E2E (Maestro suites run locally instead — \`apps/buyer-mobile/.maestro/README.md\`, incl. \`voice/\`)
 - Chaos experiments
 - Full browser E2E
 

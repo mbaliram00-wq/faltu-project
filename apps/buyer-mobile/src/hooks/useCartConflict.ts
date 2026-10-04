@@ -8,29 +8,40 @@ import React from 'react';
  * `onResult` reports only real outcomes: true = line exists, false = API
  * failure. It is never called on cancel or while the conflict dialog is
  * still open — callers must not treat silence as success.
+ *
+ * `itemStoreId` overrides `storeId` for calls where the item carries its own
+ * store (cross-store search results). The conflict check and the clear-and-add
+ * path both use the effective store.
  */
 export function useCartConflict(storeId: string): {
-  handleAddToCart: (productId: string, onResult?: (ok: boolean) => void) => Promise<void>;
+  handleAddToCart: (
+    productId: string,
+    onResult?: (ok: boolean) => void,
+    itemStoreId?: string,
+  ) => Promise<void>;
   dialog: ReactNode;
 } {
   const { cart, addToCart, clearCart } = useCart();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const pendingId = useRef<string | null>(null);
+  const pendingStore = useRef<string | null>(null);
   const pendingResult = useRef<((ok: boolean) => void) | null>(null);
 
   const handleAddToCart = useCallback(
-    async (productId: string, onResult?: (ok: boolean) => void) => {
-      if (!storeId) return;
+    async (productId: string, onResult?: (ok: boolean) => void, itemStoreId?: string) => {
+      const target = itemStoreId || storeId;
+      if (!target) return;
       const cartStoreId = cart?.storeId;
-      if (cartStoreId && cartStoreId !== storeId) {
+      if (cartStoreId && cartStoreId !== target) {
         pendingId.current = productId;
+        pendingStore.current = target;
         pendingResult.current = onResult ?? null;
         setOpen(true);
         return;
       }
       try {
-        await addToCart(storeId, productId);
+        await addToCart(target, productId);
         toast('success', 'Added to cart');
         onResult?.(true);
       } catch {
@@ -50,6 +61,7 @@ export function useCartConflict(storeId: string): {
       if (busy) return;
       setOpen(false);
       pendingId.current = null;
+      pendingStore.current = null;
       pendingResult.current = null;
     },
     actions: [
@@ -58,6 +70,7 @@ export function useCartConflict(storeId: string): {
         kind: 'secondary',
         onPress: () => {
           pendingId.current = null;
+          pendingStore.current = null;
           pendingResult.current = null;
         },
       },
@@ -66,13 +79,15 @@ export function useCartConflict(storeId: string): {
         kind: 'destructive',
         onPress: async () => {
           const id = pendingId.current;
+          const sid = pendingStore.current ?? storeId;
           const onResult = pendingResult.current;
           pendingId.current = null;
+          pendingStore.current = null;
           pendingResult.current = null;
           setBusy(true);
           try {
             await clearCart();
-            if (id) await addToCart(storeId, id);
+            if (id) await addToCart(sid, id);
             toast('success', 'Added to cart');
             onResult?.(true);
           } catch {

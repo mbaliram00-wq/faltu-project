@@ -47,6 +47,11 @@
       "import": "./dist/validate.js",
       "default": "./dist/validate.js"
     },
+    "./search": {
+      "types": "./dist/search.d.ts",
+      "import": "./dist/search.js",
+      "default": "./dist/search.js"
+    },
     "./time": {
       "types": "./dist/time.d.ts",
       "import": "./dist/time.js",

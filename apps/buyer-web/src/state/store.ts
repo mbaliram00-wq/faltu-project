@@ -19,6 +19,8 @@ export interface CartTotals {
   remaining: number;
   progress: number;
   freeAbove: number;
+  /** false = no city config → fee unknown, UI must not claim "free". */
+  feeKnown: boolean;
 }
 
 export interface CityChip {
@@ -44,6 +46,8 @@ export interface AppState {
   cartStock: { ok: boolean; lines: { productId: string; quantity?: number; available?: number; ok?: boolean }[] } | null;
   products: import('@faltu/api-client').StoreProduct[];
   stores: import('@faltu/api-client').Store[];
+  /** Store hits from the last cross-store search (q-scoped, cap 8). */
+  searchStores: import('@faltu/api-client').Store[];
   recentOrders: import('@faltu/api-client').Order[];
   notifications: import('@faltu/api-client').Notification[];
   notifUnread: number;
@@ -116,6 +120,7 @@ const fallbackCartTotals = (): CartTotals => ({
   remaining: 0,
   progress: 0,
   freeAbove: 0,
+  feeKnown: false,
 });
 
 // ponytail: stable defaults so useSyncExternalStore selectors never create new refs
@@ -124,6 +129,7 @@ let state: Partial<AppState> = {
   cartStock: null,
   products: [],
   stores: [],
+  searchStores: [],
   recentOrders: [],
   notifications: [],
   notifUnread: 0,

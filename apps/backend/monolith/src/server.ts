@@ -119,6 +119,7 @@ import {
   getCity,
   listCities,
   isFlagEnabled,
+  isOpenAt,
   checkServiceability,
   getPromo,
   storeGeoOf,
@@ -1578,6 +1579,32 @@ app.get(
 
 // Catalog: /stores, /stores/:id/products, /catalog/search (Postgres; Typesense when allowed)
 // Stage 18: store rating aggregates; Stage 24: product available stock
+// Store details: fulfillment promise from the store's city anchor.
+// ponytail: city list cached 30s; openNow is computed per call from the
+// cached hours so it never lies across an open/close boundary — checkout
+// re-checks hours authoritatively (assertCheckoutAllowed below).
+let storeFulfillCache: { at: number; cities: Awaited<ReturnType<typeof listCities>> } | null = null;
+async function getStoreFulfillment(storeId: string) {
+  try {
+    const now = Date.now();
+    if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
+      storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
+    }
+    const city = storeFulfillCache.cities.find((c) => c.defaultStoreId === storeId);
+    if (!city) return null;
+    return {
+      etaMinutes: city.slaMinutes,
+      openNow: isOpenAt(city.openLocal, city.closeLocal, new Date(), city.timezone),
+      openLocal: city.openLocal,
+      closeLocal: city.closeLocal,
+      timezone: city.timezone,
+      deliveryFeePaisa: city.deliveryFeePaisa,
+      freeDeliveryAbovePaisa: city.freeDeliveryAbovePaisa,
+    };
+  } catch {
+    return null;
+  }
+}
 app.use(
   createCatalogRoutes({
     isFeatureEnabled,
@@ -1587,6 +1614,7 @@ app.use(
       return { average: s.average, count: s.count };
     },
     getAvailableByProduct: storeAvailableMap,
+    getStoreFulfillment,
   }),
 );
 

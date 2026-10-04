@@ -1,7 +1,7 @@
 /**
  * HomeScreen — thin render layer consuming HomeContext (P2-01).
- * Grocery: location → service switch → search → categories → hero →
- * buy-again → value shelf → products → sticky cart bar.
+ * Grocery: location → service switch → search → delivery context → categories
+ * → buy-again → stores → hero → popular → value shelf → products → sticky bar.
  * Food: same chrome with store shelves instead.
  */
 import React, { useMemo, useState, useEffect } from 'react';
@@ -37,9 +37,10 @@ import { StickyCartBar } from '../components/StickyCartBar';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { buyAgainProducts, valueShelf } from '../utils/groceryHome';
+import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
 import { logEvent } from '../observability/logger';
 
 /**
@@ -80,6 +81,7 @@ export function HomeScreen() {
   const {
     serviceMode, setServiceMode, loading, refreshing,
     category, setCategory, storeId, favorites, feed, recentOrders,
+    popularIds, promos,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
     onRefresh, handleSetQty, toggleFavorite, loadFailed,
   } = useHome();
@@ -100,16 +102,24 @@ export function HomeScreen() {
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  const { serviceable, serviceModes, loading: locLoading, delivery } = useLocation();
+  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError, recheckServiceability } = useLocation();
+  const network = useNetworkStatus();
   const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
   // Repeat-buy rail: prior orders whose lines still exist in the live catalog.
   const buyAgain = serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [];
+  // Store popularity (units sold server-side), minus anything Buy Again shows.
+  const popular = serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [];
   // Food discovery = real restaurants (cuisine set); grocery dark stores are
   // not food content. ponytail: ETA/openNow are city-level, no per-store fee.
   const foodStores = useMemo(
     () => (serviceMode === 'food' ? stores.filter((s: any) => s.cuisine) : stores),
+    [stores, serviceMode],
+  );
+  // Grocery shelf = dark stores (no cuisine) — entry into the full store page.
+  const groceryStores = useMemo(
+    () => (serviceMode === 'grocery' ? stores.filter((s: any) => !s.cuisine) : []),
     [stores, serviceMode],
   );
   const cuisines = useMemo(
@@ -121,10 +131,20 @@ export function HomeScreen() {
     loadRecentSearches().then(setRecentSearches);
   }, []);
 
-  const openSearch = (q?: string) => {
+  // `source` is the conversion signal `screen.view` can't carry — it knows
+  // Search opened, not that the hero CTA or a recent-query chip opened it.
+  const openSearch = (q?: string, source = 'home_search_row') => {
+    logEvent('search.opened', { source, q: q?.trim() || null, mode: serviceMode });
     // q is handed to the Search screen as a route param only — Home's catalog
     // shelf must never inherit it (it used to, with no visible way back).
     (navigation as any).navigate('search', { screen: 'searchMain', params: { focus: true, ...(q ? { q } : {}) } });
+  };
+
+  // Spec Surface 1: mic on home + search bar. Nonce param — SearchScreen's
+  // auto-start effect keys off it, so every tap starts (re-fires while mounted).
+  const openVoiceSearch = () => {
+    logEvent('search.opened', { source: 'home_voice', q: null, mode: serviceMode });
+    (navigation as any).navigate('search', { screen: 'searchMain', params: { voice: Date.now() } });
   };
 
   const heroSlides: HeroSlide[] = useMemo(() => {
@@ -153,18 +173,21 @@ export function HomeScreen() {
       cta: 'Browse now',
       icon: serviceMode === 'grocery' ? 'shopping-cart' : 'coffee',
     });
+    // Codes exist and are listed on the Offers screen, but they apply at
+    // checkout — so the slide quotes the real record when one is live and
+    // keeps the honest static copy when it isn't. Same id either way: every
+    // deep link and E2E anchor that targets promo-savings still lands.
+    const livePromo = promoHeroCopy(promos.find((p) => p.enabled !== false));
     slides.push({
       id: 'promo-savings',
       eyebrow: 'Offers',
-      // Codes exist (Offers screen lists them) but apply at checkout — never
-      // a blanket "% off every order" the catalog can't honour.
-      title: 'Offers & promo codes',
-      subtitle: 'Apply a code at checkout.',
+      title: livePromo?.title ?? 'Offers & promo codes',
+      subtitle: livePromo?.subtitle ?? 'Apply a code at checkout.',
       cta: 'See offers',
       icon: 'tag',
     });
     return slides.slice(0, 3);
-  }, [foodStores, serviceMode, delivery]);
+  }, [foodStores, serviceMode, delivery, promos]);
 
   // Address sits outside every delivery zone (or it's past closing) → the shelf
   // behind this message could not be ordered anyway. Applies to both modes.
@@ -212,13 +235,14 @@ export function HomeScreen() {
       slides={heroSlides}
       onPress={(slide) => {
         if (slide.id === 'promo-savings') {
+          logEvent('promo.opened', { source: 'home_hero', slideId: slide.id, mode: serviceMode });
           (navigation as any).navigate('offers');
         } else if (slide.id.startsWith('store-')) {
           (navigation as any).navigate('restaurant', { storeId: slide.id.replace('store-', '') });
         } else if (serviceMode === 'food') {
           (navigation as any).navigate('search', { screen: 'searchMain' });
         } else {
-          openSearch();
+          openSearch(undefined, 'home_hero');
         }
       }}
     />
@@ -226,6 +250,10 @@ export function HomeScreen() {
 
   return (
     <View style={styles.screen}>
+      {/* Full-bleed, pinned: cached shelf content stays visible offline, but
+          the banner makes the freshness explicit instead of implying live
+          stock/prices. Same component PDP uses — one offline vocabulary. */}
+      <NetworkBanner state={network} />
       <ScrollView
         style={styles.root}
         refreshControl={
@@ -249,16 +277,27 @@ export function HomeScreen() {
         <LocationBar />
         <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
 
-        <TouchableOpacity
-          style={[styles.searchRow, { borderColor: config.tint }]}
-          onPress={() => openSearch()}
-          testID="home-search-entry"
-          accessibilityLabel={config.searchPlaceholder}
-          accessibilityRole="button"
-        >
-          <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} />
-          <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]}>{config.searchPlaceholder}</Text>
-        </TouchableOpacity>
+        <View style={[styles.searchRow, { borderColor: config.tint }]}>
+          <TouchableOpacity
+            style={styles.searchRowMain}
+            onPress={() => openSearch()}
+            testID="home-search-entry"
+            accessibilityLabel={config.searchPlaceholder}
+            accessibilityRole="button"
+          >
+            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} />
+            <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{config.searchPlaceholder}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={openVoiceSearch}
+            testID="home-voice"
+            accessibilityLabel="Voice search"
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="mic" size={20} color={config.tint} />
+          </TouchableOpacity>
+        </View>
 
         {recentSearches.length > 0 && (
           <View style={[styles.chipRow, { gap: space.xs }]}>
@@ -266,7 +305,7 @@ export function HomeScreen() {
               <TouchableOpacity
                 key={q}
                 style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                onPress={() => openSearch(q)}
+                onPress={() => openSearch(q, 'home_recent')}
                 accessibilityRole="button"
                 accessibilityLabel={`Search for ${q}`}
               >
@@ -277,11 +316,26 @@ export function HomeScreen() {
           </View>
         )}
 
-        {/* City-level delivery context — honest about provenance: this is the
-            address zone's ETA/openNow, not a per-store promise. Both modes get
-            it: a grocery shopper answers "how fast can it arrive?" from the
-            same city SLA the food shelf quotes. */}
-        {delivery && !notServiceable ? (
+        {/* The serviceability CALL failed with a fix already on hand — the
+            catalog behind this screen still shippable or not is unknown, so
+            say exactly that. Suppressed while loadFailed: the offline empty
+            state below already owns that message, and two "we can't reach us"
+            blocks stacked is noise. Never rendered as "not delivering here" —
+            a network error is not an address outside the zone. */}
+        {serviceError && !loadFailed && !notServiceable ? (
+          <TouchableOpacity
+            testID="home-location-error"
+            style={[styles.status, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+            onPress={recheckServiceability}
+            accessibilityRole="button"
+            accessibilityLabel="Could not check delivery for this address. Retry."
+          >
+            <Feather name="alert-circle" size={14} color={colors.danger} />
+            <Text style={[type.caption, { color: colors.danger }]}>
+              Couldn't check delivery for this address — tap to retry
+            </Text>
+          </TouchableOpacity>
+        ) : delivery && !notServiceable ? (
           <Text
             testID="home-delivery-context"
             style={[type.caption, styles.status, { color: colors.textMuted }]}
@@ -323,7 +377,7 @@ export function HomeScreen() {
                       key={c}
                       testID={`home-cuisine-${c.replace(/\s+/g, '-')}`}
                       style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                      onPress={() => openSearch(c)}
+                      onPress={() => openSearch(c, 'home_cuisine')}
                       accessibilityRole="button"
                       accessibilityLabel={`Search ${c}`}
                     >
@@ -410,8 +464,68 @@ export function HomeScreen() {
               </TouchableOpacity>
             ) : null}
 
+            {/* Store shelf — tap-through to the full store page (search,
+                offers, hours). ETA/fee/closed come from each store's own
+                city-anchor fulfillment fields, never a city-wide guess.
+                Sits under Buy Again: the first screenful must answer "what can
+                I buy", not lead with a 200dp navigational rail. */}
+            {groceryStores.length > 0 ? (
+              <>
+                <SectionHeader
+                  title="Stores delivering to you"
+                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
+                />
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={groceryStores}
+                  keyExtractor={(s: any) => `gs-${s.id}`}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  accessibilityRole="list"
+                  accessibilityLabel="Stores delivering to you"
+                  renderItem={({ item }: { item: any }) => (
+                    <View style={{ width: 200 }}>
+                      <RestaurantCard
+                        store={item}
+                        imageUrl={item.imageUrl}
+                        testID="store-card"
+                        onPress={() =>
+                          (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
+                        }
+                      />
+                    </View>
+                  )}
+                />
+              </>
+            ) : null}
+
             {/* Promotions sit under the shoppable shelves, not over them. */}
             {hero}
+
+            {/* Curated discovery before the value rail and the full list, so a
+                shopper meets three *different* shelves: what you reorder, what
+                this store sells most, then everything. Own fetch, own failure:
+                an empty popularIds hides this rail and nothing else. */}
+            {popular.length >= 2 ? (
+              <View testID="home-popular-rail">
+                <SectionHeader
+                  title="Popular in your store"
+                  subtitle="Most bought here"
+                  actionLabel="See all"
+                  onAction={() => openSearch(undefined, 'home_see_all')}
+                />
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={popular}
+                  keyExtractor={(item: any) => `pop-${item.id}`}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  accessibilityRole="list"
+                  accessibilityLabel="Popular in your store"
+                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item)} />}
+                />
+              </View>
+            ) : null}
 
             {under300.length >= 3 ? (
               <>
@@ -419,7 +533,7 @@ export function HomeScreen() {
                   title="Under ₹300"
                   subtitle="Everyday value picks"
                   actionLabel="See all"
-                  onAction={() => openSearch('under 300')}
+                  onAction={() => openSearch('under 300', 'home_see_all')}
                 />
                 <FlatList
                   horizontal
@@ -438,7 +552,7 @@ export function HomeScreen() {
                   title="Products"
                   subtitle={`${products.length} items`}
                   actionLabel="See all"
-                  onAction={() => openSearch()}
+                  onAction={() => openSearch(undefined, 'home_see_all')}
                 />
                 <FlatList
                   data={products.slice(0, 10)}
@@ -449,7 +563,7 @@ export function HomeScreen() {
                 {products.length > 10 ? (
                   <TouchableOpacity
                     style={[styles.seeAllRow, { borderColor: colors.border }]}
-                    onPress={() => openSearch()}
+                    onPress={() => openSearch(undefined, 'home_see_all')}
                     accessibilityRole="button"
                     accessibilityLabel={`See all ${products.length} products`}
                   >
@@ -590,7 +704,10 @@ export function HomeScreen() {
       <StickyCartBar
         cartCount={cartCount}
         subtotalPaisa={stickySubtotal}
-        onPress={() => { navigation.navigate('cart' as never); }}
+        onPress={() => {
+          logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, subtotalPaisa: stickySubtotal });
+          navigation.navigate('cart' as never);
+        }}
       />
       {conflictDialog}
     </View>
@@ -610,7 +727,9 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     signinBody: { textAlign: 'center' },
     signinCta: { marginTop: 8, minHeight: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
-    chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, minHeight: 36, borderRadius: 18, borderWidth: 1 },
+    // 44dp minimum: the 36dp pill was a sub-target for touch (and for TalkBack's
+    // double-tap, which lands on the nearest ~44dp box).
+    chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderRadius: 22, borderWidth: 1 },
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -627,6 +746,9 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       shadowOffset: { width: 0, height: 2 },
       elevation: 1,
     },
+    searchRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+    // 44dp mic target inside the row (hitSlop alone would be 36dp).
+    rowVoiceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, marginLeft: 4 },
     searchPlaceholder: { flex: 1 },
     floatSwitch: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 20 },
     seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },

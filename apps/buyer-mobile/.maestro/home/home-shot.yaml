@@ -1,0 +1,55 @@
+appId: app.faltu.buyer
+name: "Home: §56 width-matrix captures (hero, popular rail, food shelf)"
+tags:
+  - home
+  - screenshots
+---
+# §56 Device Test Matrix. Driven by scripts/e2e-shot-matrix.sh, which resizes
+# the emulator to 320/360/390/430dp first and collects 3 shots per width —
+# 12 captures total. No coordinate taps: resizing moves everything.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+- tapOn:
+    id: "home-service-grocery"
+- scrollUntilVisible:
+    element: "Daily essentials|Offers & promo codes"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- takeScreenshot: "home-hero"
+- scrollUntilVisible:
+    element:
+      id: "home-popular-rail"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible:
+    id: "home-popular-rail"
+# Crop to the rail: at the wider widths it already fits under the hero shot, so
+# an uncropped capture would be byte-identical and prove nothing on its own.
+- takeScreenshot:
+    path: "home-popular"
+    cropOn:
+      id: "home-popular-rail"
+- tapOn:
+    id: "home-service-food"
+- extendedWaitUntil:
+    visible: "Delivering now"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-cuisine-rail"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: "home-food"

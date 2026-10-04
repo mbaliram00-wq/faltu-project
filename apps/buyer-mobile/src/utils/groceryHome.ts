@@ -6,7 +6,8 @@
  * orderable history, a "Under ₹300" rail that is just the whole catalog again)
  * collapse to [] so the screen never repeats itself or advertises a dead end.
  */
-import type { Order, StoreProduct } from '@faltu/api-client';
+import type { Order, PromoCode, StoreProduct } from '@faltu/api-client';
+import { formatPaisa } from '../components/PriceText';
 
 /**
  * Products from the buyer's recent orders that are still in the current
@@ -51,4 +52,78 @@ export function valueShelf(
     (p) => typeof p.pricePaisa === 'number' && p.pricePaisa <= capPaisa,
   );
   return hits.length >= min && hits.length < products.length ? hits : [];
+}
+
+/**
+ * The store's popularity ranking projected onto the catalog the shopper is
+ * actually looking at.
+ *
+ * Ranked by real units sold server-side; here it is filtered the same way
+ * Buy Again is: only products present in the current view (so price, stock
+ * and the category filter agree with every other rail) and never out of stock.
+ * `exclude` (Buy Again) is preferred but never required — see the fallback.
+ */
+export function popularShelf(
+  products: StoreProduct[],
+  rankedIds: string[],
+  exclude: StoreProduct[] = [],
+  limit = 10,
+): StoreProduct[] {
+  const filtered = projectPopular(products, rankedIds, exclude, limit);
+  if (filtered.length >= 2) return filtered;
+  // A stub rail is worse than an overlapping one. When nearly everything this
+  // store sells most is also something you already reorder, filtering collapses
+  // the section to a single tile — so whether the section exists at all would
+  // depend on your own order history. Show the full ranking instead; two rails
+  // under different headings ("Buy Again" / "Popular in your store") can both
+  // be true about the same carton of milk. Still nothing to show → no rail.
+  const full = projectPopular(products, rankedIds, [], limit);
+  return full.length >= 2 ? full : [];
+}
+
+function projectPopular(
+  products: StoreProduct[],
+  rankedIds: string[],
+  exclude: StoreProduct[],
+  limit: number,
+): StoreProduct[] {
+  const byId = new Map(products.map((p) => [String(p.id), p]));
+  const skip = new Set(exclude.map((p) => String(p.id)));
+  const seen = new Set<string>();
+  const out: StoreProduct[] = [];
+  for (const raw of rankedIds) {
+    const id = String(raw);
+    if (seen.has(id) || skip.has(id)) continue;
+    const product = byId.get(id);
+    if (!product) continue;
+    if (product.available != null && product.available <= 0) continue;
+    seen.add(id);
+    out.push(product);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * Honest hero copy for a real promo code — the offer card the Home hero shows
+ * where the old static "Offers & promo codes" placeholder sat.
+ *
+ * Only ever claims the discount the record actually carries: no countdowns, no
+ * invented percentages, no "up to". Returns null when there is nothing
+ * displayable, so the caller can fall back to the static slide.
+ */
+export function promoHeroCopy(
+  promo: PromoCode | null | undefined,
+): { title: string; subtitle: string } | null {
+  if (!promo?.code || promo.enabled === false) return null;
+  const pct = Number(promo.discountPercent ?? 0);
+  const paisa = Number(promo.discountPaisa ?? 0);
+  const discount = pct > 0 ? `${pct}% off` : paisa > 0 ? `${formatPaisa(paisa)} off` : '';
+  const description = String(promo.description ?? '').trim();
+  const title = description || (discount ? `${discount} with ${promo.code}` : '');
+  if (!title) return null;
+  const subtitle = description
+    ? [discount, `Code ${promo.code}`].filter(Boolean).join(' · ')
+    : `Apply ${promo.code} at checkout`;
+  return { title, subtitle };
 }

@@ -26,16 +26,16 @@ tags:
     timeout: 15000
 
 # --- hero navigation ---------------------------------------------------------
-# No auto-advance (removed 2026-10-01: the 4s timer raced taps). Swipes anchor
-# to a VISIBLE slide element — bare centre swipes miss the hero whenever the
-# root scroll position puts it off centre. Page state after a back is either
-# preserved (savings visible) or reset (grocery visible): converge with a
-# conditional RIGHT-from-savings, then proceed.
-# The grocery hero now sits BELOW categories + Buy Again (D2), so scroll down
-# to it first; scrollUntilVisible exits immediately if a scroll got us there.
-# centerElement is load-bearing: with the hero at the fold edge the from:-
-# anchored swipes below clamped off the carousel and swiped the root scroll
-# instead (seen 2026-10-01: assert savings visible failed).
+# Paging is driven by the carousel's page dots (`home-hero-dot-N`) — real
+# buttons added because swipe-only paging is unusable for switch control and
+# was the flakiest surface here. Three earlier swipe schemes failed: bare
+# centre swipes missed the card, `from:`-anchored drags only travelled ~55% of
+# a snap interval and sprang back, and fixed y-band drags missed whenever
+# `scrollUntilVisible` stopped short of centering (it exits as soon as the
+# card is fully on screen). A single swipe is kept as an OPTIONAL gesture
+# probe — the dots carry correctness.
+# Page state after a back is either preserved (savings) or reset (grocery):
+# converge with a conditional dot-0 tap first.
 - scrollUntilVisible:
     element:
       id: "home-hero-promo-(grocery|savings)"
@@ -51,23 +51,34 @@ tags:
       visible:
         id: "home-hero-promo-savings"
     commands:
-      - swipe:
-          direction: RIGHT
-          from:
-            id: "home-hero-promo-savings"
+      - tapOn:
+          id: "home-hero-dot-0"
+      - extendedWaitUntil:
+          visible:
+            id: "home-hero-promo-grocery"
+          timeout: 8000
 # page 0 (grocery) → page 1 (savings)
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-grocery"
     timeout: 10000
-- swipe:
-    direction: LEFT
-    from:
-      id: "home-hero-promo-grocery"
+- tapOn:
+    id: "home-hero-dot-1"
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-savings"
-    timeout: 10000
+    timeout: 8000
+# Gesture probe only: fails silently if the emulator's drag doesn't take.
+- swipe:
+    start: "95%,65%"
+    end: "5%,65%"
+    duration: 600
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-savings"
+    timeout: 3000
+    optional: true
 - tapOn:
     id: "home-hero-promo-savings"
 - extendedWaitUntil:
@@ -75,7 +86,7 @@ tags:
     timeout: 15000
 - back
 # Back may restore Home at a scroll position that no longer has the hero in
-# view (it now sits below the shelves) — bring it back before swiping.
+# view (it now sits below the shelves) — bring it back before paging.
 - scrollUntilVisible:
     element:
       id: "home-hero-promo-(grocery|savings)"
@@ -87,14 +98,12 @@ tags:
       visible:
         id: "home-hero-promo-savings"
     commands:
-      - swipe:
-          direction: RIGHT
-          from:
-            id: "home-hero-promo-savings"
-- extendedWaitUntil:
-    visible:
-      id: "home-hero-promo-grocery"
-    timeout: 10000
+      - tapOn:
+          id: "home-hero-dot-0"
+      - extendedWaitUntil:
+          visible:
+            id: "home-hero-promo-grocery"
+          timeout: 8000
 - tapOn:
     id: "home-hero-promo-grocery"
 - extendedWaitUntil:

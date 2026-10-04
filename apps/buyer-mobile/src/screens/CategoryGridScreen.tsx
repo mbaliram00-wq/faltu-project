@@ -127,8 +127,8 @@ export function CategoryGridScreen() {
     [products],
   );
   const activeFilterCount =
-    (filters.vegOnly ? 1 : 0) + (filters.inStockOnly ? 1 : 0) +
-    (filters.maxPricePaisa != null ? 1 : 0) + (filters.minRating != null ? 1 : 0) + filters.brands.length;
+    (filters.inStockOnly ? 1 : 0) +
+    (filters.maxPricePaisa != null ? 1 : 0) + filters.brands.length;
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 

@@ -1,0 +1,52 @@
+appId: app.faltu.buyer
+name: "Voice 05 home entry: mic on home opens voice search and starts listening"
+tags:
+  - voice
+---
+# Spec Surface 1: mic button on home + search bar. Home mic must land on
+# Search with the voice panel already listening (real permission via
+# launchApp), and dismissing must leave the input untouched.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- assertVisible:
+    id: "home-voice"
+- tapOn:
+    id: "home-voice"
+- extendedWaitUntil:
+    visible:
+      id: "voice-test-seam"
+    timeout: 15000
+- assertVisible:
+    id: "voice-panel"
+- assertVisible:
+    id: "search-input"
+# dismiss without committing (stop → closed; late real error → dismiss)
+- runFlow:
+    when:
+      visible:
+        id: "voice-stop"
+    commands:
+      - tapOn:
+          id: "voice-stop"
+- runFlow:
+    when:
+      visible:
+        id: "voice-error"
+    commands:
+      - tapOn:
+          id: "voice-dismiss"
+- extendedWaitUntil:
+    notVisible:
+      id: "voice-panel"
+    timeout: 10000
+- assertVisible: "Search products, brands & essentials…"
+- takeScreenshot: voice-home-entry

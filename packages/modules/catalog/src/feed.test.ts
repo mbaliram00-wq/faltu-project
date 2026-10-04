@@ -54,4 +54,31 @@ describe('getHomeFeed', () => {
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((i) => i.etaMinutes === 10)).toBe(true);
   });
+
+  it('uses the city-anchor ETA from getStoreFulfillment when wired', async () => {
+    const feed = await getHomeFeed({
+      getStoreFulfillment: async (id: string) => ({
+        etaMinutes: id === GROCERY ? 8 : 22,
+        openNow: true,
+        openLocal: '07:00',
+        closeLocal: '23:30',
+        timezone: 'Asia/Kolkata',
+        deliveryFeePaisa: 2900,
+        freeDeliveryAbovePaisa: 19900,
+      }),
+    });
+    const items = feed.sections.flatMap((s) => s.items);
+    expect(items.find((i) => i.id === GROCERY)?.etaMinutes).toBe(8);
+    expect(items.find((i) => i.id === RESTAURANT)?.etaMinutes).toBe(22);
+  });
+
+  it('hook failure falls back to the city SLA default', async () => {
+    const feed = await getHomeFeed({
+      getStoreFulfillment: async () => {
+        throw new Error('boom');
+      },
+    });
+    const items = feed.sections.flatMap((s) => s.items);
+    expect(items.every((i) => i.etaMinutes === 10)).toBe(true);
+  });
 });

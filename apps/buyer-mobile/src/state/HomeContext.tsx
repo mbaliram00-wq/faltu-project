@@ -15,6 +15,7 @@ import type { ServiceMode } from '../components/ServiceSwitcher';
 import { useService } from './ServiceContext';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
+import type { PromoCode } from '@faltu/api-client';
 
 export interface HomeContextValue {
   serviceMode: ServiceMode;
@@ -32,6 +33,12 @@ export interface HomeContextValue {
   lastOrder: any;
   favorites: any[];
   feed: any;
+  /** Store-wide popularity ranking (GET /stores/:id/recommendations), ids in
+   *  rank order. Own fetch with its own failure — a miss leaves this [] and
+   *  the shelf below still renders (the one partial-failure seam Home has). */
+  popularIds: string[];
+  /** Live promo codes for the hero. Empty → hero falls back to static copy. */
+  promos: PromoCode[];
   selectedProduct: any;
   selectedStore: any;
   cart: ReturnType<typeof useCart>['cart'];
@@ -90,6 +97,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { cart, cartCount, cartItems, addToCart, setQty, removeFromCart, clearCart, reorder } = useCart();
   const [favorites, setFavorites] = useState<any[]>([]);
   const [feed, setFeed] = useState<any>(null);
+  const [popularIds, setPopularIds] = useState<string[]>([]);
+  const [promos, setPromos] = useState<PromoCode[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [selectedStore, setSelectedStore] = useState<any>(null);
@@ -172,13 +181,53 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     })();
   }, [api, feed, token, authLoading]);
 
+  // Store-wide popularity (real units-sold ranking, not a personalisation
+  // claim). Keyed on the store so a category filter — which re-runs load() —
+  // never refetches it. Grocery only: food home already has its own feed.
+  // Failure leaves [] here and touches nothing else: one broken endpoint
+  // costs the rail, not the shelf.
+  const loadPopular = useCallback(async () => {
+    if (serviceMode !== 'grocery' || !storeId) { setPopularIds([]); return; }
+    try {
+      const recs = await api.raw.listStoreRecommendations(storeId, { limit: 12 });
+      setPopularIds((Array.isArray(recs) ? recs : []).map((r: unknown) => String((r as { id: unknown }).id)));
+    } catch {
+      setPopularIds([]);
+    }
+  }, [api, storeId, serviceMode]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    void loadPopular();
+  }, [authLoading, loadPopular]);
+
+  // Real promo codes for the hero. Deps are auth-only, so an empty result or
+  // a failure settles instead of refetching into a loop; onRefresh revalidates.
+  const loadPromos = useCallback(async () => {
+    if (!token) { setPromos([]); return; }
+    try {
+      const r = await api.raw.listPromos({ limit: 3 });
+      const items = Array.isArray(r) ? r : ((r as { items?: PromoCode[] }).items ?? []);
+      setPromos(items);
+    } catch {
+      /* hero keeps its static copy — a missing promo wire is not an error */
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    void loadPromos();
+  }, [authLoading, loadPromos]);
+
   const onRefresh = useCallback(() => {
     // Drop the cached feed so pull-to-refresh revalidates it (effect above
     // refetches when feed goes null) instead of serving a stale rail forever.
     setFeed(null);
+    void loadPromos();
+    void loadPopular();
     setRefreshing(true);
     void load().finally(() => setRefreshing(false));
-  }, [load]);
+  }, [load, loadPromos, loadPopular]);
 
   const handleAddToCart = useCallback(
     async (productId: string) => {
@@ -300,7 +349,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     <HomeCtx.Provider
       value={{
         serviceMode, status, loading, refreshing, category, storeId, citySlug,
-        cities, recentOrders, lastOrder, favorites, feed, selectedProduct, selectedStore,
+        cities, recentOrders, lastOrder, favorites, feed, popularIds, promos,
+        selectedProduct, selectedStore,
         cart, cartCount, cartItems, api, colors, isDark, loadFailed,
         setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,
         setCitySlug, setStoreId, setCategory,

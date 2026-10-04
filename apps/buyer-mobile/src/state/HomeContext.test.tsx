@@ -19,7 +19,12 @@ const mocks = vi.hoisted(() => {
     getHomeFeed: vi.fn(async () => null),
     addFavorite: vi.fn(),
     removeFavorite: vi.fn(),
-    raw: {},
+    raw: {
+      listStoreRecommendations: vi.fn(
+        async (_storeId: string, _opts?: unknown): Promise<any[]> => [],
+      ),
+      listPromos: vi.fn(async (_opts?: unknown): Promise<any[]> => []),
+    },
   };
   return {
     api,
@@ -80,6 +85,8 @@ beforeEach(() => {
   mocks.api.getHomeFeed.mockClear();
   mocks.api.me.mockClear();
   mocks.api.listCities.mockClear();
+  mocks.api.raw.listStoreRecommendations.mockClear();
+  mocks.api.raw.listPromos.mockClear();
 });
 
 describe('home feed auth gate', () => {
@@ -158,6 +165,76 @@ describe('address → catalog reload', () => {
   });
 });
 
+describe('store popularity + live promos', () => {
+  it('queries popularity once per store, not per category change', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() =>
+      expect(mocks.api.raw.listStoreRecommendations).toHaveBeenCalledWith('store-1', { limit: 12 }),
+    );
+
+    act(() => ctx.setCategory('Dairy'));
+    await waitFor(() => expect(ctx.category).toBe('Dairy'));
+    expect(mocks.api.raw.listStoreRecommendations).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed popularity call leaves the rest of the home intact', async () => {
+    mocks.api.raw.listStoreRecommendations.mockRejectedValueOnce(new Error('boom'));
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(mocks.api.raw.listStoreRecommendations).toHaveBeenCalled());
+
+    expect(ctx.popularIds).toEqual([]);
+    expect(ctx.loadFailed).toBe(false);
+    expect(ctx.status).toBe('');
+  });
+
+  it('never queries store popularity in food mode', async () => {
+    mocks.token = 'tok';
+    mocks.mode = 'food';
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
+    expect(mocks.api.raw.listStoreRecommendations).not.toHaveBeenCalled();
+    expect(ctx.popularIds).toEqual([]);
+  });
+
+  it('fetches promos exactly once — an empty result must not loop', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(mocks.api.raw.listPromos).toHaveBeenCalled());
+    expect(mocks.api.raw.listPromos).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.api.raw.listPromos).toHaveBeenCalledTimes(1);
+    expect(ctx.promos).toEqual([]);
+  });
+
+  it('never fetches promos while signed out', async () => {
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(mocks.api.raw.listPromos).not.toHaveBeenCalled();
+    expect(ctx.promos).toEqual([]);
+  });
+
+  it('stores the promo records the hero quotes verbatim', async () => {
+    mocks.token = 'tok';
+    mocks.api.raw.listPromos.mockResolvedValueOnce([
+      { code: 'FRESH50', description: '₹50 off your first order', kind: 'fixed_discount', discountPaisa: 5000, minSubtotalPaisa: 0, enabled: true },
+    ]);
+    render(tree());
+    await waitFor(() => expect(ctx.promos).toHaveLength(1));
+    expect(ctx.promos[0].code).toBe('FRESH50');
+  });
+});
+
 describe('HomeContext type exports', () => {
   it('HomeContextValue includes all required fields', () => {
     const c: HomeContextValue = {
@@ -173,6 +250,8 @@ describe('HomeContext type exports', () => {
       lastOrder: null,
       favorites: [],
       feed: null,
+      popularIds: [],
+      promos: [],
       selectedProduct: null,
       selectedStore: null,
       cart: null,

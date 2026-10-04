@@ -250,7 +250,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings |
 | `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
-| `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | JWT | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` |
+| `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | JWT | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` · `brand` filter |
+| `catalog-search-global` | GET | `/catalog/search/global` | `packages/modules/catalog/src/routes.ts` | JWT | `searchGlobalProducts` | Cross-store search (Buyer global): mode-scoped store pool + matched stores + exact facets + `total` |
 
 ---
 

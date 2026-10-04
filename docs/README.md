@@ -247,6 +247,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | --- | --- |
 | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) | Cross-app architecture, shared patterns, nav structure |
 | [`apps/buyer-app.md`](apps/buyer-app.md) | Consumer ordering experience |
+| [`apps/buyer-voice.md`](apps/buyer-voice.md) | Voice search: states, seam, REAL/MOCKED matrix, E2E quirks |
 | [`apps/delivery-app.md`](apps/delivery-app.md) | Rider delivery, GPS, earnings, fatigue management |
 
 ### Research

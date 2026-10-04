@@ -6,7 +6,7 @@
  * slide that slid under it; seen in E2E and reproducible by users). If product
  * insists, restore with pause-on-touch AND pause-on-blur, not a bare interval.
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -31,9 +31,21 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
   const { colors, radius, space, isDark } = useTheme();
   const { width } = useWindowDimensions();
   const [page, setPage] = useState(0);
+  // Structural type: RN's ScrollView ref type fights the ElementRef here.
+  const scroller = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void }>(null);
   const cardWidth = Math.min(width - 32, 928);
+  const interval = cardWidth + space.sm;
 
   if (slides.length === 0) return null;
+
+  // Swipe-only paging is unusable for switch control / TV / remote and is the
+  // flakiest surface in E2E: a drag that starts outside the card, or stops
+  // short of the snap interval, springs back with no feedback. The dots are
+  // the escape hatch — real buttons that both scroll and track `page`.
+  const goTo = (i: number) => {
+    setPage(i);
+    scroller.current?.scrollTo({ x: i * interval, animated: true });
+  };
 
   const bg = isDark ? colors.accentDeep : colors.accent;
   const highlight = isDark ? colors.accent : colors.accentStrong;
@@ -41,14 +53,15 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
   return (
     <View style={{ marginTop: space.xs }}>
       <ScrollView
+        ref={scroller}
         horizontal
         showsHorizontalScrollIndicator={false}
-        snapToInterval={cardWidth + space.sm}
+        snapToInterval={interval}
         decelerationRate="fast"
         contentContainerStyle={{ gap: space.sm }}
         onMomentumScrollEnd={(e: any) => {
           const x = e?.nativeEvent?.contentOffset?.x ?? 0;
-          setPage(Math.round(x / (cardWidth + space.sm)));
+          setPage(Math.round(x / interval));
         }}
         scrollEventThrottle={16}
       >
@@ -100,14 +113,23 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
       {slides.length > 1 ? (
         <View style={styles.dots}>
           {slides.map((s, i) => (
-            <View
+            <TouchableOpacity
               key={s.id}
-              style={[
-                styles.dot,
-                { backgroundColor: i === page ? colors.accent : colors.borderStrong },
-                i === page && styles.dotActive,
-              ]}
-            />
+              testID={`home-hero-dot-${i}`}
+              onPress={() => goTo(i)}
+              accessibilityRole="button"
+              accessibilityLabel={`Go to slide ${i + 1} of ${slides.length}: ${s.title}`}
+              accessibilityState={{ selected: i === page }}
+              style={styles.dotHit}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: i === page ? colors.accent : colors.borderStrong },
+                  i === page && styles.dotActive,
+                ]}
+              />
+            </TouchableOpacity>
           ))}
         </View>
       ) : null}
@@ -157,6 +179,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
     minHeight: MIN_TAP_TARGET / 2,
     alignItems: 'center',
+  },
+  // Tap target >= MIN_TAP_TARGET tall while the visible dot stays 6dp.
+  dotHit: {
+    minHeight: MIN_TAP_TARGET,
+    minWidth: MIN_TAP_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   dotActive: { width: 18 },

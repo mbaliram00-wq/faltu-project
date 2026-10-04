@@ -14,6 +14,7 @@ import type {
   Notification,
   Cart,
   CatalogCategoryFacet,
+  CatalogGlobalSearchResult,
   CityConfig,
   OrderTimeline,
   FavoriteLine,
@@ -79,6 +80,18 @@ export function useBuyerApi() {
       });
       return { products: result.products, categories: result.categories, backend: (result as any).backend };
     },
+    searchGlobal: (opts?: {
+      q?: string;
+      mode?: 'food' | 'grocery';
+      category?: string;
+      brand?: string;
+      inStock?: boolean;
+      sort?: string;
+      minPricePaisa?: number;
+      maxPricePaisa?: number;
+      limit?: number;
+      offset?: number;
+    }): Promise<CatalogGlobalSearchResult> => api.searchGlobal(opts),
     // stores / cities
     listStores: (): Promise<Store[]> => api.listStores(),
     getStore: (storeId: string) => api.getStore(storeId),

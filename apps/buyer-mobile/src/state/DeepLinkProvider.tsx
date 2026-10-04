@@ -21,6 +21,7 @@ import { parseDeepLink, isValidId } from './deepLinkRoute';
 type HomeStackParams = {
   homeMain: undefined;
   restaurant: { storeId: string };
+  storeDetail: { storeId: string };
   productDetail: { productId: string };
   categories: { storeId?: string } | undefined;
   addressPicker: undefined;
@@ -98,6 +99,9 @@ export function DeepLinkProvider({ children }: { children: React.ReactNode }) {
     } else if (route === 'restaurant') {
       if (!param || !isValidId(param)) { goHome(); return; }
       nav.navigate('home', { screen: 'restaurant', params: { storeId: param } });
+    } else if (route === 'store') {
+      if (!param || !isValidId(param)) { goHome(); return; }
+      nav.navigate('home', { screen: 'storeDetail', params: { storeId: param } });
     } else if (route === 'promo') {
       nav.navigate('home', { screen: 'offers' });
     } else if (route === 'cart') {

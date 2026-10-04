@@ -38,13 +38,18 @@ tags:
     visible:
       id: "home-search-entry"
     timeout: 15000
-# --- pin Grocery mode (service mode is persisted, never assume the default) -
-- extendedWaitUntil:
-    visible:
-      id: "home-service-grocery"
-    timeout: 15000
-- tapOn:
-    id: "home-service-grocery"
+# --- pin Grocery mode (persisted; never assume the default) -----------------
+# The tap can no-op (pills disabled while location resolves) or mode can flip
+# right after (storage hydration race) — so prove the pin via the home row's
+# mode-specific placeholder and retry until it sticks. The Discover placeholder
+# assert below is the second net.
+- retry:
+    maxRetries: 5
+    commands:
+      - tapOn:
+          id: "home-service-grocery"
+          waitToSettleTimeoutMs: 1500
+      - assertVisible: "Search products, brands & essentials…"
 - assertVisible:
     id: "home-search-entry"
 # --- open Discover --------------------------------------------------------

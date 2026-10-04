@@ -36,15 +36,18 @@ tags:
     id: "home-location-bar"
 - assertVisible:
     id: "home-service-grocery"
-# grocery hero is promo-only: no restaurant slide, no food shelf
-- assertNotVisible: "Faltu Demo Store"
+# grocery hero is promo-only: no restaurant slide, no food shelf. The store
+# rail legitimately shows the dark-store name ("Faltu Demo Store") in grocery
+# mode now, so pin this to the HERO's slide ids instead of the bare name.
+- assertNotVisible:
+    id: "home-hero-store-.*"
 - assertNotVisible: "Search restaurants, dishes & cuisines…"
 - assertNotVisible: "Nearby"
 - assertNotVisible: "Order again from your history"
-# Shelf order is categories → Buy Again → hero → Products: the hero moved
-# below the shelves it used to bury (D2), so every anchor below is reached by
-# scrolling DOWN from the one above it. scrollUntilVisible exits immediately
-# when the element is already on screen, so these are safe in either case.
+# Shelf order is categories → Buy Again → stores → hero → popular → Products.
+# Each anchor below is reached by scrolling DOWN from the one above it.
+# scrollUntilVisible exits immediately when the element is already on screen,
+# so these are safe in either case.
 # Maestro text matchers are FULL-STRING regex, so the subtitle
 # "3 from your orders" needs a wildcard — plain "from your orders" matches
 # nothing. One scroll per section: a single scroll to "8 items" would leave the
@@ -64,12 +67,31 @@ tags:
     centerElement: true
     timeout: 20000
 - assertVisible: "Daily essentials|Offers & promo codes"
+# The hero's page dots are operable buttons (not decoration) — see HeroBanner.
+- assertVisible:
+    id: "home-hero-dot-1"
+# Store-popularity rail sits between the hero and the value rail. It is hidden
+# unless the recommendation service returned ≥2 ranked items the catalog still
+# sells — empty ⇒ the rail is absent, which is why this is an assertVisible on
+# the live seed data rather than a fixed copy string.
+- scrollUntilVisible:
+    element:
+      id: "home-popular-rail"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible:
+    id: "home-popular-rail"
+- assertVisible: "Popular in your store"
 - scrollUntilVisible:
     element: "8 items"
     direction: DOWN
     timeout: 20000
 - assertVisible: "Products"
 - assertVisible: "8 items"
+# StockBadge copy check — the tile renders it tight against the price row, so a
+# clipped pill would read "In" instead of the label stockBadge() actually returns.
+- assertVisible: "In stock"
 # feed ("For you") is food-only — scroll past products, then confirm it's absent
 - swipe:
     direction: DOWN

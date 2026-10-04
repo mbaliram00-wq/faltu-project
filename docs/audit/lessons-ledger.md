@@ -330,3 +330,27 @@
 - **Fix:** `docker compose build monolith && docker compose up -d monolith`; API then returned full fields and `pdp-detail`/`smoke` passed first try.
 - **Prevention rule:** any E2E run after backend edits must start with `docker compose build monolith` (or a compose `build:` on up); when device asserts contradict green unit tests, check API shape with a `dev-login` token before suspecting the flow — `GET /products/:id` 404 vs 401 tells you instantly whether the route exists in the running image.
 - **Promoted:** not yet.
+
+### 2026-10-03 — swipe-only carousel paging is unfixable-flaky in Maestro; make dots operable instead
+
+- **Symptom:** `home-nav` hero paging failed ~7/10 runs on `home-hero-promo-savings is visible` — including a stashed-baseline run, ruling out a code regression. Three swipe schemes all flapped: bare-centre (missed the card), `from:`-anchored (only ~55% of a snap interval, sprang back), full-width y-bands (hero y varies because `scrollUntilVisible` exits as soon as the card is fully on screen).
+- **Root cause:** fixing the test attacked the wrong layer — the carousel itself had no non-gesture pager (decorative dot `View`s, no testIDs), which is also a genuine a11y gap for switch control / TV / remote users.
+- **Fix:** `HeroBanner` dots are now real `TouchableOpacity` buttons (`home-hero-dot-N`, `minHeight/Width: MIN_TAP_TARGET`, `accessibilityState selected`) that `scrollTo(i * interval)`; `home-nav` pages via dots and keeps one `optional: true` swipe as a gesture probe only. 2× `home-nav` + `home-render` green; dots asserted in `home-render`.
+- **Prevention rule:** never assert a paged state in E2E through gestures alone — every carousel/rail under test needs an operable control (dot, arrow, tab) with a testID; gestures are `optional: true` probes.
+- **Promoted:** not yet.
+
+### 2026-10-03 — bare `tsc` at repo root mass-emits `.js` into every `src/`, and the shadowed files silently zero out coverage
+
+- **Symptom:** `pnpm verify` died at `test --coverage` (12% lines vs 40% floor) while all 1756 tests passed; files with demonstrably-executing tests (`catalog/service.ts`, `utils/search.ts`) reported exactly 0%.
+- **Root cause:** 293 compiled `.js`/`.d.ts`/`.map` files had been emitted beside their `.ts` sources in one second (root `tsconfig.json` has `declaration`+`sourceMap`, no `noEmit`, no `include`, so a bare `tsc` sweeps the whole repo). Test imports written the ESM-idiomatic way (`./service.js`) then resolved to the stale sibling `.js` instead of the `.ts`; v8 coverage attributed execution to the `.js`, which the coverage `include: [packages/**/*.ts,apps/**/*.ts]` pattern excludes — so every shadowed file counted as 0% covered.
+- **Fix:** deleted all 293 strays (rule: untracked `.js`/`.d.ts`/`*.map` whose `.ts` sibling exists — 14 untracked survivors were legit WIP). `pnpm verify` then green end-to-end (coverage collected normally).
+- **Prevention rule:** never run bare `tsc` at repo root — use `pnpm typecheck` (`tsc --noEmit`) or a package `tsc -b`. Root tsconfig cannot gain `noEmit` (25+ package tsconfigs extend it for their builds). When coverage reports exact-0% on files whose tests pass, look for `git status` untracked `src/*.js` with `.ts` siblings before suspecting the tests.
+- **Promoted:** not yet.
+
+### 2026-10-03 — E2E suite flapping? Check host memory before suspecting the flows (6.9G box, OOM kills qemu)
+
+- **Symptom:** search suite aborted twice in a row with unrelated-looking errors: `0 devices connected`, `Can't find service: package`, `device not found` mid-run, then `no booted Android device`.
+- **Root cause:** global OOM (`journalctl -k` shows `Out of memory: Killed process ... qemu-system-x86`) — host has 6.9G RAM + swap pinned at 4G/4G; qemu balloons to ~2.8G anon under maestro load and carries `oom_score_adj:200` (watchdog-set), so it is the designated victim. The watchdog (`keep-stack.sh`) restarts it ~2-5 min later, which is exactly why single flows passed between suite runs.
+- **Fix:** reclaimed ~1G by killing the 15h-old 880MB `tsserver` child (respawns on demand) + `docker builder prune -f` (~2G cache), raising available 217Mi → 2.6Gi; suite then ran 15/15. `free -h` available < ~1.5G before starting any suite; if setup dies on the first `home-search-entry` wait, check `ps -eo etime,comm | grep qemu` for a fresh restart instead of editing the flow.
+- **Prevention rule:** before an E2E run on this box: `free -h` (want >1.5G available), `journalctl -k --since "1 hour ago" | grep -i oom`, and stale big processes (`ps -eo rss,args --sort=-rss | head`) — the 2026-10-03 mass-emit cleanup and this are the same failure class: silent environment state, not flow logic.
+- **Promoted:** not yet.

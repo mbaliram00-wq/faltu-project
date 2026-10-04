@@ -21,18 +21,13 @@ import { SearchProvider, useSearch } from './SearchContext';
 import type { SearchContextValue } from './SearchContext';
 
 const mocks = vi.hoisted(() => ({
-  listStores: vi.fn(),
-  searchCatalog: vi.fn(),
-  token: 'tok' as string,
+  searchGlobal: vi.fn(),
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ listStores: mocks.listStores, searchCatalog: mocks.searchCatalog }),
+  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({ useService: () => ({ mode: 'grocery' }) }));
-vi.mock('./SecureAuthProvider', () => ({
-  useSecureAuth: () => ({ token: mocks.token, setToken: vi.fn(), clearToken: vi.fn(), loading: false }),
-}));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
 
 let ctx: SearchContextValue;
@@ -63,20 +58,18 @@ beforeEach(() => {
   // No global afterEach here — unmount by hand so a previous provider's Probe
   // cannot overwrite `ctx` when its pending promise settles.
   cleanup();
-  mocks.listStores.mockReset().mockResolvedValue([{ id: 's1', name: 'Demo Store' }]);
-  mocks.searchCatalog.mockReset();
-  mocks.token = 'tok';
+  mocks.searchGlobal.mockReset();
 });
 
 describe('stale responses', () => {
   it('does not repopulate results when the query was cleared mid-flight', async () => {
     const inflight = deferred<{ products: any[]; categories: any[] }>();
-    mocks.searchCatalog.mockReturnValueOnce(inflight.promise);
+    mocks.searchGlobal.mockReturnValueOnce(inflight.promise);
     mount();
 
     await act(async () => { ctx.setQuery('butter'); });
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
 
     await act(async () => { ctx.clearQuery(); });
     await act(async () => {
@@ -89,7 +82,7 @@ describe('stale responses', () => {
 
   it('does not repopulate results when the box was backspaced to empty mid-flight', async () => {
     const inflight = deferred<{ products: any[]; categories: any[] }>();
-    mocks.searchCatalog.mockReturnValueOnce(inflight.promise);
+    mocks.searchGlobal.mockReturnValueOnce(inflight.promise);
     mount();
 
     await act(async () => { ctx.setQuery('butter'); });
@@ -105,14 +98,14 @@ describe('stale responses', () => {
   it('ignores a late failure from a superseded query', async () => {
     const failing = deferred<{ products: any[]; categories: any[] }>();
     const ok = deferred<{ products: any[]; categories: any[] }>();
-    mocks.searchCatalog.mockReturnValueOnce(failing.promise).mockReturnValueOnce(ok.promise);
+    mocks.searchGlobal.mockReturnValueOnce(failing.promise).mockReturnValueOnce(ok.promise);
     mount();
 
     await act(async () => { ctx.setQuery('b'); });
     await tick(DEBOUNCE);
     await act(async () => { ctx.setQuery('milk'); });
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
 
     await act(async () => { ok.resolve({ products: [page('p2', 'Toned Milk 1L')], categories: [] }); });
     expect(ctx.status).toBe('');
@@ -128,7 +121,7 @@ describe('loading indicator', () => {
   it('stays on while a newer search is still in flight', async () => {
     const slow = deferred<{ products: any[]; categories: any[] }>();
     const fast = deferred<{ products: any[]; categories: any[] }>();
-    mocks.searchCatalog.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
+    mocks.searchGlobal.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
     mount();
 
     await act(async () => { ctx.setQuery('b'); });
@@ -137,7 +130,7 @@ describe('loading indicator', () => {
 
     await act(async () => { ctx.setQuery('butter'); });
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
 
     // Superseded response lands first — it must not switch the indicator off.
     await act(async () => { slow.resolve({ products: [page('p1', 'B')], categories: [] }); });
@@ -151,7 +144,7 @@ describe('loading indicator', () => {
 
   it('is released when the query is cleared while a search is in flight', async () => {
     const inflight = deferred<{ products: any[]; categories: any[] }>();
-    mocks.searchCatalog.mockReturnValueOnce(inflight.promise);
+    mocks.searchGlobal.mockReturnValueOnce(inflight.promise);
     mount();
 
     await act(async () => { ctx.setQuery('butter'); });
@@ -168,18 +161,18 @@ describe('loading indicator', () => {
 
 describe('duplicate requests', () => {
   it('refresh() cancels the pending debounce instead of double-fetching the query', async () => {
-    mocks.searchCatalog.mockResolvedValue({ products: [], categories: [] });
+    mocks.searchGlobal.mockResolvedValue({ products: [], categories: [] });
     mount();
 
     await act(async () => { ctx.setQuery('milk'); }); // debounce still pending
     await act(async () => { ctx.refresh(); });
     await tick(DEBOUNCE + 100);
 
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
   });
 
   it('does not fire a request per keystroke while typing', async () => {
-    mocks.searchCatalog.mockResolvedValue({ products: [], categories: [] });
+    mocks.searchGlobal.mockResolvedValue({ products: [], categories: [] });
     mount();
 
     await act(async () => { ctx.setQuery('b'); });
@@ -188,17 +181,16 @@ describe('duplicate requests', () => {
     await act(async () => { ctx.setQuery('butter'); });
     await tick(DEBOUNCE + 100);
 
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(1);
-    expect(mocks.searchCatalog).toHaveBeenCalledWith(
-      's1',
-      expect.objectContaining({ q: 'butter' }),
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGlobal).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'butter', mode: 'grocery' }),
     );
   });
 });
 
 describe('error status reset', () => {
   it('clears a previous error when the box is emptied', async () => {
-    mocks.searchCatalog.mockImplementationOnce(() => Promise.reject(new Error('Network request failed')));
+    mocks.searchGlobal.mockImplementationOnce(() => Promise.reject(new Error('Network request failed')));
     mount();
 
     await act(async () => { ctx.setQuery('milk'); });
@@ -212,7 +204,7 @@ describe('error status reset', () => {
   });
 
   it('refresh() clears a previous error when the retry succeeds', async () => {
-    mocks.searchCatalog
+    mocks.searchGlobal
       .mockRejectedValueOnce(new Error('Network request failed'))
       .mockResolvedValueOnce({ products: [page('p1', 'Amul Butter 100g')], categories: [] });
     mount();
@@ -230,30 +222,28 @@ describe('error status reset', () => {
 
 describe('offline paging', () => {
   it('loadMore() does not race a pending/in-flight search, so its error status survives', async () => {
-    mocks.searchCatalog.mockRejectedValue(new Error('Network request failed'));
+    mocks.searchGlobal.mockRejectedValue(new Error('Network request failed'));
     mount();
-    await tick(DEBOUNCE); // mount-time loadStores resolves storeId
 
     await act(async () => { ctx.setQuery('amul'); });
     // Debounce pending: loadMore must be a no-op (a page fetch here bumps
     // reqId and steals the search's error handling — failed search then
     // renders as "Nothing matched that" with no status).
     await act(async () => { ctx.loadMore(); });
-    expect(mocks.searchCatalog).not.toHaveBeenCalled();
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
 
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
     expect(ctx.loading).toBe(false);
     expect(ctx.status).toBe('Network request failed');
   });
 
   it('a failed page fetch surfaces status and stops the onEndReached loop', async () => {
     const fullPage = Array.from({ length: 20 }, (_, i) => page(`p${i}`, `P${i}`));
-    mocks.searchCatalog
+    mocks.searchGlobal
       .mockResolvedValueOnce({ products: fullPage, categories: [] })
       .mockRejectedValue(new Error('Network request failed'));
     mount();
-    await tick(DEBOUNCE);
 
     await act(async () => { ctx.setQuery('amul'); });
     await tick(DEBOUNCE);
@@ -265,43 +255,41 @@ describe('offline paging', () => {
 
     // Loop is dead: further onEndReached firings must not fetch.
     await act(async () => { ctx.loadMore(); });
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('idle Discover', () => {
   it('loadMore() never pages in the catalog while the query is empty', async () => {
-    mocks.searchCatalog.mockResolvedValue({ products: [page('p1', 'Amul Butter 100g')], categories: [] });
+    mocks.searchGlobal.mockResolvedValue({ products: [page('p1', 'Amul Butter 100g')], categories: [] });
     mount();
     await tick(DEBOUNCE);
-    // storeId resolved via the mount-time loadStores()
-    expect(mocks.searchCatalog).not.toHaveBeenCalled();
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
 
     await act(async () => { ctx.loadMore(); });
-    expect(mocks.searchCatalog).not.toHaveBeenCalled();
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
     expect(ctx.products).toEqual([]);
   });
 
   it('still paginates once a query is set', async () => {
     const fullPage = Array.from({ length: 20 }, (_, i) => page(`p${i}`, `P${i}`));
-    mocks.searchCatalog.mockResolvedValue({ products: fullPage, categories: [] });
+    mocks.searchGlobal.mockResolvedValue({ products: fullPage, categories: [] });
     mount();
 
     await act(async () => { ctx.setQuery('amul'); });
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(1);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
     expect(ctx.hasMore).toBe(true);
 
     await act(async () => { ctx.loadMore(); });
-    expect(mocks.searchCatalog).toHaveBeenCalledTimes(2);
-    expect(mocks.searchCatalog).toHaveBeenLastCalledWith(
-      's1',
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: 'amul', offset: 20 }),
     );
   });
 
   it('clearQuery() also drops the category filter', async () => {
-    mocks.searchCatalog.mockResolvedValue({ products: [], categories: [] });
+    mocks.searchGlobal.mockResolvedValue({ products: [], categories: [] });
     mount();
 
     await act(async () => { ctx.setQuery('amul'); });
@@ -316,9 +304,41 @@ describe('idle Discover', () => {
 
     await act(async () => { ctx.setQuery('milk'); });
     await tick(DEBOUNCE);
-    expect(mocks.searchCatalog).toHaveBeenLastCalledWith(
-      's1',
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ category: 'Dairy' }),
     );
+  });
+});
+
+describe('global search params', () => {
+  it('applies typo correction and reports `corrected`', async () => {
+    mocks.searchGlobal.mockResolvedValue({ products: [], categories: [] });
+    mount();
+
+    await act(async () => { ctx.setQuery('briyani'); });
+    await tick(DEBOUNCE);
+
+    expect(mocks.searchGlobal).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'biryani', mode: 'grocery' }),
+    );
+    expect(ctx.corrected).toBe('biryani');
+  });
+
+  it('setFilters re-runs the open query with the new params server-side', async () => {
+    mocks.searchGlobal.mockResolvedValue({ products: [], categories: [] });
+    mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      ctx.setFilters({ sort: 'price_asc', inStockOnly: true, maxPricePaisa: null, brands: ['Amul'] });
+    });
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: 'milk', sort: 'price_asc', inStock: true, brand: 'Amul' }),
+    );
+    expect(ctx.filters.sort).toBe('price_asc');
   });
 });

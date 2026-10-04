@@ -69,6 +69,7 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
             <Text
               style={[type.caption, { color: selected ? colors.accent : colors.textSecondary, textAlign: 'center' }]}
               numberOfLines={2}
+              maxFontSizeMultiplier={1.4}
             >
               {item.value}
             </Text>

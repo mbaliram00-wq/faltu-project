@@ -15,6 +15,7 @@ export const ALLOWED_ROUTES = new Set([
   'cart',
   'promo',
   'restaurant',
+  'store',
   'category',
   'search',
 ]);

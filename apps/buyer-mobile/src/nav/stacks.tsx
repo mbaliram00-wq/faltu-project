@@ -8,6 +8,7 @@ import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { NotificationSettingsScreen } from '../screens/NotificationSettingsScreen';
 import { RestaurantDetailScreen } from '../screens/RestaurantDetailScreen';
+import { StoreDetailScreen } from '../screens/StoreDetailScreen';
 import { CategoryGridScreen } from '../screens/CategoryGridScreen';
 import { ProductDetailScreen } from '../screens/ProductDetailScreen';
 import { AddressPickerScreen } from '../screens/AddressPickerScreen';
@@ -31,6 +32,7 @@ export function HomeStack() {
     <Stack.Navigator screenOptions={opts}>
       <Stack.Screen name="homeMain" component={HomeScreen} />
       <Stack.Screen name="restaurant" component={RestaurantDetailScreen} />
+      <Stack.Screen name="storeDetail" component={StoreDetailScreen} />
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="categories" component={CategoryGridScreen} />
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
@@ -45,6 +47,7 @@ export function SearchStack() {
       <Stack.Screen name="searchMain" component={SearchScreen} />
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="restaurant" component={RestaurantDetailScreen} />
+      <Stack.Screen name="storeDetail" component={StoreDetailScreen} />
     </Stack.Navigator>
   );
 }

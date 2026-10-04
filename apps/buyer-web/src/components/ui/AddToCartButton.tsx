@@ -5,6 +5,7 @@ import { Stepper } from './Stepper';
 
 export function AddToCartButton({ productId, storeId }: { productId: string; storeId?: string }) {
   const cart = useStore((s) => s.cart);
+  const stores = useStore((s) => s.stores ?? []);
   const addToCart = useStore((s) => s.addToCart);
   const updateQty = useStore((s) => s.updateCartItemQty);
   const removeItem = useStore((s) => s.removeCartItem);
@@ -12,8 +13,12 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
 
   const line = cart?.items?.find((i) => i.productId === productId);
   const qty = line?.quantity ?? 0;
+  // Positively-known closed only — unknown must not block ordering.
+  const storeClosed =
+    stores.find((s) => String(s.id) === String(storeId ?? cart?.storeId))?.openNow === false;
 
   const handleAdd = async () => {
+    if (storeClosed) return;
     setAdding(true);
     try {
       await addToCart?.(productId, storeId);
@@ -28,7 +33,7 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
         value={qty}
         onChange={(newQty) => {
           if (newQty < 1) void removeItem?.(productId);
-          else void updateQty?.(productId, newQty);
+          else if (!storeClosed) void updateQty?.(productId, newQty);
         }}
         min={0}
         max={99}
@@ -37,8 +42,14 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
   }
 
   return (
-    <Button variant="primary" onClick={() => void handleAdd()} disabled={adding} style={{ minWidth: 64, fontSize: '.8rem', padding: '.35rem .75rem', fontWeight: 700 }}>
-      {adding ? '…' : 'ADD'}
+    <Button
+      variant="primary"
+      onClick={() => void handleAdd()}
+      disabled={adding || storeClosed}
+      title={storeClosed ? 'Store is closed' : undefined}
+      style={{ minWidth: 64, fontSize: '.8rem', padding: '.35rem .75rem', fontWeight: 700 }}
+    >
+      {storeClosed ? 'Closed' : adding ? '…' : 'ADD'}
     </Button>
   );
 }

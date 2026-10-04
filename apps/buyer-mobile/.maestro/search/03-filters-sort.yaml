@@ -33,9 +33,10 @@ tags:
 - assertVisible: "Relevance"
 - assertVisible: "Price: low to high"
 - assertVisible: "Price: high to low"
-- assertVisible: "Veg only"
+- assertVisible: "Preferences"
 - assertVisible: "In stock"
 - assertVisible: "Under ₹50"
+- assertVisible: "Under ₹100"
 - assertVisible: "Reset"
 - assertVisible: "Apply"
 - takeScreenshot: "search-03-filter-sheet"
@@ -66,19 +67,23 @@ tags:
     text: "Price: high to low"
     selected: true
 
-# --- a preference filter narrows the page -----------------------------------
-# Seed catalogue carries no `veg` flag, so Veg only must empty the page — a
-# state change that proves the chip actually reached applyFilters(). (Under ₹50
-# is inclusive of the ₹50 cheese, so it narrows nothing on this seed data.)
-- tapOn: "Veg only"
+# --- a price filter narrows the page -----------------------------------------
+# Veg only was removed (no `veg` column exists — it always emptied the list).
+# Under ₹50 keeps the ₹45 butter + ₹50 cheese (inclusive cap) and drops the
+# ₹88/₹105 packs — proves maxPricePaisa reached the server, badge counts it.
+- tapOn: "Under ₹50"
 - tapOn: "Apply"
 - assertVisible:
     id: "search-filter-badge"
-- assertNotVisible: "Amul Butter 100g"
-- assertNotVisible: "Amul Cheese 200g"
-- extendedWaitUntil:
-    visible: "Nothing matched that"
-    timeout: 10000
+- assertNotVisible: "Amul Butter 200g"
+- assertNotVisible: "Amul Cheese 400g"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+# sort survives the filter (price_desc): ₹50 cheese above ₹45 butter
+- assertVisible:
+    text: "Amul Butter 100g"
+    below:
+      text: "Amul Cheese 200g"
 - takeScreenshot: "search-03-filter-applied"
 
 # --- reset restores everything ----------------------------------------------

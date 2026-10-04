@@ -1,6 +1,7 @@
 /**
  * FiltersSheet — sort + filter bottom sheet for Search and category listings.
- * Client-side over the loaded page (server has no filter params yet).
+ * Global Search sends these server-side (exact ordering + counts); store
+ * listings apply them client-side over the loaded page.
  */
 import React, { useMemo, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -16,8 +17,6 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'relevance', label: 'Relevance' },
   { key: 'price_asc', label: 'Price: low to high' },
   { key: 'price_desc', label: 'Price: high to low' },
-  { key: 'discount', label: 'Discount' },
-  { key: 'rating', label: 'Rating' },
 ];
 
 interface FiltersSheetProps {
@@ -93,9 +92,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
             <View>
               <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>Preferences</Text>
               <View style={styles.wrap}>
-                {chip('Veg only', draft.vegOnly, () => setDraft({ ...draft, vegOnly: !draft.vegOnly }))}
                 {chip('In stock', draft.inStockOnly, () => setDraft({ ...draft, inStockOnly: !draft.inStockOnly }))}
-                {[4, 3].map((r) => chip(`${r}★ & above`, draft.minRating === r, () => setDraft({ ...draft, minRating: draft.minRating === r ? null : r })))}
               </View>
             </View>
 
@@ -118,7 +115,8 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
                     chip(b, draft.brands.includes(b), () =>
                       setDraft({
                         ...draft,
-                        brands: draft.brands.includes(b) ? draft.brands.filter((x) => x !== b) : [...draft.brands, b],
+                        // Radio: one brand at a time (server filter is single-valued).
+                        brands: draft.brands.includes(b) ? [] : [b],
                       }),
                     ),
                   )}

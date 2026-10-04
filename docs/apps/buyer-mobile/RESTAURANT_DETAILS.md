@@ -63,8 +63,10 @@ Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 ## Deliberate ceilings (documented, not bugs)
 
 - **No modifier/customization catalog** — fast ADD + quantity only.
-- **No per-store hours / min order / fee** — city-level only; a per-store
-  promise needs `Store.hours` + config work (backend).
+- **No per-store hours / min order / fee on this screen** — it stays
+  city-level by design; the per-store fulfillment fields (`etaMinutes`,
+  `openNow`, hours, fee) added for grocery live on `StoreDetailScreen`
+  (`STORE_DETAILS.md`). Min order still has no backend field.
 - **No store-level favorite, reviews list, stock/price push, or
   notification→restaurant link** — see `docs/apps/buyer-mobile/FOOD_HOME.md`.
 - **Chip rail sync ≠ filter** — chips jump + highlight; search is the filter.

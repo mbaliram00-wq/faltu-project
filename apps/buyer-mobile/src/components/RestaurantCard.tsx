@@ -15,23 +15,26 @@ interface RestaurantCardProps {
   store: Store;
   onPress: () => void;
   imageUrl?: string | null;
+  /** Defaults to `restaurant-card`; grocery shelf passes `store-card`. */
+  testID?: string;
 }
 
-export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl }: RestaurantCardProps) {
+export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card' }: RestaurantCardProps) {
   const { colors, radius } = useTheme();
 
   const isOpen = store.openNow ?? true;
   const rating = store.rating?.average;
   const ratingCount = store.rating?.count;
+  const etaMin = store.slaMinutes ?? store.etaMinutes ?? null;
 
   return (
     <TouchableOpacity
       style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg }]}
       activeOpacity={0.7}
       onPress={onPress}
-      testID="restaurant-card"
+      testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${store.slaMinutes ? `, ${store.slaMinutes} min` : ''}${!isOpen ? ', currently closed' : ''}`}
+      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}${!isOpen ? ', currently closed' : ''}`}
       accessibilityState={{ disabled: !isOpen }}
     >
       {imageUrl ? (
@@ -74,9 +77,9 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             <Text style={[styles.eta, { color: colors.textMuted }]}>NEW</Text>
           )}
 
-          {store.slaMinutes ? (
+          {etaMin ? (
             <Text style={[styles.eta, { color: colors.textMuted }]}>
-              · {store.slaMinutes} min
+              · {etaMin} min
             </Text>
           ) : null}
 

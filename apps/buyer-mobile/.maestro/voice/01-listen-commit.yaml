@@ -1,0 +1,46 @@
+appId: app.faltu.buyer
+name: "Voice 01 MOCK lane: partial → final commits transcript into search"
+tags:
+  - voice
+---
+# Transcript lifecycle seam (__DEV__ buttons drive the raw reducer — real
+# recognizer may error out on emulator silence mid-flight, so seam taps race
+# right after the listening state appears). Proves: partial never commits,
+# accepted final lands in the input + recents, panel dismisses.
+- launchApp:
+    permissions:
+      microphone: allow
+- runFlow:
+    file: "../search/setup.yaml"
+- tapOn:
+    id: "voice-mic"
+# Real no-speech lands anywhere in the mic → partial window on emulator
+# silence (it clears a just-applied partial too). Drive the seam inside a
+# retry: when the error beat us, attempt 2's guard resolves instantly,
+# restarts the session, and the seam drive completes in ~3s — inside the
+# error floor.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: "voice-error"
+          commands:
+            - tapOn:
+                id: "voice-retry"
+      - extendedWaitUntil:
+          visible:
+            id: "voice-test-seam"
+          timeout: 10000
+      - tapOn:
+          id: "voice-test-partial"
+      - assertVisible: "but"
+      - tapOn:
+          id: "voice-test-final"
+      - extendedWaitUntil:
+          notVisible:
+            id: "voice-panel"
+          timeout: 5000
+- assertVisible: "butter 500ml" # input value + recents chip from the commit
+- takeScreenshot: "voice-01-committed"

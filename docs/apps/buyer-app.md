@@ -3,7 +3,7 @@
 **Last Updated:** 2026-09-18
 **Status: Partial** — `apps/buyer-app` = TS domain (`parseSearchIntent`, cart helpers). **Live UI:** `apps/buyer-web` (React routes; vanilla actions) and `apps/buyer-mobile` (real Expo app, not a shell).
 
-> **Live (2026-09), code wins:** Food \| Grocery switch. Guest browse Home/Search/Cart; checkout/orders/profile need JWT (`AUTH_DEV_LOGIN=1` locally). Search intent is regex, not an LLM. Paisa integers. No voice, chatbot, Live Activities, TanStack Query, or Firebase Auth — those rows below are **target**, not shipped.
+> **Live (2026-09), code wins:** Food \| Grocery switch. Guest browse Home/Search/Cart; checkout/orders/profile need JWT (`AUTH_DEV_LOGIN=1` locally). Search intent is regex, not an LLM. Paisa integers. Voice search (Mode A → query) is live — [buyer-voice.md](buyer-voice.md). Chatbot, Live Activities, TanStack Query, Firebase Auth, voice cart/checkout remain **target**, not shipped.
 
 > App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
 

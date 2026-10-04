@@ -274,6 +274,24 @@ Browser testing via CDP identified 26 UX issues. First batch fixed:
 
 ---
 
+## Voice search (2026-10)
+
+| Item | Status | Notes |
+|---|---|---|
+| Mobile voice panel (Mode A → search) | ✅ | mic entries on **home row + search screen** → permission → listening overlay → partial/final/low-confidence/error states; commits into SearchScreen query + recents |
+| Mode B partial intents | 🧪 | budget / category / inStock via `search-intent.ts`; diet/veg UNSUPPORTED (documented, not faked) |
+| Reducer late-error guard | ✅ | `ERROR` ignored in idle/cancelled/low_confidence/finalizing — late native `no-speech` can't hijack a committed transcript |
+| Real ASR start (Android) | ✅ | `expo-speech-recognition`; E2E-verified native handshake (green mic chip + real `no-speech` → friendly copy) |
+| iOS ASR | ❌ | mic/speech usage strings present; NOT VERIFIED (no mac) |
+| buyer-web Web Speech | ✅ | `en-IN`, single-session toggle-cancel, friendly `VOICE_WEB_ERRORS` copy (no raw codes) |
+| Maestro voice suite | ✅ | 6 flows green — real permission + real ASR start, transcripts MOCKED via `__DEV__` seam (`.maestro/voice/`) |
+| Voice analytics | ✅ | local `voice.start/final/success/error/cancel` logEvent → Sentry breadcrumb (not yet on ingest) |
+| Mode C voice cart / Mode D voice checkout | ❌ | out of scope this pass |
+
+Docs: [`apps/buyer-voice.md`](apps/buyer-voice.md). Tests: `useVoiceSession.test.ts` (15).
+
+---
+
 ## Documentation accuracy
 
 | Doc                  | Trust                           |

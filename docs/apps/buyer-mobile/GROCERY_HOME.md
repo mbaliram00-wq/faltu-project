@@ -1,7 +1,7 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-10-01
+**Last updated:** 2026-10-03
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
 Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
@@ -16,20 +16,34 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 3. Search entry (`home-search-entry`) — "Search products, brands & essentials…".
 4. Delivery context (`home-delivery-context`) — `Delivering in <city> · <n> min`.
    City-level (same source as food); shows for **both** modes (D1: grocery used
-   to promise nothing).
-5. Categories — `Shop by category` + `CategoryRail` (static facet list,
+   to promise nothing). If the serviceability *check* fails (as opposed to the
+   address being out of zone) it instead shows `home-location-error`,
+   "Couldn't check delivery for this address — tap to retry" — an unknown
+   answer is never rendered as "not delivering here".
+5. Offline banner (`NetworkBanner`) — full-bleed, only when the network is
+   down; cached shelves stay visible underneath.
+6. Categories — `Shop by category` + `CategoryRail` (static facet list,
    alphabetical from `searchCatalog`), tap filters in place, tap-again clears.
-6. Buy Again — `config.homeSections.primary` rail, `N from your orders`:
+7. Buy Again — `config.homeSections.primary` rail, `N from your orders`:
    order history ∩ live catalog, **out-of-stock excluded** (P2: an OOS line
    409s on add). No reorderable lines + prior orders → plain
    `Buy again from your history` row.
-7. Hero (`home-hero-promo-*`) — static honest slides (grocery/offer), rendered
-   **below the shelves it used to bury** (D2), so the first viewport answers
-   "what can I buy". No `listPromos` fetch (deliberate).
-8. `Under ₹300` — only when `valueShelf()` narrows ≥3 (seed is uniformly
-   sub-₹300, so it usually does not render).
-9. Products — `N items` + first 10 `ProductCard`, `See all` → Search.
-10. Sticky cart bar + floating tab dock.
+8. Stores delivering to you — dark-store cards into StoreDetail. Sits under
+   Buy Again: the first screenful must answer "what can I buy".
+9. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
+   (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
+   whose title/subtitle quote the first enabled record from
+   `GET /config/promos` (`promoHeroCopy`) and fall back to the static
+   "Offers & promo codes" copy when none is live. Same `promo-savings` id
+   either way, so every deep link and E2E anchor still lands.
+10. Popular in your store (`home-popular-rail`) — store popularity ranking from
+    `GET /stores/:id/recommendations`, minus anything Buy Again already shows.
+    Hidden unless ≥2 ranked items survive in the live catalog; an empty or
+    failed fetch hides this rail and nothing else.
+11. `Under ₹300` — only when `valueShelf()` narrows ≥3 (seed is uniformly
+    sub-₹300, so it usually does not render).
+12. Products — `N items` + first 10 `ProductCard`, `See all` → Search.
+13. Sticky cart bar + floating tab dock.
 
 Not serviceable → `EmptyStateView kind=serviceable`; catalog loaded and empty →
 `kind=catalog` (D4: was `search`, which claimed a search that never happened);
@@ -46,7 +60,9 @@ of one generic block set for both (P1).
 | Categories | `searchCatalog` facets | Static, alphabetical; `getCategoryCounts` mirrors it. |
 | ETA / city | `LocationContext` delivery | City-level, mode-agnostic (D1). |
 | Buy Again | `GET /orders` ∩ catalog | Newest-first, deduped, OOS filtered (P2). |
-| Hero slides | static in `HomeScreen` | No promo API call. |
+| Popular rail | `GET /stores/:id/recommendations` | Units-sold ranking server-side; client only projects ids onto the loaded catalog. Failure → `[]` → rail hidden, nothing else affected. |
+| Hero slides | `GET /config/promos` + static | Live copy only when an enabled promo record exists; otherwise the static honest fallback. |
+| Serviceability error | `LocationContext.serviceError` | Check failure ≠ out-of-zone. |
 | Empty vs error | `HomeContext.loadFailed` | Retryable failure → `offline`, never `catalog`. |
 
 ## Address → catalog (D3)
@@ -66,11 +82,13 @@ different city left the previous city's store, stock and prices on screen.
 ## Deliberate ceilings (documented, not bugs)
 
 - **ETA is city-level**, not a per-store or per-address promise (no hours API).
-- **Hero is static** — no promo/feed-banners backend (`/feed/home.banners` is a
-  stub); honest copy beats a wire we don't own yet.
-- **No popularity ranking** — `Products` is catalog order; ranking needs a
-  ranking signal that does not exist.
-- **Single empty/error state** — per-section failure fan-out not built.
+- **Promo hero is copy-only** — the slide links to Offers, it never applies a
+  discount inline; `/feed/home.banners` is still a stub, so there is no
+  creative/banner wire.
+- **Popular rail degrades to nothing** — no fallback shelf, no "trending"
+  invention: an empty ranking hides the section rather than padding it.
+- **Single empty/error state** — per-section failure fan-out not built. The
+  popular rail is the one exception (own fetch, own failure).
 - **Skeleton is a vertical approximation** — rails are horizontal; the block
   set matches heights/order, not pixel-exact rows.
 
@@ -86,7 +104,9 @@ falsification was ruled out. Rule: *show less, but show the truth.*
 | `N from your orders` (Buy Again) | `GET /orders` ∩ live catalog | Only real past orders; OOS lines excluded so no addable-looking dead rows | unit `groceryHome.test.ts` (OOS excluded / unknown stock kept); grocery `journey` E2E |
 | Stock badge / "only N left" / out-of-stock | server inventory per store | Server is sole writer; UI never computes stock | E2E `stock-out` (add blocked), `stock-cap` (inc blocked at available), `stock-change` (server drop reaches listing + detail) |
 | Prices, subtotal, bill totals | integer paisa from catalog/cart | No client-side price math beyond display; no fake discounts | E2E `bill-details` (line sums == To pay), `duplicate-add` (`₹45 × 12`) |
-| Hero slides | static copy in `HomeScreen` (`heroSlides`) | No promo API called → no fabricated %off, countdowns, or scarcity; store slide uses real store name + cuisine + ETA; coupon slide points at a real endpoint (FREEDEL verified) | `home-nav` scrolls to `home-hero-promo-*`; payment `coupon` E2E |
+| Hero slides | `promoHeroCopy(promos)` over `GET /config/promos`, static fallback | Copy only ever quotes a real enabled promo record (its own description + discount + code) or the static fallback — never a made-up %off, countdown or scarcity; coupon slide points at a real endpoint (FREEDEL verified) | `promoHeroCopy` unit tests; `home-nav` scrolls to `home-hero-promo-*` and taps through to Offers; payment `coupon` E2E |
+| `Popular in your store` | `GET /stores/:id/recommendations` projected onto the loaded catalog | Server-side units-sold only — no invented scores, no "trending" badge; ids the catalog no longer sells are dropped, and a stub or empty ranking hides the rail instead of faking one | `popularShelf` unit tests (incl. fallback when Buy Again owns the whole ranking); `home-render` asserts `home-popular-rail`; §56 crop captures |
+| Serviceability check failure | `LocationContext.serviceError` | Rendered as "Couldn't check delivery … tap to retry", never as an out-of-zone verdict | `LocationContext.test.tsx` tri-state suite; `recheckServiceability` on press |
 | `Under ₹300` shelf | `valueShelf(products)` over real prices | Renders only when ≥3 real products qualify — no seeded "deals" | `HomeScreen.tsx:411` (`under300.length >= 3`) |
 | Empty catalog state | `HomeContext.loadFailed` + loaded-but-empty | D4: says "No products here yet" — never claims a search that never happened; retryable failure uses `offline`, not `catalog` | `EmptyStateView` `catalog` kind; unit + `home-refresh` E2E |
 | Loading state | `GROCERY_SKELETON_BLOCKS` | Shimmer blocks only — no fake product names/prices during load | P1; `home-render` waits out the skeleton before asserting |
@@ -94,9 +114,11 @@ falsification was ruled out. Rule: *show less, but show the truth.*
 
 ## Verification (evidence)
 
-- **Unit:** `src/utils/groceryHome.test.ts` (buy-again OOS filter) and
-  `src/state/HomeContext.test.tsx` (auth gate + address → catalog reload) —
-  part of the 1667-test suite.
+- **Unit:** `src/utils/groceryHome.test.ts` (buy-again OOS filter,
+  `popularShelf` ranking/fallback, `promoHeroCopy` quoting),
+  `src/state/HomeContext.test.tsx` (auth gate, address → catalog reload,
+  popularity + promos fetch) and `src/state/LocationContext.test.tsx`
+  (serviceability tri-state) — `pnpm test` in `apps/buyer-mobile`: **301/301**.
 - **Gate:** `pnpm verify` green on 2026-10-01 — typecheck, tests + coverage
   40.3/34.6/32.6/42.71%, lint, build, workspace, api-contract, docs.
 - **E2E (Maestro, emulator `faltu` on `emulator-5554`, artifacts under
@@ -110,6 +132,7 @@ falsification was ruled out. Rule: *show less, but show the truth.*
 | smoke + dev-data + cart-visual | 3 | 3/3 |
 | auth | 7 | 7/7 |
 | home (deeplink, nav, refresh, render, switch, cuisine-rail) | 6 | 6/6 |
+| §56 width matrix (320/360/390/430dp × hero, popular, food) | 4 | 4/4 |
 | home error-recovery (offline → retry → refresh legs) | 4 | 4/4 |
 | search (8 bare + destroy 3 + hold 3, incl. setup) | 14 | 14/14 |
 | ui (a11y, empty cart, empty search) | 3 | 3/3 |
@@ -120,5 +143,19 @@ falsification was ruled out. Rule: *show less, but show the truth.*
 
 - **Screenshots:** 52 PNGs under `e2e-artifacts/*/debug/*/screenshots/`
   (shelf order, hero, cart lines, OOS states, dark/light captures).
-- **`home-render` specifically asserts the D2 shelf order:** categories →
-  Buy Again (`from your orders`) → hero (scrolled to) → Products.
+- **`home-render` asserts the shelf order:** categories → Buy Again
+  (`from your orders`) → stores → hero → `home-popular-rail` → Products, plus
+  the StockBadge label (a clipped pill would read "In", not "In stock").
+- **§56 Device Test Matrix:** `scripts/e2e-shot-matrix.sh` resizes the emulator
+  to 320/360/390/430dp and runs `.maestro/home/home-shot.yaml` once per width,
+  capturing 3 shots each — hero, a crop of `home-popular-rail`, food shelf —
+  for **12 PNGs** in `e2e-artifacts/shots-matrix-<stamp>/`. Result: 12/12 on
+  2026-10-03; no clipping observed at any width. `SHOT_WIDTHS="360"` re-runs a
+  single width.
+- **Hero paging note:** the carousel swipes in `home-nav` are full-width
+  coordinate drags at three y bands (50/65/75%). `scrollUntilVisible` exits as
+  soon as the card is fully on screen, so `centerElement` does not reliably
+  center the hero — a single fixed y missed it (and `from:`-anchored element
+  swipes only travel ~55% of a snap interval, so the card sprang back). Each
+  band's wait is `optional: true` except the last, so a miss costs ~3s instead
+  of aborting the flow.
