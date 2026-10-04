@@ -51,6 +51,11 @@ const MONOLITH_DIRECT = new Set([
   'GET /images/meta/{productId}',
   'POST /images/upload',
   'GET /images/{id}',
+  // ai-routes.ts factories — router vars are function args, so the
+  // `\w+Routes.post` marker regex cannot see them; mounted in server.ts.
+  'POST /ai/suggest',
+  'POST /ai/voice-intent',
+  'POST /assistant/plan',
 ]);
 
 /** Gated by ENABLE_PROTOTYPES or internal — not Stage 1 public contract. */

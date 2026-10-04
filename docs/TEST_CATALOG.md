@@ -31,6 +31,7 @@
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 9 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
+| `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 7 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 8 tests |
@@ -44,14 +45,15 @@
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
 | `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 22 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
+| `apps/buyer-app/src/cart-stepper.test.ts` | buyer-app | 10 tests |
 | `apps/buyer-app/src/components/WAIBadge.test.ts` | buyer-app | 3 tests |
 | `apps/buyer-app/src/components/WVoiceControl.test.ts` | buyer-app | 9 tests |
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
 | `apps/buyer-app/src/frequently-bought-together.test.ts` | buyer-app | 6 tests |
-| `apps/buyer-app/src/per-unit-price.test.ts` | buyer-app | 9 tests |
+| `apps/buyer-app/src/per-unit-price.test.ts` | buyer-app | 13 tests |
 | `apps/buyer-app/src/reorder-hero.test.ts` | buyer-app | 10 tests |
 | `apps/buyer-app/src/reorder-suggestions.test.ts` | buyer-app | 6 tests |
-| `apps/buyer-app/src/search-intent.test.ts` | buyer-app | 11 tests |
+| `apps/buyer-app/src/search-intent.test.ts` | buyer-app | 15 tests |
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
 | `apps/buyer-app/src/stock-badge.test.ts` | buyer-app | 5 tests |
 | `apps/buyer-app/src/threshold-nudge.test.ts` | buyer-app | 6 tests |
@@ -62,7 +64,6 @@
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/search-intent.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
@@ -74,11 +75,8 @@
 | `apps/buyer-mobile/src/utils/groceryHome.test.ts` | buyer-mobile | 27 tests |
 | `apps/buyer-mobile/src/utils/menuSections.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/pdpState.test.ts` | buyer-mobile | 24 tests |
-| `apps/buyer-mobile/src/utils/perUnitPrice.test.ts` | buyer-mobile | 20 tests |
 | `apps/buyer-mobile/src/utils/priceWatch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/restaurantStatus.test.ts` | buyer-mobile | 8 tests |
-| `apps/buyer-mobile/src/utils/stepperState.test.ts` | buyer-mobile | 10 tests |
-| `apps/buyer-mobile/src/utils/stockBadge.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |

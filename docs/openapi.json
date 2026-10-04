@@ -16186,6 +16186,327 @@
         }
       }
     },
+    "/ai/suggest": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Smart search \u2014 products + summary line",
+        "description": "Buyer search seam (api-client / useAI). Body `{ query, storeId?, cartItemIds? }`. Store-scoped catalog hits (budget-filtered) plus a summary line \u2014 LLM-refined when `LLM_ENABLED=1`, else deterministic intent summary.\n",
+        "operationId": "aiSuggest",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "storeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "cartItemIds": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Summary text and matching products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "products"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "products": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "pricePaisa"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "pricePaisa": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "imageUrl": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "category": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "available": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/ai/voice-intent": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Voice transcript \u2192 structured intent",
+        "description": "Voice-search seam (buyer-mobile fire-and-forget). Deterministic parse of the transcript; LLM-refined when `LLM_ENABLED=1` with fallback to the local parse. Client keeps its local parse as source of truth.\n",
+        "operationId": "aiVoiceIntent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transcript"
+                ],
+                "properties": {
+                  "transcript": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Classified intent with params",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "intent",
+                    "params"
+                  ],
+                  "properties": {
+                    "intent": {
+                      "type": "string",
+                      "enum": [
+                        "search",
+                        "shopping-list",
+                        "unsupported"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/assistant/plan": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Shopping-assistant plan",
+        "description": "api-client `assistantPlan` (buyer-web \"AI plan\" button). Parses the query, retrieves store candidates, LLM-plans a basket when `LLM_ENABLED=1` (budget + vegOnly enforced), else deterministic greedy fill. Response always carries `stages` and, on LLM failure, `abortedStage`.\n",
+        "operationId": "assistantPlan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "priorQuery": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "budgetPaisa": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "vegOnly": {
+                    "type": "boolean"
+                  },
+                  "storeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "priorLines": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "productId",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "productId": {
+                          "type": "string"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Planned basket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "lines",
+                    "totalPaisa",
+                    "stages"
+                  ],
+                  "properties": {
+                    "lines": {
+                      "type": "array",
+                      "maxItems": 12,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "productId",
+                          "quantity"
+                        ],
+                        "properties": {
+                          "productId": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 99
+                          }
+                        }
+                      }
+                    },
+                    "totalPaisa": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "abortedStage": {
+                      "type": "string"
+                    },
+                    "stages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "kind",
+                          "ms"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "llm",
+                              "deterministic"
+                            ]
+                          },
+                          "ms": {
+                            "type": "integer"
+                          },
+                          "timedOut": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/ai/costs": {
       "get": {
         "tags": [

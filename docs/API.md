@@ -1,6 +1,6 @@
 # Faltu API Reference
 
-**Last Updated:** 2026-08-07
+**Last Updated:** 2026-10-04
 **Status: Implemented (Stage 1)**
 **API surface:** Stage 1 modular monolith
 **OpenAPI:** [openapi.yml](./openapi.yml) · served at `/openapi.json` and `/openapi.yaml`
@@ -663,6 +663,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
 | `GET` | `/payouts/mismatches` | admin/support | C2.2 reconciliation mismatches; `?limit=` |
 | `GET` | `/ai/costs` | admin | D2 per-feature AI spend snapshot (in-memory) |
+| `POST` | `/ai/suggest` | none (rate-limited) | Smart search: products + summary line (buyer `useAI`) |
+| `POST` | `/ai/voice-intent` | none (rate-limited) | Voice transcript → structured intent (buyer-mobile seam) |
+| `POST` | `/assistant/plan` | buyer | Shopping-assistant basket plan (buyer-web AI plan button) |
 
 ---
 
@@ -1694,23 +1697,23 @@ were shipped after the Stage 1 contract freeze — see
 and per-route auth. OpenAPI coverage for these groups is pending; the contract
 checker scans their sources (`check-api-contract.mjs` ROUTE_SOURCES).
 
+**Removed 2026-09** (zero consumers, commit 08c75df — see [PROTOTYPES.md](./PROTOTYPES.md)):
+Supplier `/supplier`, Kitchen `/kitchen`, Pharmacy `/pharmacy`, Subscriptions
+`/subscriptions`, Gourmet `/gourmet`, Pickpath `/pickpath`, DR `/dr`,
+Experiments `/experiments`, and all `/auth/passkey/*`, `/auth/sessions*`,
+`/auth/history` routes — routes and servers are gone (api-client
+passkey/session/history/subscription/supplier methods are stale, 404 if called).
+`policy` was **inlined** into the monolith (`src/policy.ts` — `GET /policy/decide` still live).
+
 | Group | Mount | Notable routes |
 | --- | --- | --- |
-| Auth / identity | `/auth/*` | `POST /auth/register` · `/auth/passkey/register|login/{options,verify}` · `/auth/sessions` (+`:id` DELETE) · `/auth/history` · `/auth/passkey/credentials` |
-| Supplier (B2B) | `/supplier/*` | `POST /suppliers` · `/orders` + `/:id/transition` · `/statements` + `generate` + `/:id/paid` |
-| Kitchen | `/kitchen/*` | `/kitchens` + `/:id/menu` · `/orders` + `/:id/transition` |
-| Pharmacy | `/pharmacy/*` | `/pharmacies` + `/:id/items` · `/prescriptions` (+`/:id/review`, `/mine`) · `/orders` + `/:id/transition` |
-| Subscriptions | `/subscriptions/*` | `/invites` · `/claim` · `/me` · `/coins` (+`/redeem`) · `/renew` |
-| Gourmet | `/gourmet/*` | `GET /section` · `POST /curate` |
-| Assistant | `/assistant/*` | `POST /plan` |
+| Assistant / AI | `/assistant/*`, `/ai/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) — source `apps/backend/monolith/src/ai-routes.ts` (added 2026-10) |
 | Images | `/images/*` | `GET /meta/:productId` |
-| Pickpath | `/pickpath/*` | `POST /batch` · `POST /sequence` |
-| DR | `/dr/*` | `GET /status` · `POST /tick` · `POST /reset` |
-| Experiments | `/experiments/*` | `POST /run` |
 | Cart | `/cart/*` | `POST /reorder-ai` (AI reorder, added alongside) |
 
-SCIM 2.0 (`/scim/v2/*` — Users/Groups/Schemas) and MCP (stdio JSON-RPC, non-HTTP)
-also shipped; both documented in their module packages.
+SCIM 2.0 (`/scim/v2/*`) was removed with the prototype package 2026-09; MCP
+(stdio JSON-RPC, non-HTTP) gateway package was removed 2026-08 — both remain
+documented only in their module docs (now Deprecated).
 
 ## 25. References
 

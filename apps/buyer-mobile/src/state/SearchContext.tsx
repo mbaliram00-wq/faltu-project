@@ -21,7 +21,7 @@ import React, { createContext, useContext, useState, useCallback, useRef, useEff
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
 import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
-import { parseSearchIntent } from '../search-intent';
+import { parseSearchIntent } from '@faltu/buyer-app';
 import { correctQuery } from '@faltu/utils/search';
 import { useService } from './ServiceContext';
 import { type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';

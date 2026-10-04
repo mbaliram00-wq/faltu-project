@@ -1,7 +1,7 @@
 # robotics Module
 
-**Last Updated:** 2026-08-20
-**Status: Prototype**
+**Last Updated:** 2026-10-04
+**Status: Deprecated** — pickpath package removed 2026-09 (08c75df); robotics leg gone with it.
 **Package:** no standalone package — robotics leg lives in `@faltu/modules/pickpath` (src/robotics.ts, src/robotics-routes.ts)
 **Mount:** `/robotics` (ENABLE_PROTOTYPES-gated, ops/admin only)
 

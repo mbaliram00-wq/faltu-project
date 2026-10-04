@@ -43,7 +43,8 @@ import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { parseSearchIntent, parseShoppingList, intentSummary } from '../search-intent';
+import { parseSearchIntent, parseShoppingList, intentSummary } from '@faltu/buyer-app';
+import { useAI } from '../hooks/useAI';
 import { useVoiceSession } from '../voice/useVoiceSession';
 import { overlayVisible, type VoiceErrorCode } from '../voice/types';
 import { buyAgainProducts } from '../utils/groceryHome';
@@ -128,10 +129,14 @@ export function SearchScreen() {
     void Promise.all([refresh(), refreshFavorites()]);
   }, [refresh, refreshFavorites]);
 
+  const ai = useAI();
   const voice = useVoiceSession({
     onCommit: (text) => {
       setQuery(text);
       commitRecent(text);
+      // Ecosystem seam (ECOSYSTEM_SERVICES :3029): server-side intent is
+      // observational — the local parse above stays source of truth.
+      void ai.voiceIntent(text);
     },
   });
 
@@ -202,6 +207,27 @@ export function SearchScreen() {
 
   const statusText = localStatus || status;
   const showError = statusText && products.length === 0 && !loading;
+  const [aiSummary, setAiSummary] = useState('');
+  const { suggest } = ai;
+
+  // Smart-search seam: only when local+server search came up empty —
+  // fire-and-forget; failure invisible (fail-silent, spec ladder A.1).
+  useEffect(() => {
+    const q = query.trim();
+    if (!showError || !q) {
+      setAiSummary('');
+      return;
+    }
+    let cancelled = false;
+    void suggest(q)
+      .then((r) => {
+        if (!cancelled && r.text) setAiSummary(r.text);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showError, query, suggest]);
 
   const header = (
     <>
@@ -562,7 +588,14 @@ export function SearchScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
           showError ? (
-            <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+            <View>
+              {aiSummary ? (
+                <Text testID="search-ai-summary" style={[type.caption, styles.status, { color: colors.textSecondary, textAlign: 'center' }]}>
+                  {aiSummary}
+                </Text>
+              ) : null}
+              <EmptyStateView kind="offline" onCTA={() => { void refresh(); }} />
+            </View>
           ) : query.trim().length >= 2 && !loading ? (
             <EmptyStateView kind="search" onCTA={() => { setCategory(''); clearQuery(); }} />
           ) : buyAgain.length > 0 ? null : (

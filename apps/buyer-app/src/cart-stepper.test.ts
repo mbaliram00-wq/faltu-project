@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stepperState } from './stepperState';
+import { stepperState } from './cart-stepper.js';
 
 describe('stepperState', () => {
   it('add mode when cartQty 0', () => {

@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
-import { stockBadge } from '../utils/stockBadge';
+import { stockBadge } from '@faltu/buyer-app';
 import { useTheme } from '../theme/ThemeProvider';
 
 interface StockBadgeProps {

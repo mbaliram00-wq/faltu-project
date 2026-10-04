@@ -13,7 +13,10 @@ Implements the voice-search portion of the approved spec (Phases P0–P6). Relat
 | C — voice cart | "add 2 liters milk" → cart line | ❌ Out of scope |
 | D — voice checkout | spoken confirm → order | ❌ Out of scope |
 
-No backend/HTTP changes (Stage 1): ASR is on-device (Android `expo-speech-recognition`, web Web Speech API); intents reuse the existing search pipeline.
+ASR is on-device (Android `expo-speech-recognition`, web Web Speech API); intents reuse the existing search pipeline.
+One backend seam exists (added 2026-10): on commit, SearchScreen fire-and-forgets `POST /ai/voice-intent`
+(monolith `ai-routes.ts` — server-side classification for observability/future surfaces). The **local parse stays the
+source of truth**: the screen never waits on or blocks on that call, and a server failure is invisible to the user.
 
 ## 2. Architecture (mobile)
 
@@ -28,6 +31,7 @@ SearchScreen voice panel
   → overlay panel (testID voice-panel): status line, partial/final transcript,
     low-confidence confirm bar, error card, permission-denied card
   → on commit: setSearchQuery + commitRecent() → existing SearchContext fetch
+                   └→ fire-and-forget POST /ai/voice-intent (server seam, fail-silent)
 ```
 
 Reducer states: `idle → requesting_permission → starting → listening → (partial) → finalizing → committed | error | low_confidence | cancelled`.

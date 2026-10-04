@@ -1,6 +1,6 @@
 # API Contract Matrix (Stage 1)
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-04
 **Status: Implemented (Stage 1)**
 **Authoritative human reference:** [API.md](./API.md)
 **Authoritative machine contract:** [openapi.yml](./openapi.yml)
@@ -333,6 +333,9 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `payouts-financial` | POST | `/payouts/financial-settlement` | `packages/modules/payout-settlement/src/routes.ts` | admin | `ingestFinancialSettlement` | C2.1 PSP report vs CONFIRMED internal (day+provider); MATCHED / PENDING_REVIEW ≤₹1 / MISMATCH_OVER/UNDER |
 | `payouts-mismatches` | GET | `/payouts/mismatches` | `packages/modules/payout-settlement/src/routes.ts` | admin/support | `listReconciliationMismatches` | C2.2 mismatches + reviews, newest first |
 | `ai-costs` | GET | `/ai/costs` | `apps/backend/monolith/src/server.ts` | admin | `getAiCosts` | D2 in-memory per-feature spend snapshot (onCall hook); resets on restart |
+| `ai-suggest` | POST | `/ai/suggest` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiSuggest` | Smart search: store-scoped hits + summary; LLM feature `search` when `LLM_ENABLED=1`, else deterministic intent summary |
+| `ai-voice-intent` | POST | `/ai/voice-intent` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiVoiceIntent` | Transcript → {search, shopping-list, unsupported}; LLM feature `voice` refined, deterministic parse is fallback |
+| `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | JWT | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
 
 ---
 

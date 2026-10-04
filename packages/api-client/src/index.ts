@@ -1387,6 +1387,7 @@ export interface FaltuApiClient {
     budgetPaisa: number,
     vegOnly?: boolean,
     prior?: { query?: string; lines?: { productId: string; quantity: number }[] },
+    storeId?: string,
   ) => Promise<{
     lines: { productId: string; quantity: number }[];
     totalPaisa: number;
@@ -3163,13 +3164,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
     loginHistory: () => request('GET', '/auth/history'),
     gourmetSection: () => request('GET', '/gourmet/section'),
-    assistantPlan: (query, budgetPaisa, vegOnly, prior) =>
+    assistantPlan: (query, budgetPaisa, vegOnly, prior, storeId) =>
       request('POST', '/assistant/plan', {
         query,
         budgetPaisa,
         vegOnly,
         priorQuery: prior?.query,
         priorLines: prior?.lines,
+        storeId,
       }),
     claimInvite: (code) => request('POST', '/subscriptions/claim', { code }),
     getMembership: () => request('GET', '/subscriptions/me'),

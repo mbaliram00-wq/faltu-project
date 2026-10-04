@@ -84,7 +84,8 @@ import {
 } from '@faltu/modules/compliance';
 import { createReturnRoutes } from '@faltu/modules/returns';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
-import { createCatalogRoutes } from '@faltu/modules/catalog';
+import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
 import {
   IMAGE_UUID_RE,
@@ -183,6 +184,9 @@ const llmGateway = new AiGateway({
     'subst-rerank': 2_000,
     'cx-reply': 3_000,
     'reply-suggestions': 3_000,
+    'assistant': 3_000,
+    'search': 2_000,
+    'voice': 2_000,
   },
   onCall: recordAiCall,
 });
@@ -563,6 +567,7 @@ const adminLimiter = makeLimiter(30, 60_000, adminKey);           // 30 req/min 
 const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
 const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
 const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
+const aiLimiter = makeLimiter(30, 60_000, userIdKey);             // 30 req/min per user (LLM burn)
 
 // Single stuck-status source: the /metrics gauge and the ops-dashboard SLA
 // breach list must never disagree about the same order.
@@ -1827,6 +1832,30 @@ const cartDeps = {
 };
 
 app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
+
+// Buyer AI surfaces (ECOSYSTEM_SERVICES.md :3029): assistant plan (buyer-web
+// "AI plan" button, api-client `assistantPlan`), suggest + voice-intent
+// (buyer-mobile useAI/useVoiceSession). LLM_ENABLED=1 → gateway (budgets above),
+// else deterministic — both paths identical degraded output.
+const defaultStoreId = async (): Promise<string | null> => {
+  try {
+    const cities = await listCities({ kv: configKv });
+    return cities.find((c) => c.defaultStoreId)?.defaultStoreId ?? null;
+  } catch {
+    return null;
+  }
+};
+const aiDeps: AiDeps = {
+  gateway: llmGateway,
+  llmEnabled: env.LLM_ENABLED === '1',
+  search: async (storeId, opts) => {
+    const r = await searchProducts(storeId, { q: opts.q, limit: opts.limit, maxPricePaisa: opts.maxPricePaisa });
+    return { products: r.products };
+  },
+  defaultStoreId,
+};
+app.use('/assistant', aiLimiter, requireAuth, createAssistantRoutes(aiDeps));
+app.use('/ai', aiLimiter, createAiRoutes(aiDeps));
 
 // Stage 19: buyer favorites (Redis `faltu:favorites:{userId}`)
 // Stage 36: attach product names from catalog on list

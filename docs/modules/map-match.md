@@ -1,7 +1,7 @@
 # map-match Module
 
-**Last Updated:** 2026-08-19  
-**Status: Prototype**  
+**Last Updated:** 2026-10-04  
+**Status: Implemented**  
 **Package:** `@faltu/modules/map-match`
  · **Mount:** `/map-match`
 

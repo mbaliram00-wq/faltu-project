@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseSearchIntent, intentSummary } from './search-intent.js';
+import { parseSearchIntent, intentSummary, parseShoppingList, normalizeLexicon } from './search-intent.js';
 
 describe('parseSearchIntent', () => {
   it('extracts budget', () => {
@@ -36,6 +36,32 @@ describe('parseSearchIntent', () => {
     expect(r.text).toBe('milk');
     expect(r.budgetPaisa).toBeNull();
     expect(r.diets).toHaveLength(0);
+  });
+  it('maps Hinglish synonyms before parsing', () => {
+    expect(parseSearchIntent('doodh').text).toBe('milk');
+  });
+});
+
+describe('normalizeLexicon', () => {
+  it('maps Hindi/Hinglish rice variants', () => {
+    expect(normalizeLexicon('chawal')).toBe('rice');
+    expect(normalizeLexicon('चावल')).toBe('rice');
+    expect(normalizeLexicon('chaval')).toBe('rice');
+    expect(normalizeLexicon('chaawal')).toBe('rice');
+    expect(normalizeLexicon('चउर')).toBe('rice');
+  });
+});
+
+describe('parseShoppingList', () => {
+  it('splits Hinglish grocery list', () => {
+    const items = parseShoppingList('2 kilo chawal, 1 litre sarson tel, aadha kilo paneer aur Maggi');
+    expect(items.map((i) => i.text)).toEqual(['rice', 'mustard oil', 'paneer', 'maggi']);
+    expect(items[0]?.qty).toBe(2);
+    expect(items[0]?.unit).toBe('kg');
+    expect(items[2]?.qty).toBe(0.5);
+  });
+  it('single term is not a list', () => {
+    expect(parseShoppingList('milk')).toEqual([]);
   });
 });
 

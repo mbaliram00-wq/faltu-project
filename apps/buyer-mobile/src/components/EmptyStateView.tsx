@@ -1,6 +1,6 @@
 /**
  * EmptyStateView — renders a contextual empty state with icon, title, body, CTA.
- * Mirrors emptyState() from @faltu/buyer-app but renders with Feather icons.
+ * Mobile-specific view: Feather icons + RN primitives (no @faltu/buyer-app export).
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';

@@ -159,6 +159,9 @@ importers:
       '@faltu/analytics':
         specifier: workspace:*
         version: link:../../../packages/analytics
+      '@faltu/buyer-app':
+        specifier: workspace:*
+        version: link:../../buyer-app
       '@faltu/db':
         specifier: workspace:*
         version: link:../../../packages/db
@@ -318,6 +321,9 @@ importers:
       '@faltu/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@faltu/buyer-app':
+        specifier: workspace:*
+        version: link:../buyer-app
       '@faltu/utils':
         specifier: workspace:*
         version: link:../../packages/utils

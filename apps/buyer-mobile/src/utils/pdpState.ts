@@ -2,7 +2,7 @@
  * pdpState — pure decision functions for the grocery Product Detail screen.
  * No React, no RN: unit-testable in plain vitest.
  */
-import { stepperState } from './stepperState';
+import { stepperState } from '@faltu/buyer-app';
 
 /** Sticky-bar CTA state — one of these, never a mix. */
 export type PdpCtaMode =

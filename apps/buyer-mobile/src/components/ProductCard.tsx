@@ -13,7 +13,7 @@ import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
-import { perUnitPrice } from '../utils/perUnitPrice';
+import { perUnitPrice } from '@faltu/buyer-app';
 import type { StoreProduct } from '@faltu/api-client';
 
 import { apiBaseUrl } from '../config/apiBaseUrl';

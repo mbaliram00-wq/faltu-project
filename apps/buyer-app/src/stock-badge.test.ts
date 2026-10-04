@@ -8,6 +8,8 @@ describe('stockBadge', () => {
   it('low for ≤3', () => {
     expect(stockBadge(2).state).toBe('low');
     expect(stockBadge(2).label).toBe('Only 2 left');
+    expect(stockBadge(3).state).toBe('low');
+    expect(stockBadge(3).label).toBe('Only 3 left');
   });
   it('oos for zero', () => {
     expect(stockBadge(0).state).toBe('oos');

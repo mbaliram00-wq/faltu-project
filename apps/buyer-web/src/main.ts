@@ -3237,6 +3237,7 @@ bindEvent(document.querySelector('#askAssistant'), 'click', () => {
         budget,
         vegOnly,
         aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
+        selectedStoreId,
       )
       .then((plan) => {
         planHistory.unshift({ query, budgetPaisa: budget, vegOnly, plan });
@@ -4963,6 +4964,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
           t.budgetPaisa,
           t.vegOnly,
           aiPlan ? { query: lastPlanQuery, lines: aiPlan.lines } : undefined,
+          selectedStoreId,
         )
         .then((plan) => {
           planHistory.splice(idx, 1, { ...t, plan, error: undefined });

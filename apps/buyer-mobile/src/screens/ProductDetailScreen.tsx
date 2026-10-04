@@ -36,7 +36,7 @@ import { ProductTile } from '../components/ProductTile';
 import { ProductGallery, productImageUri } from '../components/ProductGallery';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
-import { perUnitPrice } from '../utils/perUnitPrice';
+import { perUnitPrice } from '@faltu/buyer-app';
 import { pdpCtaState, pdpDiscount, splitProductName } from '../utils/pdpState';
 import { maxContentWidth } from '../theme/adaptive';
 import { getApiClient } from '../infrastructure/apiClient';
