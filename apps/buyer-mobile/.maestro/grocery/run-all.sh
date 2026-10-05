@@ -29,6 +29,11 @@ step "$HERE/run-duplicate-add.sh"
 step "$HERE/run-stock-out.sh"
 step "$HERE/run-stock-cap.sh"
 step "$HERE/run-stock-change.sh"
+step "$HERE/run-visual.sh"
+step "$HERE/run-buy-again.sh"
+# location leg LAST: it leaves the device on serviceable Gurgaon coords
+# (equivalent-healthy), so nothing after it may assume serviceable === null.
+step "$HERE/run-location-change.sh"
 
 echo ""
 echo "=== grocery suite done rc=$RC ==="

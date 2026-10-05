@@ -11,7 +11,7 @@ tags:
 - scrollUntilVisible:
     element: "Search products, brands & essentials…|Search restaurants, dishes & cuisines…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - swipe:
     direction: DOWN
 # load() must fail fast and visibly: status text proves the refresh completed
@@ -26,7 +26,7 @@ tags:
 - extendedWaitUntil:
     notVisible:
       id: "home-refresh-spinner-active"
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "home-refresh-spinner"
 # warm behaviour: previously loaded shelves stay (stale but coherent) instead

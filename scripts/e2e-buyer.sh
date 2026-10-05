@@ -37,6 +37,8 @@ skip_auto() {
     home-error.yaml|home-recovery.yaml|home-refresh-error.yaml|home-refresh-recovery.yaml) return 0 ;;
     stock-out.yaml|stock-cap.yaml|stock-change-before.yaml|stock-change-after.yaml) return 0 ;;
     duplicate-add.yaml|unavailable.yaml) return 0 ;;
+    # grocery: hours / GPS / font fixtures — wrappers only
+    buy-again.yaml|location-change.yaml|visual-large.yaml) return 0 ;;
     checkout-no-address.yaml) return 0 ;;
     oos-line.yaml) return 0 ;;
     cod.yaml|orders.yaml|coupon.yaml|coupon-invalid.yaml|upi.yaml|track.yaml|cancel.yaml|restart.yaml|duplicate.yaml) [[ "$f" == */payment/* ]] && return 0; return 1 ;;
@@ -71,6 +73,18 @@ done
 
 # --- preflight -------------------------------------------------------------
 command -v maestro >/dev/null || fail "maestro CLI not on PATH"
+# Pin a device when several are attached (physical phone + emulator): bare
+# adb errors with 2+ devices, maestro picks arbitrarily. Prefer the emulator.
+if [ -z "${E2E_DEVICE:-}" ]; then
+  E2E_DEVICE="$(adb devices | awk '/^emulator-/{print $1; exit}')"
+fi
+if [ -n "$E2E_DEVICE" ]; then
+  export ANDROID_SERIAL="$E2E_DEVICE"
+  MAESTRO_DEVICE=(--device "$E2E_DEVICE")
+  echo "E2E device: $E2E_DEVICE"
+else
+  MAESTRO_DEVICE=()
+fi
 ready=0
 for _ in $(seq 1 15); do
   [ "$(adb devices | grep -cw device)" -ge 1 ] && ready=1 && break
@@ -99,7 +113,7 @@ for f in "${FILES[@]}"; do
   [ -n "${E2E_NO_CLEAR:-}" ] || node scripts/e2e-fixtures.mjs clear-cart || fail "fixtures clear-cart ($f)"
   name="$(basename "$f" .yaml)"
   set +e
-  maestro test --format JUNIT --output "$OUT/junit-$name.xml" \
+  maestro test "${MAESTRO_DEVICE[@]}" --format JUNIT --output "$OUT/junit-$name.xml" \
     --test-output-dir "$OUT/debug" "$f" 2>&1 | tee -a "$OUT/console.log"
   frc="${PIPESTATUS[0]}"
   set -e

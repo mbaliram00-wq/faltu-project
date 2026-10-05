@@ -16,7 +16,7 @@ export function LocationBar() {
   const { lat, lng, label, citySlug, serviceable, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
   const displayLabel =
-    label ?? citySlug ?? (lat != null && lng != null ? `${lat.toFixed(3)}, ${lng.toFixed(3)}` : null);
+    label ?? citySlug ?? (lat != null && lng != null ? 'Current location' : null);
 
   return (
     <TouchableOpacity

@@ -26,4 +26,5 @@ ROOT="$(cd "$HERE/../../../.." && pwd)"
   "$HERE/rapid-qty.yaml" \
   "$HERE/service-switch.yaml" \
   "$HERE/oos-line-add.yaml" \
+  "$HERE/savings.yaml" \
   "$HERE/visual-dark.yaml"

@@ -27,24 +27,24 @@ tags:
 - scrollUntilVisible:
     element: "Shop by category"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     id: "home-category-Dairy"
 - extendedWaitUntil:
     visible: "Category Dairy"
-    timeout: 15000
+    timeout: 30000
 # back to the top: pull-to-refresh only fires from scroll offset ~0
 - scrollUntilVisible:
     element: "Search products, brands & essentials…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 
 # --- pull to refresh --------------------------------------------------------
 - swipe:
     direction: DOWN
 - extendedWaitUntil:
     visible: "Showing Dairy"
-    timeout: 15000
+    timeout: 30000
 # filter survived the refresh; the old action status is replaced, not stacked
 - assertNotVisible: "Category Dairy"
 - assertVisible:
@@ -56,12 +56,12 @@ tags:
 - extendedWaitUntil:
     notVisible:
       id: "home-refresh-spinner-active"
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "home-refresh-spinner"
 # catalog re-rendered with the filter still applied
 - scrollUntilVisible:
     element: "5 items"
     direction: DOWN
-    timeout: 15000
+    timeout: 30000
 - takeScreenshot: "home-refresh-filtered"

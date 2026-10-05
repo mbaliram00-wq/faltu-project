@@ -33,6 +33,7 @@ import { useCatalog } from '../state/CatalogContext';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { watchPrices, type PriceSnapshot, type PriceChange } from '../utils/priceWatch';
+import { pdpDiscount } from '../utils/pdpState';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { useService } from '../state/ServiceContext';
@@ -162,15 +163,19 @@ export function CartScreen() {
         const p =
           products.find((x: any) => String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
+        const unitPrice = line.unitPricePaisa ?? line.pricePaisa ?? p?.pricePaisa;
+        // Catalog lines carry no savings field — derive it from MRP with the
+        // same rule the PDP uses, off the price the bill actually charges.
+        const discount = p && unitPrice != null ? pdpDiscount(unitPrice, p.mrpPaisa, p.savingsPaisa) : null;
         return {
           ...line,
           name: line.name ?? p?.name,
           pricePaisa: line.pricePaisa ?? p?.pricePaisa,
-          unitPricePaisa: line.unitPricePaisa ?? p?.pricePaisa,
+          unitPricePaisa: unitPrice,
           imageUrl: line.imageUrl ?? p?.imageUrl,
-          weight: line.weight ?? p?.weight,
+          weight: line.weight ?? p?.packSize ?? p?.weight ?? null,
           available: line.available ?? p?.available,
-          savingsPaisa: line.savingsPaisa ?? p?.savingsPaisa,
+          savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
     [cart, products, menuProducts],

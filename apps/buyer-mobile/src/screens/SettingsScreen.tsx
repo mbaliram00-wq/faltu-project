@@ -17,17 +17,17 @@ import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme, type AppearanceMode } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
-import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useBuyerApi } from '../hooks/useBuyerApi';
 import { useAuth } from '../hooks/useAuth';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { getApiClient } from '../infrastructure/apiClient';
 import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { SkeletonView } from '../components/SkeletonView';
 import { DialogModal } from '../components/DialogModal';
 import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const APPEARANCE_OPTIONS: { mode: AppearanceMode; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { mode: 'system', label: 'System', icon: 'smartphone' },
@@ -37,6 +37,7 @@ const APPEARANCE_OPTIONS: { mode: AppearanceMode; label: string; icon: React.Com
 
 export function SettingsScreen() {
   const { colors, appearance, setAppearance } = useTheme();
+  const { t, locale, setLocale } = useLocale();
   const navigation = useNavigation();
   const { token, setToken } = useAuth();
   const { clearToken } = useSecureAuth();
@@ -84,54 +85,31 @@ export function SettingsScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
-  const displayName = me?.name?.trim() || me?.phone || 'Your account';
-  // One line only — a wrapped email pushes the Edit chip out of the card.
-  const identitySub = me?.email || me?.phone || 'Add your name and email';
+  const profileName = me?.name?.trim() || 'Add your name';
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 24 }]}>
-      <ScreenHeader title="Settings" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('settings.title')} onBack={() => navigation.goBack()} />
 
-      {/* Account summary — the entry point to editing yourself. */}
-      <TouchableOpacity
-        onPress={() => (navigation as any).navigate('editProfile')}
-        accessibilityRole="button"
-        accessibilityLabel={`Account: ${displayName}. ${identitySub}. Edit profile`}
-        testID="settings-identity"
-        style={[styles.identity, { borderColor: colors.border, backgroundColor: colors.surface }]}
-      >
-        {loading && !me ? (
-          <View style={styles.identityLoading}>
-            <SkeletonView blocks={[{ kind: 'avatar', widthRatio: 0.12, heightPx: 48 }, { kind: 'text', widthRatio: 0.5, heightPx: 16 }]} />
-          </View>
-        ) : (
-          <>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
-            </View>
-            <View style={styles.identityBody}>
-              <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
-                {displayName}
-              </Text>
-              <Text style={styles.identitySub} numberOfLines={2}>
-                {identitySub}
-              </Text>
-            </View>
-            <View style={styles.editChip}>
-              <Feather name="edit-2" size={14} color={colors.accentDeep} />
-              <Text style={[type.caption, { color: colors.accentDeep }]}>Edit</Text>
-            </View>
-          </>
-        )}
-      </TouchableOpacity>
+      <SettingsGroup>
+        <SettingsRow
+          icon="user"
+          title={t('settings.profile')}
+          description={loading && !me ? undefined : profileName}
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('editProfile')}
+          hint="Opens edit profile"
+          testID="settings-identity"
+        />
+      </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Preferences</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.preferences')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="bell"
-          title="Notifications"
+          title={t('settings.notifications')}
           description="Channels and quiet hours"
-          value={pushOn === null ? undefined : pushOn ? 'Push on' : 'Push off'}
+          value={pushOn === null ? undefined : pushOn ? 'App push on' : 'App push off'}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('notificationSettings')}
           hint="Opens notification settings"
@@ -139,7 +117,7 @@ export function SettingsScreen() {
         />
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Appearance</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.appearance')}</Text>
       <SettingsGroup>
         {APPEARANCE_OPTIONS.map((opt) => (
           <AppearanceRow
@@ -152,11 +130,24 @@ export function SettingsScreen() {
         ))}
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Delivery & payments</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.language')}</Text>
+      <SettingsGroup>
+        {(['en', 'hi', 'bho'] as const).map((id) => (
+          <AppearanceRow
+            key={id}
+            label={id === 'en' ? 'English' : id === 'hi' ? 'हिन्दी' : 'भोजपुरी'}
+            icon="type"
+            selected={locale === id}
+            onPress={() => setLocale(id)}
+          />
+        ))}
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">{t('settings.delivery')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="map-pin"
-          title="Addresses"
+          title={t('settings.addresses')}
           description="Delivery pins"
           value={pinLabel ?? 'Add a delivery pin'}
           interaction="navigation"
@@ -166,8 +157,8 @@ export function SettingsScreen() {
         />
         <SettingsRow
           icon="credit-card"
-          title="Wallet"
-          description="Balance and payouts"
+          title={t('settings.wallet')}
+          description={t('settings.coins')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('wallet')}
           hint="Opens your wallet"
@@ -175,11 +166,11 @@ export function SettingsScreen() {
         />
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Privacy</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.privacy')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="navigation"
-          title="Location access"
+          title={t('settings.location')}
           description={
             locationPerm === 'granted'
               ? 'Faltu can find your delivery location'
@@ -197,6 +188,15 @@ export function SettingsScreen() {
           }}
           hint="Opens Android location settings, or asks for permission"
           testID="settings-location-permission"
+        />
+        <SettingsRow
+          icon="shield"
+          title={t('settings.privacyRow')}
+          description="Sessions and passkeys"
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('privacy')}
+          hint="Opens privacy and security"
+          testID="settings-privacy"
         />
       </SettingsGroup>
 
@@ -226,7 +226,7 @@ export function SettingsScreen() {
       <SettingsGroup>
         <SettingsRow
           icon="log-out"
-          title="Log out"
+          title={t('settings.logout')}
           description="Signs out this device only"
           interaction="action"
           destructive
@@ -254,8 +254,8 @@ export function SettingsScreen() {
 
       <DialogModal
         visible={logoutOpen}
-        title="Log out?"
-        body="You will need to sign in again to order. Your cart and saved addresses stay on this device."
+        title={t('settings.logoutTitle')}
+        body={t('settings.logoutBody')}
         onClose={() => setLogoutOpen(false)}
         actions={[
           { label: 'Stay signed in', kind: 'secondary', onPress: () => {} },
@@ -319,21 +319,6 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     root: { flex: 1, backgroundColor: colors.bgRaised },
     content: { padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     section: { ...type.caption, color: colors.textMuted, fontWeight: '700', marginTop: 20, marginBottom: 4 },
-    identity: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      padding: 12,
-      borderRadius: 12,
-      borderWidth: StyleSheet.hairlineWidth,
-      minHeight: MIN_TAP_TARGET + 8,
-    },
-    identityLoading: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    identityBody: { flex: 1, gap: 2 },
-    identitySub: { color: colors.textMuted, fontSize: 13 },
-    avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-    avatarText: { color: colors.textOnAccent, fontSize: 20, fontWeight: '700' },
-    editChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.accentPale, minHeight: MIN_TAP_TARGET - 16 },
     input: {
       borderWidth: 1,
       borderColor: colors.borderStrong,

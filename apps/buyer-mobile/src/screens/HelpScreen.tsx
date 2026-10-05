@@ -6,6 +6,8 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
+import { useOrders } from '../state/OrdersContext';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const FAQ = [
   { q: 'Where is my order?', a: 'Open Orders, then Track. Status updates as the store packs and the rider picks up.' },
@@ -17,13 +19,26 @@ const FAQ = [
 
 export function HelpScreen() {
   const { colors, radius } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
+  const { orders } = useOrders();
+  const active = orders.find((o) => !['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED'].includes(String(o.status)));
   const [open, setOpen] = useState<number | null>(0);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   return (
     <ScrollView style={styles.root}>
-      <ScreenHeader title="Help" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('help.title')} onBack={() => navigation.goBack()} />
+      {active ? (
+        <TouchableOpacity
+          style={styles.link}
+          onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: active.id } })}
+          accessibilityRole="button"
+          accessibilityLabel="Help with current order"
+        >
+          <Text style={[type.label, { color: colors.accent }]}>{t('help.current')}</Text>
+        </TouchableOpacity>
+      ) : null}
       {FAQ.map((f, i) => (
         <TouchableOpacity
           key={f.q}

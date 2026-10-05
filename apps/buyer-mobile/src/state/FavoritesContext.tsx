@@ -28,7 +28,12 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   favoritesRef.current = favorites;
 
   const load = useCallback(async () => {
-    if (!token) return;
+    // Signed out: drop the previous account's hearts — an early return here
+    // would keep showing them on every surface while logged out.
+    if (!token) {
+      setFavorites(new Set());
+      return;
+    }
     setLoading(true);
     try {
       const result = await api.listFavorites();

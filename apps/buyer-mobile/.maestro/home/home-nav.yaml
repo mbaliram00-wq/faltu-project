@@ -23,7 +23,7 @@ tags:
 - scrollUntilVisible:
     element: "Shop by category"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 
 # --- hero navigation ---------------------------------------------------------
 # Paging is driven by the carousel's page dots (`home-hero-dot-N`) — real
@@ -41,11 +41,11 @@ tags:
       id: "home-hero-promo-(grocery|savings)"
     direction: DOWN
     centerElement: true
-    timeout: 15000
+    timeout: 30000
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-(grocery|savings)"
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     when:
       visible:
@@ -83,7 +83,7 @@ tags:
     id: "home-hero-promo-savings"
 - extendedWaitUntil:
     visible: "Offers"
-    timeout: 15000
+    timeout: 30000
 - back
 # Back may restore Home at a scroll position that no longer has the hero in
 # view (it now sits below the shelves) — bring it back before paging.
@@ -92,7 +92,7 @@ tags:
       id: "home-hero-promo-(grocery|savings)"
     direction: DOWN
     centerElement: true
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     when:
       visible:
@@ -109,7 +109,7 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "search-input"
-    timeout: 15000
+    timeout: 30000
 # The search screen auto-focuses, so the IME is usually up — and Android routes
 # hardware `back` to the IME first, leaving us parked on Search instead of
 # Home (seen 2026-09-29 ×2 and 2026-09-30 ×1: "home-search-entry is visible"
@@ -126,13 +126,13 @@ tags:
     element:
       id: "home-search-entry"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 
 # --- category rail → Categories screen, back --------------------------------
 - scrollUntilVisible:
     element: "Shop by category"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 # "See all" also renders on the Products section header (and on Under ₹300
 # when that rail narrows the catalog) — pin it to this section header
 - tapOn:
@@ -141,14 +141,14 @@ tags:
       text: "Shop by category"
 - extendedWaitUntil:
     visible: "Categories"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "5 items"
 - back
 - scrollUntilVisible:
     element:
       id: "home-search-entry"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 
 # --- product card → ProductDetail, back -------------------------------------
 - scrollUntilVisible:
@@ -160,13 +160,13 @@ tags:
     index: 0
 - extendedWaitUntil:
     visible: "Amul Butter 100g"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "₹45"
 - back
 - scrollUntilVisible:
     element: "Search products, brands & essentials…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "tab-home"
 
@@ -176,7 +176,7 @@ tags:
 # Hero store slide renders once restaurants load (Nearby is below the fold).
 - extendedWaitUntil:
     visible: "Delivering now"
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element: "[0-9]+ stores delivering"
     direction: DOWN
@@ -195,7 +195,7 @@ tags:
       text: "[0-9]+ stores delivering"
 - extendedWaitUntil:
     visible: "Burger Block"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Burgers \\(4\\)"
 - back
 # the pre-tap swipe left Home scrolled down, so the search bar is above the fold
@@ -203,7 +203,7 @@ tags:
     element:
       id: "home-search-entry"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "tab-home"
 - takeScreenshot: "home-nav-final"

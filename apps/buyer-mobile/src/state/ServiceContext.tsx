@@ -2,7 +2,7 @@
  * ServiceContext — single source of truth for Food / Grocery mode.
  * Home, Search, cart chrome, and analytics all read this. Do not fork mode.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ServiceMode } from '../components/ServiceSwitcher';
 import { logEvent } from '../observability/logger';
@@ -60,14 +60,20 @@ const ServiceCtx = createContext<ServiceContextValue | null>(null);
 
 export function ServiceProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ServiceMode>('grocery');
+  // A tap before AsyncStorage resolves must win. Late hydration used to
+  // overwrite Grocery (just pinned) back to the previous Food preference —
+  // search then ran the food catalog and returned nothing.
+  const userChose = useRef(false);
 
   useEffect(() => {
     void AsyncStorage.getItem(SERVICE_PREF_KEY).then((stored) => {
+      if (userChose.current) return;
       if (stored === 'food' || stored === 'grocery') setModeState(stored);
     });
   }, []);
 
   const setMode = useCallback((m: ServiceMode) => {
+    userChose.current = true;
     setModeState((prev) => {
       if (prev === m) return prev;
       logEvent('service.mode', { mode: m });

@@ -2,8 +2,8 @@
  * EditProfileScreen — display name + email only.
  * Phone is identity: change needs OTP flow (not built), shown read-only.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
@@ -12,17 +12,22 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function EditProfileScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [saved, setSaved] = useState({ name: '', email: '' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
+  const dirty = name !== saved.name;
+  const allowLeave = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -30,8 +35,13 @@ export function EditProfileScreen() {
       .me()
       .then((me) => {
         if (!alive) return;
-        setName(typeof me.name === 'string' ? me.name : '');
-        setEmail(typeof me.email === 'string' ? me.email : '');
+        const next = {
+          name: typeof me.name === 'string' ? me.name : '',
+          email: typeof me.email === 'string' ? me.email : '',
+        };
+        setName(next.name);
+        setEmail(next.email);
+        setSaved(next);
         setPhone(typeof me.phone === 'string' ? me.phone : '');
       })
       .catch((e) => alive && setStatus(errorMessage(e)))
@@ -41,25 +51,40 @@ export function EditProfileScreen() {
     };
   }, [api]);
 
+  useEffect(() => {
+    const unsub = navigation.addListener('beforeRemove', (e) => {
+      if (!dirty || saving || allowLeave.current) return;
+      e.preventDefault();
+      Alert.alert(t('edit.discardTitle'), undefined, [
+        { text: t('addr.cancel'), style: 'cancel' },
+        { text: t('edit.discard'), style: 'destructive', onPress: () => navigation.dispatch(e.data.action) },
+      ]);
+    });
+    return unsub;
+  }, [navigation, dirty, saving, t]);
+
   const save = useCallback(async () => {
+    if (saving) return;
+    const nextName = name.trim().replace(/\s+/g, ' ');
     setSaving(true);
     setStatus('');
     try {
-      await api.updateMe({ name, email });
+      await api.updateMe({ name: nextName });
       toast('success', 'Profile updated');
+      allowLeave.current = true;
       navigation.goBack();
     } catch (e) {
       setStatus(errorMessage(e));
     } finally {
       setSaving(false);
     }
-  }, [api, name, email, navigation]);
+  }, [api, name, navigation, saving]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title="Edit profile" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('edit.title')} onBack={() => navigation.goBack()} />
       {status ? (
         <Text
           style={[type.caption, styles.status, { color: colors.statusError }]}
@@ -71,13 +96,13 @@ export function EditProfileScreen() {
       ) : null}
 
       <Text style={styles.label} accessibilityRole="text">
-        Name
+        {t('edit.name')}
       </Text>
       <TextInput
         style={styles.input}
         value={name}
         onChangeText={setName}
-        placeholder="Your name"
+        placeholder={t('edit.fullName')}
         placeholderTextColor={colors.textMuted}
         maxLength={60}
         autoCapitalize="words"
@@ -87,33 +112,23 @@ export function EditProfileScreen() {
       />
 
       <Text style={styles.label} accessibilityRole="text">
-        Email
+        {t('edit.email')}
       </Text>
-      <TextInput
-        style={styles.input}
-        value={email}
-        onChangeText={setEmail}
-        placeholder="you@example.com"
-        placeholderTextColor={colors.textMuted}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        autoComplete="email"
-        maxLength={254}
-        editable={!saving}
-        accessibilityLabel="Email"
-        testID="edit-email-input"
-      />
+      <View style={[styles.input, styles.readonly]} accessibilityLabel={`Email ${email || 'not set'}`} testID="edit-email-input">
+        <Text style={[type.body, { color: colors.textMuted }]}>{email || 'Not set'}</Text>
+      </View>
+      <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.emailNote')}</Text>
 
       <Text style={styles.label} accessibilityRole="text">
-        Phone
+        {t('edit.phone')}
       </Text>
       <View style={[styles.input, styles.readonly]} accessibilityLabel={`Phone ${phone || 'not set'}`}>
         <Text style={[type.body, { color: colors.textMuted }]}>{phone || 'Not set'}</Text>
       </View>
-      <Text style={[type.caption, { color: colors.textMuted }]}>Phone changes need OTP verification.</Text>
+      <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.phoneNote')}</Text>
 
       <View style={styles.actions}>
-        <AppButton title={loading ? 'Loading…' : 'Save changes'} onPress={() => void save()} disabled={loading || saving} testID="edit-save" />
+        <AppButton title={loading ? 'Loading…' : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty} testID="edit-save" />
       </View>
     </ScrollView>
   );

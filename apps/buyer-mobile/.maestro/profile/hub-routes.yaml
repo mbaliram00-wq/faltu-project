@@ -1,0 +1,121 @@
+appId: app.faltu.buyer
+name: Profile — hub routes open and back
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "tab-profile"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- tapOn:
+    id: "profile-orders"
+- extendedWaitUntil:
+    visible:
+      id: "tab-orders"
+    timeout: 12000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-favourites"
+    timeout: 12000
+- tapOn:
+    id: "profile-favourites"
+- extendedWaitUntil:
+    visible: "Favourites"
+    timeout: 12000
+- back
+- tapOn:
+    id: "profile-addresses"
+- extendedWaitUntil:
+    visible: "Use current location"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-wallet"
+    direction: DOWN
+    timeout: 8000
+- tapOn:
+    id: "profile-wallet"
+- extendedWaitUntil:
+    visible: "Coins"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-appearance"
+    direction: DOWN
+    timeout: 8000
+- tapOn:
+    id: "profile-appearance"
+- extendedWaitUntil:
+    visible: "System"
+    timeout: 12000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 8000
+- scrollUntilVisible:
+    element:
+      id: "profile-language"
+    direction: DOWN
+    timeout: 8000
+- tapOn:
+    id: "profile-language"
+- extendedWaitUntil:
+    visible: "Light"
+    timeout: 12000
+- scrollUntilVisible:
+    element: "भोजपुरी"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "English"
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-privacy"
+    direction: DOWN
+    timeout: 8000
+- tapOn:
+    id: "profile-privacy"
+- extendedWaitUntil:
+    visible: "Privacy & security"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-help"
+    direction: DOWN
+    timeout: 8000
+- tapOn:
+    id: "profile-help"
+- extendedWaitUntil:
+    visible: "Where is my order?"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-notifications"
+    direction: UP
+    timeout: 8000
+- tapOn:
+    id: "profile-notifications"
+- extendedWaitUntil:
+    visible: "Notifications"
+    timeout: 12000
+- back

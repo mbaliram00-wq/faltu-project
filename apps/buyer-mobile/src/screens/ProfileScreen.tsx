@@ -23,8 +23,12 @@ import { AppButton } from '../components/AppButton';
 import { DialogModal } from '../components/DialogModal';
 import { formatPaisa } from '../components/PriceText';
 import { useOrders } from '../state/OrdersContext';
+import { logEvent } from '../observability/logger';
+import { useLocale } from '../i18n/LocaleProvider';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
+
+const DONE = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED']);
 
 const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'avatar', widthRatio: 0.15, heightPx: 64 },
@@ -40,10 +44,13 @@ type Row = {
   label: string;
   sub?: string;
   to: string;
+  testID?: string;
+  focus?: string;
 };
 
 export function ProfileScreen() {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
   const { orders } = useOrders();
@@ -52,7 +59,6 @@ export function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [me, setMe] = useState<any>(null);
   const [addresses, setAddresses] = useState<any[]>([]);
-  const [favorites, setFavorites] = useState<any[]>([]);
   const [coinsPaisa, setCoinsPaisa] = useState(0);
   const [coinsLoaded, setCoinsLoaded] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -75,15 +81,6 @@ export function ProfileScreen() {
     }
   }, [api]);
 
-  const loadFavorites = useCallback(async () => {
-    try {
-      const f = await api.listFavorites();
-      setFavorites(f.items ?? []);
-    } catch {
-      setFavorites([]);
-    }
-  }, [api]);
-
   const loadMembership = useCallback(async () => {
     try {
       const c = await api.getCoins();
@@ -96,16 +93,16 @@ export function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      logEvent('profile_viewed', {});
       void loadProfile();
-      void loadFavorites();
-      if (!booted.current) void loadMembership();
-    }, [loadProfile, loadFavorites, loadMembership]),
+      void loadMembership();
+    }, [loadProfile, loadMembership]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([loadProfile(), loadFavorites(), loadMembership()]).finally(() => setRefreshing(false));
-  }, [loadProfile, loadFavorites, loadMembership]);
+    void Promise.all([loadProfile(), loadMembership()]).finally(() => setRefreshing(false));
+  }, [loadProfile, loadMembership]);
 
   const handleLogout = useCallback(async () => {
     setLogoutOpen(false);
@@ -114,32 +111,43 @@ export function ProfileScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
-  const displayName = me?.name?.trim() || me?.phone || 'Your account';
+  const name = typeof me?.name === 'string' ? me.name.trim() : '';
+  const displayName = name || t('profile.addName');
+  const active = orders.find((o) => !DONE.has(String(o.status)));
+  const activeName = active?.items?.find((i) => i.name)?.name ?? null;
+  const activeStatus = active ? String(active.status).replace(/_/g, ' ') : '';
 
-  const account: Row[] = [
+  const shortcuts: Row[] = [
     {
       icon: 'clipboard',
-      label: 'Orders',
+      label: t('profile.orders'),
       sub: orders[0] ? String(orders[0].status).replace(/_/g, ' ') : undefined,
       to: 'orders',
+      testID: 'profile-orders',
     },
-    // ponytail: no coins backend exists, so show a balance only when one loaded —
-    // never render a fabricated ₹0.
-    { icon: 'credit-card', label: 'Wallet', sub: coinsLoaded ? formatPaisa(coinsPaisa) : undefined, to: 'wallet' },
-    { icon: 'map-pin', label: 'Addresses', sub: addresses[0]?.label ?? 'Add a delivery pin', to: 'addressPicker' },
-    { icon: 'heart', label: 'Favourites', sub: favorites.length ? `${favorites.length} saved` : 'None yet', to: 'favorites' },
-    { icon: 'tag', label: 'Offers', to: 'offers' },
-    { icon: 'rotate-ccw', label: 'Returns', to: 'returns' },
+    { icon: 'heart', label: t('profile.favourites'), to: 'favorites', testID: 'profile-favourites' },
+    { icon: 'map-pin', label: t('profile.addresses'), sub: addresses[0]?.label ?? t('profile.addPin'), to: 'addressPicker', testID: 'profile-addresses' },
+    // ponytail: coins endpoint is a balance, not a ledger — show it only after it loads.
+    { icon: 'credit-card', label: t('profile.wallet'), sub: coinsLoaded ? formatPaisa(coinsPaisa) : undefined, to: 'wallet', testID: 'profile-wallet' },
+  ];
+  const more: Row[] = [
+    { icon: 'tag', label: t('profile.offers'), to: 'offers', testID: 'profile-offers' },
+    { icon: 'rotate-ccw', label: t('profile.returns'), to: 'returns', testID: 'profile-returns' },
   ];
   const prefs: Row[] = [
-    { icon: 'bell', label: 'Notifications', to: 'notifications' },
-    { icon: 'settings', label: 'Settings', to: 'settings' },
+    { icon: 'bell', label: t('profile.inbox'), to: 'notifications', testID: 'profile-notifications' },
+    { icon: 'sun', label: t('settings.appearance'), to: 'settings', focus: 'appearance', testID: 'profile-appearance' },
+    { icon: 'type', label: t('settings.language'), to: 'settings', focus: 'language', testID: 'profile-language' },
+    { icon: 'settings', label: t('profile.settings'), to: 'settings', testID: 'profile-settings' },
+    { icon: 'shield', label: t('settings.privacyRow'), to: 'privacy', testID: 'profile-privacy' },
   ];
   const support: Row[] = [
-    { icon: 'help-circle', label: 'Help', to: 'help' },
+    { icon: 'help-circle', label: t('profile.help'), to: 'help', testID: 'profile-help' },
   ];
 
-  const go = (to: string) => (navigation as any).navigate(to);
+  const go = (to: string, focus?: string) => {
+    (navigation as any).navigate(to, to === 'settings' ? { focus: focus ?? null } : undefined);
+  };
 
   return (
     <ScrollView
@@ -147,7 +155,7 @@ export function ProfileScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={{ paddingBottom: bottomPad + MIN_TAP_TARGET }}
     >
-      <Text style={styles.title} accessibilityRole="header">Profile</Text>
+      <Text style={styles.title} accessibilityRole="header">{t('profile.title')}</Text>
       {status ? (
         <Text
           style={[type.caption, styles.status, { color: colors.statusError }]}
@@ -166,29 +174,46 @@ export function ProfileScreen() {
           onPress={() => go('editProfile')}
           testID="profile-edit"
         >
-          <View style={styles.avatar} accessibilityLabel="Avatar">
-            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
+          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Text style={styles.avatarText}>{name ? name.charAt(0).toUpperCase() : '?'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{displayName}</Text>
-            {me.phone && displayName !== me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{displayName}</Text>
+            {me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
             {me.email ? <Text style={styles.muted} numberOfLines={1}>{me.email}</Text> : null}
           </View>
-          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+          <Text style={[type.caption, { color: colors.accentDeep }]}>{t('profile.edit')}</Text>
         </TouchableOpacity>
       ) : loading ? (
         <SkeletonView blocks={PROFILE_SKELETON_BLOCKS} />
       ) : (
-        <AppButton title="Retry profile" onPress={() => void loadProfile()} />
+        <AppButton title={t('profile.retry')} onPress={() => void loadProfile()} />
       )}
 
-      <Text style={styles.section} accessibilityRole="header">Account</Text>
-      <Menu rows={account} colors={colors} styles={styles} onPress={go} />
+      {active ? (
+        <TouchableOpacity
+          style={[styles.identity, { borderColor: colors.border, borderRadius: radius.md, padding: space.sm, marginTop: 8 }]}
+          onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: active.id } })}
+          accessibilityRole="button"
+          accessibilityLabel={activeName ? `${activeName}, ${activeStatus}. Track order` : `${activeStatus}. Track order`}
+          testID="profile-active-order"
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{activeName ?? activeStatus}</Text>
+            {activeName ? <Text style={styles.muted}>{activeStatus}</Text> : null}
+          </View>
+          <Text style={[type.caption, { color: colors.accentDeep }]}>{t('profile.track')}</Text>
+        </TouchableOpacity>
+      ) : null}
 
-      <Text style={styles.section} accessibilityRole="header">Preferences</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('profile.account')}</Text>
+      <Menu rows={shortcuts} colors={colors} styles={styles} onPress={go} />
+      <Menu rows={more} colors={colors} styles={styles} onPress={go} />
+
+      <Text style={styles.section} accessibilityRole="header">{t('profile.preferences')}</Text>
       <Menu rows={prefs} colors={colors} styles={styles} onPress={go} />
 
-      <Text style={styles.section} accessibilityRole="header">Support</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('profile.support')}</Text>
       <Menu rows={support} colors={colors} styles={styles} onPress={go} />
 
       <TouchableOpacity
@@ -196,22 +221,20 @@ export function ProfileScreen() {
         onPress={() => setLogoutOpen(true)}
         testID="profile-logout"
         accessibilityRole="button"
-        accessibilityLabel="Log out"
+        accessibilityLabel={t('profile.logout')}
       >
-        <View style={[styles.menuIcon, { backgroundColor: colors.accentPale }]}>
-          <Feather name="log-out" size={16} color={colors.danger} />
-        </View>
-        <Text style={[type.bodyStrong, { color: colors.danger, flex: 1 }]}>Log out</Text>
+        <Feather name="log-out" size={18} color={colors.danger} accessibilityElementsHidden />
+        <Text style={[type.bodyStrong, { color: colors.danger, flex: 1 }]}>{t('profile.logout')}</Text>
       </TouchableOpacity>
 
       <DialogModal
         visible={logoutOpen}
-        title="Log out?"
-        body="You will need to sign in again to order."
+        title={t('profile.logoutTitle')}
+        body={t('profile.logoutBody')}
         onClose={() => setLogoutOpen(false)}
         actions={[
-          { label: 'Stay signed in', kind: 'secondary', onPress: () => {} },
-          { label: 'Log out', kind: 'destructive', onPress: () => void handleLogout() },
+          { label: t('profile.stay'), kind: 'secondary', onPress: () => {} },
+          { label: t('profile.logout'), kind: 'destructive', onPress: () => void handleLogout() },
         ]}
       />
     </ScrollView>
@@ -227,26 +250,25 @@ function Menu({
   rows: Row[];
   colors: ReturnType<typeof useTheme>['colors'];
   styles: ReturnType<typeof makeStyles>;
-  onPress: (to: string) => void;
+  onPress: (to: string, focus?: string) => void;
 }) {
   return (
     <View style={[styles.menu, { borderColor: colors.border }]}>
       {rows.map((row, i) => (
         <TouchableOpacity
-          key={row.to}
+          key={row.testID ?? row.to}
           style={[styles.menuRow, i === rows.length - 1 && { borderBottomWidth: 0 }]}
-          onPress={() => onPress(row.to)}
+          onPress={() => onPress(row.to, row.focus)}
           accessibilityRole="button"
           accessibilityLabel={row.sub ? `${row.label}, ${row.sub}` : row.label}
+          testID={row.testID}
         >
-          <View style={[styles.menuIcon, { backgroundColor: colors.accentPale }]}>
-            <Feather name={row.icon} size={16} color={colors.accentDeep} />
-          </View>
+          <Feather name={row.icon} size={18} color={colors.text} accessibilityElementsHidden />
           <View style={{ flex: 1 }}>
             <Text style={[type.bodyStrong, { color: colors.text }]}>{row.label}</Text>
             {row.sub ? <Text style={styles.muted}>{row.sub}</Text> : null}
           </View>
-          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+          <Feather name="chevron-right" size={16} color={colors.textMuted} accessibilityElementsHidden />
         </TouchableOpacity>
       ))}
     </View>
@@ -266,9 +288,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     },
     avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
     avatarText: { color: colors.textOnAccent, fontSize: 18, fontWeight: '700' },
-    menu: { borderWidth: 1, backgroundColor: colors.surface, overflow: 'hidden', borderRadius: 12 },
+    menu: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface, overflow: 'hidden', borderRadius: 12, marginTop: 8 },
     menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-    menuIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
     logoutRow: { marginTop: 10, borderWidth: 1, backgroundColor: colors.surface },
   });
 }

@@ -2325,9 +2325,16 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const err = data as ApiErrorBody | null;
       const code = err?.error?.code ?? 'HTTP_ERROR';
       const message = err?.error?.message ?? (res.statusText || `HTTP ${res.status}`);
-      // 401: notify caller (token refresh) then retry once
+      // 401: notify caller (token refresh) then retry once.
+      // onUnauthorized fires only when this request SENT a bearer token —
+      // a 401 for an anonymous request means "sign in required", not "session
+      // dead". Firing it there let a pre-boot request's 401 land after the
+      // stored token loaded and wipe a healthy session (restart race seen in
+      // grocery persistence E2E: catalog search then 401s forever).
+      // The retry still runs for anonymous 401s: it heals when the token
+      // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-        await options.onUnauthorized();
+        if (token) await options.onUnauthorized();
         const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;

@@ -50,6 +50,11 @@ vi.mock('../observability/logger', () => ({
   logEvent: vi.fn(),
 }));
 
+const authState = { token: null as string | null, loading: false };
+vi.mock('../state/SecureAuthProvider', () => ({
+  useSecureAuth: () => ({ token: authState.token, loading: authState.loading }),
+}));
+
 describe('LocationContext', () => {
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);
@@ -107,6 +112,8 @@ describe('serviceability check failure ≠ out of delivery range', () => {
 
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);
+    authState.token = null;
+    authState.loading = false;
     apiMock.checkServiceability.mockReset();
     apiMock.checkServiceability.mockResolvedValue({ serviceable: true, hits: [], best: null });
   });
@@ -143,6 +150,21 @@ describe('serviceability check failure ≠ out of delivery range', () => {
     });
     await waitFor(() => expect(ctx.serviceError).toBeNull());
     expect(ctx.serviceable).toBe(true);
+  });
+
+  it('retries a failed check once the session token arrives', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockRejectedValueOnce(new Error('Authentication required'));
+    const { rerender } = render(tree());
+    await waitFor(() => expect(ctx.serviceError).not.toBeNull());
+    expect(apiMock.checkServiceability).toHaveBeenCalledTimes(1);
+
+    apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
+    authState.token = 'tok';
+    rerender(tree());
+    await waitFor(() => expect(ctx.serviceError).toBeNull());
+    expect(ctx.serviceable).toBe(true);
+    expect(apiMock.checkServiceability).toHaveBeenCalledTimes(2);
   });
 
   it('recheckServiceability is a no-op without a fix to check', async () => {

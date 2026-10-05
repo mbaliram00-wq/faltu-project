@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { t } from './account';
+import { formatGeocode } from '../utils/addressDisplay';
+
+describe('account i18n', () => {
+  it('keeps Maestro English anchors', () => {
+    expect(t('en', 'profile.account')).toBe('Account');
+    expect(t('en', 'addr.add')).toBe('Add Address');
+    expect(t('en', 'addr.line1')).toBe('Address line 1');
+    expect(t('en', 'addr.gps')).toBe('Use current location');
+    expect(t('en', 'addr.removeTitle')).toBe('Remove address?');
+    expect(t('en', 'addr.remove')).toBe('Remove');
+    expect(t('en', 'edit.phoneNote')).toBe('Phone changes need OTP verification.');
+    expect(t('en', 'settings.appearance')).toBe('Appearance');
+    expect(t('en', 'settings.logoutBody')).toBe(
+      'You will need to sign in again to order. Your cart and saved addresses stay on this device.',
+    );
+  });
+
+  it('falls back to English, never the key', () => {
+    expect(t('bho', 'settings.appearance')).not.toBe('settings.appearance');
+    expect(t('hi', 'missing.key')).toBe('missing.key');
+  });
+});
+
+describe('formatGeocode', () => {
+  it('joins device geocode parts and drops coordinates', () => {
+    expect(formatGeocode({ street: 'Sector 14', city: 'Gurgaon', region: 'Haryana' })).toBe(
+      'Sector 14, Gurgaon, Haryana',
+    );
+    expect(formatGeocode(null)).toBeNull();
+    expect(formatGeocode({ street: 'Sector 14', name: 'Sector 14', city: 'Gurgaon' })).toBe(
+      'Sector 14, Gurgaon',
+    );
+  });
+});

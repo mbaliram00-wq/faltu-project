@@ -41,11 +41,13 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
+import { logEvent } from '../observability/logger';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { parseSearchIntent, parseShoppingList, intentSummary } from '@faltu/buyer-app';
 import { useAI } from '../hooks/useAI';
 import { useVoiceSession } from '../voice/useVoiceSession';
+import { useLocale } from '../i18n/LocaleProvider';
 import { overlayVisible, type VoiceErrorCode } from '../voice/types';
 import { buyAgainProducts } from '../utils/groceryHome';
 
@@ -130,7 +132,10 @@ export function SearchScreen() {
   }, [refresh, refreshFavorites]);
 
   const ai = useAI();
+  const { locale } = useLocale();
   const voice = useVoiceSession({
+    // ponytail: no bho recognizer — hi-IN is the nearest Indic locale the device speech API accepts
+    lang: locale === 'hi' || locale === 'bho' ? 'hi-IN' : 'en-IN',
     onCommit: (text) => {
       setQuery(text);
       commitRecent(text);
@@ -472,7 +477,10 @@ export function SearchScreen() {
                 product={p}
                 cartQty={cartItems[String(p.id)] ?? 0}
                 isFavorite={favorites.has(String(p.id))}
-                onAdd={() => void handleAddToCart(String(p.id), undefined, String(p.storeId ?? ''))}
+                onAdd={() => {
+                  logEvent('cart.quick_add', { productId: String(p.id), source: 'search', mode });
+                  void handleAddToCart(String(p.id), undefined, String(p.storeId ?? ''));
+                }}
                 onDec={() => {
                   const qty = cartItems[String(p.id)] ?? 0;
                   void handleSetQty(String(p.id), Math.max(0, qty - 1));
@@ -615,7 +623,10 @@ export function SearchScreen() {
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
-              onAdd={() => void handleAddToCart(String(item.id), undefined, String(item.storeId ?? ''))}
+              onAdd={() => {
+                logEvent('cart.quick_add', { productId: String(item.id), source: 'search', mode });
+                void handleAddToCart(String(item.id), undefined, String(item.storeId ?? ''));
+              }}
               onDec={() => {
                 const qty = cartItems[String(item.id)] ?? 0;
                 void handleSetQty(String(item.id), Math.max(0, qty - 1));

@@ -36,6 +36,7 @@ import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 import { checkoutErrorCopy } from '../utils/checkoutError';
+import { pdpDiscount } from '../utils/pdpState';
 
 const METHODS = ['UPI', 'CARD', 'COD'] as const;
 // One-tap presets over free text (Amazon Fresh / DoorDash pattern); tapping a
@@ -69,11 +70,14 @@ export function CheckoutScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p = products.find((x: any) => String(x.id) === String(line.productId));
+        const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
+        // Same MRP-derived savings rule as cart/PDP — bill agrees everywhere.
+        const discount = p ? pdpDiscount(unitPrice, p.mrpPaisa, p.savingsPaisa) : null;
         return {
           ...line,
           name: line.name ?? p?.name,
-          unitPricePaisa: line.unitPricePaisa ?? p?.pricePaisa ?? 0,
-          savingsPaisa: line.savingsPaisa ?? p?.savingsPaisa ?? 0,
+          unitPricePaisa: unitPrice,
+          savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
     [cart, products],

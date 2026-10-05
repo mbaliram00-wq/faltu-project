@@ -1,0 +1,154 @@
+/**
+ * Privacy & security — sessions, passkeys, sign-in history.
+ * No delete-account API, so that control is absent.
+ */
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
+import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
+import { SkeletonView } from '../components/SkeletonView';
+import { useLocale } from '../i18n/LocaleProvider';
+import { maxContentWidth } from '../theme/adaptive';
+
+type Session = { sessionId: string; deviceType: string; lastActiveAt: string; revoked: boolean };
+type Credential = { credentialId: string; createdAt: string };
+type History = { deviceId: string; ip: string; at: string };
+
+function maskIp(ip: string): string {
+  const parts = ip.split('.');
+  if (parts.length === 4) return `${parts[0]}.${parts[1]}.x.x`;
+  return '';
+}
+
+export function PrivacyScreen() {
+  const { colors } = useTheme();
+  const { t } = useLocale();
+  const navigation = useNavigation();
+  const api = useBuyerApi();
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [keys, setKeys] = useState<Credential[] | null>(null);
+  const [history, setHistory] = useState<History[] | null>(null);
+  const [error, setError] = useState('');
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+
+  const load = useCallback(() => {
+    setError('');
+    void Promise.allSettled([api.listSessions(), api.listCredentials(), api.loginHistory()]).then(
+      ([s, c, h]) => {
+        setSessions(s.status === 'fulfilled' ? s.value.filter((row) => !row.revoked) : []);
+        setKeys(c.status === 'fulfilled' ? c.value : []);
+        setHistory(h.status === 'fulfilled' ? h.value.slice(0, 8) : []);
+        if (s.status === 'rejected') setError(errorMessage(s.reason));
+      },
+    );
+  }, [api]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const revoke = (id: string) => {
+    Alert.alert(t('privacy.revoke'), id, [
+      { text: t('addr.cancel'), style: 'cancel' },
+      {
+        text: t('privacy.revoke'),
+        style: 'destructive',
+        onPress: () => {
+          void api.revokeSession(id).then(load).catch((e) => setError(errorMessage(e)));
+        },
+      },
+    ]);
+  };
+
+  const dropKey = (id: string) => {
+    Alert.alert(t('privacy.deleteKey'), undefined, [
+      { text: t('addr.cancel'), style: 'cancel' },
+      {
+        text: t('privacy.deleteKey'),
+        style: 'destructive',
+        onPress: () => {
+          void api.deleteCredential(id).then(load).catch((e) => setError(errorMessage(e)));
+        },
+      },
+    ]);
+  };
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      <ScreenHeader title={t('privacy.title')} onBack={() => navigation.goBack()} />
+      {error ? <Text style={[type.caption, { color: colors.statusError }]}>{error}</Text> : null}
+
+      <Text style={styles.section} accessibilityRole="header">{t('privacy.sessions')}</Text>
+      {sessions === null ? (
+        <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
+      ) : sessions.length === 0 ? (
+        <Text style={styles.hint}>{t('privacy.emptySessions')}</Text>
+      ) : (
+        <SettingsGroup>
+          {sessions.map((s) => (
+            <SettingsRow
+              key={s.sessionId}
+              icon="smartphone"
+              title={s.deviceType || 'Device'}
+              description={new Date(s.lastActiveAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+              interaction="action"
+              destructive
+              onPress={() => revoke(s.sessionId)}
+              hint={t('privacy.revoke')}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+
+      <Text style={styles.section} accessibilityRole="header">{t('privacy.passkeys')}</Text>
+      {keys === null ? null : keys.length === 0 ? (
+        <Text style={styles.hint}>{t('privacy.emptyKeys')}</Text>
+      ) : (
+        <SettingsGroup>
+          {keys.map((k) => (
+            <SettingsRow
+              key={k.credentialId}
+              icon="key"
+              title={k.credentialId.slice(0, 8)}
+              description={new Date(k.createdAt).toLocaleDateString('en-IN')}
+              interaction="action"
+              destructive
+              onPress={() => dropKey(k.credentialId)}
+              hint={t('privacy.deleteKey')}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+
+      <Text style={styles.section} accessibilityRole="header">{t('privacy.history')}</Text>
+      {history === null ? null : history.length === 0 ? (
+        <Text style={styles.hint}>{t('privacy.emptyHistory')}</Text>
+      ) : (
+        <View>
+          {history.map((h) => (
+            <Text key={`${h.at}-${h.deviceId}`} style={[type.body, { color: colors.text, marginBottom: 8 }]}>
+              {h.deviceId || 'Device'}
+              {'\n'}
+              <Text style={styles.hint}>
+                {[new Date(h.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), maskIp(h.ip)].filter(Boolean).join(' · ')}
+              </Text>
+            </Text>
+          ))}
+        </View>
+      )}
+
+      <Text style={[styles.hint, { marginTop: 16 }]}>{t('privacy.noDelete')}</Text>
+    </ScrollView>
+  );
+}
+
+function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.bgRaised },
+    content: { padding: 16, paddingBottom: 40, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    section: { ...type.caption, color: colors.textMuted, fontWeight: '700', marginTop: 20, marginBottom: 4 },
+    hint: { ...type.body, color: colors.textMuted },
+  });
+}

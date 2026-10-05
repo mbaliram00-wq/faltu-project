@@ -35,7 +35,7 @@ name: Settings — every category opens and back works
 - scrollUntilVisible:
     element:
       id: "settings-location-permission"
-    direction: UP
+    direction: DOWN
     visibilityPercentage: 100
     centerElement: true
     timeout: 8000
@@ -79,10 +79,3 @@ name: Settings — every category opens and back works
     visible: "Wallet"
     timeout: 12000
 - back
-- scrollUntilVisible:
-    element:
-      id: "settings-notifications"
-    direction: UP
-    visibilityPercentage: 100
-    centerElement: true
-    timeout: 8000

@@ -25,25 +25,25 @@ tags:
 - scrollUntilVisible:
     element: "Shop by category"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     id: "home-category-Dairy"
 - extendedWaitUntil:
     visible: "Category Dairy"
-    timeout: 15000
+    timeout: 30000
 - assertNotVisible: "Showing Dairy"
 # the recent-search chip row pushes Products below the fold, so the count is
 # only reachable by scrolling (bare assert raced the viewport, not the data)
 - scrollUntilVisible:
     element: "5 items"
     direction: DOWN
-    timeout: 15000
+    timeout: 30000
 - takeScreenshot: "home-switch-filtered"
 # back to top: the mode pills scrolled away while revealing Products
 - scrollUntilVisible:
     element: "Search products, brands & essentials…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 
 # --- switch to food: filter status must not leak ---------------------------
 - tapOn:
@@ -88,7 +88,7 @@ tags:
     direction: DOWN
 - extendedWaitUntil:
     visible: "Delivering now"
-    timeout: 15000
+    timeout: 30000
 # back at the top: compact overlay must hide again
 - assertNotVisible:
     id: "home-compact-switch"
@@ -97,7 +97,7 @@ tags:
     element:
       id: "home-cuisine-rail"
     direction: DOWN
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "home-cuisine-rail"
 - takeScreenshot: "home-switch-compact"

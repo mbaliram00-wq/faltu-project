@@ -1,29 +1,13 @@
 /**
  * CategoryRail — circular icon tiles for grocery categories.
- * Icon is keyword-matched (dairy, bakery, fruits…); falls back to a package icon.
+ * Icon is keyword-matched (shared map in utils/categoryIcon); falls back to a bag icon.
  */
 import React from 'react';
 import { FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
-
-const ICONS: { match: RegExp; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { match: /dairy|milk|curd|paneer|cheese/i, icon: 'droplet' },
-  { match: /bakery|bread|bun|cake/i, icon: 'coffee' },
-  { match: /fruit|vegetable|veg|produce|fresh/i, icon: 'sun' },
-  { match: /snack|chips|biscuit|namkeen/i, icon: 'package' },
-  { match: /drink|beverage|juice|water|tea|coffee/i, icon: 'coffee' },
-  { match: /meat|chicken|fish|egg/i, icon: 'target' },
-  { match: /personal|care|beauty|hygiene/i, icon: 'heart' },
-  { match: /clean|home|household/i, icon: 'home' },
-  { match: /baby|kid/i, icon: 'smile' },
-  { match: /pharma|medicine|health/i, icon: 'plus-circle' },
-];
-
-function iconFor(name: string): React.ComponentProps<typeof Feather>['name'] {
-  return ICONS.find((i) => i.match.test(name))?.icon ?? 'shopping-bag';
-}
+import { categoryIcon } from '../utils/categoryIcon';
 
 interface CategoryRailProps {
   categories: { value: string; count: number }[];
@@ -64,7 +48,7 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
                 borderColor: selected ? colors.accent : colors.border,
               }}
             >
-              <Feather name={iconFor(item.value)} size={24} color={selected ? colors.textOnAccent : colors.accent} />
+              <Feather name={categoryIcon(item.value)} size={24} color={selected ? colors.textOnAccent : colors.accent} />
             </View>
             <Text
               style={[type.caption, { color: selected ? colors.accent : colors.textSecondary, textAlign: 'center' }]}

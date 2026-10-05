@@ -9,6 +9,8 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent } from '../observability/logger';
+import { formatGeocode } from '../utils/addressDisplay';
+import { useSecureAuth } from './SecureAuthProvider';
 
 const LOCATION_CACHE_KEY = 'faltu_location';
 
@@ -94,6 +96,7 @@ interface PersistedLocation {
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
+  const { token, loading: authLoading } = useSecureAuth();
   const [state, setState] = useState<LocationState>({
     lat: null,
     lng: null,
@@ -176,10 +179,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         }
         // ponytail: getCurrentPositionAsync can hang indefinitely (cold GPS,
         // flaky emulator fix) — bound it, then accept any last-known fix.
-        const fresh = await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
-        ]);
+        // Balanced rides the GMS fused provider, which on emulators never
+        // yields a fix (GNSS stays stopped, geo fixes go unconsumed); High
+        // talks to the GNSS provider directly, so fall back to it before
+        // giving up — real devices benefit too when Balanced stalls.
+        const bounded = (accuracy: (typeof Location.Accuracy)[keyof typeof Location.Accuracy]) =>
+          Promise.race([
+            Location.getCurrentPositionAsync({ accuracy }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+          ]);
+        const fresh =
+          (await bounded(Location.Accuracy.Balanced)) ??
+          (await bounded(Location.Accuracy.High));
         const loc = fresh ?? (await Location.getLastKnownPositionAsync());
         if (!loc) {
           setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
@@ -192,11 +203,24 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         return null;
       }
 
-      // Reverse geocoding does not exist: @faltu/api-client has no
-      // reverseGeocode method and the backend exposes no endpoint. The label
-      // stays null so the UI falls back, rather than reporting "could not
-      // determine address" for a capability that was never there.
-      const label = null;
+      // Device geocoder only. No backend reverse-geocode endpoint.
+      // Bound it so a hung lookup cannot block the GPS fix.
+      let label: string | null = null;
+      try {
+        const Location = await import('expo-location');
+        const geo = Location as {
+          reverseGeocodeAsync?: (p: { latitude: number; longitude: number }) => Promise<{ street?: string | null; name?: string | null; district?: string | null; city?: string | null; region?: string | null }[]>;
+        };
+        if (typeof geo.reverseGeocodeAsync === 'function') {
+          const rows = await Promise.race([
+            geo.reverseGeocodeAsync({ latitude: lat, longitude: lng }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+          ]);
+          label = formatGeocode(rows?.[0] ?? null);
+        }
+      } catch {
+        label = null;
+      }
       const citySlug = null;
 
       // Persist
@@ -264,6 +288,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Logout must not leave the previous buyer's pin label on this device.
+  const hadToken = useRef(false);
+  useEffect(() => {
+    if (token) {
+      hadToken.current = true;
+      return;
+    }
+    if (!hadToken.current || authLoading) return;
+    hadToken.current = false;
+    void clearLocation();
+  }, [token, authLoading, clearLocation]);
+
   // Retry for a failed serviceability call — no-op without a fix to check.
   // Coords live in a ref mirror so the retry never fires the check from
   // inside a setState updater (StrictMode double-invokes updaters, which
@@ -279,6 +315,20 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     if (!c) return;
     void checkServiceability(c.lat, c.lng);
   }, [checkServiceability]);
+
+  // Boot check often fires before SecureStore hydrates. A 401 is stored as
+  // serviceError and used to sit there until the user tapped retry — even
+  // after a valid session loaded. Re-run once per token arrival.
+  const healedForToken = useRef<string | null>(null);
+  const serviceError = state.serviceError;
+  useEffect(() => {
+    if (authLoading || !token || !serviceError) return;
+    if (healedForToken.current === token) return;
+    const c = coordsRef.current;
+    if (!c) return;
+    healedForToken.current = token;
+    void checkServiceability(c.lat, c.lng);
+  }, [token, authLoading, serviceError, checkServiceability]);
 
   return (
     <LocationCtx.Provider

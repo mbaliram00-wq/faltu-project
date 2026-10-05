@@ -31,7 +31,6 @@ export interface HomeContextValue {
   cities: any[];
   recentOrders: any[];
   lastOrder: any;
-  favorites: any[];
   feed: any;
   /** Store-wide popularity ranking (GET /stores/:id/recommendations), ids in
    *  rank order. Own fetch with its own failure — a miss leaves this [] and
@@ -65,7 +64,6 @@ export interface HomeContextValue {
   handleRemoveFromCart: (productId: string) => Promise<void>;
   handleClearCart: () => Promise<void>;
   handleReorder: (orderId?: string) => Promise<void>;
-  toggleFavorite: (productId: string) => Promise<void>;
   buy: (productId: string) => Promise<void>;
   addOrderItems: (productId: string) => Promise<void>;
   load: () => Promise<void>;
@@ -95,7 +93,6 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [lastOrder, setLastOrder] = useState<any>(null);
   const { cart, cartCount, cartItems, addToCart, setQty, removeFromCart, clearCart, reorder } = useCart();
-  const [favorites, setFavorites] = useState<any[]>([]);
   const [feed, setFeed] = useState<any>(null);
   const [popularIds, setPopularIds] = useState<string[]>([]);
   const [promos, setPromos] = useState<PromoCode[]>([]);
@@ -134,8 +131,6 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       const orders = await api.loadOrders().catch(() => []);
       setRecentOrders(orders);
       if (orders[0]) setLastOrder(orders[0]);
-      const favs = await api.listFavorites(storeId || undefined).catch(() => ({ items: [] }));
-      setFavorites(favs.items ?? []);
       setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
     } catch (e) {
       setStatus(errorMessage(e));
@@ -290,19 +285,6 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     [reorder],
   );
 
-  const toggleFavorite = useCallback(
-    async (productId: string) => {
-      if (!storeId) return;
-      const isFav = favorites.some((f) => f.productId === productId);
-      try {
-        const list = isFav ? await api.removeFavorite(productId) : await api.addFavorite(storeId, productId);
-        setFavorites(list.items);
-        toast(isFav ? 'info' : 'success', isFav ? 'Removed from favorites' : 'Saved to favorites');
-      } catch (e) { setStatus(errorMessage(e)); }
-    },
-    [api, storeId, favorites],
-  );
-
   const buy = useCallback(
     async (productId: string) => {
       if (!storeId) return;
@@ -349,13 +331,13 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     <HomeCtx.Provider
       value={{
         serviceMode, status, loading, refreshing, category, storeId, citySlug,
-        cities, recentOrders, lastOrder, favorites, feed, popularIds, promos,
+        cities, recentOrders, lastOrder, feed, popularIds, promos,
         selectedProduct, selectedStore,
         cart, cartCount, cartItems, api, colors, isDark, loadFailed,
         setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,
         setCitySlug, setStoreId, setCategory,
         onRefresh, handleAddToCart, handleSetQty, handleRemoveFromCart,
-        handleClearCart, handleReorder, toggleFavorite, buy, addOrderItems, load,
+        handleClearCart, handleReorder, buy, addOrderItems, load,
       }}
     >
       {children}

@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { categoryIcon } from '../utils/categoryIcon';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -25,6 +26,7 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
+import { logEvent } from '../observability/logger';
 import { maxContentWidth } from '../theme/adaptive';
 import type { StoreProduct } from '@faltu/api-client';
 
@@ -176,7 +178,7 @@ export function CategoryGridScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`${item.value}, ${item.count} items`}
               >
-                <Feather name="grid" size={28} color={colors.textSecondary} />
+                <Feather name={categoryIcon(item.value)} size={28} color={colors.textSecondary} />
                 <Text style={[type.bodyStrong, styles.gridLabel, { color: colors.text }]} numberOfLines={2}>{item.value}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>{item.count} items</Text>
               </TouchableOpacity>
@@ -220,7 +222,10 @@ export function CategoryGridScreen() {
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
-              onAdd={() => void handleAddToCart(String(item.id))}
+              onAdd={() => {
+                logEvent('cart.quick_add', { productId: String(item.id), source: 'category' });
+                void handleAddToCart(String(item.id));
+              }}
               onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
               onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
               onToggleFavorite={() => void handleToggleFavorite(String(item.id))}

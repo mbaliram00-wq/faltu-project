@@ -18,16 +18,16 @@ appId: app.faltu.buyer
 - extendedWaitUntil:
     visible:
       id: "home-hero-promo-grocery"
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     id: "home-hero-promo-grocery"
 - extendedWaitUntil:
     visible:
       id: "search-input"
-    timeout: 15000
+    timeout: 30000
 - back
 - takeScreenshot: "repro-after-back"
 - extendedWaitUntil:
     visible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000

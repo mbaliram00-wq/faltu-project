@@ -9,6 +9,7 @@ import { LogBox, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider } from './src/theme/ThemeProvider';
+import { LocaleProvider } from './src/i18n/LocaleProvider';
 import { AuthProvider } from './src/hooks/useAuth';
 import { RootNavigator } from './src/nav/RootNavigator';
 import { ToastContainer } from './src/components/ToastContainer';
@@ -69,6 +70,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
+        <LocaleProvider>
         <AuthProvider>
           <SecureAuthProvider>
             <ConfigProvider>
@@ -97,6 +99,7 @@ export default function App() {
             </ConfigProvider>
           </SecureAuthProvider>
         </AuthProvider>
+        </LocaleProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

@@ -17,6 +17,15 @@ vi.mock('expo-secure-store', () => ({
   deleteItemAsync: vi.fn(async (key: string) => { store.delete(key); }),
 }));
 
+const searchStore = vi.hoisted(() => new Map<string, string>());
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: vi.fn(async (key: string) => searchStore.get(key) ?? null),
+    setItem: vi.fn(async (key: string, value: string) => { searchStore.set(key, value); }),
+    removeItem: vi.fn(async (key: string) => { searchStore.delete(key); }),
+  },
+}));
+
 const hook = vi.hoisted(() => ({ onUnauthorized: null as null | (() => void | Promise<void>) }));
 vi.mock('../infrastructure/apiClient', () => ({
   initApiClient: vi.fn(),
@@ -59,6 +68,7 @@ async function signedIn(token: string, refreshToken?: string) {
 
 beforeEach(() => {
   store.clear();
+  searchStore.clear();
   hook.onUnauthorized = null;
   // default: no test should ever reach a real network — setToken now expires
   // the ADR-024 session cookie via POST /auth/logout
@@ -121,6 +131,19 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
 
     expect(ctx.token).toBe('');
   });
+
+  it('clears device-global recent searches when the session ends', async () => {
+    // Same account-switch boundary as the cart/order caches: buyer A's
+    // queries must not sit in storage for buyer B.
+    searchStore.set('faltu_recent_searches', JSON.stringify(['milk']));
+    await signedIn('valid-jwt');
+
+    await act(async () => { await hook.onUnauthorized!(); });
+    await flush();
+
+    expect(ctx.token).toBe('');
+    expect(searchStore.has('faltu_recent_searches')).toBe(false);
+  });
 });
 
 describe('SecureAuthProvider — proactive refresh wake-up', () => {
@@ -161,6 +184,21 @@ describe('SecureAuthProvider — session cookie teardown (bearer-only, AD-02)', 
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
       method: 'POST',
       headers: { Authorization: 'Bearer restored-jwt' },
+    });
+  });
+
+  it('expires the session cookie on logout', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    await signedIn('valid-jwt');
+    fetchMock.mockClear();
+
+    await act(async () => { await ctx.clearToken(); });
+
+    expect(ctx.token).toBe('');
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt' },
     });
   });
 

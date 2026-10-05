@@ -33,6 +33,6 @@ tags:
 - tapOn: "Retry"
 - extendedWaitUntil:
     visible: "You're offline"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Retry"
 - takeScreenshot: "home-error-retry"

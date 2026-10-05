@@ -47,7 +47,10 @@ flows (stock / hours / pin-clear / backend-break). Those run via:
 
 | Wrapper | Why |
 |---|---|
-| `grocery/run-all.sh` `food/run-all.sh` | stock fixtures |
+| `grocery/run-all.sh` `food/run-all.sh` | stock fixtures (grocery also chains visual / buy-again / location wrappers) |
+| `grocery/run-buy-again.sh` | city hours 00:00–23:59 (COD checkout blocked 23:30–07:00) |
+| `grocery/run-location-change.sh` | emulator `geo fix` + `pm grant` location permission; leaves serviceable Gurgaon coords — run last |
+| `grocery/run-visual.sh` | font_scale 1.3 + `uimode night yes` |
 | `cart/run-no-address.sh` | pin-clear |
 | `cart/run-oos-line.sh` | stock 0 **after** seeding the line (`E2E_NO_CLEAR=1` on phase 2 — the runner's per-flow clear would wipe it) |
 | `cart/run-rapid-qty.sh` | post-run server qty assert (`cart/check-qty.mjs`) |

@@ -23,6 +23,7 @@ import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { WalletScreen } from '../screens/WalletScreen';
 import { ReturnsScreen } from '../screens/ReturnsScreen';
 import { HelpScreen } from '../screens/HelpScreen';
+import { PrivacyScreen } from '../screens/PrivacyScreen';
 
 const Stack = createNativeStackNavigator();
 const opts = { headerShown: false };
@@ -91,6 +92,7 @@ export function ProfileStack() {
       <Stack.Screen name="offers" component={OffersScreen} />
       <Stack.Screen name="returns" component={ReturnsScreen} />
       <Stack.Screen name="help" component={HelpScreen} />
+      <Stack.Screen name="privacy" component={PrivacyScreen} />
     </Stack.Navigator>
   );
 }

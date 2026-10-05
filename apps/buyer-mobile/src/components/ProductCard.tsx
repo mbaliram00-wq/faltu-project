@@ -14,6 +14,7 @@ import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
 import { perUnitPrice } from '@faltu/buyer-app';
+import { pdpDiscount } from '../utils/pdpState';
 import type { StoreProduct } from '@faltu/api-client';
 
 import { apiBaseUrl } from '../config/apiBaseUrl';
@@ -45,10 +46,15 @@ export const ProductCard = React.memo(function ProductCard({
   orderable = true,
 }: ProductCardProps) {
   const { colors, radius, space } = useTheme();
-  const unit = perUnitPrice(product.pricePaisa, product.weight ?? null, 1);
-  const savings = product.savingsPaisa && product.savingsPaisa > 0 ? product.savingsPaisa : 0;
-  const mrp = product.pricePaisa + savings;
-  const offerPct = savings > 0 && mrp > 0 ? Math.round((savings / mrp) * 100) : 0;
+  // packSize is the catalogued field; weight is the legacy alias some feeds use.
+  const pack = product.packSize ?? product.weight ?? null;
+  const unit = perUnitPrice(product.pricePaisa, pack, 1);
+  // Same discount truth as PDP (mrpPaisa wins, savingsPaisa fallback) so a
+  // card and the product behind it never disagree about the offer.
+  const discount = pdpDiscount(product.pricePaisa, product.mrpPaisa, product.savingsPaisa);
+  const savings = discount?.savePaisa ?? 0;
+  const mrp = discount?.mrpPaisa ?? product.pricePaisa;
+  const offerPct = discount?.pct ?? 0;
   const outOfStock = product.available != null && product.available <= 0;
   const rating = product.rating;
 
@@ -58,7 +64,7 @@ export const ProductCard = React.memo(function ProductCard({
   // "Add to cart" is never a floating, unnamed action.
   const priceLabel = formatPaisa(product.pricePaisa);
   const a11yLabel =
-    `${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}` +
+    `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
     `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
   return (
     <TouchableOpacity
@@ -123,8 +129,8 @@ export const ProductCard = React.memo(function ProductCard({
           </TouchableOpacity>
         </View>
 
-        {product.weight ? (
-          <Text style={[type.caption, { color: colors.textMuted }]}>{product.weight}</Text>
+        {pack ? (
+          <Text style={[type.caption, { color: colors.textMuted }]}>{pack}</Text>
         ) : product.brand ? (
           <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text>
         ) : null}
@@ -157,7 +163,7 @@ export const ProductCard = React.memo(function ProductCard({
           onDec={onDec}
           onInc={onInc}
           disabled={loading || outOfStock || !orderable}
-          productLabel={`${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}`}
+          productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
           testIds={productStepTestIds(String(product.id))}
         />
       </View>

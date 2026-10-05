@@ -4,7 +4,7 @@
  * → buy-again → stores → hero → popular → value shelf → products → sticky bar.
  * Food: same chrome with store shelves instead.
  */
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   FlatList,
   RefreshControl,
@@ -23,6 +23,7 @@ import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useService } from '../state/ServiceContext';
 import { useLocation } from '../state/LocationContext';
 import { useCatalog } from '../state/CatalogContext';
+import { useFavorites } from '../state/FavoritesContext';
 import { loadRecentSearches } from '../state/recentSearches';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
 import { LocationBar } from '../components/LocationBar';
@@ -80,18 +81,24 @@ export function HomeScreen() {
   const navigation = useNavigation();
   const {
     serviceMode, setServiceMode, loading, refreshing,
-    category, setCategory, storeId, favorites, feed, recentOrders,
+    category, setCategory, storeId, feed, recentOrders,
     popularIds, promos,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
-    onRefresh, handleSetQty, toggleFavorite, loadFailed,
+    onRefresh, handleSetQty, loadFailed,
   } = useHome();
+  const { favorites: favIds, toggleFavorite: toggleFav } = useFavorites();
   const { products, categories, stores, loadProducts } = useCatalog();
   const { handleAddToCart: addWithConflict, dialog: conflictDialog } = useCartConflict(storeId);
 
   // Status is a transient action report ("Category Dairy"); leaving it across a
   // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
+  const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
   useEffect(() => {
     setStatus('');
+    // A Food/Grocery switch replaces the entire feed below. Preserving the old
+    // offset opens the new mode mid-shelf with the location bar and search
+    // hidden — top is where the new mode actually begins.
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serviceMode]);
 
@@ -102,7 +109,7 @@ export function HomeScreen() {
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError, recheckServiceability } = useLocation();
+  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError } = useLocation();
   const network = useNetworkStatus();
   const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
@@ -209,20 +216,27 @@ export function HomeScreen() {
     return sum + unit * (line.quantity ?? 0);
   }, 0);
 
-  const addProps = (item: any) => ({
+  const addProps = (item: any, source: string) => ({
     product: item,
     cartQty: cartItems[String(item.id)] ?? 0,
-    isFavorite: favorites.some((f: any) => f.productId === item.id),
-    onAdd: () => void addWithConflict(String(item.id)),
+    isFavorite: favIds.has(String(item.id)),
+    onAdd: () => {
+      logEvent('cart.quick_add', { productId: String(item.id), source, mode: serviceMode });
+      void addWithConflict(String(item.id));
+    },
     onDec: () => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1)),
     onInc: () => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1),
-    onToggleFavorite: () => void toggleFavorite(String(item.id)),
-    onPress: () =>
+    onToggleFavorite: () => void toggleFav(String(item.storeId ?? storeId), String(item.id)),
+    onPress: () => {
+      if (source === 'buy_again') {
+        logEvent('buy_again_opened', { source: 'tile', productId: String(item.id) });
+      }
       (navigation as any).navigate('productDetail', {
         productId: String(item.id),
         product: item,
         storeId: String(item.storeId ?? ''),
-      }),
+      });
+    },
   });
 
   // Hero is ~470dp of marketing; over the offline/empty/guest state it pushes
@@ -255,6 +269,7 @@ export function HomeScreen() {
           stock/prices. Same component PDP uses — one offline vocabulary. */}
       <NetworkBanner state={network} />
       <ScrollView
+        ref={scrollRef}
         style={styles.root}
         refreshControl={
           // The RefreshControl container stays mounted (full-bleed) whenever Home
@@ -285,17 +300,17 @@ export function HomeScreen() {
             accessibilityLabel={config.searchPlaceholder}
             accessibilityRole="button"
           >
-            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} />
+            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false} />
             <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{config.searchPlaceholder}</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            style={styles.rowVoiceBtn}
             onPress={openVoiceSearch}
             testID="home-voice"
             accessibilityLabel="Voice search"
             accessibilityRole="button"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Feather name="mic" size={20} color={config.tint} />
+            <Feather name="mic" size={20} color={config.tint} accessible={false} />
           </TouchableOpacity>
         </View>
 
@@ -316,26 +331,9 @@ export function HomeScreen() {
           </View>
         )}
 
-        {/* The serviceability CALL failed with a fix already on hand — the
-            catalog behind this screen still shippable or not is unknown, so
-            say exactly that. Suppressed while loadFailed: the offline empty
-            state below already owns that message, and two "we can't reach us"
-            blocks stacked is noise. Never rendered as "not delivering here" —
-            a network error is not an address outside the zone. */}
-        {serviceError && !loadFailed && !notServiceable ? (
-          <TouchableOpacity
-            testID="home-location-error"
-            style={[styles.status, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
-            onPress={recheckServiceability}
-            accessibilityRole="button"
-            accessibilityLabel="Could not check delivery for this address. Retry."
-          >
-            <Feather name="alert-circle" size={14} color={colors.danger} />
-            <Text style={[type.caption, { color: colors.danger }]}>
-              Couldn't check delivery for this address — tap to retry
-            </Text>
-          </TouchableOpacity>
-        ) : delivery && !notServiceable ? (
+        {/* Retry lives on LocationBar. A second banner here duplicated the
+            same failure and pushed the shelf down. */}
+        {delivery && !notServiceable && !serviceError ? (
           <Text
             testID="home-delivery-context"
             style={[type.caption, styles.status, { color: colors.textMuted }]}
@@ -440,7 +438,10 @@ export function HomeScreen() {
                   title={config.homeSections.primary}
                   subtitle={`${buyAgain.length} from your orders`}
                   actionLabel="Orders"
-                  onAction={() => (navigation as any).navigate('orders')}
+                  onAction={() => {
+                    logEvent('buy_again_opened', { source: 'header' });
+                    (navigation as any).navigate('orders');
+                  }}
                 />
                 <FlatList
                   horizontal
@@ -448,13 +449,16 @@ export function HomeScreen() {
                   data={buyAgain}
                   keyExtractor={(item: any) => `ba-${item.id}`}
                   contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
-                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item)} />}
+                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'buy_again')} />}
                 />
               </>
             ) : recentOrders.length > 0 ? (
               <TouchableOpacity
                 style={[styles.searchRow, { marginTop: space.sm }]}
-                onPress={() => (navigation as any).navigate('orders')}
+                onPress={() => {
+                  logEvent('buy_again_opened', { source: 'cta' });
+                  (navigation as any).navigate('orders');
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Buy again"
               >
@@ -522,7 +526,7 @@ export function HomeScreen() {
                   contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
                   accessibilityRole="list"
                   accessibilityLabel="Popular in your store"
-                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item)} />}
+                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'popular')} />}
                 />
               </View>
             ) : null}
@@ -541,7 +545,7 @@ export function HomeScreen() {
                   data={under300.slice(0, 12)}
                   keyExtractor={(item: any) => `u300-${item.id}`}
                   contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
-                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item)} />}
+                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'under300')} />}
                 />
               </>
             ) : null}
@@ -558,7 +562,7 @@ export function HomeScreen() {
                   data={products.slice(0, 10)}
                   scrollEnabled={false}
                   keyExtractor={(item: any) => String(item.id)}
-                  renderItem={({ item }: { item: any }) => <ProductCard {...addProps(item)} />}
+                  renderItem={({ item }: { item: any }) => <ProductCard {...addProps(item, 'products')} />}
                 />
                 {products.length > 10 ? (
                   <TouchableOpacity

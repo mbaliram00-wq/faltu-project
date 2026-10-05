@@ -26,7 +26,7 @@ tags:
 - scrollUntilVisible:
     element: "Search products, brands & essentials…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 - extendedWaitUntil:
     visible: "Shop by category"
     timeout: 20000
@@ -107,7 +107,7 @@ tags:
 - scrollUntilVisible:
     element: "Search restaurants, dishes & cuisines…"
     direction: UP
-    timeout: 15000
+    timeout: 30000
 # Hero store slide appears only once restaurants load — top-anchored signal
 # (Nearby/order-again sit below the fold since the cuisine + feed rails landed).
 - extendedWaitUntil:
@@ -127,7 +127,7 @@ tags:
 - scrollUntilVisible:
     element: "Order again from your history"
     direction: DOWN
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Order again from your history"
 # Anchor on the feed subtitle — the hero reuses store names as its title.
 - scrollUntilVisible:

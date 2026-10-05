@@ -29,6 +29,8 @@ import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { composePinLabel, pinLines } from '../utils/addressDisplay';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const ADDR_SKELETON: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.7, heightPx: 16 },
@@ -40,6 +42,7 @@ const ADDR_SKELETON: SkeletonBlock[] = [
 
 export function AddressPickerScreen() {
   const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { lat, lng, requestLocation, setLocation } = useLocation();
@@ -78,7 +81,7 @@ export function AddressPickerScreen() {
     try {
       const fix = lat != null && lng != null ? { lat, lng } : await requestLocation();
       if (!fix) { toast('error', 'Location unavailable — allow GPS to save a pin'); return; }
-      await api.addDeliveryPin(fix.lat, fix.lng, label.trim() || line1.trim());
+      await api.addDeliveryPin(fix.lat, fix.lng, composePinLabel(label, line1));
       setLine1('');
       setLabel('');
       await load();
@@ -100,12 +103,12 @@ export function AddressPickerScreen() {
     }
   }, [api, load]);
 
-  const confirmRemove = useCallback((id: string) => {
-    Alert.alert('Remove address?', 'This address will no longer be available at checkout.', [
-      { text: 'Remove', style: 'destructive', onPress: () => void removeAddress(id) },
-      { text: 'Cancel', style: 'cancel' },
+  const confirmRemove = useCallback((id: string, name: string) => {
+    Alert.alert(t('addr.removeTitle'), `${name} will no longer be available for delivery.`, [
+      { text: t('addr.remove'), style: 'destructive', onPress: () => void removeAddress(id) },
+      { text: t('addr.cancel'), style: 'cancel' },
     ]);
-  }, [removeAddress]);
+  }, [removeAddress, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -117,7 +120,7 @@ export function AddressPickerScreen() {
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
     >
-      <ScreenHeader title="Addresses" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('addr.title')} onBack={() => navigation.goBack()} />
 
       <TouchableOpacity
         style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
@@ -127,10 +130,10 @@ export function AddressPickerScreen() {
           });
         }}
         accessibilityRole="button"
-        accessibilityLabel="Use current location"
+        accessibilityLabel={t('addr.gps')}
       >
         <Feather name="navigation" size={16} color={colors.accent} />
-        <Text style={[type.bodyStrong, { color: colors.accent }]}>Use current location</Text>
+        <Text style={[type.bodyStrong, { color: colors.accent }]}>{t('addr.gps')}</Text>
       </TouchableOpacity>
 
       {/* Add form */}
@@ -138,7 +141,7 @@ export function AddressPickerScreen() {
         <TextInput
           ref={line1Ref}
           style={styles.input}
-          placeholder="Address line 1"
+          placeholder={t('addr.line1')}
           value={line1}
           onChangeText={setLine1}
           placeholderTextColor={colors.textMuted}
@@ -146,7 +149,7 @@ export function AddressPickerScreen() {
         />
         <TextInput
           style={styles.input}
-          placeholder="Label (home, work…)"
+          placeholder={t('addr.label')}
           value={label}
           onChangeText={setLabel}
           placeholderTextColor={colors.textMuted}
@@ -163,7 +166,7 @@ export function AddressPickerScreen() {
           {adding ? (
             <ActivityIndicator size="small" color={colors.textOnAccent} />
           ) : (
-            <Text style={styles.addBtnText}>Add Address</Text>
+            <Text style={styles.addBtnText}>{t('addr.add')}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -184,32 +187,34 @@ export function AddressPickerScreen() {
             a.lng != null &&
             Math.abs(Number(a.lat) - lat) < 1e-4 &&
             Math.abs(Number(a.lng) - lng) < 1e-4;
+          const lines = pinLines(a, t('addr.saved'));
+          const choose = () => {
+            if (a.lat == null || a.lng == null) {
+              toast('info', 'This pin has no GPS — add a new address');
+              return;
+            }
+            void api.useDeliveryPin(a.id).catch(() => {});
+            void setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
+            navigation.goBack();
+          };
           return (
           <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
             <TouchableOpacity
               style={styles.cardBody}
-              onPress={() => {
-                if (a.lat == null || a.lng == null) {
-                  toast('info', 'This pin has no GPS — add a new address');
-                  return;
-                }
-                void setLocation(Number(a.lat), Number(a.lng), a.label);
-                navigation.goBack();
-              }}
+              onPress={choose}
               accessibilityRole="button"
-              accessibilityLabel={`Deliver to ${a.label ?? 'address'}`}
+              accessibilityLabel={`Deliver to ${lines.title}`}
               accessibilityState={{ selected }}
             >
-              <Text style={[styles.addrLabel, styles.addrLabelText]}>{a.label ?? '—'}</Text>
-              <Text style={[styles.addrDetail, styles.addrDetailText]}>
-                {a.citySlug ?? '—'} · {a.lat || a.lng ? `${Number(a.lat ?? 0).toFixed(3)}, ${Number(a.lng ?? 0).toFixed(3)}` : 'No GPS pin'}
-              </Text>
+              <Text style={[styles.addrLabel, styles.addrLabelText]}>{lines.title}</Text>
+              {lines.detail ? <Text style={[styles.addrDetail, styles.addrDetailText]}>{lines.detail}</Text> : null}
+              <Text style={[styles.addrDetail, { color: colors.accent }]}>{selected ? t('addr.here') : t('addr.setDefault')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => confirmRemove(a.id)}
+              onPress={() => confirmRemove(a.id, lines.title)}
               style={styles.iconBtn}
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${a.label ?? 'address'}`}
+              accessibilityLabel={`Remove ${lines.title}`}
             >
               <Feather name="trash-2" size={16} color={colors.danger} />
             </TouchableOpacity>

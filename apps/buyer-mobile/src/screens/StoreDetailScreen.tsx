@@ -43,6 +43,7 @@ import { useLocation } from '../state/LocationContext';
 import { storeStatus, storeClosed, offerChipLabel } from '../utils/storeDetail';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { PromoCode, Store, StoreProduct } from '@faltu/api-client';
+import { logEvent } from '../observability/logger';
 
 const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'image', widthRatio: 1, heightPx: 160 },
@@ -492,7 +493,10 @@ export function StoreDetailScreen() {
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
               orderable={!closed}
-              onAdd={() => void handleAddToCart(String(item.id))}
+              onAdd={() => {
+                logEvent('cart.quick_add', { productId: String(item.id), source: 'store' });
+                void handleAddToCart(String(item.id));
+              }}
               onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
               onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
               onToggleFavorite={() => void handleToggleFavorite(String(item.id))}

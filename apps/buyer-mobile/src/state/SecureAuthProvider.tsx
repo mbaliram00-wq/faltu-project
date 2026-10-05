@@ -12,6 +12,8 @@ import { useAuth } from '../hooks/useAuth';
 import { initApiClient, setOnUnauthorized } from '../infrastructure/apiClient';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { clearCachedOrders } from './recentOrdersCache';
+import { clearRecentSearches } from './recentSearches';
+import { logEvent } from '../observability/logger';
 
 const TOKEN_KEY = 'faltu_auth_token';
 const REFRESH_KEY = 'faltu_refresh_token';
@@ -140,10 +142,20 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     } else if (reason === 'proactive' || !tokenRef.current) {
       return;
     }
+    await endSession('unauthorized');
+  }
+
+  async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
+    const dying = tokenRef.current;
+    if (dying) await expireSessionCookie(dying);
     await clearTokens();
     refreshTokenRef.current = null;
     parentSetToken('');
     clearCachedOrders();
+    // Search history is device-global storage — never hand buyer A's queries
+    // to buyer B (same account-switch boundary as the cart and order caches).
+    void clearRecentSearches();
+    if (reason === 'logout') logEvent('logout_completed', {});
   }
 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
@@ -156,10 +168,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }
 
   async function clearToken(): Promise<void> {
-    await clearTokens();
-    refreshTokenRef.current = null;
-    parentSetToken('');
-    clearCachedOrders();
+    await endSession('logout');
   }
 
   return (

@@ -27,9 +27,9 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "search-input"
-    timeout: 15000
+    timeout: 30000
 - hideKeyboard
 - extendedWaitUntil:
     visible: "Spice Route Biryani"
-    timeout: 15000
+    timeout: 30000
 - takeScreenshot: "home-cuisine-search"

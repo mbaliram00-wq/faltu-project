@@ -109,6 +109,7 @@ export function useBuyerApi() {
     addDeliveryPin: (lat: number, lng: number, label: string) =>
       api.addDeliveryPin({ lat, lng, label }),
     removeDeliveryPin: (id: string): Promise<{ items: any[] }> => api.removeDeliveryPin(id),
+    useDeliveryPin: (id: string) => api.useDeliveryPin(id),
     // auth / profile
     me: (): Promise<AuthUser> => api.me(),
     updateMe: (input: { name?: string; email?: string }): Promise<AuthUser> => api.updateMe(input),

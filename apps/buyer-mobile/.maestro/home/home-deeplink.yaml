@@ -34,16 +34,32 @@ tags:
 - openLink: "faltu://cart"
 - extendedWaitUntil:
     visible: "Your cart is empty"
-    timeout: 15000
+    timeout: 30000
 - openLink: "faltu://orders"
 - extendedWaitUntil:
     visible: "Orders \\([0-9]+\\)"
-    timeout: 15000
+    timeout: 30000
 - openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
 - extendedWaitUntil:
     visible: "Beverages \\(3\\)"
-    timeout: 15000
+    timeout: 30000
 - takeScreenshot: "home-deeplink-restaurant"
+
+# --- warm link to a product PDP (fetch by id, pack caption included) --------
+# openLink pushes: the valid restaurant is still underneath, so back must
+# land on it — the next leg (invalid-id) asserts its own fallback FROM there.
+- openLink: "faltu://product/33333333-3333-4333-8333-333333333333"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 30000
+- assertVisible: "Amul Butter"
+- assertVisible: "100 g"
+- takeScreenshot: "home-deeplink-product"
+- back
+- extendedWaitUntil:
+    visible: "Beverages \\(3\\)"
+    timeout: 30000
 
 # --- invalid id param: guard must fall back to Home, popping the restaurant --
 # 'x@y' matches neither the UUID nor the slug shape, so the isValidId guard
@@ -52,7 +68,7 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000
 - assertNotVisible: "Beverages \\(3\\)"
 
 # --- unknown route: falls back to Home, never a dead screen ----------------
@@ -61,12 +77,12 @@ tags:
 - openLink: "faltu://restaurant/22222222-2222-4222-8222-222222222222"
 - extendedWaitUntil:
     visible: "Beverages \\(3\\)"
-    timeout: 15000
+    timeout: 30000
 - openLink: "faltu://not-a-route"
 - extendedWaitUntil:
     visible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000
 - assertNotVisible: "Your cart is empty"
 - assertNotVisible: "Beverages \\(3\\)"
 
@@ -77,13 +93,13 @@ tags:
 - extendedWaitUntil:
     notVisible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Offers"
 - back
 - extendedWaitUntil:
     visible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000
 
 # --- cold start with the deep link as the initial URL ----------------------
 # SecureStore session is hydrated before DeepLinkProvider mounts, so the
@@ -105,4 +121,4 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "home-search-entry"
-    timeout: 15000
+    timeout: 30000

@@ -8,6 +8,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFaltuTheme, type FaltuTheme } from '@faltu/web-tokens/rn';
+import { logEvent } from '../observability/logger';
 
 export type AppearanceMode = 'system' | 'light' | 'dark';
 
@@ -33,6 +34,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setAppearance = useCallback((mode: AppearanceMode) => {
     setAppearanceState(mode);
     void AsyncStorage.setItem(APPEARANCE_KEY, mode);
+    logEvent('appearance_changed', { mode });
   }, []);
 
   // undefined lets the hook follow the OS scheme (mode = system).

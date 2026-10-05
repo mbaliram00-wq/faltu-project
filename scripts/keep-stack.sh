@@ -22,30 +22,29 @@ while true; do
   sleep $(( 20 + 20 * (fails > 2 ? 3 : fails) ))
   up=0
 
-  # Emulator — only launch when no qemu for this AVD is alive (mid-boot counts).
-  if ! adb devices 2>/dev/null | grep -qw device; then
-    if ! pgrep -f 'qemu-system.*avd faltu' >/dev/null 2>&1; then
-      now=$(date +%s)
-      # relaunch limiter: ≥60s between boots (cold boot is itself ~1GB)
-      if [ $(( now - ${last_emu:-0} )) -ge 60 ]; then
-        log "restarting emulator (died)"
-        last_emu=$now
-        setsid nohup emulator -avd faltu -memory 1536 -netdelay none -netspeed full -no-snapshot-save \
-          >"$LOG_DIR/emu.log" 2>&1 </dev/null &
-      fi
-    else
-      up=1   # alive but not yet visible = booting, healthy
-    fi
+  # Emulator — gate on qemu only (a physical device on adb must not mask a
+  # dead emulator when 2+ devices are attached).
+  if pgrep -f 'qemu-system.*avd faltu' >/dev/null 2>&1; then
+    up=1   # alive, possibly still booting
   else
-    up=1
+    now=$(date +%s)
+    # relaunch limiter: ≥60s between boots (cold boot is itself ~1GB)
+    if [ $(( now - ${last_emu:-0} )) -ge 60 ]; then
+      log "restarting emulator (died)"
+      last_emu=$now
+      setsid nohup emulator -avd faltu -memory 1536 -netdelay none -netspeed full -no-snapshot-save \
+        >"$LOG_DIR/emu.log" 2>&1 </dev/null &
+    fi
   fi
 
-  # Reverses + wake — idempotent, only once booted.
-  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-    adb reverse tcp:8081 tcp:8081 >/dev/null 2>&1
-    adb reverse tcp:3000 tcp:3000 >/dev/null 2>&1
-    adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
-  fi
+  # Reverses + wake — idempotent, every attached device (bare adb fails with
+  # 2+ devices, so always pin a serial).
+  for serial in $(adb devices 2>/dev/null | awk '/[[:space:]]device$/{print $1}'); do
+    [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] || continue
+    adb -s "$serial" reverse tcp:8081 tcp:8081 >/dev/null 2>&1
+    adb -s "$serial" reverse tcp:3000 tcp:3000 >/dev/null 2>&1
+    adb -s "$serial" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  done
 
   # Metro — guard on the process too (port is down while booting).
   if curl -sf --max-time 5 http://localhost:8081/status >/dev/null 2>&1; then

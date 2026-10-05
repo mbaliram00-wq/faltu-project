@@ -62,7 +62,7 @@ declare module 'expo' {
   export function registerRootComponent(c: unknown): void;
 }
 declare module 'expo-location' {
-  export const Accuracy: { Balanced: number };
+  export const Accuracy: { Balanced: number; High: number };
   export function requestForegroundPermissionsAsync(): Promise<{ status: string }>;
   export function getForegroundPermissionsAsync(): Promise<{ status: string }>;
   export function getCurrentPositionAsync(opts?: {

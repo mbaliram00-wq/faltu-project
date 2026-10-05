@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useCart } from '../state/CartProvider';
 import { toast } from '../components/ToastContainer';
+import { normalizeError } from '../errors/normalizeError';
+import { logEvent } from '../observability/logger';
 import { DialogModal } from '../components/DialogModal';
 import React from 'react';
 
@@ -44,7 +46,12 @@ export function useCartConflict(storeId: string): {
         await addToCart(target, productId);
         toast('success', 'Added to cart');
         onResult?.(true);
-      } catch {
+      } catch (e) {
+        // Non-retryable (out of stock, invalid product) vs network flap —
+        // only the former means the product itself is unavailable.
+        if (!normalizeError(e).retryable) {
+          logEvent('product_unavailable', { productId });
+        }
         toast('error', 'Failed to add to cart');
         onResult?.(false);
       }

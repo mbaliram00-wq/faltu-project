@@ -57,6 +57,12 @@ tags:
 - extendedWaitUntil:
     visible: "Bill details"
     timeout: 20000
-- assertVisible: "Amul Butter 100g"
-- assertVisible: "₹45 × 2"
+# Cart API returns thin lines; CartScreen merges name/price from catalog —
+# poll instead of instant assert (merge races the cold-boot catalog fetch).
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "₹45 × 2"
+    timeout: 20000
 - takeScreenshot: "grocery-persistence-cart"

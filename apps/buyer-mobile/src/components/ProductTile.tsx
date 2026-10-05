@@ -14,6 +14,8 @@ import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
+import { perUnitPrice } from '@faltu/buyer-app';
+import { pdpDiscount } from '../utils/pdpState';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import type { StoreProduct } from '@faltu/api-client';
 
@@ -41,14 +43,19 @@ export function ProductTile({
   width = 156,
 }: ProductTileProps) {
   const { colors, radius, space } = useTheme();
-  const savings = product.savingsPaisa && product.savingsPaisa > 0 ? product.savingsPaisa : 0;
-  const mrp = product.pricePaisa + savings;
-  const offerPct = savings > 0 && mrp > 0 ? Math.round((savings / mrp) * 100) : 0;
+  // packSize is the catalogued field; weight is the legacy alias some feeds use.
+  const pack = product.packSize ?? product.weight ?? null;
+  // Same discount truth as PDP so a shelf tile never disagrees with the product.
+  const discount = pdpDiscount(product.pricePaisa, product.mrpPaisa, product.savingsPaisa);
+  const savings = discount?.savePaisa ?? 0;
+  const mrp = discount?.mrpPaisa ?? product.pricePaisa;
+  const offerPct = discount?.pct ?? 0;
+  const unit = perUnitPrice(product.pricePaisa, pack, 1);
   const outOfStock = product.available != null && product.available <= 0;
   const rating = product.rating;
   const priceLabel = formatPaisa(product.pricePaisa);
   const a11yLabel =
-    `${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}` +
+    `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
     `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
 
   return (
@@ -132,9 +139,9 @@ export function ProductTile({
       <Text style={[type.label, { color: colors.text, minHeight: 34 }]} numberOfLines={2}>
         {product.name}
       </Text>
-      {product.weight ? (
+      {pack ? (
         <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
-          {product.weight}
+          {pack}
         </Text>
       ) : null}
 
@@ -143,6 +150,7 @@ export function ProductTile({
         {savings > 0 ? (
           <Text style={[type.caption, styles.strike, { color: colors.priceOld }]}>{formatPaisa(mrp)}</Text>
         ) : null}
+        {unit ? <Text style={[type.caption, { color: colors.textMuted }]}>{unit.label}</Text> : null}
       </View>
 
       {product.available != null && !outOfStock ? <StockBadge stock={product.available} testID={`product-stock-${product.id}`} /> : null}
@@ -155,7 +163,7 @@ export function ProductTile({
           onDec={onDec}
           onInc={onInc}
           disabled={outOfStock}
-          productLabel={`${product.name}${product.weight ? `, ${product.weight}` : ''}, ${priceLabel}`}
+          productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
           testIds={productStepTestIds(String(product.id))}
         />
       </View>

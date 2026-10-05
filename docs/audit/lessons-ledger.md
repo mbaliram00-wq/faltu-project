@@ -354,3 +354,27 @@
 - **Fix:** reclaimed ~1G by killing the 15h-old 880MB `tsserver` child (respawns on demand) + `docker builder prune -f` (~2G cache), raising available 217Mi → 2.6Gi; suite then ran 15/15. `free -h` available < ~1.5G before starting any suite; if setup dies on the first `home-search-entry` wait, check `ps -eo etime,comm | grep qemu` for a fresh restart instead of editing the flow.
 - **Prevention rule:** before an E2E run on this box: `free -h` (want >1.5G available), `journalctl -k --since "1 hour ago" | grep -i oom`, and stale big processes (`ps -eo rss,args --sort=-rss | head`) — the 2026-10-03 mass-emit cleanup and this are the same failure class: silent environment state, not flow logic.
 - **Promoted:** not yet.
+
+### 2026-10-05 — a 401 on a request that sent NO bearer token must not end the session (boot-race wipe)
+
+- **Symptom:** `grocery/persistence.yaml` failed after every app restart — cart rendered `Item 33333333, quantity 2, ₹0` with zero "Amul Butter" anywhere in the hierarchy, while `GET /catalog/search` 401'd in monolith logs; a 20s `extendedWaitUntil` on the name did not help, and the signed-out home screenshot appeared intermittently.
+- **Root cause:** `SecureAuthProvider.refreshAccessToken('unauthorized')` raced token load: a request fired *before* SecureStore resolved gets a 401 response that lands *after* `loadTokens` sets the token; the handler saw a live token with no refreshToken → `clearTokens()` wiped a perfectly healthy session → every later call 401'd → the client-side thin-cart merge in `CartScreen.tsx` (server cart only returns `{productId, quantity}`; name/price merged from catalog) could never resolve → placeholder row. Server-side was healthy the whole time.
+- **Fix:** in `packages/api-client`, `onUnauthorized` fires only when the request actually carried `Authorization: Bearer …` — an anonymous 401 means "sign in required", not "session dead". The one-shot retry is still kept for anonymous 401s (first cut removed both; the home "Couldn't check delivery" banner then stuck, because the retry is what heals a token that loads mid-flight). 3 regression tests in `api-client.test.ts`.
+- **Prevention rule:** session-death signals must correlate with the credential that failed — never infer token invalidity from a request that never presented a token; and before removing a retry, check what it was silently healing (here: pre-boot 401 → retry → success).
+- **Promoted:** not yet (candidate for AGENTS.md hard rule once verify check exists).
+
+### 2026-10-05 — never E2E-sync on a success toast (2000ms) or an unlogged assertion window
+
+- **Symptom:** flows that waited on toast copy flapped under host load ~6–8 (toasts shorter than the assert poll); `assertVisible` on catalog-merge results failed even with the root cause pending.
+- **Root cause:** success toast lifetime is 2000ms (info 3000 / warning 4000 / error 5000) — shorter than a loaded emulator's frame+input latency; visible-copy assertions also need the *steady state*, not an intermediate render.
+- **Fix:** sync points moved to stable UI (persistent rails, card labels, tab bar); transient results use `extendedWaitUntil` with 20000ms timeout and a comment naming what resolves them.
+- **Prevention rule:** toast copy is for humans only — grep new flows for `toast`/short `assertVisible` on async-merged data; every assert on merge output must be `extendedWaitUntil` ≥15s with the resolving condition in a comment.
+- **Promoted:** not yet.
+
+### 2026-10-05 — zero app traffic to a healthy backend = transport wedge; restart adb before suspecting code
+
+- **Symptom:** monolith logs showed a ~13-minute hole (04:41→04:54Z) with zero buyer-app requests while health/API curls from the host stayed green; flows timed out with no visible app error.
+- **Root cause:** adb transport wedged (reverses present but stale) — device traffic never reached `adb reverse tcp:3000` / `tcp:8081`; not a backend, not an app bug.
+- **Fix:** `adb kill-server && adb start-server`, re-add reverses (watchdog `scripts/keep-stack.sh` re-adds every 20s), relaunch app; traffic resumed immediately. Note: `adb reverse --list` on adb 37 prints a cosmetic `host-17/host-18` serial prefix — ignore it.
+- **Prevention rule:** when the backend looks idle: (1) `docker logs faltu-project-monolith-1 --since 15m` for the hole, (2) `curl /health` from host, (3) device-side probe; hole + healthy curl → restart adb first, never re-seed or rebuild anything.
+- **Promoted:** not yet.
