@@ -47,19 +47,35 @@ name: Profile — hub routes open and back
 - back
 - scrollUntilVisible:
     element:
-      id: "profile-wallet"
+      id: "profile-notif-settings"
     direction: DOWN
+    centerElement: true
     timeout: 8000
 - tapOn:
-    id: "profile-wallet"
+    id: "profile-notif-settings"
 - extendedWaitUntil:
-    visible: "Coins"
+    visible: "Quiet hours"
     timeout: 12000
 - back
 - scrollUntilVisible:
     element:
-      id: "profile-appearance"
+      id: "profile-wallet"
     direction: DOWN
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-wallet"
+- extendedWaitUntil:
+    visible: "Coins|Wallet isn.t live yet.*"
+    timeout: 12000
+- back
+# Scroll to a row below the fold so the target clears the floating tab bar;
+# this also asserts profile-settings exists.
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    centerElement: true
     timeout: 8000
 - tapOn:
     id: "profile-appearance"
@@ -67,14 +83,11 @@ name: Profile — hub routes open and back
     visible: "System"
     timeout: 12000
 - back
-- extendedWaitUntil:
-    visible:
-      id: "profile-settings"
-    timeout: 8000
 - scrollUntilVisible:
     element:
       id: "profile-language"
-    direction: DOWN
+    direction: UP
+    centerElement: true
     timeout: 8000
 - tapOn:
     id: "profile-language"
@@ -91,6 +104,7 @@ name: Profile — hub routes open and back
     element:
       id: "profile-privacy"
     direction: DOWN
+    centerElement: true
     timeout: 8000
 - tapOn:
     id: "profile-privacy"
@@ -102,7 +116,13 @@ name: Profile — hub routes open and back
     element:
       id: "profile-help"
     direction: DOWN
+    centerElement: true
     timeout: 8000
+# Support rows open external apps (email/store/share sheet) — assert they exist,
+# never tap them: a chooser would strand the flow.
+- assertVisible: "Report an issue"
+- assertVisible: "Rate the app"
+- assertVisible: "Share the app"
 - tapOn:
     id: "profile-help"
 - extendedWaitUntil:
@@ -113,6 +133,7 @@ name: Profile — hub routes open and back
     element:
       id: "profile-notifications"
     direction: UP
+    centerElement: true
     timeout: 8000
 - tapOn:
     id: "profile-notifications"

@@ -27,6 +27,15 @@ const EN: Record<string, string> = {
   'profile.support': 'Support',
   'profile.addPin': 'Add a delivery pin',
   'profile.retry': 'Retry profile',
+  'profile.editHint': 'Edit profile',
+  'profile.saved': 'saved',
+  'profile.unread': 'unread',
+  'profile.notifSettings': 'Notification settings',
+  'profile.report': 'Report an issue',
+  'profile.rate': 'Rate the app',
+  'profile.share': 'Share the app',
+  'profile.reportFailed': 'Couldn’t open your email app.',
+  'profile.rateUnavailable': 'Faltu isn’t in the app store yet.',
   'settings.title': 'Settings',
   'settings.profile': 'Profile',
   'settings.preferences': 'Preferences',
@@ -105,6 +114,15 @@ const HI: Record<string, string> = {
   'profile.support': 'सहायता',
   'profile.addPin': 'डिलीवरी पिन जोड़ें',
   'profile.retry': 'प्रोफ़ाइल फिर लोड करें',
+  'profile.editHint': 'प्रोफ़ाइल संपादित करें',
+  'profile.saved': 'सहेजे',
+  'profile.unread': 'अपठित',
+  'profile.notifSettings': 'सूचना सेटिंग्स',
+  'profile.report': 'समस्या बताएँ',
+  'profile.rate': 'ऐप को रेट करें',
+  'profile.share': 'ऐप शेयर करें',
+  'profile.reportFailed': 'ईमेल ऐप नहीं खुला।',
+  'profile.rateUnavailable': 'Faltu ऐप स्टोर पर अभी नहीं है।',
   'settings.title': 'सेटिंग्स',
   'settings.profile': 'प्रोफ़ाइल',
   'settings.preferences': 'प्राथमिकताएँ',
@@ -183,6 +201,15 @@ const BHO: Record<string, string> = {
   'profile.support': 'सहायता',
   'profile.addPin': 'डिलीवरी पिन जोड़ीं',
   'profile.retry': 'प्रोफाइल फेर लोड करीं',
+  'profile.editHint': 'प्रोफाइल बदलीं',
+  'profile.saved': 'सहेजल',
+  'profile.unread': 'न पढ़ल',
+  'profile.notifSettings': 'सूचना सेटिंग',
+  'profile.report': 'गोत बताईं',
+  'profile.rate': 'ऐप रेट करीं',
+  'profile.share': 'ऐप शेयर करीं',
+  'profile.reportFailed': 'ईमेल ऐप न खुलल।',
+  'profile.rateUnavailable': 'Faltu ऐप स्टोर पर अबहीं नइखे।',
   'settings.title': 'सेटिंग',
   'settings.profile': 'प्रोफाइल',
   'settings.preferences': 'पसंद',
@@ -237,7 +264,8 @@ const BHO: Record<string, string> = {
   'privacy.noDelete': 'खाता हटावल उपलब्ध नइखे।',
 };
 
-const DICTS: Record<Locale, Record<string, string>> = { en: EN, hi: HI, bho: BHO };
+/** Exported so tests can assert every locale carries the same key set. */
+export const DICTS: Record<Locale, Record<string, string>> = { en: EN, hi: HI, bho: BHO };
 
 export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);

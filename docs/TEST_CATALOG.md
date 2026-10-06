@@ -60,7 +60,7 @@
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/infrastructure/biometric.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 6 tests |

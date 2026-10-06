@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { t } from './account';
+import { DICTS, LOCALES, t } from './account';
 import { formatGeocode } from '../utils/addressDisplay';
 
 describe('account i18n', () => {
@@ -20,6 +20,13 @@ describe('account i18n', () => {
   it('falls back to English, never the key', () => {
     expect(t('bho', 'settings.appearance')).not.toBe('settings.appearance');
     expect(t('hi', 'missing.key')).toBe('missing.key');
+  });
+
+  it('keeps every locale on the same key set', () => {
+    const enKeys = Object.keys(DICTS.en).sort();
+    for (const locale of LOCALES) {
+      expect(Object.keys(DICTS[locale]).sort(), locale).toEqual(enKeys);
+    }
   });
 });
 
