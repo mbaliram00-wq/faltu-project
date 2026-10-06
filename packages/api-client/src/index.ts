@@ -1994,6 +1994,7 @@ export interface FaltuApiClient {
     reasonCode: string;
     description?: string;
     evidenceUrls?: string[];
+    orderItemIds?: string[];
   }) => Promise<ReturnRequest>;
   listReturnRequests: (opts?: {
     status?: 'PENDING' | 'CANCELLED' | 'RESOLVED';

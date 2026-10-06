@@ -3,6 +3,7 @@ export type { DispatchRouteDeps } from './routes.js';
 export {
   listQueue,
   getAssignment,
+  riderAssignedToBuyer,
   listMyAssignments,
   listMyHistory,
   listRiderLoads,

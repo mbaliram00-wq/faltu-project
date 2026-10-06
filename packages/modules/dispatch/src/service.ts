@@ -459,6 +459,15 @@ export async function getAssignment(orderId: string): Promise<DispatchAssignment
   return row ? mapAssignment(row) : null;
 }
 
+/** Buyer may read GPS only for a rider currently assigned to one of their orders. */
+export async function riderAssignedToBuyer(buyerId: string, riderId: string): Promise<boolean> {
+  const row = await prisma.dispatchAssignment.findFirst({
+    where: { riderId, order: { buyerId } },
+    select: { id: true },
+  });
+  return Boolean(row);
+}
+
 /**
  * Active jobs for a rider (ASSIGNED | PICKED_UP | IN_TRANSIT).
  * Stage 2 lite — no geo; used by rider apps instead of filtering the full queue.

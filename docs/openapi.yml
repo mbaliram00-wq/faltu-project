@@ -8323,6 +8323,7 @@ paths:
       tags:
       - Dispatch
       summary: Get one rider location
+      description: Rider (self), ops, or a buyer whose order is assigned to this rider.
       operationId: getDispatchLocation
       security:
       - bearerAuth: []

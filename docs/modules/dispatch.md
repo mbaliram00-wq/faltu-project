@@ -20,7 +20,7 @@ Writes `DispatchAssignment` and advances order **PACKED → ASSIGNED** via injec
 | `GET` | `/dispatch/loads` | partner/manager/admin/support | Active load + optional `distanceKm` when GPS known |
 | `GET` | `/dispatch/nearest?lat&lng&k_ring&limit` | rider / ops | H3 kRing nearest-rider query (res 9, k_ring default 2 cap 4, limit default 5 cap 20; 422 `OUT_OF_BOUNDS`, 400 over-budget). Riders ranked by haversine, stale (>90s) excluded |
 | `POST` | `/dispatch/location` | rider | GPS ping `{ lat, lng, at?, vehicleType?, speed?, heading?, accuracy?, batteryLevel? }` → Redis/memory. Validated per LOCATION_INGESTION.md: bounds + 30s freshness + 422 `SPEED_ANOMALY` (>250 km/h reported) / `HEX_JUMP_ANOMALY` (>250 km/h derived teleport); bad points never stored; 1 ping/5s per rider → 429 `RATE_LIMITED` + `Retry-After: 5` |
-| `GET` | `/dispatch/location/:riderId` | rider (self) / ops | One location |
+| `GET` | `/dispatch/location/:riderId` | rider (self) / ops / buyer (assigned rider) | One location |
 | `GET` | `/dispatch/locations` | ops / rider | Pool (or self) locations |
 | `GET` | `/dispatch/assignments/:orderId` | JWT ops | Assignment row |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Rule-based surge multiplier + demand/supply breakdown (DYNAMIC_PRICING.md fallback formula; feeds Delivery Matching `surgeMultiplier` factor) |

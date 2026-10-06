@@ -872,13 +872,12 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const riderId = req.params['riderId'] as string;
-      if (user.role === 'rider' && user.sub !== riderId) {
+      if (user.role === 'buyer') {
+        const ok = await service.riderAssignedToBuyer(user.sub, riderId);
+        if (!ok) throw forbidden('Not allowed');
+      } else if (user.role === 'rider' && user.sub !== riderId) {
         throw forbidden('Riders may only read own location');
-      }
-      if (
-        user.role !== 'rider' &&
-        !DISPATCH_ROLES.has(user.role)
-      ) {
+      } else if (user.role !== 'rider' && !DISPATCH_ROLES.has(user.role)) {
         throw forbidden('Not allowed');
       }
       const loc = await service.getRiderLocation(riderId, deps);

@@ -264,7 +264,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-my-history` | GET | `/dispatch/my-history` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchHistory` | Terminal deliveries (DELIVERED/FAILED/RETURNED) |
 | `dispatch-loads` | GET | `/dispatch/loads` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchLoads` | Active + optional lat/lng/distanceKm |
 | `dispatch-loc-post` | POST | `/dispatch/location` | `packages/modules/dispatch/src/routes.ts` | rider | `updateDispatchLocation` | GPS ping |
-| `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `getDispatchLocation` | One location |
+| `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops/buyer (assigned) | `getDispatchLocation` | One location |
 | `dispatch-locs` | GET | `/dispatch/locations` | `packages/modules/dispatch/src/routes.ts` | ops/rider | `listDispatchLocations` | Pool locations |
 | `dispatch-get` | GET | `/dispatch/assignments/:orderId` | `packages/modules/dispatch/src/routes.ts` | JWT | `getDispatchAssignment` | Assignment row |
 | `dispatch-assign` | POST | `/dispatch/assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `assignDispatch` | Upsert + PACKED→ASSIGNED |
