@@ -45,8 +45,8 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             contentFit="cover"
           />
         ) : (
-          <View style={[styles.image, { backgroundColor: colors.skeletonBase, alignItems: 'center', justifyContent: 'center' }]}>
-            <Feather name="map-pin" size={24} color={colors.textMuted} />
+          <View style={[styles.image, styles.monogram, { backgroundColor: colors.accentPale }]}>
+            <Text style={[styles.monogramText, { color: colors.accent }]}>{store.name.charAt(0).toUpperCase()}</Text>
           </View>
         )}
         {etaMin ? (
@@ -85,15 +85,9 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             <Text style={[styles.eta, { color: colors.textMuted }]}>NEW</Text>
           )}
 
-          {etaMin ? (
-            <Text style={[styles.eta, { color: colors.textMuted }]}>
-              · {etaMin} min
-            </Text>
-          ) : null}
-
           {store.minOrderPaisa != null && store.minOrderPaisa > 0 ? (
             <Text style={[styles.price, { color: colors.textMuted }]}>
-              · {formatPaisa(store.minOrderPaisa)} min
+              · Min order {formatPaisa(store.minOrderPaisa)}
             </Text>
           ) : null}
         </View>
@@ -126,6 +120,14 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: 140,
+  },
+  monogram: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monogramText: {
+    fontSize: 44,
+    fontWeight: '800',
   },
   etaBadge: {
     position: 'absolute',

@@ -5,6 +5,21 @@
 
 Device: Android emulator `faltu` (1080×1920 @ 420 dpi), app `app.faltu.buyer`, seeded demo data (178+ orders, Dosa Junction + Faltu Demo Store). Screenshots: [`docs/assets/buyer-mobile-shots/`](./assets/buyer-mobile-shots/) (540×960 WebP-safe PNGs).
 
+## Pass 2 (2026-10-06) — production-grade, one-by-one from Home
+
+Environment fix: emulator API calls broke after reboot (no `adb reverse`, `.env` pointed at `localhost`). Root fix: `apps/buyer-mobile/.env` → `http://10.0.2.2:3000` (emulator loopback to host; gitignored dev config). Side effect found: cart price-hydration that fails once never retries — masked while network is healthy; retry still open.
+
+| # | Screen | Problem | Fix |
+| --- | --- | --- | --- |
+| 13 | Home (food) | Every cuisine chip used the same coffee glyph | Letter-avatar chips in service tint (`HomeScreen.tsx`) |
+| 14 | `RestaurantCard` | Min-order rendered as `· ₹199 min` (reads as minutes) | `· Min order ₹199`; dropped the meta-row ETA that duplicated the image badge |
+| 15 | `RestaurantCard` | Imageless stores showed a gray box + map pin | Monogram placeholder (initial on `accentPale`) |
+| 16 | Home (grocery) | `Stores delivering to you` hidden with exactly 1 store | `> 1` → `>= 1` |
+| 17 | Home | Live-order banner claimed `Arriving · Payment confirmed` pre-accept | `Confirmed · Waiting for store` for `PAYMENT_CONFIRMED` |
+| 18 | Discover | No way to remove recent searches (typos stuck forever) | `SearchContext.clearRecents` + Clear button; idle list label `Discover` instead of `Search results, 0 items` |
+| 19 | Profile | Inbox row hid 20 unread; Appearance/Language rows showed no current value | `20 unread` sub, `System` / `English` subs |
+| 20 | Profile | Favourites/Addresses rows showed no count | `1 saved` sub; `Label +N` for multiple pins |
+
 ## Fixes shipped in this pass
 
 | # | Screen | Problem | Fix |
@@ -59,9 +74,20 @@ Verdicts: ✅ production-grade · ⚠️ acceptable with notes · ❌ needs work
 ## Known gaps
 
 - **OrderSuccess** screenshot skipped — needs a real order placement; lifecycle covered by `pnpm demo:e2e`.
-- **Wallet** is a placeholder until a coins/balance endpoint ships.
-- Search idle a11y label (`Search results, 0 items`) should reflect the recents state — low priority.
 - Cross-store cart conflict fires between restaurant and grocery carts by design (server wipes on cross-store add); dialog copy verified.
+
+## Backend missings (app degrades honestly; needs server work)
+
+Found during the Profile pass — the app already handles each as an empty state, but leading apps ship these:
+
+| Missing | Evidence | App behavior today |
+| --- | --- | --- |
+| Account deletion (Play Store Data Safety requirement) | No `deleteAccount` route in `api-client` or monolith; `privacy.noDelete` string | "Account deletion is not available." |
+| Coins balance (`GET /subscriptions/coins` → 404) | `Route GET /wallet/coins not found` | Wallet screen "isn't live yet"; profile row shows no balance |
+| Membership tier (`GET /subscriptions/me` → 404) | 404 | Wallet membership section unreachable |
+| App version footer on Profile/Settings | `expo-constants` not a dependency | No version shown (skipped: not worth a new dep for a footer) |
+| Default-pin fallback when GPS unavailable | `LocationContext` has no address-book access | "Set location" persists on GPS-less devices until the user taps |
+| Cart price-hydration retry | `CartProvider` effect runs once per cart object; failure is sticky | Stuck `₹0` until a cart mutation (masked when network is healthy) |
 
 ## Reproducing
 

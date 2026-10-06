@@ -26,6 +26,8 @@ import { useOrders } from '../state/OrdersContext';
 import { logEvent } from '../observability/logger';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useBottomChrome } from '../hooks/useBottomChrome';
+import { useFavorites } from '../state/FavoritesContext';
+import { useInbox } from '../state/InboxProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import { statusLabel } from '../utils/statusLabel';
 
@@ -50,8 +52,10 @@ type Row = {
 };
 
 export function ProfileScreen() {
-  const { colors, radius, space } = useTheme();
-  const { t } = useLocale();
+  const { colors, radius, space, appearance } = useTheme();
+  const { t, locale } = useLocale();
+  const { unreadCount } = useInbox();
+  const { favorites } = useFavorites();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
   const { orders, load: loadOrders } = useOrders();
@@ -128,8 +132,22 @@ export function ProfileScreen() {
       to: 'orders',
       testID: 'profile-orders',
     },
-    { icon: 'heart', label: t('profile.favourites'), to: 'favorites', testID: 'profile-favourites' },
-    { icon: 'map-pin', label: t('profile.addresses'), sub: addresses[0]?.label ?? t('profile.addPin'), to: 'addressPicker', testID: 'profile-addresses' },
+    {
+      icon: 'heart',
+      label: t('profile.favourites'),
+      sub: favorites.size > 0 ? `${favorites.size} saved` : undefined,
+      to: 'favorites',
+      testID: 'profile-favourites',
+    },
+    {
+      icon: 'map-pin',
+      label: t('profile.addresses'),
+      sub: addresses.length > 1
+        ? `${addresses[0]?.label ?? ''} +${addresses.length - 1}`
+        : (addresses[0]?.label ?? t('profile.addPin')),
+      to: 'addressPicker',
+      testID: 'profile-addresses',
+    },
     // ponytail: coins endpoint is a balance, not a ledger — show it only after it loads.
     { icon: 'credit-card', label: t('profile.wallet'), sub: coinsLoaded ? formatPaisa(coinsPaisa) : undefined, to: 'wallet', testID: 'profile-wallet' },
   ];
@@ -138,9 +156,29 @@ export function ProfileScreen() {
     { icon: 'rotate-ccw', label: t('profile.returns'), to: 'returns', testID: 'profile-returns' },
   ];
   const prefs: Row[] = [
-    { icon: 'bell', label: t('profile.inbox'), to: 'notifications', testID: 'profile-notifications' },
-    { icon: 'sun', label: t('settings.appearance'), to: 'settings', focus: 'appearance', testID: 'profile-appearance' },
-    { icon: 'type', label: t('settings.language'), to: 'settings', focus: 'language', testID: 'profile-language' },
+    {
+      icon: 'bell',
+      label: t('profile.inbox'),
+      sub: unreadCount > 0 ? `${unreadCount} unread` : undefined,
+      to: 'notifications',
+      testID: 'profile-notifications',
+    },
+    {
+      icon: 'sun',
+      label: t('settings.appearance'),
+      sub: appearance === 'system' ? 'System' : appearance === 'light' ? 'Light' : 'Dark',
+      to: 'settings',
+      focus: 'appearance',
+      testID: 'profile-appearance',
+    },
+    {
+      icon: 'type',
+      label: t('settings.language'),
+      sub: locale === 'en' ? 'English' : locale === 'hi' ? 'हिन्दी' : 'भोजपुरी',
+      to: 'settings',
+      focus: 'language',
+      testID: 'profile-language',
+    },
     { icon: 'settings', label: t('profile.settings'), to: 'settings', testID: 'profile-settings' },
     { icon: 'shield', label: t('settings.privacyRow'), to: 'privacy', testID: 'profile-privacy' },
   ];

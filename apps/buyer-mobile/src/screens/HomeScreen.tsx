@@ -399,7 +399,10 @@ export function HomeScreen() {
             <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
               {packingOrder
                 ? `Forgot something? ${Math.ceil(((packingOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining ?? 0) / 1000)}s`
-                : `Arriving · ${statusLabel(String((liveOrder as { status: string }).status))}`}
+                : String((liveOrder as { status: string }).status) === 'PAYMENT_CONFIRMED'
+                  // The store hasn't accepted yet — don't promise arrival.
+                  ? 'Confirmed · Waiting for store'
+                  : `Arriving · ${statusLabel(String((liveOrder as { status: string }).status))}`}
             </Text>
             <Text style={[type.caption, { color: colors.accent }]}>Track</Text>
           </TouchableOpacity>
@@ -458,7 +461,9 @@ export function HomeScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`Search ${c}`}
                     >
-                      <Feather name="coffee" size={12} color={colors.textMuted} />
+                      <View style={[styles.cuisineAvatar, { backgroundColor: config.tintSoft }]}>
+                        <Text style={[type.caption, styles.cuisineAvatarText, { color: config.tint }]}>{c.charAt(0).toUpperCase()}</Text>
+                      </View>
                       <Text style={[type.caption, { color: colors.text }]}>{c}</Text>
                     </TouchableOpacity>
                   ))}
@@ -556,7 +561,7 @@ export function HomeScreen() {
                 city-anchor fulfillment fields, never a city-wide guess.
                 Sits under Buy Again: the first screenful must answer "what can
                 I buy", not lead with a 200dp navigational rail. */}
-            {groceryStores.length > 1 ? (
+            {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
                   title="Stores delivering to you"
@@ -837,6 +842,16 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     // 44dp minimum: the 36dp pill was a sub-target for touch (and for TalkBack's
     // double-tap, which lands on the nearest ~44dp box).
     chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderRadius: 22, borderWidth: 1 },
+    cuisineAvatar: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cuisineAvatarText: {
+      fontWeight: '700',
+    },
     etaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
     etaChip: {
       flexDirection: 'row',

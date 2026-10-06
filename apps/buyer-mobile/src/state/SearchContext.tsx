@@ -52,6 +52,8 @@ export interface SearchContextValue {
   clear: () => void;
   clearQuery: () => void;
   commitRecent: (term?: string) => void;
+  /** Drop saved recent queries without touching the open query/filters. */
+  clearRecents: () => void;
   loadMore: () => void;
 }
 
@@ -284,6 +286,11 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setRecentSearches([]);
   }, [clearQuery]);
 
+  const clearRecents = useCallback(() => {
+    void clearRecentSearches();
+    setRecentSearches([]);
+  }, []);
+
   // PG-01/PG-15: cancel pending debounce on unmount
   useEffect(() => {
     return () => {
@@ -326,6 +333,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         clear,
         clearQuery,
         commitRecent,
+        clearRecents,
         loadMore,
       }}
     >

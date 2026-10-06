@@ -96,6 +96,7 @@ export function SearchScreen() {
     refresh,
     clearQuery,
     commitRecent,
+    clearRecents,
   } = useSearch();
   const { favorites, toggleFavorite, refresh: refreshFavorites } = useFavorites();
   const { cartItems, setQty, removeFromCart, cartCount } = useCart();
@@ -471,6 +472,17 @@ export function SearchScreen() {
                 <Text style={[type.caption, { color: colors.text }]}>{term}</Text>
               </TouchableOpacity>
             ))}
+            {query.trim().length < 1 ? (
+              <TouchableOpacity
+                onPress={() => clearRecents()}
+                testID="search-clear-recents"
+                accessibilityRole="button"
+                accessibilityLabel="Clear recent searches"
+                style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }}
+              >
+                <Text style={[type.caption, { color: colors.textMuted, textDecorationLine: 'underline' }]}>Clear</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         );
       })()}
@@ -629,7 +641,7 @@ export function SearchScreen() {
           )
         }
         accessibilityRole="list"
-        accessibilityLabel={`Search results, ${products.length} items`}
+        accessibilityLabel={query.trim() ? `Search results, ${products.length} items` : 'Discover'}
         renderItem={({ item }: { item: any }) => (
           <View testID="search-result-product" style={{ width: tileW, marginBottom: 8 }}>
             <ProductTile

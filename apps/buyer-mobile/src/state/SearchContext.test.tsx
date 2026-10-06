@@ -93,6 +93,7 @@ describe('SearchContext type exports', () => {
       clear: () => {},
       clearQuery: () => {},
       commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => {},
     };
     expect(typeof ctx.setQuery).toBe('function');
@@ -123,6 +124,7 @@ describe('SearchContext type exports', () => {
       clear: () => {},
       clearQuery: () => {},
       commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => { callCount++; },
     };
     expect(ctx.loadingMore).toBe(true);
@@ -151,6 +153,7 @@ describe('SearchContext type exports', () => {
       clear: () => {},
       clearQuery: () => {},
       commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => {},
     };
     expect(ctx.hasMore).toBe(false);
