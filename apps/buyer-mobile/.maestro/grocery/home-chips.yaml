@@ -1,0 +1,68 @@
+appId: app.faltu.buyer
+name: "Grocery home chips — trending search, offer coupon, category shortcut"
+tags:
+  - grocery
+---
+# Home chip rows: trending searches (recents empty on a fresh shopper),
+# offer coupon chips (promos under search, not only in the hero), and the
+# category rail shortcut into the listing.
+- runFlow: _prelude.yaml
+
+# --- trending searches -------------------------------------------------------
+- assertVisible: "Milk"
+- assertVisible: "Bread"
+- tapOn:
+    text: "Milk"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+# The chip hands its query to Search, not to the home shelf.
+- assertVisible: "Milk"
+# Search auto-focuses: the first back closes the keyboard, the second leaves.
+- runFlow:
+    when:
+      visible:
+        id: "search-input"
+    commands:
+      - back
+- runFlow:
+    when:
+      visible:
+        id: "search-input"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+
+# --- offer coupon chips ------------------------------------------------------
+- assertVisible: "Free delivery on any order"
+- tapOn:
+    text: "Free delivery on any order"
+- extendedWaitUntil:
+    visible: "Offers"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Apply at checkout"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+
+# --- category shortcut -------------------------------------------------------
+- tapOn:
+    id: "home-category-Dairy"
+- extendedWaitUntil:
+    visible: "Category Dairy"
+    timeout: 15000
+# The filtered listing sits below the buy-again/store/hero shelves.
+- scrollUntilVisible:
+    element:
+      text: "Amul Butter 100g"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Amul Butter 100g"
+- takeScreenshot: "grocery-home-chips-category"

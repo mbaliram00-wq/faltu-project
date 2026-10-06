@@ -111,6 +111,7 @@ export async function ensureProductsCollection(cfg: TypesenseConfig): Promise<bo
         { name: 'images', type: 'string[]', optional: true },
         { name: 'variantGroupId', type: 'string', optional: true },
         { name: 'variantLabel', type: 'string', optional: true },
+        { name: 'veg', type: 'bool', optional: true },
         { name: 'embedding', type: 'float[]', optional: true },
       ],
       default_sorting_field: 'pricePaisa',
@@ -145,6 +146,7 @@ export async function upsertProducts(
         ...(p.images && p.images.length > 0 ? { images: p.images } : {}),
         ...(p.variantGroupId ? { variantGroupId: p.variantGroupId } : {}),
         ...(p.variantLabel ? { variantLabel: p.variantLabel } : {}),
+        ...(typeof p.veg === 'boolean' ? { veg: p.veg } : {}),
         ...(embeddings?.[p.id] ? { embedding: embeddings[p.id] } : {}),
       }),
     )
@@ -208,6 +210,7 @@ function parseSearchBody(body: SearchResponseBody, storeId: string): TypesenseSe
         d['variantLabel'] != null && d['variantLabel'] !== ''
           ? String(d['variantLabel'])
           : null,
+      veg: typeof d['veg'] === 'boolean' ? d['veg'] : null,
       available: null,
     };
   });

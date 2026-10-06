@@ -27,6 +27,7 @@ import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { ProductCard } from '../components/ProductCard';
+import { VegMark } from '../components/VegMark';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
@@ -37,8 +38,10 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { useLocation } from '../state/LocationContext';
+import { isVegItem } from '../utils/veg';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { restaurantStatus } from '../utils/restaurantStatus';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { Store, StoreProduct } from '@faltu/api-client';
@@ -57,7 +60,7 @@ const RAIL_AFTER_Y = 140;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function RestaurantDetailScreen() {
-  const { colors, radius, space } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
@@ -80,6 +83,7 @@ export function RestaurantDetailScreen() {
   const [menuError, setMenuError] = useState('');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [railVisible, setRailVisible] = useState(false);
+  const [vegOnly, setVegOnly] = useState(false);
 
   const loadStore = useCallback(async () => {
     if (!storeId) return;
@@ -157,9 +161,13 @@ export function RestaurantDetailScreen() {
   }, [cart]);
 
   const { sections, originalCount } = useMemo(
-    () => buildMenuSections(products, categories, query),
-    [products, categories, query],
+    () => buildMenuSections(vegOnly ? products.filter(isVegItem) : products, categories, query),
+    [products, categories, query, vegOnly],
   );
+  // Shown next to the veg toggle: reflects query AND the toggle, so the count
+  // always equals what the list is about to render.
+  const visibleCount = sections.reduce((n, s) => n + s.data.length, 0);
+  const hasVeg = useMemo(() => products.some(isVegItem), [products]);
 
   const listRef = useRef<{
     scrollToLocation: (opts: Record<string, unknown>) => void;
@@ -226,11 +234,19 @@ export function RestaurantDetailScreen() {
   const header = (
     <>
       {/* Header */}
-      <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
-        {store?.imageUrl ? (
+      <View
+        style={[
+          styles.hero,
+          styles.heroPlaceholder,
+          { backgroundColor: mediaTint(`${store?.name ?? ''}${store?.cuisine ?? ''}`, isDark), borderRadius: radius.lg },
+        ]}
+      >
+        {store && !isPlaceholderImage(store.imageUrl) ? (
           <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
         ) : (
-          <Feather name="map-pin" size={40} color={colors.textMuted} />
+          <Text style={[styles.heroMonogram, { color: colors.textMuted }]}>
+            {(store?.name ?? 'R').charAt(0).toUpperCase()}
+          </Text>
         )}
         <TouchableOpacity
           onPress={() => navigation.goBack()}
@@ -313,6 +329,32 @@ export function RestaurantDetailScreen() {
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {/* Veg toggle sits in the header (not the sticky rail): it must be
+          reachable before any scrolling, and it changes what the rail can jump
+          to. Hidden when the menu has no vegetarian items at all. */}
+      {hasVeg ? (
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            testID="restaurant-veg-only"
+            style={[
+              styles.vegChip,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+              vegOnly && { borderColor: colors.statusSuccess, backgroundColor: colors.statusSuccessSurface },
+            ]}
+            onPress={() => setVegOnly((v) => !v)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: vegOnly }}
+            accessibilityLabel="Show vegetarian items only"
+          >
+            <VegMark veg />
+            <Text style={[type.label, { color: vegOnly ? colors.statusSuccess : colors.text }]}>Veg</Text>
+          </TouchableOpacity>
+          <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-item-count">
+            {visibleCount} {visibleCount === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+      ) : null}
     </>
   );
 
@@ -414,6 +456,7 @@ export function RestaurantDetailScreen() {
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
               orderable={!closed}
+              showHealthyStock={false}
               onAdd={() => void handleAddToCart(String(item.id))}
               onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
               onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
@@ -434,7 +477,12 @@ export function RestaurantDetailScreen() {
           menuError ? (
             <EmptyStateView kind="offline" onCTA={() => void loadMenu()} />
           ) : (
-            <EmptyStateView kind="search" onCTA={() => { setQuery(''); void loadMenu(''); }} />
+            // vegOnly can empty the list on its own — the CTA has to clear the
+            // toggle too, or "Nothing matched that" is unactionable.
+            <EmptyStateView
+              kind="search"
+              onCTA={() => { setQuery(''); setVegOnly(false); void loadMenu(''); }}
+            />
           )
         }
       />
@@ -462,6 +510,16 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     statusPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, marginTop: 8 },
     searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
     searchInput: { flex: 1, fontSize: 15 },
+    filterRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+    vegChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      minHeight: MIN_TAP_TARGET,
+      borderRadius: 22,
+    },
     clearBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
     railWrap: {
       position: 'absolute',
@@ -479,5 +537,6 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     aboutRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: MIN_TAP_TARGET },
     aboutBody: { gap: 6, paddingBottom: 12 },
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+    heroMonogram: { fontSize: 64, fontWeight: '800' },
   });
 }

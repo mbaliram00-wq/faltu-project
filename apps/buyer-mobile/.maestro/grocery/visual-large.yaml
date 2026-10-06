@@ -29,10 +29,10 @@ tags:
 # Product cards: price + pack caption readable at 1.3× (P1 identity guard)
 - scrollUntilVisible:
     element:
-      id: "product-card"
+      id: "product-tile"
     direction: DOWN
     centerElement: true
     timeout: 20000
 - assertVisible:
-    id: "product-card"
+    id: "product-tile"
 - takeScreenshot: "grocery-visual-large-card"

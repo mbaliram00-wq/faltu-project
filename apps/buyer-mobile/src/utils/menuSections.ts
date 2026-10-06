@@ -24,46 +24,6 @@ export function buildMenuSections(
   const originalCount = products.length;
   const queryLower = query?.toLowerCase().trim();
 
-  // Group products by category facet value
-  const byCategory: Record<string, StoreProduct[]> = {};
-  const uncategorized: StoreProduct[] = [];
-
-  for (const p of products) {
-    const cat = p.category ?? '';
-    const matching = categories.find((c) => c.value.toLowerCase() === cat.toLowerCase());
-    if (matching) {
-      if (!byCategory[matching.value]) byCategory[matching.value] = [];
-      byCategory[matching.value].push(p);
-    } else {
-      uncategorized.push(p);
-    }
-  }
-
-  // Build sections in facet order, then uncategorized
-  const sections: MenuSection[] = [];
-  const seen = new Set<string>();
-
-  for (const cat of categories) {
-    if (seen.has(cat.value)) continue;
-    seen.add(cat.value);
-    const items = byCategory[cat.value] ?? [];
-    sections.push({
-      key: cat.value,
-      title: `${cat.value} (${cat.count})`,
-      data: items,
-    });
-  }
-
-  // Add uncategorized as a last section if any
-  if (uncategorized.length > 0) {
-    sections.push({
-      key: 'uncategorized',
-      title: 'Other',
-      data: uncategorized,
-    });
-  }
-
-  // Local filter when a query is provided
   let filteredProducts = products;
   let truncated = false;
 
@@ -79,48 +39,48 @@ export function buildMenuSections(
     }
   }
 
-  // Re-apply sections with filtered set
-  // Reset section data to only include filtered products per category
-  const filteredByCategory: Record<string, StoreProduct[]> = {};
-  const filteredUncategorized: StoreProduct[] = [];
+  // Group the (possibly filtered) products by category facet value
+  const byCategory: Record<string, StoreProduct[]> = {};
+  const uncategorized: StoreProduct[] = [];
 
   for (const p of filteredProducts) {
     const cat = p.category ?? '';
     const matching = categories.find((c) => c.value.toLowerCase() === cat.toLowerCase());
     if (matching) {
-      const key = matching.value;
-      if (!filteredByCategory[key]) filteredByCategory[key] = [];
-      filteredByCategory[key].push(p);
+      if (!byCategory[matching.value]) byCategory[matching.value] = [];
+      byCategory[matching.value].push(p);
     } else {
-      filteredUncategorized.push(p);
+      uncategorized.push(p);
     }
   }
 
-  // Rebuild sections with filtered data
-  const filteredSections: MenuSection[] = [];
-  const filteredSeen = new Set<string>();
+  // Sections in facet order, then uncategorized. Title counts what the list
+  // actually renders — a facet total would contradict veg/query filtering.
+  const sections: MenuSection[] = [];
+  const seen = new Set<string>();
 
   for (const cat of categories) {
-    if (filteredSeen.has(cat.value)) continue;
-    filteredSeen.add(cat.value);
-    const items = filteredByCategory[cat.value] ?? [];
-    filteredSections.push({
+    if (seen.has(cat.value)) continue;
+    seen.add(cat.value);
+    const items = byCategory[cat.value] ?? [];
+    if (items.length === 0) continue;
+    sections.push({
       key: cat.value,
-      title: `${cat.value} (${cat.count})`,
+      title: `${cat.value} (${items.length})`,
       data: items,
     });
   }
 
-  if (filteredUncategorized.length > 0) {
-    filteredSections.push({
+  if (uncategorized.length > 0) {
+    sections.push({
       key: 'uncategorized',
       title: 'Other',
-      data: filteredUncategorized,
+      data: uncategorized,
     });
   }
 
   return {
-    sections: filteredSections,
+    sections,
     truncated,
     originalCount,
   };

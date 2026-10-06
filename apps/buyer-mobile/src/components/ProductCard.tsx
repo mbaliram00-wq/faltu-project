@@ -13,11 +13,13 @@ import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
 import { formatPaisa } from './PriceText';
-import { perUnitPrice } from '@faltu/buyer-app';
+import { perUnitPrice, stockBadge } from '@faltu/buyer-app';
 import { pdpDiscount } from '../utils/pdpState';
+import { vegMark } from '../utils/veg';
 import type { StoreProduct } from '@faltu/api-client';
 
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 
 interface ProductCardProps {
   product: StoreProduct;
@@ -31,6 +33,12 @@ interface ProductCardProps {
   loading?: boolean;
   /** false = store closed → ADD disabled (stepper dims). Default true. */
   orderable?: boolean;
+  /**
+   * false = hide the healthy "In stock" pill and only show the badge when it
+   * carries news (Only N left / Back soon). Restaurant menus set it: a pill on
+   * every single row is noise, and in-stock is the default expectation there.
+   */
+  showHealthyStock?: boolean;
 }
 
 export const ProductCard = React.memo(function ProductCard({
@@ -44,9 +52,12 @@ export const ProductCard = React.memo(function ProductCard({
   onPress,
   loading,
   orderable = true,
+  showHealthyStock = true,
 }: ProductCardProps) {
-  const { colors, radius, space } = useTheme();
-  const showImg = Boolean(product.imageUrl);
+  const { colors, radius, space, isDark } = useTheme();
+  // Placeholder URLs have no photo behind them — fall through to the monogram
+  // tile (see mediaTint.ts) instead of a grey-letterboxed SVG.
+  const showImg = !isPlaceholderImage(product.imageUrl);
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   const unit = perUnitPrice(product.pricePaisa, pack, 1);
@@ -88,7 +99,12 @@ export const ProductCard = React.memo(function ProductCard({
             transition={200}
           />
         ) : (
-          <View style={[styles.image, { backgroundColor: colors.surfaceLow, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
+          <View
+            style={[
+              styles.image,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+            ]}
+          >
             <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
           </View>
         )}
@@ -117,7 +133,7 @@ export const ProductCard = React.memo(function ProductCard({
       {/* Info */}
       <View style={styles.info}>
         <View style={styles.badges}>
-          <VegMark veg={typeof product.veg === 'boolean' ? product.veg : undefined} />
+          <VegMark veg={vegMark(product)} />
           {rating != null && rating > 0 ? (
             <View style={[styles.ratingPill, { backgroundColor: colors.ratingSurface }]}>
               <Feather name="star" size={10} color={colors.rating} />
@@ -147,7 +163,7 @@ export const ProductCard = React.memo(function ProductCard({
           ) : null}
         </View>
 
-        {product.available != null && !outOfStock ? (
+        {product.available != null && !outOfStock && (showHealthyStock || stockBadge(product.available).tone !== 'success') ? (
           <StockBadge stock={product.available} testID={`product-stock-${product.id}`} />
         ) : outOfStock ? (
           <Text style={[type.caption, { color: colors.stockUnavailable, fontWeight: '700' }]}>Out of stock</Text>

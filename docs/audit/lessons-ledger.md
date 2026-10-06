@@ -387,3 +387,11 @@
 - **Prevention rule:** a row is only safely tappable when it is *centered*, never merely visible — grep new flows for `scrollUntilVisible` immediately followed by `tapOn` and add `centerElement: true`; and write every copy assertion as a full-string match (append `.*` for suffixes), because `visible: "Foo"` silently never matches `"Foo bar"`.
 - **Caveat on `centerElement: true`:** it fails (`No visible element found`) for rows near the end of scroll content (`profile-logout`, `profile-share`) — there is not enough trailing content to scroll them to center. Use it only when the row can actually reach mid-screen; for end-of-content rows, drop the flag and keep the step assert-only (no tap), or tap without centering when the row sits clear of the tab bar.
 - **Promoted:** not yet.
+
+### 2026-10-06 — stale fixture testIDs rot silently; cross-run cart state poisons "Different store" dialogs
+
+- **Symptom:** `grocery/journey.yaml` failed at `id: product-card` + `visible: "Bill details"`; `grocery/buy-again.yaml` failed after a `swipe`-based scroll, then showed a modal "Different store" conflict dialog blocking the add.
+- **Root cause:** three independent rot: (1) fixtures referenced retired `product-card`/`Bill details` testIDs (current: `product-tile` / `To pay`) — a fixture green yesterday says nothing about today's render; (2) the cart is server-side and persists across suite runs — a leftover item from another store turns the next `addWithConflict` into a modal, not an add; (3) a vertical `swipe` started over a horizontal `FlatList` tile gets captured by the rail, never reaches the parent ScrollView.
+- **Fix:** sed the stale testIDs; `DELETE /cart` with a dev-login token before a fixture run that must start empty; replace the swipe with `scrollUntilVisible` + `centerElement: true`. journey + buy-again pass end-to-end.
+- **Prevention rule:** when a fixture fails on a missing testID, grep `src/` for the current testID of that component before blaming the app; when an add-to-cart fixture shows a conflict modal, dump `GET /cart` first; never use bare `swipe` to scroll past a horizontal rail — use `scrollUntilVisible`.
+- **Promoted:** not yet.

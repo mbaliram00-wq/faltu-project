@@ -29,6 +29,16 @@ describe('deterministicPlan', () => {
     const plan = deterministicPlan(products, null, { vegOnly: true, excludeIds: new Set(['p1']) });
     expect(plan.lines.map((l) => l.productId)).toEqual(['p2', 'p4']);
   });
+
+  it('vegOnly honors explicit veg flag over name heuristic', () => {
+    const flagged: PlanProduct[] = [
+      { id: 'f1', name: 'Soup', pricePaisa: 100, veg: false },
+      { id: 'f2', name: 'Chickenless Nugget', pricePaisa: 100, veg: true },
+      { id: 'f3', name: 'Dal Fry', pricePaisa: 100 },
+    ];
+    const plan = deterministicPlan(flagged, null, { vegOnly: true });
+    expect(plan.lines.map((l) => l.productId)).toEqual(['f2', 'f3']);
+  });
 });
 
 describe('enforcePlan', () => {

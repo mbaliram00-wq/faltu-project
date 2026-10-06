@@ -25,6 +25,7 @@ const PRODUCT_SELECT = {
   images: true,
   variantGroupId: true,
   variantLabel: true,
+  veg: true,
 } as const;
 
 interface ProductRow {
@@ -42,6 +43,7 @@ interface ProductRow {
   images: string[];
   variantGroupId: string | null;
   variantLabel: string | null;
+  veg: boolean | null;
 }
 
 function toStoreProduct(p: ProductRow): StoreProduct {

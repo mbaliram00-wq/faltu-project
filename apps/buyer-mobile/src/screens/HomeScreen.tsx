@@ -37,6 +37,7 @@ import { StickyCartBar } from '../components/StickyCartBar';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { DialogModal } from '../components/DialogModal';
 import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useInbox } from '../state/InboxProvider';
@@ -81,6 +82,16 @@ const FOOD_SKELETON_BLOCKS: SkeletonBlock[] = [
  */
 const COMPACT_SWITCH_OFFSET = 168;
 
+/**
+ * Trending queries per mode — shown only when the shopper has no recent
+ * searches of their own, so the chip row under search is never empty
+ * (Blinkit/Zepto always answer "what can I search for?").
+ */
+const TRENDING: Record<'grocery' | 'food', string[]> = {
+  grocery: ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta'],
+  food: ['Biryani', 'Pizza', 'Burger', 'Dosa', 'Thali', 'Chinese'],
+};
+
 export function HomeScreen() {
   const navigation = useNavigation();
   const {
@@ -88,7 +99,7 @@ export function HomeScreen() {
     category, setCategory, storeId, feed, recentOrders,
     popularIds, promos,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
-    onRefresh, handleSetQty, loadFailed, addOrderItems,
+    onRefresh, handleSetQty, loadFailed, addOrderItems, handleReorder,
   } = useHome();
   const { favorites: favIds, toggleFavorite: toggleFav } = useFavorites();
   const { products, categories, stores, loadProducts } = useCatalog();
@@ -110,6 +121,15 @@ export function HomeScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(cartCount > 0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  // Recents win; trending fills the row for a first-run shopper.
+  const searchChips = recentSearches.length > 0 ? recentSearches : TRENDING[serviceMode];
+  // Coupon chips under search — promos exist in the feed but used to surface
+  // only as a hero slide; leaders put the offer in the shopper's face.
+  const promoChips = promos
+    .filter((p) => p.enabled !== false && p.code)
+    .map((p) => ({ code: p.code, title: promoHeroCopy(p)?.title ?? p.code }))
+  // Reorder replaces the cart — the same confirm CartScreen asks for.
+  const [reorderOpen, setReorderOpen] = useState(false);
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
@@ -385,6 +405,31 @@ export function HomeScreen() {
             <Feather name="mic" size={20} color={config.tint} accessible={false} />
           </TouchableOpacity>
         </View>
+        {promoChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginTop: space.xs }}
+            contentContainerStyle={{ gap: space.xs, paddingRight: space.md }}
+          >
+            {promoChips.map((p) => (
+              <TouchableOpacity
+                key={p.code}
+                testID={`home-offer-${p.code}`}
+                style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                onPress={() => {
+                  logEvent('promo.opened', { source: 'home_chip', code: p.code, mode: serviceMode });
+                  (navigation as any).navigate('offers');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Offer: ${p.title}`}
+              >
+                <Feather name="tag" size={12} color={colors.offer} />
+                <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{p.title}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : null}
         <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
 
         {liveOrder ? (
@@ -408,13 +453,13 @@ export function HomeScreen() {
           </TouchableOpacity>
         ) : null}
 
-        {recentSearches.length > 0 && (
+        {searchChips.length > 0 ? (
           <View style={[styles.chipRow, { gap: space.xs }]}>
-            {recentSearches.slice(0, 5).map((q) => (
+            {searchChips.slice(0, 5).map((q) => (
               <TouchableOpacity
                 key={q}
                 style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                onPress={() => openSearch(q, 'home_recent')}
+                onPress={() => openSearch(q, recentSearches.length > 0 ? 'home_recent' : 'home_trending')}
                 accessibilityRole="button"
                 accessibilityLabel={`Search for ${q}`}
               >
@@ -423,7 +468,7 @@ export function HomeScreen() {
               </TouchableOpacity>
             ))}
           </View>
-        )}
+        ) : null}
 
         {loading && products.length === 0 && stores.length === 0 ? (
           <SkeletonView
@@ -471,16 +516,55 @@ export function HomeScreen() {
               </View>
             ) : null}
             {recentOrders.length > 0 ? (
-              <TouchableOpacity
-                style={[styles.searchRow, { marginTop: space.sm }]}
-                onPress={() => (navigation as any).navigate('orders')}
-                accessibilityRole="button"
-                accessibilityLabel="Order again"
-              >
-                <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
-                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>Order again from your history</Text>
-                <Feather name="chevron-right" size={16} color={colors.textMuted} />
-              </TouchableOpacity>
+              <>
+                <View style={[styles.searchRow, { marginTop: space.sm }]}>
+                  <TouchableOpacity
+                    style={styles.searchRowMain}
+                    onPress={() => (navigation as any).navigate('orders')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Order again"
+                  >
+                    <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[type.body, { color: colors.text }]}>Order again from your history</Text>
+                      <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
+                        {(() => {
+                          const last = recentOrders[0];
+                          const n = last?.items?.length ?? 0;
+                          const who = last?.store?.name ? `${last.store.name} · ` : '';
+                          return `${who}${n} ${n === 1 ? 'item' : 'items'} · ${formatPaisa(last?.totalPaisa ?? 0)}`;
+                        })()}
+                      </Text>
+                    </View>
+                    <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="home-reorder"
+                    onPress={() => {
+                      logEvent('cart.reorder', { source: 'home_order_again', cartCount });
+                      // Reorder overwrites the cart — same guard CartScreen uses.
+                      if (cartCount > 0) setReorderOpen(true);
+                      else void handleReorder();
+                    }}
+                    style={[styles.reorderBtn, { backgroundColor: colors.accent }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reorder last order"
+                    hitSlop={8}
+                  >
+                    <Text style={[type.label, { color: colors.textOnAccent }]}>Reorder</Text>
+                  </TouchableOpacity>
+                </View>
+                <DialogModal
+                  visible={reorderOpen}
+                  title="Replace cart?"
+                  body="This replaces your current cart with the previous order."
+                  onClose={() => setReorderOpen(false)}
+                  actions={[
+                    { label: 'Cancel', kind: 'secondary', onPress: () => {} },
+                    { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+                  ]}
+                />
+              </>
             ) : null}
           </>
         ) : (
@@ -663,13 +747,24 @@ export function HomeScreen() {
             <SectionHeader title="For you" subtitle="Picked from your activity" />
             {(() => {
               const seen = new Set<string>();
+              const shown = new Set<string>();
               return feed.sections
                 // Only restaurant items belong on the food home (cuisine set).
                 .filter((s: any) => s.items?.some((i: any) => i.cuisine))
                 .filter((section: any) => {
-                  const key = (section.items as { id: string }[]).map((i) => i.id).join(',');
-                  if (!key || seen.has(key)) return false;
+                  const ids = (section.items as { id: string }[])
+                    .filter((i: { id: string }) => (i as any).cuisine)
+                    .map((i) => i.id);
+                  if (!ids.length) return false;
+                  // Same store set in any order = the same rail.
+                  const key = [...ids].sort().join(',');
+                  if (seen.has(key)) return false;
                   seen.add(key);
+                  // A rail made only of stores an earlier rail already showed is
+                  // repetition, not discovery — drop it (6 seeded stores produce
+                  // four near-identical rails otherwise).
+                  if (!ids.some((id) => !shown.has(id))) return false;
+                  ids.forEach((id) => shown.add(id));
                   return true;
                 });
             })().map((section: any) => (
@@ -724,6 +819,7 @@ export function HomeScreen() {
               ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
               renderItem={({ item }: { item: any }) => (
                 <RestaurantCard
+                  layout="row"
                   store={{
                     ...item,
                     // Address-zone ETA/openNow beats a store's own stale SLA.
@@ -779,16 +875,16 @@ export function HomeScreen() {
         <View
           pointerEvents="box-none"
           testID="home-compact-switch"
-          style={[styles.floatSwitch, { top: 8 }]}
+          style={styles.floatSwitch}
         >
           <View style={styles.floatRow} pointerEvents="box-none">
-            <ServiceSwitcher compact available={switcherAvailable} loading={locLoading} />
+            <ServiceSwitcher compact bare available={switcherAvailable} loading={locLoading} />
             <TouchableOpacity
               onPress={() => openSearch(undefined, 'home_compact_search')}
               testID="home-search-recover"
               accessibilityRole="button"
               accessibilityLabel="Search"
-              style={[styles.floatSearch, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={styles.floatSearch}
             >
               <Feather name="search" size={18} color={config.tint} accessible={false} />
             </TouchableOpacity>
@@ -891,16 +987,23 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     // 44dp mic target inside the row (hitSlop alone would be 36dp).
     rowVoiceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, marginLeft: 4 },
     searchPlaceholder: { flex: 1 },
-    // Floating compact header: opaque pill so section text never bleeds
-    // through the gaps between the switcher and the search circle.
+    // Floating compact header: ONE content-width capsule holding the bare
+    // switcher and the search button. A full-bleed bar covered every section
+    // it floated over; hugging content keeps the rail underneath readable.
     floatSwitch: {
       position: 'absolute',
-      left: 16,
-      right: 16,
+      left: 0,
+      right: 0,
+      top: 8,
       alignItems: 'center',
       zIndex: 20,
-      paddingVertical: 6,
-      paddingHorizontal: 8,
+    },
+    floatRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      paddingVertical: 4,
+      paddingHorizontal: 4,
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
@@ -911,15 +1014,14 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       shadowOffset: { width: 0, height: 3 },
       elevation: 3,
     },
-    floatRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     floatSearch: {
       width: MIN_TAP_TARGET,
       height: MIN_TAP_TARGET,
       borderRadius: 22,
-      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
     },
     seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+    reorderBtn: { minHeight: 32, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   });
 }

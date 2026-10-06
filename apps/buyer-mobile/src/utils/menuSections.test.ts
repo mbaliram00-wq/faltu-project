@@ -41,13 +41,11 @@ const products: StoreProduct[] = [
   it('applies local filter when query is provided', () => {
     const { sections, truncated } = buildMenuSections(products, categories, 'chicken');
     expect(truncated).toBe(false);
-    // Function preserves all category sections; filtering changes data within each
-    expect(sections.length).toBe(3);
-    expect(sections[0].title).toBe('Main (3)');
+    // Empty categories drop out; the title counts what is actually rendered.
+    expect(sections.length).toBe(1);
+    expect(sections[0].title).toBe('Main (1)');
     expect(sections[0].data.length).toBe(1);
     expect(sections[0].data[0].name).toBe('Butter Chicken');
-    expect(sections[1].data.length).toBe(0);
-    expect(sections[2].data.length).toBe(0);
   });
 
   it('returns all products when no query', () => {

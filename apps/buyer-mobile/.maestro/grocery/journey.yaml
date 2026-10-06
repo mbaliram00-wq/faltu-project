@@ -26,7 +26,7 @@ tags:
       id: "category-list-back"
     timeout: 20000
 - assertVisible:
-    id: "product-card"
+    id: "product-tile"
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "In stock|Only [0-9]+ left"
 
@@ -84,7 +84,7 @@ tags:
 - tapOn:
     id: "tab-cart"
 - extendedWaitUntil:
-    visible: "Bill details"
+    visible: "To pay"
     timeout: 15000
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "₹45 × 2"

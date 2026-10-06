@@ -19,9 +19,15 @@ interface ServiceSwitcherProps {
   compact?: boolean;
   available?: ServiceMode[];
   loading?: boolean;
+  /**
+   * bare = the switcher owns no surface of its own (transparent, borderless,
+   * no shadow). The floating twin already draws one capsule around it, so a
+   * second outlined pill inside would read as two stacked chrome pieces.
+   */
+  bare?: boolean;
 }
 
-export function ServiceSwitcher({ compact = false, available, loading = false }: ServiceSwitcherProps) {
+export function ServiceSwitcher({ compact = false, available, loading = false, bare = false }: ServiceSwitcherProps) {
   const { colors, isDark } = useTheme();
   const { mode, setMode } = useService();
 
@@ -30,11 +36,13 @@ export function ServiceSwitcher({ compact = false, available, loading = false }:
       style={[
         styles.wrap,
         compact ? styles.wrapCompact : styles.wrapFull,
-        {
-          backgroundColor: isDark ? colors.surfaceHigh : colors.surface,
-          borderColor: colors.border,
-        },
-        compact ? elevation(colors.shadow, 'raised') : elevation(colors.shadow, 'card'),
+        bare
+          ? { borderWidth: 0, backgroundColor: 'transparent' }
+          : {
+              backgroundColor: isDark ? colors.surfaceHigh : colors.surface,
+              borderColor: colors.border,
+              ...(compact ? elevation(colors.shadow, 'raised') : elevation(colors.shadow, 'card')),
+            },
       ]}
       accessibilityRole="tablist"
       accessibilityLabel="Service"

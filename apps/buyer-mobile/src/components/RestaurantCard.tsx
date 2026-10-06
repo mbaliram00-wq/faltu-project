@@ -9,6 +9,7 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { formatPaisa } from './PriceText';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import type { Store } from '@faltu/api-client';
 
 interface RestaurantCardProps {
@@ -17,19 +18,32 @@ interface RestaurantCardProps {
   imageUrl?: string | null;
   /** Defaults to `restaurant-card`; grocery shelf passes `store-card`. */
   testID?: string;
+  /**
+   * `card` = media-on-top tile for horizontal rails. `row` = media-left
+   * compact row for vertical lists (Nearby): four-plus restaurants per screen
+   * instead of one-and-a-half.
+   */
+  layout?: 'card' | 'row';
 }
 
-export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card' }: RestaurantCardProps) {
-  const { colors, radius } = useTheme();
+export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card' }: RestaurantCardProps) {
+  const { colors, radius, isDark } = useTheme();
 
   const isOpen = store.openNow ?? true;
   const rating = store.rating?.average;
   const ratingCount = store.rating?.count;
   const etaMin = store.slaMinutes ?? store.etaMinutes ?? null;
+  const isRow = layout === 'row';
+  // Placeholder URLs render as a tinted monogram tile — see mediaTint.ts.
+  const hasPhoto = !isPlaceholderImage(imageUrl);
 
   return (
     <TouchableOpacity
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg }]}
+      style={[
+        styles.card,
+        isRow && styles.cardRow,
+        { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg },
+      ]}
       activeOpacity={0.7}
       onPress={onPress}
       testID={testID}
@@ -37,18 +51,28 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}${!isOpen ? ', currently closed' : ''}`}
       accessibilityState={{ disabled: !isOpen }}
     >
-      <View>
-        {imageUrl ? (
+      <View style={isRow ? styles.mediaRow : undefined}>
+        {hasPhoto ? (
           <Image
             source={{ uri: apiBaseUrl() + imageUrl }}
-            style={[styles.image, { backgroundColor: colors.skeletonBase }]}
+            style={[styles.image, isRow && styles.imageRow, { backgroundColor: colors.skeletonBase }]}
             contentFit="cover"
           />
         ) : (
-          <View style={[styles.image, styles.monogram, { backgroundColor: colors.accentPale }]}>
-            <Text style={[styles.monogramText, { color: colors.accent }]}>{store.name.charAt(0).toUpperCase()}</Text>
+          <View
+            style={[
+              styles.image,
+              isRow && styles.imageRow,
+              styles.monogram,
+              { backgroundColor: mediaTint(`${store.name}${store.cuisine ?? ''}`, isDark) },
+            ]}
+          >
+            <Text style={[styles.monogramText, isRow && styles.monogramTextRow, { color: colors.textMuted }]}>
+              {store.name.charAt(0).toUpperCase()}
+            </Text>
           </View>
         )}
+        {!isOpen ? <View style={styles.closedDim} pointerEvents="none" /> : null}
         {etaMin ? (
           <View style={[styles.etaBadge, { backgroundColor: colors.accentPale }]}>
             <Feather name="clock" size={10} color={colors.accent} />
@@ -57,7 +81,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         ) : null}
       </View>
 
-      <View style={styles.info}>
+      <View style={[styles.info, isRow && styles.infoRow]}>
         <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
           {store.name}
         </Text>
@@ -104,6 +128,13 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
               </Text>
             </View>
           ) : null}
+          {isOpen && store.freeDeliveryAbovePaisa ? (
+            <View style={[styles.pill, { backgroundColor: colors.statusSuccessSurface, borderRadius: radius.xs }]}>
+              <Text style={[styles.pillText, { color: colors.statusSuccess }]}>
+                Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </TouchableOpacity>
@@ -117,9 +148,30 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  // Media-left compact row: fixed frame keeps the ETA chip and the closed dim
+  // aligned while the info column takes whatever height the text needs.
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 108,
+  },
+  mediaRow: {
+    width: 108,
+  },
   image: {
     width: '100%',
     height: 140,
+  },
+  imageRow: {
+    height: '100%',
+  },
+  closedDim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(17, 17, 17, 0.42)',
   },
   monogram: {
     alignItems: 'center',
@@ -128,6 +180,9 @@ const styles = StyleSheet.create({
   monogramText: {
     fontSize: 44,
     fontWeight: '800',
+  },
+  monogramTextRow: {
+    fontSize: 34,
   },
   etaBadge: {
     position: 'absolute',
@@ -143,6 +198,10 @@ const styles = StyleSheet.create({
   info: {
     padding: 10,
     gap: 3,
+  },
+  infoRow: {
+    flex: 1,
+    justifyContent: 'center',
   },
   name: {
     fontWeight: '700',

@@ -12474,6 +12474,10 @@ components:
           type: string
           nullable: true
           description: Variant chip label ('500 g', '1 kg')
+        veg:
+          type: boolean
+          nullable: true
+          description: Explicit vegetarian flag (null = unknown; clients fall back to keyword heuristic)
     Notification:
       type: object
       required:

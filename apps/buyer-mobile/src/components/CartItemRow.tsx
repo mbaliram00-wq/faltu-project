@@ -12,6 +12,7 @@ import { type, MIN_TAP_TARGET } from '../theme/type';
 import { CartStepper } from './CartStepper';
 import { formatPaisa } from './PriceText';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 
 export interface CartLine {
   productId: string;
@@ -36,7 +37,7 @@ interface CartItemRowProps {
 }
 
 export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemRowProps) {
-  const { colors, radius, space } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const unitPaisa = item.unitPricePaisa ?? item.pricePaisa ?? 0;
   const qty = item.quantity ?? 0;
   const name = item.name ?? `Item ${String(item.productId).slice(0, 8)}`;
@@ -57,7 +58,7 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={label}
     >
-      {item.imageUrl ? (
+      {!isPlaceholderImage(item.imageUrl) ? (
         <Image
           source={{ uri: apiBaseUrl() + item.imageUrl }}
           style={{ width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.skeletonBase }}
@@ -65,8 +66,17 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
           transition={200}
         />
       ) : (
-        <View style={{ width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surfaceLow, alignItems: 'center', justifyContent: 'center' }}>
-          <Feather name="image" size={18} color={colors.textDisabled} />
+        <View
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: radius.md,
+            backgroundColor: mediaTint(name, isDark),
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text style={[type.title, { color: colors.textMuted }]}>{name.slice(0, 1)}</Text>
         </View>
       )}
 

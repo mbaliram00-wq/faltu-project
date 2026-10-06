@@ -358,6 +358,7 @@ async function main() {
       mrpPaisa: 5000,
       variantGroupId: SEED.variantGroups.butter,
       variantLabel: '100 g',
+      veg: true,
     },
     create: {
       id: SEED.productId,
@@ -373,6 +374,7 @@ async function main() {
       mrpPaisa: 5000,
       variantGroupId: SEED.variantGroups.butter,
       variantLabel: '100 g',
+      veg: true,
     },
   });
 
@@ -390,6 +392,7 @@ async function main() {
       mrpPaisa: 13_500,
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
+      veg: true,
       description: 'Double-toned milk, homogenised, pouch',
     },
     create: {
@@ -405,6 +408,7 @@ async function main() {
       mrpPaisa: 13_500,
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
+      veg: true,
       description: 'Double-toned milk, homogenised, pouch',
     },
   });
@@ -460,6 +464,7 @@ async function main() {
       mrpPaisa: 5500,
       variantGroupId: SEED.variantGroups.cheese,
       variantLabel: '200 g',
+      veg: true,
       description: 'Processed cheddar cheese block',
     },
     create: {
@@ -475,6 +480,7 @@ async function main() {
       mrpPaisa: 5500,
       variantGroupId: SEED.variantGroups.cheese,
       variantLabel: '200 g',
+      veg: true,
       description: 'Processed cheddar cheese block',
     },
   });
@@ -514,6 +520,7 @@ async function main() {
       mrpPaisa: v.mrpPaisa,
       variantGroupId: v.variantGroupId,
       variantLabel: v.variantLabel,
+      veg: true,
     };
     await prisma.product.upsert({
       where: { id: v.id },
@@ -553,6 +560,7 @@ async function main() {
         category: r.cuisine,
         imageUrl: `/images/${p.id}`,
         description: `${r.cuisine} special`,
+        veg: p.veg ?? null,
       };
       await prisma.product.upsert({
         where: { id: p.id },

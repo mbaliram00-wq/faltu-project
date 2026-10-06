@@ -12,6 +12,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { isValidEmail } from '../utils/email';
 import { useLocale } from '../i18n/LocaleProvider';
 
 export function EditProfileScreen() {
@@ -26,7 +27,7 @@ export function EditProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
-  const dirty = name !== saved.name;
+  const dirty = name !== saved.name || email !== saved.email;
   const allowLeave = useRef(false);
 
   useEffect(() => {
@@ -66,10 +67,16 @@ export function EditProfileScreen() {
   const save = useCallback(async () => {
     if (saving) return;
     const nextName = name.trim().replace(/\s+/g, ' ');
+    const nextEmail = email.trim();
+    if (!isValidEmail(nextEmail)) {
+      setStatus('Enter a valid email or leave it blank to clear.');
+      return;
+    }
     setSaving(true);
     setStatus('');
     try {
-      await api.updateMe({ name: nextName });
+      await api.updateMe({ name: nextName, email: nextEmail });
+      setSaved({ name: nextName, email: nextEmail });
       toast('success', 'Profile updated');
       allowLeave.current = true;
       navigation.goBack();
@@ -114,10 +121,24 @@ export function EditProfileScreen() {
       <Text style={styles.label} accessibilityRole="text">
         {t('edit.email')}
       </Text>
-      <View style={[styles.input, styles.readonly]} accessibilityLabel={`Email ${email || 'not set'}`} testID="edit-email-input">
-        <Text style={[type.body, { color: colors.textMuted }]}>{email || 'Not set'}</Text>
-      </View>
+      <TextInput
+        style={styles.input}
+        value={email}
+        onChangeText={setEmail}
+        placeholder="you@example.com"
+        placeholderTextColor={colors.textMuted}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        editable={!saving}
+        accessibilityLabel="Email"
+        testID="edit-email-input"
+      />
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.emailNote')}</Text>
+      {email && !isValidEmail(email) ? (
+        <Text style={[type.caption, { color: colors.statusError, marginTop: 4 }]} accessibilityRole="alert">
+          Enter a valid email or leave it blank to clear.
+        </Text>
+      ) : null}
 
       <Text style={styles.label} accessibilityRole="text">
         {t('edit.phone')}
@@ -128,7 +149,7 @@ export function EditProfileScreen() {
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.phoneNote')}</Text>
 
       <View style={styles.actions}>
-        <AppButton title={loading ? 'Loading…' : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty} testID="edit-save" />
+        <AppButton title={loading ? 'Loading…' : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
       </View>
     </ScrollView>
   );

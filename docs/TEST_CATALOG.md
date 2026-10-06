@@ -31,7 +31,7 @@
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 9 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
-| `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 7 tests |
+| `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 8 tests |
@@ -83,6 +83,7 @@
 | `apps/buyer-mobile/src/utils/priceWatch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/restaurantStatus.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/utils/storeDetail.test.ts` | buyer-mobile | 7 tests |
+| `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |

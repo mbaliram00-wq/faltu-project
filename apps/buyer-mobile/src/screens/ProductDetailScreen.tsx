@@ -38,13 +38,15 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { perUnitPrice } from '@faltu/buyer-app';
 import { pdpCtaState, pdpDiscount, splitProductName } from '../utils/pdpState';
+import { vegMark } from '../utils/veg';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { maxContentWidth } from '../theme/adaptive';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
 import type { Store, StoreProduct } from '@faltu/api-client';
 
 export function ProductDetailScreen() {
-  const { colors, radius, space } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
@@ -210,13 +212,17 @@ export function ProductDetailScreen() {
     : { title: '', pack: null as string | null };
   const unit = product ? perUnitPrice(product.pricePaisa, product.packSize ?? product.weight ?? null, 1) : null;
 
-  const images: string[] = product
+  const images: string[] = (product
     ? (product.images?.length
         ? product.images
         : product.imageUrl
           ? [product.imageUrl]
           : [])
-    : [];
+    : []
+  )
+    // Placeholder URLs are the generated SVG, which expo-image letterboxes —
+    // drop them so the hero falls back to the tinted tile (mediaTint.ts).
+    .filter((u) => !isPlaceholderImage(u));
 
   const isFav = currentId ? favorites.has(currentId) : false;
 
@@ -342,8 +348,14 @@ export function ProductDetailScreen() {
             accessibilityLabel={product.name}
           />
         ) : (
-          <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}>
-            <Feather name="image" size={48} color={colors.textMuted} />
+          <View
+            style={[
+              styles.hero,
+              styles.heroPlaceholder,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.lg },
+            ]}
+          >
+            <Text style={[styles.heroMonogram, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
           </View>
         )}
 
@@ -352,7 +364,7 @@ export function ProductDetailScreen() {
             {split.title}
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
-            <VegMark veg={typeof product.veg === 'boolean' ? product.veg : undefined} />
+            <VegMark veg={vegMark(product)} />
             {product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
             {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
             {product.rating != null && product.rating > 0 ? (
@@ -558,6 +570,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     strike: { textDecorationLine: 'line-through' },
     scrollContent: {},
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+    heroMonogram: { fontSize: 72, fontWeight: '800' },
     chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
     stickyBar: {
       alignSelf: 'center',

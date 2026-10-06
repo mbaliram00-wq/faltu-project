@@ -234,6 +234,27 @@ export function ProfileScreen() {
         <AppButton title={t('profile.retry')} onPress={() => void loadProfile()} />
       )}
 
+      <View style={styles.statsRow}>
+        {[
+          { label: t('profile.orders'), value: String(orders.length), to: 'orders', testID: 'profile-stat-orders' },
+          { label: t('profile.favourites'), value: String(favorites.size), to: 'favorites', testID: 'profile-stat-favourites' },
+          { label: t('profile.addresses'), value: String(addresses.length), to: 'addressPicker', testID: 'profile-stat-addresses' },
+          { label: t('profile.wallet'), value: coinsLoaded ? formatPaisa(coinsPaisa) : '—', to: 'wallet', testID: 'profile-stat-wallet' },
+        ].map((s) => (
+          <TouchableOpacity
+            key={s.to}
+            style={[styles.stat, { borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel={`${s.label}, ${s.value}`}
+            onPress={() => go(s.to)}
+            testID={s.testID}
+          >
+            <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{s.value}</Text>
+            <Text style={styles.muted} numberOfLines={1}>{s.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {active ? (
         <TouchableOpacity
           style={[styles.card, { borderColor: colors.border, borderRadius: radius.md, padding: space.sm, marginTop: 8 }]}
@@ -480,6 +501,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     avatarText: { color: colors.textOnAccent, fontSize: 20, fontWeight: '700' },
     editPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
     rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+    stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 4, alignItems: 'center', gap: 2, borderWidth: StyleSheet.hairlineWidth },
     version: {
       ...type.caption,
       color: colors.textMuted,

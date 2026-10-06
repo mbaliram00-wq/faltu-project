@@ -75,6 +75,8 @@ export interface StoreProduct {
   variantGroupId?: string | null;
   /** Variant chip label ("500 g", "1 kg"). */
   variantLabel?: string | null;
+  /** Explicit vegetarian flag; null = unknown (keyword heuristic fallback). */
+  veg?: boolean | null;
 }
 
 export interface CategoryFacet {

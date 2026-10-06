@@ -881,6 +881,7 @@ async function searchPostgres(
       images: true,
       variantGroupId: true,
       variantLabel: true,
+      veg: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -901,6 +902,7 @@ async function searchPostgres(
     images: p.images,
     variantGroupId: p.variantGroupId,
     variantLabel: p.variantLabel,
+    veg: p.veg,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)
@@ -970,6 +972,7 @@ export async function getProductById(
       images: true,
       variantGroupId: true,
       variantLabel: true,
+      veg: true,
     },
   });
   if (!p) return null;
@@ -1309,6 +1312,7 @@ export async function reindexProductsToTypesense(
       images: true,
       variantGroupId: true,
       variantLabel: true,
+      veg: true,
     },
     take: 10_000,
   });
@@ -1576,6 +1580,7 @@ export async function searchGlobal(
       images: true,
       variantGroupId: true,
       variantLabel: true,
+      veg: true,
     },
     orderBy: productOrderBy(sort === 'relevance' ? undefined : sort),
     take: GLOBAL_PG_WINDOW,
@@ -1595,6 +1600,7 @@ export async function searchGlobal(
     images: p.images,
     variantGroupId: p.variantGroupId,
     variantLabel: p.variantLabel,
+    veg: p.veg,
     available: null,
   }));
   products = await attachStockByStore(products, deps);

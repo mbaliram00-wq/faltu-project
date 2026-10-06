@@ -17,6 +17,7 @@ import { formatPaisa } from './PriceText';
 import { perUnitPrice } from '@faltu/buyer-app';
 import { pdpDiscount } from '../utils/pdpState';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import type { StoreProduct } from '@faltu/api-client';
 
 interface ProductTileProps {
@@ -47,8 +48,10 @@ export function ProductTile({
   etaLabel,
   orderable = true,
 }: ProductTileProps) {
-  const { colors, radius, space } = useTheme();
-  const showImg = Boolean(product.imageUrl);
+  const { colors, radius, space, isDark } = useTheme();
+  // Placeholder URLs have no photo — monogram tile instead of a letterboxed
+  // SVG (see mediaTint.ts).
+  const showImg = !isPlaceholderImage(product.imageUrl);
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   // Same discount truth as PDP so a shelf tile never disagrees with the product.
@@ -94,7 +97,12 @@ export function ProductTile({
             transition={200}
           />
         ) : (
-          <View style={[styles.image, { backgroundColor: colors.surfaceLow, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
+          <View
+            style={[
+              styles.image,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+            ]}
+          >
             <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
           </View>
         )}

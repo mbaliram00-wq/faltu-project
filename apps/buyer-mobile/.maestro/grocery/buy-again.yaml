@@ -65,10 +65,12 @@ tags:
 # (bounds y≈1776-1891 vs tab bar y≈1711-1856) — Maestro taps the element
 # centre, which the tab bar intercepts as a silent tab-home no-op. Push the
 # content up ~26% viewport: button clears the bar, the heart stays on screen.
-- swipe:
-    start: "50%,88%"
-    end: "50%,62%"
-    duration: 300
+- scrollUntilVisible:
+    element:
+      id: "product-33333333-3333-4333-8333-333333333333-add"
+    direction: DOWN
+    timeout: 15000
+    centerElement: true
 - tapOn:
     id: "product-33333333-3333-4333-8333-333333333333-add"
 - extendedWaitUntil:

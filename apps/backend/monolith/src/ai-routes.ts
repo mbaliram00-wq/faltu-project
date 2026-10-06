@@ -33,6 +33,8 @@ export interface PlanProduct {
   id: string;
   name: string;
   pricePaisa: number;
+  /** Explicit vegetarian flag; null/undefined = unknown (keyword fallback). */
+  veg?: boolean | null;
 }
 
 export interface PlanLine {
@@ -65,9 +67,9 @@ export interface AiDeps {
 
 const MAX_PLAN_LINES = 12;
 const MAX_QTY = 99;
-/** ponytail: keyword veg guard for the deterministic path — no isVeg field on
- * StoreProduct; the LLM path enforces vegOnly properly via the prompt. */
-const NON_VEG_RE = /\b(chicken|mutton|fish|egg|prawn|shrimp|meat|keema|kebab|bacon|salami|meatball)\b/i;
+/** vegOnly guard: explicit veg=false excludes, veg=true includes, unknown falls
+ * back to keywords (same ceiling as buyer-mobile utils/veg.ts). */
+const NON_VEG_RE = /\b(chicken|mutton|fish|egg|prawn|shrimp|meat|keema|kebab|bacon|salami|meatball|pork|beef|sausage|ham)\b/i;
 
 function asString(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -89,7 +91,7 @@ export function deterministicPlan(
   for (const p of products) {
     if (lines.length >= MAX_PLAN_LINES) break;
     if (opts.excludeIds?.has(p.id)) continue;
-    if (opts.vegOnly && NON_VEG_RE.test(p.name)) continue;
+    if (opts.vegOnly && (p.veg === false || (p.veg == null && NON_VEG_RE.test(p.name)))) continue;
     if (budgetPaisa != null && total + p.pricePaisa > budgetPaisa) continue;
     lines.push({ productId: p.id, quantity: 1 });
     total += p.pricePaisa;
@@ -288,7 +290,7 @@ export function createAssistantRoutes(deps: AiDeps): Router {
                   priorLines: priorLines.slice(0, 20),
                   budgetPaisa,
                   vegOnly,
-                  products: found.products.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa })),
+                  products: found.products.map((p) => ({ id: p.id, name: p.name, pricePaisa: p.pricePaisa, veg: p.veg ?? null })),
                 }),
               },
             ],

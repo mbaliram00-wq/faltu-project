@@ -60,6 +60,8 @@ model Product {
   variantGroupId String?
   /** Chip label for the variant selector ("500 g", "1 kg"). */
   variantLabel   String?
+  /** Explicit vegetarian flag. null = unknown (clients fall back to keyword heuristic). */
+  veg            Boolean?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   store       Store       @relation(fields: [storeId], references: [id])
