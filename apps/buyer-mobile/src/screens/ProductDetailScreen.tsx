@@ -41,7 +41,7 @@ import { pdpCtaState, pdpDiscount, splitProductName } from '../utils/pdpState';
 import { maxContentWidth } from '../theme/adaptive';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
-import type { StoreProduct } from '@faltu/api-client';
+import type { Store, StoreProduct } from '@faltu/api-client';
 
 export function ProductDetailScreen() {
   const { colors, radius, space } = useTheme();
@@ -163,6 +163,27 @@ export function ProductDetailScreen() {
       cancelled = true;
     };
   }, [currentId, storeId]);
+
+  // Store name for the same-store rail header (best-effort; header degrades).
+  const [store, setStore] = useState<Store | null>(null);
+  useEffect(() => {
+    if (!storeId) {
+      setStore(null);
+      return;
+    }
+    let cancelled = false;
+    getApiClient()
+      .getStore(storeId)
+      .then((s) => {
+        if (!cancelled) setStore(s);
+      })
+      .catch(() => {
+        /* header falls back to "this store" */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId]);
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -424,7 +445,13 @@ export function ProductDetailScreen() {
 
         {related.length > 0 ? (
           <View>
-            <SectionHeader title="Related products" />
+            <SectionHeader
+              title={store?.name ? `More from ${store.name}` : 'More from this store'}
+              actionLabel="View store"
+              onAction={() =>
+                (navigation as any).navigate('storeDetail', { storeId, store })
+              }
+            />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.md }}>
               {related.map((r) => {
                 const rid = String(r.id);

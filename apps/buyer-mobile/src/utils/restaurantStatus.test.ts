@@ -46,8 +46,8 @@ describe('restaurantStatus', () => {
     });
     expect(s.deliveryFeePaisa).toBe(2900);
     expect(s.freeAbovePaisa).toBe(19900);
-    expect(s.feeLabel).toBe('₹29.0 delivery');
-    expect(s.freeAboveLabel).toBe('Free delivery above ₹199.0');
+    expect(s.feeLabel).toBe('₹29 delivery');
+    expect(s.freeAboveLabel).toBe('Free delivery above ₹199');
   });
 
   // city config fee takes precedence over delivery fee when both present
@@ -58,8 +58,8 @@ describe('restaurantStatus', () => {
       serviceable: null,
     });
     expect(s.deliveryFeePaisa).toBe(2900);
-    expect(s.feeLabel).toBe('₹29.0 delivery');
-    expect(s.freeAboveLabel).toBe('Free delivery above ₹199.0');
+    expect(s.feeLabel).toBe('₹29 delivery');
+    expect(s.freeAboveLabel).toBe('Free delivery above ₹199');
   });
 
   // isOpen true when openNow=true

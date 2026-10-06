@@ -147,7 +147,10 @@ export function ProductTile({
         <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
           {pack}
         </Text>
-      ) : null}
+      ) : (
+        // ponytail: reserve the pack line so tiles in a grid row share one height
+        <View style={styles.packSlot} />
+      )}
 
       <View style={styles.priceRow}>
         <Text style={[type.bodyStrong, { color: colors.price }]}>{formatPaisa(product.pricePaisa)}</Text>
@@ -157,7 +160,11 @@ export function ProductTile({
         {unit ? <Text style={[type.caption, { color: colors.textMuted }]}>{unit.label}</Text> : null}
       </View>
 
-      {product.available != null && !outOfStock ? <StockBadge stock={product.available} testID={`product-stock-${product.id}`} /> : null}
+      {product.available != null && !outOfStock ? (
+        <StockBadge stock={product.available} testID={`product-stock-${product.id}`} />
+      ) : (
+        <View style={styles.stockSlot} />
+      )}
 
       <View style={styles.stepperRow}>
         <CartStepper
@@ -232,6 +239,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     minHeight: 18,
+  },
+  packSlot: {
+    height: 16,
+  },
+  stockSlot: {
+    height: 20,
   },
   etaPill: {
     flexDirection: 'row',

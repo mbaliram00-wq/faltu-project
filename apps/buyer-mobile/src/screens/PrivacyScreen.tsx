@@ -42,7 +42,8 @@ export function PrivacyScreen() {
         setSessions(s.status === 'fulfilled' ? s.value.filter((row) => !row.revoked) : []);
         setKeys(c.status === 'fulfilled' ? c.value : []);
         setHistory(h.status === 'fulfilled' ? h.value.slice(0, 8) : []);
-        if (s.status === 'rejected') setError(errorMessage(s.reason));
+        // ponytail: endpoints are best-effort — a missing route degrades to the
+        // empty states below, never a raw server error on a settings screen.
       },
     );
   }, [api]);

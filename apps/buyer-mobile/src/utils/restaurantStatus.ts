@@ -1,3 +1,5 @@
+import { formatPaisa } from '../components/PriceText';
+
 export interface RestaurantStatus {
   isOpen: boolean;
   opensAt: string | null;
@@ -72,10 +74,4 @@ export function restaurantStatus({
     minOrderPaisa: 0, // backend has no per-store minimum; documented in ceilings
     serviceableLabel,
   };
-}
-
-/** Format paisa as `₹N` (one decimal). */
-function formatPaisa(ps: number): string {
-  const rupees = (ps / 100).toFixed(1);
-  return `₹${rupees}`;
 }

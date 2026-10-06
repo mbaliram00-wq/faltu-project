@@ -46,6 +46,7 @@ import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
 import { statusLabel } from '../utils/statusLabel';
+import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { logEvent } from '../observability/logger';
 
 /**
@@ -220,11 +221,7 @@ export function HomeScreen() {
 
   // Cart lines are thin (id + qty); price them from the catalog so the sticky
   // bar never shows "3 items ₹0".
-  const stickySubtotal = (cart?.items ?? []).reduce((sum: number, line: any) => {
-    const p = products.find((x: any) => String(x.id) === String(line.productId));
-    const unit = line.unitPricePaisa || line.pricePaisa || p?.pricePaisa || 0;
-    return sum + unit * (line.quantity ?? 0);
-  }, 0);
+  const stickySubtotal = pricedSubtotalPaisa(cart?.items, products);
   const homeFeePaisa = effectiveDeliveryFeePaisa(0, fee);
   const cartGap = freeDeliveryGapPaisa(stickySubtotal, fee);
   const stickyNudge =
@@ -879,7 +876,26 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     // 44dp mic target inside the row (hitSlop alone would be 36dp).
     rowVoiceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, marginLeft: 4 },
     searchPlaceholder: { flex: 1 },
-    floatSwitch: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 20 },
+    // Floating compact header: opaque pill so section text never bleeds
+    // through the gaps between the switcher and the search circle.
+    floatSwitch: {
+      position: 'absolute',
+      left: 16,
+      right: 16,
+      alignItems: 'center',
+      zIndex: 20,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      borderRadius: 999,
+      shadowColor: colors.shadow,
+      shadowOpacity: 0.1,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    },
     floatRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     floatSearch: {
       width: MIN_TAP_TARGET,

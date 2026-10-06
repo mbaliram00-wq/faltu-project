@@ -7,6 +7,7 @@ import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { useService } from '../state/ServiceContext';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { categoryIcon } from '../utils/categoryIcon';
 
@@ -18,6 +19,7 @@ interface CategoryRailProps {
 
 export function CategoryRail({ categories, active, onPress }: CategoryRailProps) {
   const { colors, radius, space } = useTheme();
+  const { config } = useService();
 
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
@@ -39,9 +41,9 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
               paddingVertical: 8,
               paddingHorizontal: 4,
               borderRadius: radius.md,
-              backgroundColor: selected ? colors.accentPale : colors.surface,
+              backgroundColor: selected ? config.tintSoft : colors.surface,
               borderWidth: 1,
-              borderColor: selected ? colors.accent : colors.border,
+              borderColor: selected ? config.tint : colors.border,
             }}
             accessibilityRole="button"
             accessibilityState={{ selected }}
@@ -50,10 +52,10 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
             <Feather
               name={categoryIcon(item.value)}
               size={22}
-              color={selected ? colors.accent : colors.text}
+              color={selected ? config.tint : colors.text}
             />
             <Text
-              style={[type.caption, { color: selected ? colors.accent : colors.text, textAlign: 'center' }]}
+              style={[type.caption, { color: selected ? config.tint : colors.text, textAlign: 'center' }]}
               numberOfLines={1}
               maxFontSizeMultiplier={1.3}
             >

@@ -71,6 +71,7 @@
 | `apps/buyer-mobile/src/theme/adaptive.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/addressDisplay.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/applyFilters.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/utils/cartPricing.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/categoryIcon.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/checkoutError.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/checkoutGate.test.ts` | buyer-mobile | 11 tests |

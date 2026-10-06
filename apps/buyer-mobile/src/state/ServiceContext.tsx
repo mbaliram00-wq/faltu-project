@@ -26,7 +26,7 @@ export const FOOD_CONFIG: ServiceConfig = {
   tint: '#ea580c',
   tintSoft: '#fff7ed',
   onTint: '#ffffff',
-  searchPlaceholder: 'Search restaurants, dishes & cuisines…',
+  searchPlaceholder: 'Search dishes & cuisines…',
   emptyMessage: 'No restaurants nearby',
   homeSections: { primary: 'Top Restaurants', secondary: 'Cuisines Near You' },
 };
@@ -38,7 +38,7 @@ export const GROCERY_CONFIG: ServiceConfig = {
   tint: '#16a34a',
   tintSoft: '#ecfdf5',
   onTint: '#ffffff',
-  searchPlaceholder: 'Search products, brands & essentials…',
+  searchPlaceholder: 'Search products & brands…',
   emptyMessage: 'No stores delivering here',
   homeSections: { primary: 'Your usuals', secondary: 'Shop by category' },
 };

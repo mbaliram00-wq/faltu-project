@@ -168,7 +168,6 @@ describe('every interactive node exposes label + role', () => {
         activeTab: 'home',
         onTabPress: () => undefined,
         accent: '#000',
-        accentSoft: '#eee',
         cartKind: 'grocery',
       }),
     ],
@@ -196,7 +195,6 @@ describe('TabBar', () => {
     activeTab: 'home',
     onTabPress: () => undefined,
     accent: '#000',
-    accentSoft: '#eee',
     cartKind: 'grocery',
   });
 

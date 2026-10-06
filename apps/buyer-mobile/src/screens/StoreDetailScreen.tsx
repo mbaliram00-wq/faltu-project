@@ -41,6 +41,7 @@ import { maxContentWidth, productTileWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { useLocation } from '../state/LocationContext';
 import { storeStatus, storeClosed, offerChipLabel } from '../utils/storeDetail';
+import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { PromoCode, Store, StoreProduct } from '@faltu/api-client';
 import { logEvent } from '../observability/logger';
@@ -64,7 +65,7 @@ export function StoreDetailScreen() {
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
-  const { cart, setQty, cartSubtotalPaisa } = useCart();
+  const { cart, setQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const { lat, lng } = useLocation();
@@ -545,7 +546,7 @@ export function StoreDetailScreen() {
       />
       <StickyCartBar
         cartCount={cartCount}
-        subtotalPaisa={cartSubtotalPaisa}
+        subtotalPaisa={pricedSubtotalPaisa(cart?.items, products)}
         onPress={() => navigation.navigate('cart' as never)}
         aboveTab={false}
       />

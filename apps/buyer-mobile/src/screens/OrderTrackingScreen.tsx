@@ -46,7 +46,11 @@ function headlineFor(status: string, phase: string, etaMinutes: number | null): 
   if (phase === 'out_for_delivery') {
     return etaMinutes != null ? `Arriving in ~${etaMinutes} min` : 'Out for delivery';
   }
-  if (phase === 'preparing') return 'Store is preparing your order';
+  if (phase === 'preparing') {
+    // Backend folds PAYMENT_CONFIRMED into 'preparing', but the store hasn't
+    // accepted yet — don't claim otherwise before STORE_ACCEPTED.
+    return status === 'PAYMENT_CONFIRMED' ? 'Waiting for store to accept' : 'Store is preparing your order';
+  }
   if (phase === 'awaiting_payment') return 'Awaiting payment';
   if (phase === 'settled') return 'Order settled';
   return statusLabel(status);

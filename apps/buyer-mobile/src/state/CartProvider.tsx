@@ -208,6 +208,51 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [token]);
 
+  // Cart lines are thin ({productId, quantity}); price them from the store's
+  // catalog (once per store) so cartSubtotalPaisa is real on every screen —
+  // otherwise sticky bars render "1 item ₹0". Presence check, not truthiness:
+  // a priced-at-0 line must not refetch forever.
+  const priceTables = useRef<Record<string, Record<string, number>>>({});
+  const priceHydrating = useRef<string | null>(null);
+  useEffect(() => {
+    const c = cart;
+    if (!c || c.items.length === 0) return;
+    if (c.items.every((i) => i.unitPricePaisa != null)) return;
+    const storeId = String(c.storeId ?? '');
+    if (!storeId || priceHydrating.current === storeId) return;
+    const stamp = (table: Record<string, number>) =>
+      setCart((cur) =>
+        cur && String(cur.storeId ?? '') === storeId
+          ? {
+              ...cur,
+              items: cur.items.map((i) =>
+                i.unitPricePaisa != null ? i : { ...i, unitPricePaisa: table[String(i.productId)] ?? 0 },
+              ),
+            }
+          : cur,
+      );
+    const table = priceTables.current[storeId];
+    if (table) {
+      stamp(table);
+      return;
+    }
+    priceHydrating.current = storeId;
+    api
+      .searchCatalog(storeId, {})
+      .then((r) => {
+        const t: Record<string, number> = {};
+        for (const p of r.products ?? []) t[String(p.id)] = p.pricePaisa ?? 0;
+        priceTables.current[storeId] = t;
+        stamp(t);
+      })
+      .catch(() => {
+        // thin lines stay — screens fall back to their own catalog merge
+      })
+      .finally(() => {
+        priceHydrating.current = null;
+      });
+  }, [cart, api]);
+
   const addToCart = useCallback(async (storeId: string, productId: string) => {
     if (addToCartInFlight.current.has(productId)) return;
     addToCartInFlight.current.add(productId);

@@ -51,6 +51,29 @@ export function CheckoutScreen() {
   const { cart, checkout: doCheckout, loadCart, checkoutState } = useCart();
   const { products, stores } = useCatalog();
   const api = useBuyerApi();
+
+  // Cart lines are thin (id + qty); restaurant menus miss the grocery home
+  // catalog, so fetch the cart's store menu once — same merge CartScreen uses.
+  const [menuProducts, setMenuProducts] = useState<any[]>([]);
+  const menuKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const storeId = cart?.storeId ? String(cart.storeId) : null;
+    const items = cart?.items ?? [];
+    if (!storeId || items.length === 0) {
+      menuKeyRef.current = null;
+      setMenuProducts([]);
+      return;
+    }
+    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
+    if (!missing || menuKeyRef.current === storeId) return;
+    menuKeyRef.current = storeId;
+    api
+      .searchCatalog(storeId, {})
+      .then((r) => setMenuProducts(r.products ?? []))
+      .catch(() => {
+        menuKeyRef.current = null;
+      });
+  }, [cart, products, api]);
   const { token } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng } = useLocation();
 
@@ -69,7 +92,9 @@ export function CheckoutScreen() {
   const lines = useMemo(
     () =>
       (cart?.items ?? []).map((line: any) => {
-        const p = products.find((x: any) => String(x.id) === String(line.productId));
+        const p =
+          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
         // Same MRP-derived savings rule as cart/PDP — bill agrees everywhere.
         const discount = p ? pdpDiscount(unitPrice, p.mrpPaisa, p.savingsPaisa) : null;
@@ -80,7 +105,7 @@ export function CheckoutScreen() {
           savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
-    [cart, products],
+    [cart, products, menuProducts],
   );
   const subtotalPaisa = lines.reduce((s: number, i: any) => s + i.unitPricePaisa * (i.quantity ?? 0), 0);
   const savingsPaisa = lines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
@@ -204,6 +229,12 @@ export function CheckoutScreen() {
   });
   const pinCoords =
     pin && pin.lat != null && pin.lng != null ? `${Number(pin.lat).toFixed(3)}, ${Number(pin.lng).toFixed(3)}` : null;
+  // AddressPicker stores "Label — line1"; show the line as the subtitle and
+  // keep coords as the last resort only (addressDisplay: coords are not an address).
+  const pinRaw = String(pin?.label ?? '');
+  const pinSplit = pinRaw.indexOf(' — ');
+  const pinTitle = pinSplit > 0 ? pinRaw.slice(0, pinSplit) : pinRaw;
+  const pinLine = pinSplit > 0 ? pinRaw.slice(pinSplit + 3) : '';
 
   if (lines.length === 0) {
     return (
@@ -229,9 +260,9 @@ export function CheckoutScreen() {
         >
           <Feather name="map-pin" size={16} color={colors.accent} />
           <View style={{ flex: 1 }}>
-            <Text style={[type.bodyStrong, { color: colors.text }]}>{pin?.label ?? 'Add a delivery pin'}</Text>
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{pinTitle || 'Add a delivery pin'}</Text>
             <Text style={styles.muted}>
-              {pin ? (pinCoords ?? 'No location set') : 'Required for checkout'}
+              {pin ? (pinLine || pinCoords || 'No location set') : 'Required for checkout'}
             </Text>
             {eta != null ? <Text style={[type.caption, { color: colors.accent }]}>{eta} min</Text> : null}
             {rangeLabel ? <Text style={[type.caption, { color: colors.statusError }]}>{rangeLabel}</Text> : null}

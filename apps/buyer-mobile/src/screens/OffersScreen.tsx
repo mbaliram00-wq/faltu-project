@@ -80,7 +80,10 @@ export function OffersScreen() {
             <Text style={[type.body, { color: colors.text, marginTop: 8 }]}>
               {item.description || statusLabel(String(item.kind ?? ''))}
             </Text>
-            {item.discountPaisa ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} off</Text> : null}
+            {/* Skip the amount line when the description already says it ("Flat ₹50 off") */}
+            {item.discountPaisa && !item.description?.includes(formatPaisa(item.discountPaisa)) ? (
+              <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} off</Text>
+            ) : null}
             <TouchableOpacity
               onPress={() => apply(item.code)}
               style={[styles.apply, { backgroundColor: colors.accent, borderRadius: radius.sm }]}

@@ -39,6 +39,7 @@ import { apiBaseUrl } from '../config/apiBaseUrl';
 import { useLocation } from '../state/LocationContext';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { restaurantStatus } from '../utils/restaurantStatus';
+import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { Store, StoreProduct } from '@faltu/api-client';
 
@@ -61,7 +62,7 @@ export function RestaurantDetailScreen() {
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
-  const { cart, setQty, cartSubtotalPaisa } = useCart();
+  const { cart, setQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
   const cartCount = cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0;
@@ -439,7 +440,7 @@ export function RestaurantDetailScreen() {
       />
       <StickyCartBar
         cartCount={cartCount}
-        subtotalPaisa={cartSubtotalPaisa}
+        subtotalPaisa={pricedSubtotalPaisa(cart?.items, products)}
         onPress={() => navigation.navigate('cart' as never)}
         aboveTab={false}
       />
