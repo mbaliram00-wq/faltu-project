@@ -26,3 +26,9 @@ export function maxContentWidth(): number {
   const { width } = Dimensions.get('window');
   return Math.min(width, 960);
 }
+
+/** Tile width for a 2/3/4-col product grid (16dp page pad, 8dp gap). */
+export function productTileWidth(hPad = 32, gap = 8): number {
+  const cols = productGridColumns();
+  return Math.floor((maxContentWidth() - hPad - gap * (cols - 1)) / cols);
+}

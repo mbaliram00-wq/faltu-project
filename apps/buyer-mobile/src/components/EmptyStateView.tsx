@@ -8,7 +8,7 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { MIN_TAP_TARGET, type } from '../theme/type';
 
-type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog';
+type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog' | 'returns';
 
 interface EmptyStateViewProps {
   kind: EmptyKind;
@@ -90,6 +90,12 @@ const CONFIG: Record<
     title: 'No products here yet',
     body: 'We could not stock this address with anything right now. Refresh, or pick another address.',
     cta: 'Retry',
+  },
+  returns: {
+    icon: 'rotate-ccw',
+    title: 'No returns yet',
+    body: 'Request a return from an order in Orders. Refunds land in your original payment method.',
+    cta: 'View orders',
   },
 };
 

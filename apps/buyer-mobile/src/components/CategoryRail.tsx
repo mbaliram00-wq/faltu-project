@@ -1,12 +1,13 @@
 /**
- * CategoryRail — circular icon tiles for grocery categories.
- * Icon is keyword-matched (shared map in utils/categoryIcon); falls back to a bag icon.
+ * CategoryRail — wrapped intent chips. No horizontal list: a sideways
+ * category scroller inside the home scroll steals vertical flicks.
+ * Icon is keyword-matched (utils/categoryIcon); falls back to a bag icon.
  */
 import React from 'react';
-import { FlatList, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { categoryIcon } from '../utils/categoryIcon';
 
 interface CategoryRailProps {
@@ -19,47 +20,48 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
   const { colors, radius, space } = useTheme();
 
   return (
-    <FlatList
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      data={categories}
-      keyExtractor={(c: { value: string }) => c.value}
-      contentContainerStyle={{ gap: space.sm, paddingRight: space.md, paddingVertical: space['2xs'] }}
-      renderItem={({ item }: { item: { value: string; count: number } }) => {
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+      {categories.map((item) => {
         const selected = active === item.value;
         return (
           <TouchableOpacity
+            key={item.value}
             onPress={() => onPress(item.value)}
             testID={`home-category-${item.value}`}
-            style={{ width: 76, alignItems: 'center', gap: 6 }}
+            style={{
+              flexGrow: 1,
+              flexBasis: '22%',
+              maxWidth: '25%',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              minHeight: MIN_TAP_TARGET + 16,
+              paddingVertical: 8,
+              paddingHorizontal: 4,
+              borderRadius: radius.md,
+              backgroundColor: selected ? colors.accentPale : colors.surface,
+              borderWidth: 1,
+              borderColor: selected ? colors.accent : colors.border,
+            }}
             accessibilityRole="button"
             accessibilityState={{ selected }}
             accessibilityLabel={`${item.value}, ${item.count} items`}
           >
-            <View
-              style={{
-                width: 60,
-                height: 60,
-                borderRadius: radius.full,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: selected ? colors.accent : colors.surface,
-                borderWidth: 1,
-                borderColor: selected ? colors.accent : colors.border,
-              }}
-            >
-              <Feather name={categoryIcon(item.value)} size={24} color={selected ? colors.textOnAccent : colors.accent} />
-            </View>
+            <Feather
+              name={categoryIcon(item.value)}
+              size={22}
+              color={selected ? colors.accent : colors.text}
+            />
             <Text
-              style={[type.caption, { color: selected ? colors.accent : colors.textSecondary, textAlign: 'center' }]}
-              numberOfLines={2}
-              maxFontSizeMultiplier={1.4}
+              style={[type.caption, { color: selected ? colors.accent : colors.text, textAlign: 'center' }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
             >
               {item.value}
             </Text>
           </TouchableOpacity>
         );
-      }}
-    />
+      })}
+    </View>
   );
 }

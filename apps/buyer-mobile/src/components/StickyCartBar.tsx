@@ -16,11 +16,13 @@ import { TAB_BAR_HEIGHT, TAB_BAR_FLOAT_GAP } from '../nav/TabBar';
 interface StickyCartBarProps {
   cartCount: number;
   subtotalPaisa?: number;
+  /** Real fee gap from city config. Never invent "free". */
+  nudge?: string;
   onPress: () => void;
   aboveTab?: boolean;
 }
 
-export function StickyCartBar({ cartCount, subtotalPaisa, onPress, aboveTab = true }: StickyCartBarProps) {
+export function StickyCartBar({ cartCount, subtotalPaisa, nudge, onPress, aboveTab = true }: StickyCartBarProps) {
   const { colors, radius, space } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -47,13 +49,20 @@ export function StickyCartBar({ cartCount, subtotalPaisa, onPress, aboveTab = tr
       accessibilityLabel={`View cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}${subtotalPaisa != null ? `, ${formatPaisa(subtotalPaisa)}` : ''}`}
     >
       <View style={styles.info}>
-        <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
-        <Text style={[type.label, { color: colors.textOnAccent }]} numberOfLines={1}>
-          {cartCount} {cartCount === 1 ? 'item' : 'items'}
-        </Text>
-        {subtotalPaisa != null ? (
+        <View style={styles.infoRow}>
+          <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
+          <Text style={[type.label, { color: colors.textOnAccent }]} numberOfLines={1}>
+            {cartCount} {cartCount === 1 ? 'item' : 'items'}
+          </Text>
+          {subtotalPaisa != null ? (
+            <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
+              {formatPaisa(subtotalPaisa)}
+            </Text>
+          ) : null}
+        </View>
+        {nudge ? (
           <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
-            {formatPaisa(subtotalPaisa)}
+            {nudge}
           </Text>
         ) : null}
       </View>
@@ -80,10 +89,13 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -3 },
   },
   info: {
+    flexShrink: 1,
+    gap: 2,
+  },
+  infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flexShrink: 1,
   },
   cta: {
     flexDirection: 'row',

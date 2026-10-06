@@ -1,7 +1,7 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-10-03
+**Last updated:** 2026-10-05
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
 Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
@@ -10,33 +10,25 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 
 ## Information architecture (grocery mode, top → bottom)
 
-1. `LocationBar` (`home-location-bar`) — picked address → AddressPicker.
-2. `ServiceSwitcher` — Food/Grocery pills (`home-service-grocery`); compact
-   twin (`home-compact-switch`) after 120dp of scroll.
-3. Search entry (`home-search-entry`) — "Search products, brands & essentials…".
-4. Delivery context (`home-delivery-context`) — `Delivering in <city> · <n> min`.
-   City-level (same source as food); shows for **both** modes (D1: grocery used
-   to promise nothing). If the serviceability *check* fails (as opposed to the
-   address being out of zone) it instead shows `home-location-error`,
-   "Couldn't check delivery for this address — tap to retry" — an unknown
-   answer is never rendered as "not delivering here".
+1. `LocationBar` (`home-location-bar`) — picked address → AddressPicker. Flat text, not a card.
+2. Delivery context (`home-delivery-context`) — `Delivering in <city> · <n> min`, directly under the address. Single real ETA, never a made-up range. City-level (same source as food); shows for **both** modes. If the serviceability check fails it shows `home-location-error` instead — an unknown answer is never "not delivering here".
+3. `ServiceSwitcher` — Food/Grocery labels always on (`home-service-grocery`), including the compact twin (`home-compact-switch`) after 168dp. Compact row also has `home-search-recover`.
+4. Search entry (`home-search-entry`) — visible copy "What do you need today?". Discover input keeps "Search products, brands & essentials…".
 5. Offline banner (`NetworkBanner`) — full-bleed, only when the network is
    down; cached shelves stay visible underneath.
-6. Categories — `Shop by category` + `CategoryRail` (static facet list,
-   alphabetical from `searchCatalog`), tap filters in place, tap-again clears.
-7. Buy Again — `config.homeSections.primary` rail, `N from your orders`:
+6. Categories — `Shop by category` + wrapped chips (no horizontal scroller). Tap filters in place, tap-again clears.
+7. Your usuals — `config.homeSections.primary` rail, `N from your orders`, Add all:
    order history ∩ live catalog, **out-of-stock excluded** (P2: an OOS line
    409s on add). No reorderable lines + prior orders → plain
    `Buy again from your history` row.
-8. Stores delivering to you — dark-store cards into StoreDetail. Sits under
-   Buy Again: the first screenful must answer "what can I buy".
+8. Stores delivering to you — vertical store cards into StoreDetail (no sideways rail).
 9. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
    (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
    whose title/subtitle quote the first enabled record from
    `GET /config/promos` (`promoHeroCopy`) and fall back to the static
    "Offers & promo codes" copy when none is live. Same `promo-savings` id
    either way, so every deep link and E2E anchor still lands.
-10. Popular in your store (`home-popular-rail`) — store popularity ranking from
+10. Popular in your store (`home-popular-rail`) — wrapped grid, not a horizontal rail. Ranking from
     `GET /stores/:id/recommendations`, minus anything Buy Again already shows.
     Hidden unless ≥2 ranked items survive in the live catalog; an empty or
     failed fetch hides this rail and nothing else.

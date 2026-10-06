@@ -13,7 +13,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
-import { MIN_TAP_TARGET } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { elevation } from '../theme/elevation';
 import { type CartKind } from './cartKind';
 export type { CartKind } from './cartKind';
@@ -113,8 +113,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKi
                 ) : null}
               </View>
               <Text
-                style={[styles.label, { color }, isActive && styles.labelActive]}
-                maxFontSizeMultiplier={1.2}
+                style={[type.caption, styles.label, { color }, isActive && styles.labelActive]}
               >
                 {tab.label}
               </Text>
@@ -137,7 +136,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderRadius: 28,
     borderWidth: StyleSheet.hairlineWidth,
-    height: TAB_BAR_HEIGHT,
+    minHeight: TAB_BAR_HEIGHT,
   },
   tab: {
     flex: 1,
@@ -145,17 +144,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: MIN_TAP_TARGET,
     gap: 2,
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   iconWrap: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 48,
-    height: 26,
-    borderRadius: 14,
+    height: 32,
+    borderRadius: 16,
   },
-  label: { fontSize: 10, fontWeight: '500' },
+  label: { fontWeight: '500' },
   labelActive: { fontWeight: '700' },
   badge: {
     position: 'absolute',

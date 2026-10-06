@@ -38,6 +38,7 @@ export function HomeStack() {
       <Stack.Screen name="categories" component={CategoryGridScreen} />
       <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
       <Stack.Screen name="offers" component={OffersScreen} />
+      <Stack.Screen name="notifications" component={NotificationsScreen} />
     </Stack.Navigator>
   );
 }

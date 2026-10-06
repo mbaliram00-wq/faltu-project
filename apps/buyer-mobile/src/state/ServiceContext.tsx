@@ -40,7 +40,7 @@ export const GROCERY_CONFIG: ServiceConfig = {
   onTint: '#ffffff',
   searchPlaceholder: 'Search products, brands & essentials…',
   emptyMessage: 'No stores delivering here',
-  homeSections: { primary: 'Buy Again', secondary: 'Shop by category' },
+  homeSections: { primary: 'Your usuals', secondary: 'Shop by category' },
 };
 
 const CONFIGS: Record<ServiceMode, ServiceConfig> = {

@@ -164,7 +164,7 @@ tags:
 - assertVisible: "₹45"
 - back
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…"
+    element: "What do you need today?"
     direction: UP
     timeout: 30000
 - assertVisible:

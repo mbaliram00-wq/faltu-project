@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trackingTimeline } from '../utils/trackingTimeline';
+import { stepTimesFromEvents, trackingTimeline } from '../utils/trackingTimeline';
 
 describe('trackingTimeline', () => {
   it('STORE_ACCEPTED → step 0 current', () => {
@@ -82,5 +82,31 @@ describe('trackingTimeline', () => {
     const t = trackingTimeline('RANDOM_STATUS', '');
     expect(t.currentIndex).toBe(-1);
     expect(t.statusText).toBe('Awaiting confirmation');
+  });
+});
+
+describe('stepTimesFromEvents', () => {
+  it('maps first event per step, normalizing dispatch statuses', () => {
+    const times = stepTimesFromEvents([
+      { toStatus: 'STORE_ACCEPTED', createdAt: '2026-10-05T10:00:00.000Z' },
+      { toStatus: 'PACKED', createdAt: '2026-10-05T10:20:00.000Z' },
+      { toStatus: 'ASSIGNED', createdAt: '2026-10-05T10:25:00.000Z' },
+      { toStatus: 'IN_TRANSIT', createdAt: '2026-10-05T10:30:00.000Z' },
+      { toStatus: 'DELIVERED', createdAt: '2026-10-05T10:45:00.000Z' },
+    ]);
+    expect(times['STORE_ACCEPTED']).toBe('2026-10-05T10:00:00.000Z');
+    expect(times['PACKED']).toBe('2026-10-05T10:20:00.000Z');
+    expect(times['OUT_FOR_DELIVERY']).toBe('2026-10-05T10:25:00.000Z');
+    expect(times['DELIVERED']).toBe('2026-10-05T10:45:00.000Z');
+    expect(times['PICKING']).toBeUndefined();
+  });
+
+  it('ignores non-step statuses and empty input', () => {
+    expect(stepTimesFromEvents(undefined)).toEqual({});
+    const times = stepTimesFromEvents([
+      { toStatus: 'CANCELLED', createdAt: '2026-10-05T10:00:00.000Z' },
+      { toStatus: 'PAYMENT_CONFIRMED', createdAt: '2026-10-05T10:01:00.000Z' },
+    ]);
+    expect(times).toEqual({});
   });
 });

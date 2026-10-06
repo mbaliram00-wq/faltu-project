@@ -94,15 +94,21 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    void loadTokens().then(({ token, refreshToken }) => {
+    let done = false;
+    const finish = (token: string | null, refreshToken: string | null) => {
+      if (done) return;
+      done = true;
       if (token) {
         parentSetToken(token);
-        // restore path never logs in — still drop any leftover cookie session
         void expireSessionCookie(token);
       }
       if (refreshToken) refreshTokenRef.current = refreshToken;
       setLoading(false);
-    });
+    };
+    void loadTokens().then(({ token, refreshToken }) => finish(token, refreshToken));
+    // ponytail: SecureStore can hang on a cold emulator; don't block Home forever
+    const t = setTimeout(() => finish(null, null), 1500);
+    return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

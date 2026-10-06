@@ -46,6 +46,7 @@ export const ProductCard = React.memo(function ProductCard({
   orderable = true,
 }: ProductCardProps) {
   const { colors, radius, space } = useTheme();
+  const showImg = Boolean(product.imageUrl);
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   const unit = perUnitPrice(product.pricePaisa, pack, 1);
@@ -72,13 +73,14 @@ export const ProductCard = React.memo(function ProductCard({
       testID="product-card"
       activeOpacity={0.85}
       disabled={!pressable}
+      accessible={false}
       style={[styles.row, { borderBottomColor: colors.border, gap: space.sm }]}
       accessibilityRole={pressable ? 'button' : undefined}
       accessibilityLabel={a11yLabel}
     >
       {/* Image */}
       <View>
-        {product.imageUrl ? (
+        {showImg ? (
           <Image
             source={{ uri: apiBaseUrl() + product.imageUrl }}
             style={[styles.image, { backgroundColor: colors.skeletonBase, borderRadius: radius.md }]}
@@ -87,47 +89,45 @@ export const ProductCard = React.memo(function ProductCard({
           />
         ) : (
           <View style={[styles.image, { backgroundColor: colors.surfaceLow, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
-            <Feather name="image" size={20} color={colors.textDisabled} />
+            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
           </View>
         )}
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
-            <Text style={styles.offerText}>{offerPct}% OFF</Text>
+            <Text style={[styles.offerText, { color: colors.textOnAccent }]}>{offerPct}% OFF</Text>
           </View>
         ) : null}
+        <TouchableOpacity
+          onPress={onToggleFavorite}
+          style={styles.favBtn}
+          accessibilityRole="button"
+          accessibilityLabel={isFavorite ? `Unsave ${product.name}` : `Save ${product.name}`}
+          accessibilityState={{ selected: isFavorite }}
+        >
+          <View style={[styles.favDisc, { backgroundColor: colors.surface }]}>
+            <Feather
+              name="heart"
+              size={15}
+              color={isFavorite ? colors.danger : colors.textMuted}
+            />
+          </View>
+        </TouchableOpacity>
       </View>
 
       {/* Info */}
       <View style={styles.info}>
-        <View style={styles.nameRow}>
-          <View style={styles.nameWrap}>
-            <View style={styles.badges}>
-              <VegMark veg={typeof product.veg === 'boolean' ? product.veg : undefined} />
-              {rating != null && rating > 0 ? (
-                <View style={[styles.ratingPill, { backgroundColor: colors.ratingSurface }]}>
-                  <Feather name="star" size={10} color={colors.rating} />
-                  <Text style={[styles.ratingText, { color: colors.textSecondary }]}>{rating.toFixed(1)}</Text>
-                </View>
-              ) : null}
+        <View style={styles.badges}>
+          <VegMark veg={typeof product.veg === 'boolean' ? product.veg : undefined} />
+          {rating != null && rating > 0 ? (
+            <View style={[styles.ratingPill, { backgroundColor: colors.ratingSurface }]}>
+              <Feather name="star" size={10} color={colors.rating} />
+              <Text style={[styles.ratingText, { color: colors.textSecondary }]}>{rating.toFixed(1)}</Text>
             </View>
-            <Text style={[type.bodyStrong, styles.name, { color: colors.text }]} numberOfLines={2}>
-              {product.name}
-            </Text>
-          </View>
-          <TouchableOpacity
-            onPress={onToggleFavorite}
-            style={styles.favBtn}
-            accessibilityRole="button"
-            accessibilityLabel={isFavorite ? `Unsave ${product.name}` : `Save ${product.name}`}
-            accessibilityState={{ selected: isFavorite }}
-          >
-            <Feather
-              name="heart"
-              size={16}
-              color={isFavorite ? colors.danger : colors.textMuted}
-            />
-          </TouchableOpacity>
+          ) : null}
         </View>
+        <Text style={[type.bodyStrong, styles.name, { color: colors.text }]} numberOfLines={2}>
+          {product.name}
+        </Text>
 
         {pack ? (
           <Text style={[type.caption, { color: colors.textMuted }]}>{pack}</Text>
@@ -140,7 +140,7 @@ export const ProductCard = React.memo(function ProductCard({
             {formatPaisa(product.pricePaisa)}
           </Text>
           {savings > 0 ? (
-            <Text style={[type.caption, styles.strike, { color: colors.priceOld }]}>{formatPaisa(mrp)}</Text>
+            <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>{formatPaisa(mrp)}</Text>
           ) : null}
           {unit ? (
             <Text style={[type.caption, { color: colors.textMuted }]}>{unit.label}</Text>
@@ -191,22 +191,11 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   offerText: {
-    color: '#ffffff',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   info: {
-    flex: 1,
-    gap: 3,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  nameWrap: {
     flex: 1,
     gap: 3,
   },
@@ -232,12 +221,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   favBtn: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
     width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -12,
-    marginRight: -12,
+  },
+  favDisc: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   priceRow: {
     flexDirection: 'row',

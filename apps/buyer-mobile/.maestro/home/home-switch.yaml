@@ -41,7 +41,7 @@ tags:
 - takeScreenshot: "home-switch-filtered"
 # back to top: the mode pills scrolled away while revealing Products
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…"
+    element: "What do you need today?"
     direction: UP
     timeout: 30000
 
@@ -69,8 +69,8 @@ tags:
 # scrollUntilVisible DOWN was a no-op here: with the Dairy filter active the
 # "Products" header already sits fully in-viewport at offset 0, so Maestro
 # never scrolled and the overlay never armed. A raw swipe moves real pixels.
-# Threshold is 120px (below the inline switcher's bottom edge, ~114dp): at the
-# old 28px the floating twin rendered on top of the inline one.
+# Threshold is 168px (below location + ETA + labeled switcher). 28px stacked
+# the floating twin on the inline row.
 - swipe:
     direction: UP
 - extendedWaitUntil:
@@ -82,7 +82,7 @@ tags:
     childOf:
       id: "home-compact-switch"
 # scrollUntilVisible UP stops the moment the search bar is 100% visible,
-# leaving the compact switch hidden (needs scrollY ≤ 120). A bare DOWN swipe
+# leaving the compact switch hidden (needs scrollY ≤ 168). A bare DOWN swipe
 # always clamps the scroll to the real top.
 - swipe:
     direction: DOWN

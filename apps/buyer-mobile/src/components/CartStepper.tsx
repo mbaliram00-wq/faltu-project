@@ -76,7 +76,7 @@ export const CartStepper = React.memo(function CartStepper({
         disabled={disabled}
         testID={testIds?.add}
         accessibilityRole="button"
-        accessibilityLabel="Add to cart"
+        accessibilityLabel={productLabel ? `${productLabel}, Add to cart` : 'Add to cart'}
         accessibilityState={{ disabled }}
       >
         <Feather name="plus" size={14} color={fg} />

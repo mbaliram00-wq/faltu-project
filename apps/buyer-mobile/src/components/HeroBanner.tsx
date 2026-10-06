@@ -11,7 +11,6 @@ import { ScrollView, Text, TouchableOpacity, View, StyleSheet, useWindowDimensio
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
-import { elevation } from '../theme/elevation';
 
 export interface HeroSlide {
   id: string;
@@ -70,10 +69,9 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
             key={slide.id}
             activeOpacity={0.9}
             onPress={() => onPress(slide)}
-            style={[
+              style={[
               styles.card,
-              elevation(colors.shadow, 'raised'),
-              { width: cardWidth, backgroundColor: bg, borderRadius: radius.lg, padding: space.md },
+              { width: cardWidth, backgroundColor: bg, borderRadius: radius.md, padding: space.sm },
             ]}
             testID={`home-hero-${slide.id}`}
             accessibilityRole="button"
@@ -86,11 +84,11 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
                   {slide.eyebrow.toUpperCase()}
                 </Text>
               ) : null}
-              <Text style={[type.title, { color: colors.textOnAccent, marginTop: 2 }]} numberOfLines={2}>
+              <Text style={[type.section, { color: colors.textOnAccent, marginTop: 2 }]} numberOfLines={2}>
                 {slide.title}
               </Text>
               {slide.subtitle ? (
-                <Text style={[type.caption, { color: colors.textOnAccentMuted, marginTop: 4 }]} numberOfLines={2}>
+                <Text style={[type.caption, { color: colors.textOnAccentMuted, marginTop: 2 }]} numberOfLines={1}>
                   {slide.subtitle}
                 </Text>
               ) : null}
@@ -102,8 +100,8 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
               ) : null}
             </View>
             {slide.icon ? (
-              <View style={[styles.iconWrap, { backgroundColor: colors.textOnAccentMuted }]}>
-                <Feather name={slide.icon} size={30} color={bg} />
+              <View style={[styles.iconWrap, { backgroundColor: colors.surface }]}>
+                <Feather name={slide.icon} size={20} color={colors.accentDeep} />
               </View>
             ) : null}
           </TouchableOpacity>
@@ -139,19 +137,19 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 148,
+    minHeight: 96,
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
   },
   blob: {
     position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    right: -50,
-    top: -60,
-    opacity: 0.35,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    right: -36,
+    top: -48,
+    opacity: 0.22,
   },
   body: { flex: 1 },
   cta: {
@@ -160,13 +158,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    minHeight: 36,
-    marginTop: 12,
+    minHeight: MIN_TAP_TARGET,
+    marginTop: 8,
   },
   iconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     opacity: 0.9,

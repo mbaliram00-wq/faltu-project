@@ -55,7 +55,7 @@ tags:
     direction: UP
     timeout: 15000
     centerElement: true
-- assertVisible: "Buy Again"
+- assertVisible: "Your usuals"
 # History grows across suite runs — never pin an exact count.
 - assertVisible: "[0-9]+ from your orders"
 - takeScreenshot: "grocery-buy-again-rail"

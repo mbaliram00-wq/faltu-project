@@ -36,6 +36,8 @@ import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { useHome } from '../state/HomeContext';
 import type { Order } from '@faltu/api-client';
+import { statusLabel } from '../utils/statusLabel';
+import { StatusPill } from '../components/StatusPill';
 
 const RETURN_CODES = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
@@ -209,7 +211,12 @@ export function OrdersScreen() {
         accessibilityLabel={`Orders list, ${orders.length} orders`}
         ListHeaderComponent={
           <View>
-            <Text style={styles.title} testID="orders-count">Orders ({orders.length})</Text>
+            <View style={styles.titleRow}>
+              <Text style={styles.title} testID="orders-count">Orders</Text>
+              <View style={styles.countChip}>
+                <Text style={styles.countChipText}>{orders.length}</Text>
+              </View>
+            </View>
             {status ? (
               <Text
                 style={[type.caption, styles.status, { color: statusIsError ? colors.statusError : colors.statusInfo }]}
@@ -224,7 +231,7 @@ export function OrdersScreen() {
                 <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min')} />
                 {timeline.events.length > 0 ? (
                   <Text style={[styles.mono, { marginTop: 8 }]}>
-                    Last: {String(timeline.events[timeline.events.length - 1].toStatus)} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
+                    Last: {statusLabel(String(timeline.events[timeline.events.length - 1].toStatus))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString()}
                   </Text>
                 ) : null}
                 <AppButton title="Close" variant="ghost" onPress={() => setTimeline(null)} />
@@ -242,132 +249,159 @@ export function OrdersScreen() {
         renderItem={({ item: order }: { item: Order }) => {
           const n = order.items?.length ?? 0;
           const subbed = (order.items ?? []).filter((i: any) => i.substituteOfProductId).length;
-          const isExpanded = expandedOrder === String(order.id);
+          const id = String(order.id);
+          const status = String(order.status);
+          const isExpanded = expandedOrder === id;
+          const created = order.createdAt ? new Date(order.createdAt) : null;
 
           return (
-            <View key={String(order.id)}>
+            <View key={id} style={styles.card}>
               <TouchableOpacity
-                style={styles.card}
+                style={styles.cardHead}
                 activeOpacity={0.7}
-                onPress={() => void toggleExpandOrder(String(order.id))}
+                onPress={() => void toggleExpandOrder(id)}
                 testID="order-card"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: isExpanded }}
-                accessibilityLabel={`Order ${String(order.id).slice(0, 8)}, ${n} items, ${String(order.status)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
+                accessibilityLabel={`Order ${id.slice(0, 8)}, ${n} items, ${statusLabel(status)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
               >
-                <View style={{ flex: 1 }}>
-                  <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
+                <View style={styles.headRow}>
+                  <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]} numberOfLines={1}>
                     {String(order.items?.[0]?.name ?? `${n} item${n === 1 ? '' : 's'}`)}
                   </Text>
-                  <Text style={styles.muted}>
-                    {String(order.status).replace(/_/g, ' ')} · {formatPaisa(order.totalPaisa ?? 0)}
-                    {subbed > 0 ? ` · ${subbed} substituted` : ''}
-                    {String(order.status) === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number'
-                      ? ` · return window ${fmtWindow(order.returnWindowMsRemaining)}`
-                      : ''}
-                    {order.deliveryNote ? ` · note "${String(order.deliveryNote).slice(0, 40)}"` : ''}
-                  </Text>
+                  <Text style={styles.price}>{formatPaisa(order.totalPaisa ?? 0)}</Text>
                 </View>
-                <Text style={styles.muted} accessibilityElementsHidden importantForAccessibility="no">
-                  {isExpanded ? '▾' : '▸'}
-                </Text>
+                <View style={styles.headRow}>
+                  <Text style={styles.meta} numberOfLines={1}>
+                    #{id.slice(0, 8)} · {n} item{n === 1 ? '' : 's'}
+                    {subbed > 0 ? ` · ${subbed} substituted` : ''}
+                  </Text>
+                  {created ? (
+                    <Text style={styles.meta}>
+                      {created.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.headRow}>
+                  <StatusPill status={status} />
+                  <Feather name={isExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+                </View>
               </TouchableOpacity>
 
               {isExpanded ? (
-                <View style={[styles.card, { flexDirection: 'column', gap: 4 }]}>
+                <View style={styles.expanded}>
                   {order.items && order.items.length > 0 ? (
-                    <View>
-                      <Text style={styles.label}>Items</Text>
+                    <View style={styles.block}>
+                      <Text style={styles.blockLabel}>Items</Text>
                       {order.items.map((it: any, idx: number) => (
-                        <Text key={idx} style={styles.muted}>
-                          {String(it.name ?? 'item').slice(0, 40)} × {it.quantity}
-                          {it.unitPricePaisa != null ? ` · ${formatPaisa(it.unitPricePaisa)}` : ''}
-                          {it.substituteOfProductId ? ` (sub of ${String(it.substituteOfProductId).slice(0, 8)}…)` : ''}
-                        </Text>
+                        <View key={idx} style={styles.itemRow}>
+                          <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                            {String(it.name ?? 'item')} × {it.quantity}
+                            {it.substituteOfProductId ? ' · substituted' : ''}
+                          </Text>
+                          {it.unitPricePaisa != null ? (
+                            <Text style={[type.body, { color: colors.textSecondary }]}>
+                              {formatPaisa(it.unitPricePaisa * it.quantity)}
+                            </Text>
+                          ) : null}
+                        </View>
                       ))}
                     </View>
                   ) : null}
+
                   {order.deliveryAddress || order.addressLine1 ? (
-                    <Text style={styles.muted}>Addr: {String(order.deliveryAddress || order.addressLine1)}</Text>
+                    <View style={styles.infoRow}>
+                      <Feather name="map-pin" size={14} color={colors.textMuted} />
+                      <Text style={[styles.infoText, { maxHeight: 38 }]} numberOfLines={2} ellipsizeMode="tail">
+                        {String(order.deliveryAddress || order.addressLine1)}
+                      </Text>
+                    </View>
                   ) : null}
-                  {orderPayments[String(order.id)] ? (
-                    <Text style={styles.muted}>
-                      Payment: {orderPayments[String(order.id)].status} · {formatPaisa(orderPayments[String(order.id)].amountPaisa ?? 0)}
-                    </Text>
+                  {orderPayments[id] ? (
+                    <View style={styles.infoRow}>
+                      <Feather name="credit-card" size={14} color={colors.textMuted} />
+                      <Text style={styles.infoText}>
+                        {statusLabel(orderPayments[id].status)} · {formatPaisa(orderPayments[id].amountPaisa ?? 0)}
+                      </Text>
+                    </View>
                   ) : null}
-                  {orderReturns[String(order.id)] ? (
-                    <Text style={[styles.muted, { color: colors.statusWarning }]}>
-                      Return: {orderReturns[String(order.id)].status}
-                    </Text>
+                  {orderReturns[id] ? (
+                    <View style={styles.infoRow}>
+                      <Feather name="rotate-ccw" size={14} color={colors.statusWarning} />
+                      <Text style={[styles.infoText, { color: colors.statusWarning }]}>
+                        Return {statusLabel(String(orderReturns[id].status ?? ''))}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {order.deliveryNote ? (
+                    <View style={styles.infoRow}>
+                      <Feather name="message-square" size={14} color={colors.textMuted} />
+                      <Text style={styles.infoText} numberOfLines={2}>{String(order.deliveryNote)}</Text>
+                    </View>
+                  ) : null}
+                  {status === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number' ? (
+                    <View style={styles.infoRow}>
+                      <Feather name="clock" size={14} color={colors.textMuted} />
+                      <Text style={styles.infoText}>Return window {fmtWindow(order.returnWindowMsRemaining)}</Text>
+                    </View>
                   ) : null}
 
-                  <View style={styles.row}>
-                    {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(String(order.id))} /> : null}
-                    <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: String(order.id) })} />
-                    <AppButton title="Track" variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: String(order.id) })} />
-                    {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(order.status)) ? (
-                      <AppButton title="Cancel" variant="danger" testID="order-cancel" onPress={() => setCancelTarget(String(order.id))} />
+                  <View style={styles.actions}>
+                    {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(id)} /> : null}
+                    <AppButton title="Details" variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: id })} />
+                    <AppButton title="Track" variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: id })} />
+                    {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(status) ? (
+                      <AppButton title="Cancel" variant="danger" testID="order-cancel" onPress={() => setCancelTarget(id)} />
                     ) : null}
-                    {String(order.status) === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-                      <AppButton title="Return" variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: String(order.id) })} />
+                    {status === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
+                      <AppButton title="Return" variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: id })} />
                     ) : null}
                   </View>
 
-                  {RATEABLE.has(String(order.status)) ? (
-                    <View style={{ gap: 4 }}>
-                      <Text style={styles.label}>Rate this order</Text>
-                      <View style={styles.row}>
+                  {RATEABLE.has(status) ? (
+                    <View style={styles.block}>
+                      <Text style={styles.blockLabel}>Rate this order</Text>
+                      <View style={styles.starsRow}>
                         {[1, 2, 3, 4, 5].map((s) => (
                           <TouchableOpacity
                             key={s}
-                            style={[
-                              styles.fillBtn,
-                              {
-                                backgroundColor: (ratingStars[String(order.id)] ?? 0) >= s ? colors.accent : colors.surface,
-                                borderColor: colors.border,
-                              },
-                            ]}
                             activeOpacity={0.7}
-                            onPress={() => setRatingStars((prev) => ({ ...prev, [String(order.id)]: s }))}
+                            onPress={() => setRatingStars((prev) => ({ ...prev, [id]: s }))}
                             accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
                             accessibilityRole="button"
-                            accessibilityState={{ selected: (ratingStars[String(order.id)] ?? 0) >= s }}
+                            accessibilityState={{ selected: (ratingStars[id] ?? 0) >= s }}
+                            style={styles.starBtn}
                           >
-                            <Text
-                              style={[
-                                type.label,
-                                { color: (ratingStars[String(order.id)] ?? 0) >= s ? colors.textOnAccent : colors.textMuted },
-                              ]}
-                            >
-                              {s}★
+                            <Text style={{ fontSize: 26, color: (ratingStars[id] ?? 0) >= s ? colors.statusWarning : colors.border }}>
+                              ★
                             </Text>
                           </TouchableOpacity>
                         ))}
                       </View>
                       <TextInput
-                        style={[styles.input, { minHeight: 44 }]}
+                        style={styles.input}
                         placeholder="Comment (optional)"
-                        value={ratingComment[String(order.id)] || ''}
-                        onChangeText={(t: string) => setRatingComment((prev) => ({ ...prev, [String(order.id)]: t }))}
+                        value={ratingComment[id] || ''}
+                        onChangeText={(t: string) => setRatingComment((prev) => ({ ...prev, [id]: t }))}
                         placeholderTextColor={colors.textMuted}
                         accessibilityLabel="Rating comment"
                       />
-                      <AppButton title="Submit rating" onPress={() => void submitRating(String(order.id))} />
+                      <AppButton title="Submit rating" onPress={() => void submitRating(id)} />
                     </View>
                   ) : null}
 
-                  {String(order.status) === 'DELIVERED' && !orderTipAmounts[String(order.id)] ? (
-                    <View style={{ gap: 4 }}>
-                      <Text style={styles.label}>Tip your rider</Text>
-                      <View style={styles.row}>
+                  {status === 'DELIVERED' && !orderTipAmounts[id] ? (
+                    <View style={styles.block}>
+                      <Text style={styles.blockLabel}>Tip your rider</Text>
+                      <View style={styles.actions}>
                         {[1000, 2000, 5000].map((p) => (
-                          <AppButton key={p} title={formatPaisa(p)} variant="ghost" onPress={() => void addTip(String(order.id), p)} />
+                          <AppButton key={p} title={formatPaisa(p)} variant="ghost" onPress={() => void addTip(id, p)} />
                         ))}
                       </View>
                     </View>
                   ) : null}
-                  {orderTipAmounts[String(order.id)] ? (
-                    <Text style={styles.muted}>Tipped: {formatPaisa(orderTipAmounts[String(order.id)])}</Text>
+                  {orderTipAmounts[id] ? (
+                    <Text style={styles.infoText}>Tipped: {formatPaisa(orderTipAmounts[id])}</Text>
                   ) : null}
                 </View>
               ) : null}
@@ -393,21 +427,33 @@ export function OrdersScreen() {
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    title: { ...type.title, color: colors.text, marginBottom: 12 },
-    muted: { color: colors.textMuted, fontSize: 13 },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+    title: { ...type.title, color: colors.text },
+    countChip: { backgroundColor: colors.accentSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, minWidth: 32, alignItems: 'center' },
+    countChipText: { fontSize: 13, fontWeight: '700', color: colors.accentDeep },
+    card: {
+      backgroundColor: colors.surface, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border, marginBottom: 12, overflow: 'hidden',
+    },
+    cardHead: { padding: 14, gap: 6 },
+    headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    price: { fontSize: 15, fontWeight: '700', color: colors.text },
+    meta: { fontSize: 12, color: colors.textMuted },
+    expanded: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, padding: 14, gap: 10, backgroundColor: colors.surface },
+    block: { gap: 6 },
+    blockLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+    itemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 3 },
+    infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    infoText: { flex: 1, fontSize: 13, color: colors.textMuted },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+    starsRow: { flexDirection: 'row', gap: 4 },
+    starBtn: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
-    label: { marginTop: 8, fontWeight: '600', color: colors.textSecondary, fontSize: 12 },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
     status: { marginTop: 4 },
     section: { ...type.bodyStrong, marginTop: 8, color: colors.text },
-    card: {
-      flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
-    },
-    fillBtn: { borderRadius: 8, minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
     input: {
-      borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
+      borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 10,
+      marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 14, minHeight: 44,
     },
     loadingMore: { textAlign: 'center', color: colors.textMuted, fontSize: 12, paddingVertical: 8 },
   });

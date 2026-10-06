@@ -37,17 +37,25 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}${!isOpen ? ', currently closed' : ''}`}
       accessibilityState={{ disabled: !isOpen }}
     >
-      {imageUrl ? (
-        <Image
-          source={{ uri: apiBaseUrl() + imageUrl }}
-          style={[styles.image, { backgroundColor: colors.skeletonBase }]}
-          contentFit="cover"
-        />
-      ) : (
-        <View style={[styles.image, { backgroundColor: colors.skeletonBase, alignItems: 'center', justifyContent: 'center' }]}>
-          <Feather name="map-pin" size={24} color={colors.textMuted} />
-        </View>
-      )}
+      <View>
+        {imageUrl ? (
+          <Image
+            source={{ uri: apiBaseUrl() + imageUrl }}
+            style={[styles.image, { backgroundColor: colors.skeletonBase }]}
+            contentFit="cover"
+          />
+        ) : (
+          <View style={[styles.image, { backgroundColor: colors.skeletonBase, alignItems: 'center', justifyContent: 'center' }]}>
+            <Feather name="map-pin" size={24} color={colors.textMuted} />
+          </View>
+        )}
+        {etaMin ? (
+          <View style={[styles.etaBadge, { backgroundColor: colors.accentPale }]}>
+            <Feather name="clock" size={10} color={colors.accent} />
+            <Text style={[styles.pillText, { color: colors.accent }]}>{etaMin} min</Text>
+          </View>
+        ) : null}
+      </View>
 
       <View style={styles.info}>
         <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
@@ -117,7 +125,18 @@ const styles = StyleSheet.create({
   },
   image: {
     width: '100%',
-    height: 100,
+    height: 140,
+  },
+  etaBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
   info: {
     padding: 10,

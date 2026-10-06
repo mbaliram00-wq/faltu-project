@@ -1,6 +1,6 @@
 /**
  * SearchScreen — Phase 2.
- * Debounced cross-store search (250ms) with ProductCard rows.
+ * Debounced cross-store search (250ms) with ProductTile grid.
  * Empty / loading / no-results states.
  * AD-06: search state extracted to SearchContext.
  *
@@ -34,7 +34,7 @@ import { useFavorites } from '../state/FavoritesContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useHome } from '../state/HomeContext';
 
-import { ProductCard } from '../components/ProductCard';
+import { ProductTile } from '../components/ProductTile';
 import { RestaurantCard } from '../components/RestaurantCard';
 import { FiltersSheet } from '../components/FiltersSheet';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -42,7 +42,7 @@ import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
-import { maxContentWidth } from '../theme/adaptive';
+import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { parseSearchIntent, parseShoppingList, intentSummary } from '@faltu/buyer-app';
 import { useAI } from '../hooks/useAI';
@@ -106,6 +106,8 @@ export function SearchScreen() {
   const { config, mode } = useService();
   const { products: catalogProducts } = useCatalog();
   const { recentOrders } = useHome();
+  const tileW = productTileWidth();
+  const cols = productGridColumns();
 
   // P2-13: prefetch images for first 5 visible products
   useEffect(() => {
@@ -287,7 +289,12 @@ export function SearchScreen() {
         </View>
 
         {overlayVisible(voice.state.status) ? (
-          <View style={styles.voicePanel} testID="voice-panel">
+          <View
+            style={styles.voicePanel}
+            testID="voice-panel"
+            accessibilityLiveRegion={voice.state.status === 'error' || voice.state.status === 'denied' ? 'assertive' : 'polite'}
+            accessibilityRole="alert"
+          >
             {voice.state.status === 'requesting_permission' || voice.state.status === 'starting' ? (
               <View style={styles.voiceRow} testID="voice-status">
                 <ActivityIndicator size="small" color={colors.accentDeep} />
@@ -471,9 +478,11 @@ export function SearchScreen() {
       {buyAgain.length > 0 ? (
         <View style={{ marginTop: 12 }}>
           <Text style={styles.section} accessibilityRole="header">Buy again</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {buyAgain.map((p: any) => (
             <View key={`buy-${String(p.id)}`} testID="search-buy-again-item">
-              <ProductCard
+              <ProductTile
+                width={tileW}
                 product={p}
                 cartQty={cartItems[String(p.id)] ?? 0}
                 isFavorite={favorites.has(String(p.id))}
@@ -497,6 +506,7 @@ export function SearchScreen() {
               />
             </View>
           ))}
+          </View>
         </View>
       ) : null}
 
@@ -587,6 +597,9 @@ export function SearchScreen() {
         style={{ flex: 1 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         data={products}
+        key={`search-${cols}`}
+        numColumns={cols}
+        columnWrapperStyle={cols > 1 ? { gap: 8 } : undefined}
         keyExtractor={(p: any) => String(p.id)}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -618,8 +631,9 @@ export function SearchScreen() {
         accessibilityRole="list"
         accessibilityLabel={`Search results, ${products.length} items`}
         renderItem={({ item }: { item: any }) => (
-          <View testID="search-result-product">
-            <ProductCard
+          <View testID="search-result-product" style={{ width: tileW, marginBottom: 8 }}>
+            <ProductTile
+              width={tileW}
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}

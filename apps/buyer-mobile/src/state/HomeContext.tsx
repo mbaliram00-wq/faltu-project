@@ -316,6 +316,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         const orders = await api.loadOrders().catch(() => []);
         setRecentOrders(orders);
         const sec = Math.ceil(((o as any).addItemsWindowMsRemaining ?? 0) / 1000);
+        toast('success', `Added to order · ${sec}s left`);
         setStatus(
           `Added +${o.addedPaisa ?? '?'}p · total ${o.totalPaisa}p` +
             (o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '') +

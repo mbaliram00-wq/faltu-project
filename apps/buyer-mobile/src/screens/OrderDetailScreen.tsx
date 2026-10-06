@@ -23,9 +23,11 @@ import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
+import { BillSummary } from '../components/BillSummary';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import type { Order } from '@faltu/api-client';
+import { statusLabel } from '../utils/statusLabel';
 
 const ORDER_SKELETON: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.6, heightPx: 24 },
@@ -182,8 +184,21 @@ export function OrderDetailScreen() {
 
       {/* Status */}
       <View style={[styles.statusBadge, { backgroundColor: colors.statusInfoSurface }]}>
-        <Text style={[type.label, { color: colors.statusInfo }]}>{String(order.status).replace(/_/g, ' ')}</Text>
+        <Text style={[type.label, { color: colors.statusInfo }]}>{statusLabel(String(order.status))}</Text>
       </View>
+      {typeof order.addItemsWindowMsRemaining === 'number' && order.addItemsWindowMsRemaining > 0 ? (
+        <TouchableOpacity
+          testID="order-add-items"
+          style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }]}
+          onPress={() => (navigation as any).navigate('home', { screen: 'homeMain' })}
+          accessibilityRole="button"
+          accessibilityLabel="Forgot something, add items to this order"
+        >
+          <Text style={styles.actionBtnText}>
+            Forgot something? {Math.ceil(order.addItemsWindowMsRemaining / 1000)}s left
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Timeline */}
       {timeline ? (
@@ -207,11 +222,13 @@ export function OrderDetailScreen() {
         </View>
       ) : null}
 
-      {/* Price breakdown */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle} accessibilityRole="header">Payment</Text>
-        <Text style={styles.muted}>Total: {formatPaisa(order.totalPaisa ?? 0)}</Text>
-        {payment ? <Text style={styles.muted}>Status: {String(payment.status).replace(/_/g, ' ')}</Text> : null}
+        <BillSummary
+          subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
+          deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
+        />
+        {payment ? <Text style={styles.muted}>Status: {statusLabel(String(payment.status))}</Text> : null}
       </View>
 
       {/* Address */}

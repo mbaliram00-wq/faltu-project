@@ -19,7 +19,9 @@ export function WalletScreen() {
   const [membership, setMembership] = useState<any>(null);
   const [code, setCode] = useState('');
   const [issued, setIssued] = useState('');
-  const [error, setError] = useState('');
+  // ponytail: backend wallet/coins API does not exist yet — show an honest
+  // "not live" state instead of a raw 404 or a fake ₹0 balance.
+  const [unavailable, setUnavailable] = useState(false);
   // First load must not flash ₹0 + "No membership yet" — skeletons hold the space.
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -29,9 +31,9 @@ export function WalletScreen() {
       const [c, m] = await Promise.all([api.raw.getCoins(), api.getMembership()]);
       setCoins(c);
       setMembership(m);
-      setError('');
-    } catch (e) {
-      setError(errorMessage(e));
+      setUnavailable(false);
+    } catch {
+      setUnavailable(true);
     } finally {
       setLoading(false);
     }
@@ -79,6 +81,17 @@ export function WalletScreen() {
     );
   }
 
+  if (unavailable) {
+    return (
+      <View style={styles.root}>
+        <ScreenHeader title="Wallet" onBack={() => navigation.goBack()} />
+        <Text style={[type.body, { color: colors.textMuted, marginTop: 12 }]}>
+          Wallet isn&apos;t live yet. Check back soon.
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <ScrollView style={styles.root} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}>
       <ScreenHeader title="Wallet" onBack={() => navigation.goBack()} />
@@ -115,7 +128,6 @@ export function WalletScreen() {
         {__DEV__ ? <AppButton title="Issue mine" variant="ghost" onPress={() => void issue()} /> : null}
       </View>
       {issued ? <Text style={[type.caption, { color: colors.accent, marginTop: 8 }]}>Share {issued}</Text> : null}
-      {error ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>{error}</Text> : null}
     </ScrollView>
   );
 }

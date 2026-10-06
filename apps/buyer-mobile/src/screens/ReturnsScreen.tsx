@@ -10,6 +10,7 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { statusLabel } from '../utils/statusLabel';
 
 const REASONS = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
 const REASON_LABEL: Record<(typeof REASONS)[number], string> = {
@@ -29,6 +30,8 @@ export function ReturnsScreen() {
   const [reason, setReason] = useState<(typeof REASONS)[number]>('DAMAGED');
   const [note, setNote] = useState('');
   const [items, setItems] = useState<any[]>([]);
+  const [lines, setLines] = useState<{ id: string; name: string; quantity: number }[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -43,14 +46,37 @@ export function ReturnsScreen() {
     }
   }, [api]);
 
+  useEffect(() => {
+    if (!orderId) { setLines([]); setPicked(new Set()); return; }
+    let cancelled = false;
+    api.getOrderById(orderId)
+      .then((o) => {
+        if (cancelled) return;
+        const next = (o.items ?? []).map((it: any) => ({
+          id: String(it.id),
+          name: String(it.name ?? it.productId),
+          quantity: it.quantity ?? 1,
+        })).filter((it: { id: string }) => it.id && it.id !== 'undefined');
+        setLines(next);
+        setPicked(new Set(next.map((it: { id: string }) => it.id)));
+      })
+      .catch(() => { if (!cancelled) setLines([]); });
+    return () => { cancelled = true; };
+  }, [api, orderId]);
+
   useEffect(() => { void load(); }, [load]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const submit = async () => {
     if (!orderId.trim()) { toast('info', 'Need an order id'); return; }
+    if (lines.length > 0 && picked.size === 0) { toast('info', 'Pick at least one item'); return; }
     try {
-      await api.requestReturn(orderId.trim(), reason);
-      toast('success', 'Return requested');
+      const ids = [...picked];
+      await api.requestReturn(orderId.trim(), reason, {
+        ...(note.trim() ? { description: note.trim() } : {}),
+        ...(ids.length && ids.length < lines.length ? { orderItemIds: ids } : {}),
+      });
+      toast('success', ids.length && ids.length < lines.length ? 'Partial return requested' : 'Return requested');
       setNote('');
       await load();
     } catch (e) {
@@ -88,6 +114,33 @@ export function ReturnsScreen() {
           </TouchableOpacity>
         ))}
       </View>
+      {lines.length > 0 ? (
+        <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel="Items to return">
+          <Text style={[type.caption, { color: colors.textMuted }]}>Items to return</Text>
+          {lines.map((line) => {
+            const on = picked.has(line.id);
+            return (
+              <TouchableOpacity
+                key={line.id}
+                onPress={() => setPicked((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(line.id)) next.delete(line.id); else next.add(line.id);
+                  return next;
+                })}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={`${line.name}, quantity ${line.quantity}`}
+                style={[styles.line, { borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accentPale : colors.surface }]}
+              >
+                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                  {line.name} × {line.quantity}
+                </Text>
+                <Text style={[type.label, { color: on ? colors.accent : colors.textMuted }]}>{on ? 'Return' : 'Keep'}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
       <TextInput
         style={styles.input}
         value={note}
@@ -99,9 +152,7 @@ export function ReturnsScreen() {
       <View style={{ marginTop: 8 }}><AppButton title="Submit return" onPress={() => void submit()} /></View>
         </>
       ) : (
-        <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]}>
-          Request a return from an order in Orders.
-        </Text>
+        <EmptyStateView kind="returns" onCTA={() => (navigation as any).navigate('orders')} />
       )}
 
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
@@ -110,12 +161,12 @@ export function ReturnsScreen() {
           data={items}
           keyExtractor={(x: any) => String(x.id)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
-          ListEmptyComponent={<Text style={[type.caption, { color: colors.textMuted }]}>No return requests yet.</Text>}
+          ListEmptyComponent={null}
           renderItem={({ item }: { item: any }) => (
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {String(item.status ?? '').replace(/_/g, ' ')} · {REASON_LABEL[item.reasonCode as (typeof REASONS)[number]] ?? item.reasonCode}
+                  {statusLabel(String(item.status ?? ''))} · {REASON_LABEL[item.reasonCode as (typeof REASONS)[number]] ?? item.reasonCode}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {String(item.orderId).slice(0, 8)} · {item.resolutionType ?? '—'}
@@ -138,6 +189,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     back: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
     input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 44, marginTop: 8, backgroundColor: colors.surface, color: colors.text },
     chip: { minHeight: 40, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
+    line: { minHeight: MIN_TAP_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   });
 }

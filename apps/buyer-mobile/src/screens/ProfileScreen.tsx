@@ -27,6 +27,7 @@ import { logEvent } from '../observability/logger';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
+import { statusLabel } from '../utils/statusLabel';
 
 const DONE = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED']);
 
@@ -53,7 +54,7 @@ export function ProfileScreen() {
   const { t } = useLocale();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
-  const { orders } = useOrders();
+  const { orders, load: loadOrders } = useOrders();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -96,7 +97,9 @@ export function ProfileScreen() {
       logEvent('profile_viewed', {});
       void loadProfile();
       void loadMembership();
-    }, [loadProfile, loadMembership]),
+      // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
+      if (orders.length === 0) void loadOrders();
+    }, [loadProfile, loadMembership, orders.length, loadOrders]),
   );
 
   const onRefresh = useCallback(() => {
@@ -115,13 +118,13 @@ export function ProfileScreen() {
   const displayName = name || t('profile.addName');
   const active = orders.find((o) => !DONE.has(String(o.status)));
   const activeName = active?.items?.find((i) => i.name)?.name ?? null;
-  const activeStatus = active ? String(active.status).replace(/_/g, ' ') : '';
+  const activeStatus = active ? statusLabel(String(active.status)) : '';
 
   const shortcuts: Row[] = [
     {
       icon: 'clipboard',
       label: t('profile.orders'),
-      sub: orders[0] ? String(orders[0].status).replace(/_/g, ' ') : undefined,
+      sub: orders[0] ? statusLabel(String(orders[0].status)) : undefined,
       to: 'orders',
       testID: 'profile-orders',
     },

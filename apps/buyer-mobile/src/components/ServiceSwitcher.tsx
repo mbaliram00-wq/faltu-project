@@ -1,6 +1,7 @@
 /**
- * ServiceSwitcher — Food (orange) / Grocery (green).
- * compact = floating overlay after scroll. Mode: ServiceContext only.
+ * ServiceSwitcher — Food / Grocery. Labels always visible, including the
+ * floating twin. Icons alone are ambiguous once the inline row has scrolled off.
+ * Mode: ServiceContext only.
  */
 import React from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
@@ -63,14 +64,13 @@ export function ServiceSwitcher({ compact = false, available, loading = false }:
             accessibilityLabel={enabled ? `Switch to ${opt.label}` : `${opt.label} unavailable here`}
           >
             <Feather name={opt.icon} size={16} color={iconColor} />
-            {compact ? null : (
-              <Text
-                style={[type.label, { color: isActive ? opt.onTint : colors.text }]}
-                maxFontSizeMultiplier={1.2}
-              >
-                {opt.label}
-              </Text>
-            )}
+            <Text
+              style={[compact ? type.caption : type.label, { color: isActive ? opt.onTint : colors.text }]}
+              maxFontSizeMultiplier={1.2}
+              numberOfLines={1}
+            >
+              {opt.label}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -100,6 +100,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   pillFull: { flex: 1, minHeight: MIN_TAP_TARGET, paddingHorizontal: 12 },
-  pillCompact: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, paddingHorizontal: 14 },
+  pillCompact: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12 },
   busy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
 });

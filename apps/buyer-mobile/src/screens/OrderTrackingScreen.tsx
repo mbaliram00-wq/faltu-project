@@ -1,27 +1,88 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { type, MIN_TAP_TARGET } from '../theme/type';
+import { type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
-import { TrackingTimelineView, trackingTimeline } from '../components/TrackingTimelineView';
+import {
+  TrackingTimelineView,
+  trackingTimeline,
+} from '../components/TrackingTimelineView';
+import { stepTimesFromEvents } from '../utils/trackingTimeline';
+import { StatusPill } from '../components/StatusPill';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { AppButton } from '../components/AppButton';
 import { formatPaisa } from '../components/PriceText';
+import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
+import { riderMapsUrl } from '../utils/maps';
+import { statusLabel } from '../utils/statusLabel';
+import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
+
+const POLL_MS = 20_000;
+const TERMINAL = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'FAILED_DELIVERY']);
+
+const VEHICLES: Record<string, string> = {
+  bike: 'Bike',
+  scooter: 'Scooter',
+  cycle: 'Bicycle',
+  ev: 'Electric vehicle',
+  'ev-bike': 'EV bike',
+  'ev-scooter': 'EV scooter',
+  auto: 'Auto',
+  walk: 'On foot',
+};
+const vehicleLabel = (v?: string | null): string => (v ? VEHICLES[v] ?? v : 'Delivery partner');
+
+/** One-line headline for the hero card — the sentence a world-class tracker leads with. */
+function headlineFor(status: string, phase: string, etaMinutes: number | null): string {
+  if (status === 'DELIVERED') return 'Delivered';
+  if (status === 'CANCELLED' || status === 'REFUNDED') return 'Order cancelled';
+  if (phase === 'return') return 'Return in progress';
+  if (phase === 'delivery_issue') return 'Delivery issue — we’re on it';
+  if (phase === 'out_for_delivery') {
+    return etaMinutes != null ? `Arriving in ~${etaMinutes} min` : 'Out for delivery';
+  }
+  if (phase === 'preparing') return 'Store is preparing your order';
+  if (phase === 'awaiting_payment') return 'Awaiting payment';
+  if (phase === 'settled') return 'Order settled';
+  return statusLabel(status);
+}
+
+function heroSurface(phase: string, colors: ReturnType<typeof useTheme>['colors']): string {
+  if (phase === 'delivered' || phase === 'settled') return colors.statusSuccessSurface;
+  if (phase === 'cancelled') return colors.statusErrorSurface;
+  if (phase === 'delivery_issue' || phase === 'return') return colors.statusWarningSurface;
+  if (phase === 'out_for_delivery') return colors.accentSoft;
+  return colors.statusInfoSurface;
+}
+
+function relTime(iso?: string | null): string {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
 export function OrderTrackingScreen() {
-  const { colors, radius } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const orderId = String(useRoute<any>().params?.orderId ?? '');
   const api = useBuyerApi();
-  const [status, setStatus] = useState('CREATED');
-  const [events, setEvents] = useState<any[]>([]);
-  const [rider, setRider] = useState<string | null>(null);
-  const [cod, setCod] = useState<string | null>(null);
-  const [proof, setProof] = useState<string | null>(null);
+
+  const [tl, setTl] = useState<OrderTimeline | null>(null);
+  const [order, setOrder] = useState<Order | null>(null);
+  const [assigned, setAssigned] = useState(false);
+  const [riderLoc, setRiderLoc] = useState<RiderLocation | null>(null);
+  const [cod, setCod] = useState<CodView | null>(null);
+  const [proof, setProof] = useState<DeliveryProof | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -29,60 +90,261 @@ export function OrderTrackingScreen() {
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
-      const tl = await api.track(orderId);
-      const current = tl.events?.[tl.events.length - 1]?.toStatus ?? tl.status ?? 'CREATED';
-      setEvents(tl.events ?? []);
-      setStatus(String(current));
+      const t = await api.track(orderId);
+      setTl(t);
       setError('');
     } catch (e) {
       setError(errorMessage(e));
     }
     try {
+      setOrder(await api.getOrderById(orderId));
+    } catch { /* detail is progressive enhancement */ }
+    try {
       const a = await api.getDispatchAssignment(orderId);
+      setAssigned(Boolean(a?.riderId));
       if (a?.riderId) {
-        const loc = await api.getDispatchLocation(a.riderId);
-        setRider(`${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
+        setRiderLoc(await api.getDispatchLocation(a.riderId));
+      } else {
+        setRiderLoc(null);
       }
-    } catch { setRider(null); }
+    } catch { setRiderLoc(null); }
     try {
       const c = await api.raw.getOrderCod(orderId);
-      if (c?.outstandingPaisa) setCod(formatPaisa(c.outstandingPaisa));
+      setCod(c && c.outstandingPaisa ? c : null);
     } catch { setCod(null); }
     try {
-      const p = await api.raw.getDeliveryProof(orderId);
-      if (p) setProof('Delivered · proof on file');
+      setProof(await api.raw.getDeliveryProof(orderId));
     } catch { setProof(null); }
   }, [api, orderId]);
 
-  useEffect(() => { void load().finally(() => setLoading(false)); }, [load]);
+  useEffect(() => {
+    void load().finally(() => setLoading(false));
+  }, [load]);
+
+  // Live polling while the order is still moving — stops itself at terminal states.
+  const status = String(tl?.status ?? 'CREATED');
+  useEffect(() => {
+    if (!tl || TERMINAL.has(status)) return;
+    const h = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(h);
+  }, [tl, status, load]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const phase = tl?.phase ?? 'unknown';
+  const eta = tl?.etaMinutes ?? null;
+  const active = Boolean(tl) && !TERMINAL.has(status);
+  const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
+  const timeline = useMemo(
+    () => trackingTimeline(status, eta != null ? `${eta} min` : '~30 min'),
+    [status, eta],
+  );
+  const itemCount = order?.items?.length ?? 0;
+  const storeName = String(order?.store?.name ?? 'Store');
+  const address = String(order?.deliveryAddress ?? order?.addressLine1 ?? '');
+
+  const confirmCancel = useCallback(() => {
+    Alert.alert('Cancel order?', 'This cannot be undone.', [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Cancel order',
+        style: 'destructive',
+        onPress: () => {
+          void api
+            .cancelOrder(orderId)
+            .then(() => {
+              toast('success', 'Order cancelled');
+              void load();
+            })
+            .catch((e) => toast('error', errorMessage(e)));
+        },
+      },
+    ]);
+  }, [api, orderId, load]);
+
+  const openMaps = useCallback(() => {
+    if (!riderLoc) return;
+    void Linking.openURL(riderMapsUrl(riderLoc.lat, riderLoc.lng, Platform.OS));
+  }, [riderLoc]);
 
   return (
     <ScrollView
       style={styles.root}
       testID="order-tracking"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            void load().finally(() => setRefreshing(false));
+          }}
+        />
+      }
     >
-      <ScreenHeader title={orderId ? `Tracking · #${orderId.slice(0, 8)}` : 'Tracking'} onBack={() => navigation.goBack()} />
-      <View style={[styles.badge, { backgroundColor: colors.statusInfoSurface }]}>
-        <Text style={[type.label, { color: colors.statusInfo }]}>{status.replace(/_/g, ' ')}</Text>
-      </View>
-      {loading ? <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.8, heightPx: 16 }, { kind: 'text', widthRatio: 1, heightPx: 80 }]} /> : null}
-      {error && !events.length ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
-      {events.length ? <TrackingTimelineView timeline={trackingTimeline(status, '~30 min')} /> : null}
-      {rider ? (
-        <View style={[styles.card, { borderRadius: radius.md }]}>
-          <Feather name="navigation" size={16} color={colors.accent} />
-          <Text style={[type.body, { color: colors.text, flex: 1 }]}>Rider on the way</Text>
-        </View>
+      <ScreenHeader
+        title={orderId ? `Track · #${orderId.slice(0, 8)}` : 'Track'}
+        onBack={() => navigation.goBack()}
+      />
+
+      {loading && !tl ? (
+        <SkeletonView
+          blocks={[
+            { kind: 'text', widthRatio: 0.7, heightPx: 24 },
+            { kind: 'text', widthRatio: 1, heightPx: 80 },
+            { kind: 'text', widthRatio: 1, heightPx: 120 },
+          ]}
+        />
       ) : null}
-      {cod ? <Text style={[type.caption, { color: colors.textSecondary, marginTop: 8 }]}>COD due {cod}</Text> : null}
-      {proof ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 8 }]}>{proof}</Text> : null}
-      {orderId ? (
-        <TouchableOpacity onPress={() => (navigation as any).navigate('orderDetail', { orderId })} style={{ marginTop: 16, minHeight: MIN_TAP_TARGET, justifyContent: 'center' }} accessibilityRole="button">
-          <Text style={[type.label, { color: colors.accent }]}>Order details</Text>
-        </TouchableOpacity>
+
+      {error && !tl ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
+
+      {tl ? (
+        <>
+          {/* Hero — headline first, the sentence users read at a glance */}
+          <View style={[styles.hero, { backgroundColor: heroSurface(phase, colors) }]}>
+            <View style={styles.heroTop}>
+              <StatusPill status={status} />
+              <Text style={[type.caption, { color: colors.textSecondary }]}>
+                Updated {relTime(tl.updatedAt)}
+              </Text>
+            </View>
+            <Text style={styles.headline}>{headlineFor(status, phase, eta)}</Text>
+            {active && eta != null ? (
+              <View style={styles.etaRow}>
+                <Text style={styles.etaNum}>{eta}</Text>
+                <Text style={styles.etaUnit}>min</Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  estimated arrival
+                </Text>
+              </View>
+            ) : null}
+            {tl.deliveryNote ? (
+              <View style={styles.row}>
+                <Feather name="message-square" size={13} color={colors.textSecondary} />
+                <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]}>
+                  {tl.deliveryNote}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Progress stepper with real event timestamps */}
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>Progress</Text>
+            <TrackingTimelineView timeline={timeline} times={stepTimes} />
+          </View>
+
+          {/* Rider / delivery partner */}
+          {riderLoc ? (
+            <TouchableOpacity
+              style={[styles.card, styles.row]}
+              onPress={openMaps}
+              accessibilityRole="button"
+              accessibilityLabel="Open rider location in Maps"
+              testID="tracking-open-maps"
+            >
+              <View style={styles.avatar}>
+                <Feather name="navigation" size={18} color={colors.accentDeep} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[type.bodyStrong, { color: colors.text }]}>
+                  {vehicleLabel(riderLoc.vehicleType)}
+                </Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>
+                  Delivery partner · updated {relTime(riderLoc.updatedAt)}
+                </Text>
+              </View>
+              <Text style={[type.label, { color: colors.accent }]}>Open in Maps</Text>
+            </TouchableOpacity>
+          ) : assigned ? (
+            <View style={[styles.card, styles.row]}>
+              <View style={styles.avatar}>
+                <Feather name="truck" size={18} color={colors.accentDeep} />
+              </View>
+              <Text style={[type.body, { color: colors.text, flex: 1 }]}>
+                Rider assigned — locating…
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Where it's going */}
+          {address ? (
+            <View style={styles.card}>
+              <Text style={styles.cardLabel}>Delivering to</Text>
+              <View style={styles.row}>
+                <Feather name="map-pin" size={15} color={colors.textMuted} />
+                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={3}>
+                  {address}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {/* Order summary → details */}
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => (navigation as any).navigate('orderDetail', { orderId })}
+            accessibilityRole="button"
+            accessibilityLabel="Order details"
+            testID="tracking-order-details"
+          >
+            <View style={[styles.row, { justifyContent: 'space-between' }]}>
+              <View style={[styles.row, { flex: 1, gap: 8 }]}>
+                <Feather name="shopping-bag" size={15} color={colors.textMuted} />
+                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                  {storeName}
+                  {itemCount > 0 ? ` · ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}
+                </Text>
+              </View>
+              <Text style={[type.bodyStrong, { color: colors.text }]}>
+                {formatPaisa(tl.totalPaisa)}
+              </Text>
+            </View>
+            {cod ? (
+              <View style={[styles.row, { marginTop: 8 }]}>
+                <Feather name="credit-card" size={14} color={colors.statusWarning} />
+                <Text style={[type.caption, { color: colors.statusWarning }]}>
+                  COD due {formatPaisa(cod.outstandingPaisa)}
+                </Text>
+              </View>
+            ) : null}
+            {tl.actions.canRate ? (
+              <View style={[styles.row, { marginTop: 8 }]}>
+                <Feather name="star" size={14} color={colors.accent} />
+                <Text style={[type.caption, { color: colors.accent }]}>
+                  Delivered — tap to rate
+                </Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          {/* Delivery proof */}
+          {proof ? (
+            <View style={[styles.card, styles.row]}>
+              <Feather name="check-circle" size={16} color={colors.statusSuccess} />
+              <View style={{ flex: 1 }}>
+                <Text style={[type.body, { color: colors.text }]}>Delivered · proof on file</Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>
+                  {statusLabel(proof.status)} · attempt {proof.attempts}
+                </Text>
+              </View>
+              {proof.photoUrl ? (
+                <Image source={{ uri: proof.photoUrl }} style={styles.proofImg} resizeMode="cover" />
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Actions */}
+          <View style={styles.actions}>
+            {tl.actions.canCancel ? (
+              <AppButton title="Cancel order" variant="danger" onPress={confirmCancel} testID="tracking-cancel" />
+            ) : null}
+            <AppButton
+              title="Order details"
+              variant="ghost"
+              onPress={() => (navigation as any).navigate('orderDetail', { orderId })}
+            />
+          </View>
+        </>
       ) : null}
     </ScrollView>
   );
@@ -90,8 +352,40 @@ export function OrderTrackingScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    badge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, marginBottom: 12 },
-    card: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, marginTop: 12 },
+    root: {
+      flex: 1,
+      padding: 16,
+      backgroundColor: colors.bgRaised,
+      maxWidth: maxContentWidth(),
+      alignSelf: 'center',
+      width: '100%',
+    },
+    hero: { borderRadius: 16, padding: 16, gap: 8, marginBottom: 12 },
+    heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    headline: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
+    etaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+    etaNum: { fontSize: 34, fontWeight: '800', color: colors.accentDeep },
+    etaUnit: { fontSize: 15, fontWeight: '700', color: colors.accentDeep },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      padding: 14,
+      gap: 8,
+      marginBottom: 12,
+    },
+    cardLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    avatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors.accentSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    proofImg: { width: 44, height: 44, borderRadius: 8 },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 16 },
   });
 }

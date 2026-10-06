@@ -13,6 +13,7 @@ import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
+import { statusLabel } from '../utils/statusLabel';
 import type { Notification } from '@faltu/api-client';
 
 const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
@@ -21,6 +22,9 @@ const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
   payment: 'credit-card',
   default: 'bell',
 };
+
+// ponytail: server composes raw enums ("Order PAYMENT_CONFIRMED") — humanize display only, data/ids stay raw.
+const humanize = (s: string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => statusLabel(m));
 
 export function NotificationsScreen() {
   const { colors, radius, space } = useTheme();
@@ -68,14 +72,14 @@ export function NotificationsScreen() {
         style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${unread ? 'Unread. ' : ''}${item.title}. ${item.body ?? ''}`}
+        accessibilityLabel={`${unread ? 'Unread. ' : ''}${humanize(item.title)}. ${item.body ? humanize(item.body) : ''}`}
       >
         <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
           <Feather name={icon} size={18} color={colors.textSecondary} />
         </View>
         <View style={styles.itemBody}>
-          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
-          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{item.body}</Text> : null}
+          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{humanize(item.title)}</Text>
+          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{humanize(item.body)}</Text> : null}
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
             {new Date(item.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>

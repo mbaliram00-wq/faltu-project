@@ -24,6 +24,9 @@ import { CartItemRow } from '../components/CartItemRow';
 import { BillSummary } from '../components/BillSummary';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
+import { ProductTile } from '../components/ProductTile';
+import { SectionHeader } from '../components/SectionHeader';
+import { useFavorites } from '../state/FavoritesContext';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { DialogModal } from '../components/DialogModal';
@@ -47,7 +50,8 @@ export function CartScreen() {
   const [status, setStatus] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
-  const { cart, setQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading } = useCart();
+  const { cart, setQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
+  const { favorites: favIds, toggleFavorite } = useFavorites();
   const [reorderOpen, setReorderOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   // P2-05: merged-line price snapshot for change detection (see priceWatch)
@@ -62,6 +66,7 @@ export function CartScreen() {
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
   const [menuProducts, setMenuProducts] = useState<any[]>([]);
+  const [recs, setRecs] = useState<any[]>([]);
   const menuKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const items = cart?.items ?? [];
@@ -69,6 +74,7 @@ export function CartScreen() {
     if (!storeId || items.length === 0) {
       menuKeyRef.current = null;
       setMenuProducts([]);
+      setRecs([]);
       return;
     }
     const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
@@ -81,6 +87,27 @@ export function CartScreen() {
         menuKeyRef.current = null;
       });
   }, [cart, products, api]);
+
+  useEffect(() => {
+    const storeId = cart?.storeId ? String(cart.storeId) : '';
+    const ids = new Set((cart?.items ?? []).map((i: any) => String(i.productId)));
+    if (!storeId || ids.size === 0) {
+      setRecs([]);
+      return;
+    }
+    let cancelled = false;
+    api.raw
+      .listStoreRecommendations(storeId, { limit: 8 })
+      .then((rows) => {
+        if (!cancelled) setRecs((rows ?? []).filter((r) => !ids.has(String(r.id))));
+      })
+      .catch(() => {
+        if (!cancelled) setRecs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, cart?.storeId, cart?.items]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -345,6 +372,32 @@ export function CartScreen() {
           ))}
         </View>
       )}
+
+      {cartLines.length > 0 && recs.length > 0 ? (
+        <View testID="cart-recs" style={{ marginTop: 8 }}>
+          <SectionHeader title="Complete your basket" subtitle="Often bought together" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
+            {recs.map((item: any) => {
+              const id = String(item.id);
+              const storeId = String(item.storeId ?? cart?.storeId ?? '');
+              return (
+                <ProductTile
+                  key={`rec-${id}`}
+                  width={140}
+                  product={item}
+                  cartQty={cartItems[id] ?? 0}
+                  isFavorite={favIds.has(id)}
+                  onAdd={() => void addToCart(storeId, id)}
+                  onDec={() => void setQty(id, Math.max(0, (cartItems[id] ?? 0) - 1))}
+                  onInc={() => void setQty(id, (cartItems[id] ?? 0) + 1)}
+                  onToggleFavorite={() => void toggleFavorite(storeId, id)}
+                  onPress={() => (navigation as any).navigate('productDetail', { productId: id, product: item, storeId })}
+                />
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
 
       {cartLines.length > 0 ? (
         <>

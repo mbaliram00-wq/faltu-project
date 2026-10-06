@@ -20,14 +20,14 @@ import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
-import { ProductCard } from '../components/ProductCard';
+import { ProductTile } from '../components/ProductTile';
 import { FiltersSheet, DEFAULT_FILTERS, applyFilters, type Filters } from '../components/FiltersSheet';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
-import { maxContentWidth } from '../theme/adaptive';
+import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 import type { StoreProduct } from '@faltu/api-client';
 
 const GRID_SKELETON: SkeletonBlock[] = [
@@ -51,6 +51,8 @@ export function CategoryGridScreen() {
   const { cart, setQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
   const { handleAddToCart, dialog } = useCartConflict(storeId);
+  const tileW = productTileWidth();
+  const cols = productGridColumns();
 
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -213,12 +215,16 @@ export function CategoryGridScreen() {
       ) : (
         <FlatList
           data={shownProducts}
-          key="category-products"
+          key={`category-products-${cols}`}
+          numColumns={cols}
+          columnWrapperStyle={cols > 1 ? { gap: 8 } : undefined}
           keyExtractor={(p: StoreProduct) => String(p.id)}
           accessibilityRole="list"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           renderItem={({ item }: { item: StoreProduct }) => (
-            <ProductCard
+            <View style={{ width: tileW, marginBottom: 8 }}>
+            <ProductTile
+              width={tileW}
               product={item}
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
@@ -237,6 +243,7 @@ export function CategoryGridScreen() {
                 })
               }
             />
+            </View>
           )}
         />
       )}

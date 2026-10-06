@@ -350,7 +350,7 @@ export function ProductDetailScreen() {
               {formatPaisa(product.pricePaisa)}
             </Text>
             {disc ? (
-              <Text style={[type.caption, styles.strike, { color: colors.priceOld }]}>
+              <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>
                 MRP {formatPaisa(disc.mrpPaisa)}
               </Text>
             ) : null}
@@ -365,13 +365,21 @@ export function ProductDetailScreen() {
           {product.available != null ? <StockBadge stock={product.available} testID="product-detail-stock" /> : null}
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-            <Feather name="truck" size={12} color={colors.textMuted} />
             {serviceable === false ? (
-              <Text style={[type.caption, { color: colors.statusWarning }]}>Not deliverable to your address</Text>
+              <>
+                <Feather name="truck" size={12} color={colors.statusWarning} />
+                <Text style={[type.caption, { color: colors.statusWarning }]}>Not deliverable to your address</Text>
+              </>
             ) : delivery?.etaMinutes != null ? (
-              <Text style={[type.caption, { color: colors.textSecondary }]}>Delivery in ~{delivery.etaMinutes} min</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accentPale, paddingHorizontal: 8, minHeight: 28, borderRadius: 14 }}>
+                <Feather name="clock" size={12} color={colors.accent} />
+                <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} min</Text>
+              </View>
             ) : (
-              <Text style={[type.caption, { color: colors.textMuted }]}>Delivery time shown at checkout</Text>
+              <>
+                <Feather name="truck" size={12} color={colors.textMuted} />
+                <Text style={[type.caption, { color: colors.textMuted }]}>Delivery time shown at checkout</Text>
+              </>
             )}
           </View>
 

@@ -9,7 +9,7 @@ tags:
 - assertVisible:
     id: "home-search-entry"
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…|Search restaurants, dishes & cuisines…"
+    element: "What do you need today?|Search restaurants, dishes & cuisines…"
     direction: UP
     timeout: 30000
 - swipe:
@@ -33,7 +33,7 @@ tags:
 # of blanking to the cold-start offline state
 - runFlow:
     when:
-      visible: "Search products, brands & essentials…"
+      visible: "What do you need today?"
     commands:
       - assertVisible: "Shop by category"
 - runFlow:

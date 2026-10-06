@@ -1,7 +1,7 @@
 /**
  * HomeScreen — thin render layer consuming HomeContext (P2-01).
- * Grocery: location → service switch → search → delivery context → categories
- * → buy-again → stores → hero → popular → value shelf → products → sticky bar.
+ * Grocery: location + ETA → labeled service switch → search → categories
+ * → buy-again → stores → compact hero → popular grid → value shelf → products.
  * Food: same chrome with store shelves instead.
  */
 import React, { useMemo, useState, useEffect, useRef } from 'react';
@@ -30,8 +30,7 @@ import { LocationBar } from '../components/LocationBar';
 import { HeroBanner, type HeroSlide } from '../components/HeroBanner';
 import { CategoryRail } from '../components/CategoryRail';
 import { SectionHeader } from '../components/SectionHeader';
-import { maxContentWidth } from '../theme/adaptive';
-import { ProductCard } from '../components/ProductCard';
+import { maxContentWidth, productGridColumns } from '../theme/adaptive';
 import { ProductTile } from '../components/ProductTile';
 import { RestaurantCard } from '../components/RestaurantCard';
 import { StickyCartBar } from '../components/StickyCartBar';
@@ -40,8 +39,13 @@ import type { SkeletonBlock } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
 import { useCartConflict } from '../hooks/useCartConflict';
+import { useInbox } from '../state/InboxProvider';
+import { useCityDelivery } from '../hooks/useCityDelivery';
+import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
+import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
+import { statusLabel } from '../utils/statusLabel';
 import { logEvent } from '../observability/logger';
 
 /**
@@ -71,11 +75,10 @@ const FOOD_SKELETON_BLOCKS: SkeletonBlock[] = [
 
 /**
  * Scroll offset (dp) past which the inline Food/Grocery switcher has fully
- * left the viewport and the floating compact twin may take over. The old 28dp
- * threshold armed the overlay while the inline switcher was still on screen,
- * so the two rendered on top of each other.
+ * left the viewport and the floating compact twin may take over. 28dp stacked
+ * both switchers. 168 clears location + ETA + the labeled inline row.
  */
-const COMPACT_SWITCH_OFFSET = 120;
+const COMPACT_SWITCH_OFFSET = 168;
 
 export function HomeScreen() {
   const navigation = useNavigation();
@@ -84,7 +87,7 @@ export function HomeScreen() {
     category, setCategory, storeId, feed, recentOrders,
     popularIds, promos,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
-    onRefresh, handleSetQty, loadFailed,
+    onRefresh, handleSetQty, loadFailed, addOrderItems,
   } = useHome();
   const { favorites: favIds, toggleFavorite: toggleFav } = useFavorites();
   const { products, categories, stores, loadProducts } = useCatalog();
@@ -110,6 +113,9 @@ export function HomeScreen() {
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
   const { serviceable, serviceModes, loading: locLoading, delivery, serviceError } = useLocation();
+  const { unreadCount } = useInbox();
+  const { city: feeCity } = useCityDelivery();
+  const fee = cityFee(feeCity);
   const network = useNetworkStatus();
   const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
@@ -140,6 +146,10 @@ export function HomeScreen() {
 
   // `source` is the conversion signal `screen.view` can't carry — it knows
   // Search opened, not that the hero CTA or a recent-query chip opened it.
+  const searchLabel = serviceMode === 'grocery' ? 'What do you need today?' : config.searchPlaceholder;
+  const popularCols = productGridColumns();
+  const popularTileW = Math.floor((maxContentWidth() - 32 - 8 * (popularCols - 1)) / popularCols);
+
   const openSearch = (q?: string, source = 'home_search_row') => {
     logEvent('search.opened', { source, q: q?.trim() || null, mode: serviceMode });
     // q is handed to the Search screen as a route param only — Home's catalog
@@ -215,12 +225,44 @@ export function HomeScreen() {
     const unit = line.unitPricePaisa || line.pricePaisa || p?.pricePaisa || 0;
     return sum + unit * (line.quantity ?? 0);
   }, 0);
+  const homeFeePaisa = effectiveDeliveryFeePaisa(0, fee);
+  const cartGap = freeDeliveryGapPaisa(stickySubtotal, fee);
+  const stickyNudge =
+    cartGap > 0 ? `${formatPaisa(cartGap)} more for free delivery` : homeFeePaisa === 0 ? 'Free delivery' : undefined;
+  const fulfillmentLine = delivery
+    ? [
+        `Delivering in ${delivery.cityName}`,
+        delivery.openNow === false
+          ? delivery.openLocal
+            ? `Opens ${delivery.openLocal}`
+            : 'Closed'
+          : delivery.etaMinutes != null
+            ? `${delivery.etaMinutes} min`
+            : null,
+        homeFeePaisa === 0 ? 'Free delivery' : homeFeePaisa != null && homeFeePaisa > 0 ? `${formatPaisa(homeFeePaisa)} delivery` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
+  const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
+  const LIVE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']);
+  const liveOrder = recentOrders.find((o: { status?: string }) => LIVE.has(String(o.status)));
+  const packingOrder = recentOrders.find(
+    (o: { status?: string; addItemsWindowMsRemaining?: number }) =>
+      String(o.status) === 'PAYMENT_CONFIRMED' && (o.addItemsWindowMsRemaining ?? 0) > 0,
+  );
   const addProps = (item: any, source: string) => ({
     product: item,
+    etaLabel,
     cartQty: cartItems[String(item.id)] ?? 0,
     isFavorite: favIds.has(String(item.id)),
     onAdd: () => {
+      if (packingOrder) {
+        logEvent('order.add_item', { productId: String(item.id), orderId: String((packingOrder as { id: string }).id), source });
+        void addOrderItems(String(item.id));
+        return;
+      }
       logEvent('cart.quick_add', { productId: String(item.id), source, mode: serviceMode });
       void addWithConflict(String(item.id));
     },
@@ -289,19 +331,52 @@ export function HomeScreen() {
           setCompactSwitch((prev) => (prev === next ? prev : next));
         }}
       >
-        <LocationBar />
-        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
+        <View style={styles.headerRow}>
+          <View style={styles.headerLoc}>
+            <LocationBar />
+          </View>
+          <TouchableOpacity
+            onPress={() => (navigation as any).navigate('notifications')}
+            testID="home-inbox"
+            accessibilityRole="button"
+            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            style={styles.inboxBtn}
+          >
+            <Feather name="bell" size={20} color={colors.text} accessible={false} />
+            {unreadCount > 0 ? <View style={[styles.inboxDot, { backgroundColor: colors.danger }]} /> : null}
+          </TouchableOpacity>
+        </View>
+        {delivery && !notServiceable && !serviceError && etaLabel ? (
+          <View testID="home-delivery-context" style={styles.etaRow} accessibilityLiveRegion="polite">
+            <View style={[styles.etaChip, { backgroundColor: colors.accentPale }]}>
+              <Feather name="clock" size={12} color={colors.accent} accessible={false} />
+              <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{etaLabel}</Text>
+            </View>
+            <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]} numberOfLines={1}>
+              {fulfillmentLine}
+            </Text>
+          </View>
+        ) : delivery && !notServiceable && !serviceError ? (
+          <Text
+            testID="home-delivery-context"
+            style={[type.caption, styles.eta, { color: colors.textSecondary }]}
+            accessibilityLiveRegion="polite"
+          >
+            {fulfillmentLine}
+          </Text>
+        ) : null}
 
-        <View style={[styles.searchRow, { borderColor: config.tint }]}>
+        <View style={[styles.searchRow, { borderColor: colors.border, backgroundColor: colors.surfaceLow }]}>
           <TouchableOpacity
             style={styles.searchRowMain}
             onPress={() => openSearch()}
             testID="home-search-entry"
-            accessibilityLabel={config.searchPlaceholder}
+            accessibilityLabel={searchLabel}
+            accessibilityHint="Opens search"
             accessibilityRole="button"
           >
             <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false} />
-            <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{config.searchPlaceholder}</Text>
+            <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{searchLabel}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.rowVoiceBtn}
@@ -313,6 +388,25 @@ export function HomeScreen() {
             <Feather name="mic" size={20} color={config.tint} accessible={false} />
           </TouchableOpacity>
         </View>
+        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
+
+        {liveOrder ? (
+          <TouchableOpacity
+            testID="home-live-order"
+            onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String((liveOrder as { id: string }).id) } })}
+            accessibilityRole="button"
+            accessibilityLabel="Track live order"
+            style={[styles.liveOrder, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
+          >
+            <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
+            <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
+              {packingOrder
+                ? `Forgot something? ${Math.ceil(((packingOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining ?? 0) / 1000)}s`
+                : `Arriving · ${statusLabel(String((liveOrder as { status: string }).status))}`}
+            </Text>
+            <Text style={[type.caption, { color: colors.accent }]}>Track</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {recentSearches.length > 0 && (
           <View style={[styles.chipRow, { gap: space.xs }]}>
@@ -330,18 +424,6 @@ export function HomeScreen() {
             ))}
           </View>
         )}
-
-        {/* Retry lives on LocationBar. A second banner here duplicated the
-            same failure and pushed the shelf down. */}
-        {delivery && !notServiceable && !serviceError ? (
-          <Text
-            testID="home-delivery-context"
-            style={[type.caption, styles.status, { color: colors.textMuted }]}
-            accessibilityLiveRegion="polite"
-          >
-            {`Delivering in ${delivery.cityName}${delivery.etaMinutes != null ? ` · ${delivery.etaMinutes} min` : ''}`}
-          </Text>
-        ) : null}
 
         {loading && products.length === 0 && stores.length === 0 ? (
           <SkeletonView
@@ -437,10 +519,14 @@ export function HomeScreen() {
                 <SectionHeader
                   title={config.homeSections.primary}
                   subtitle={`${buyAgain.length} from your orders`}
-                  actionLabel="Orders"
+                  actionLabel="Add all"
                   onAction={() => {
-                    logEvent('buy_again_opened', { source: 'header' });
-                    (navigation as any).navigate('orders');
+                    logEvent('cart.add_all', { count: buyAgain.length, source: 'usuals' });
+                    for (const item of buyAgain) {
+                      const id = String(item.id);
+                      if ((cartItems[id] ?? 0) > 0) continue;
+                      void addWithConflict(id);
+                    }
                   }}
                 />
                 <FlatList
@@ -473,33 +559,25 @@ export function HomeScreen() {
                 city-anchor fulfillment fields, never a city-wide guess.
                 Sits under Buy Again: the first screenful must answer "what can
                 I buy", not lead with a 200dp navigational rail. */}
-            {groceryStores.length > 0 ? (
+            {groceryStores.length > 1 ? (
               <>
                 <SectionHeader
                   title="Stores delivering to you"
                   subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
                 />
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  data={groceryStores}
-                  keyExtractor={(s: any) => `gs-${s.id}`}
-                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
-                  accessibilityRole="list"
-                  accessibilityLabel="Stores delivering to you"
-                  renderItem={({ item }: { item: any }) => (
-                    <View style={{ width: 200 }}>
-                      <RestaurantCard
-                        store={item}
-                        imageUrl={item.imageUrl}
-                        testID="store-card"
-                        onPress={() =>
-                          (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
-                        }
-                      />
-                    </View>
-                  )}
-                />
+                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
+                  {groceryStores.map((item: any) => (
+                    <RestaurantCard
+                      key={`gs-${item.id}`}
+                      store={item}
+                      imageUrl={item.imageUrl}
+                      testID="store-card"
+                      onPress={() =>
+                        (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
+                      }
+                    />
+                  ))}
+                </View>
               </>
             ) : null}
 
@@ -518,16 +596,15 @@ export function HomeScreen() {
                   actionLabel="See all"
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  data={popular}
-                  keyExtractor={(item: any) => `pop-${item.id}`}
-                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                <View
                   accessibilityRole="list"
                   accessibilityLabel="Popular in your store"
-                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'popular')} />}
-                />
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+                >
+                  {popular.map((item: any) => (
+                    <ProductTile key={`pop-${item.id}`} width={popularTileW} {...addProps(item, 'popular')} />
+                  ))}
+                </View>
               </View>
             ) : null}
 
@@ -539,31 +616,31 @@ export function HomeScreen() {
                   actionLabel="See all"
                   onAction={() => openSearch('under 300', 'home_see_all')}
                 />
-                <FlatList
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  data={under300.slice(0, 12)}
-                  keyExtractor={(item: any) => `u300-${item.id}`}
-                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
-                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'under300')} />}
-                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {under300.slice(0, 12).map((item: any) => (
+                    <ProductTile key={`u300-${item.id}`} width={popularTileW} {...addProps(item, 'under300')} />
+                  ))}
+                </View>
               </>
             ) : null}
 
             {products.length > 0 ? (
               <>
                 <SectionHeader
-                  title="Products"
+                  title={category || 'In your store'}
                   subtitle={`${products.length} items`}
                   actionLabel="See all"
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
-                <FlatList
-                  data={products.slice(0, 10)}
-                  scrollEnabled={false}
-                  keyExtractor={(item: any) => String(item.id)}
-                  renderItem={({ item }: { item: any }) => <ProductCard {...addProps(item, 'products')} />}
-                />
+                <View
+                  accessibilityRole="list"
+                  accessibilityLabel={category || 'In your store'}
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+                >
+                  {products.slice(0, 10).map((item: any) => (
+                    <ProductTile key={String(item.id)} width={popularTileW} {...addProps(item, 'products')} />
+                  ))}
+                </View>
                 {products.length > 10 ? (
                   <TouchableOpacity
                     style={[styles.seeAllRow, { borderColor: colors.border }]}
@@ -702,12 +779,24 @@ export function HomeScreen() {
           testID="home-compact-switch"
           style={[styles.floatSwitch, { top: 8 }]}
         >
-          <ServiceSwitcher compact available={switcherAvailable} loading={locLoading} />
+          <View style={styles.floatRow} pointerEvents="box-none">
+            <ServiceSwitcher compact available={switcherAvailable} loading={locLoading} />
+            <TouchableOpacity
+              onPress={() => openSearch(undefined, 'home_compact_search')}
+              testID="home-search-recover"
+              accessibilityRole="button"
+              accessibilityLabel="Search"
+              style={[styles.floatSearch, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Feather name="search" size={18} color={config.tint} accessible={false} />
+            </TouchableOpacity>
+          </View>
         </View>
       ) : null}
       <StickyCartBar
         cartCount={cartCount}
         subtotalPaisa={stickySubtotal}
+        nudge={stickyNudge}
         onPress={() => {
           logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, subtotalPaisa: stickySubtotal });
           navigation.navigate('cart' as never);
@@ -723,6 +812,23 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     screen: { flex: 1 },
     root: { flex: 1, padding: 16, backgroundColor: colors.bg, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     status: { marginTop: 8, marginBottom: 4 },
+    eta: { marginTop: 0, marginBottom: 2 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    headerLoc: { flex: 1 },
+    inboxBtn: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    inboxDot: {
+      position: 'absolute',
+      top: 10,
+      right: 10,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
     // guest sign-in prompt — mirrors EmptyStateView's shape (not owned there)
     signin: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 24, gap: 8 },
     signinHalo: { width: 96, height: 96, borderRadius: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
@@ -734,11 +840,30 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     // 44dp minimum: the 36dp pill was a sub-target for touch (and for TalkBack's
     // double-tap, which lands on the nearest ~44dp box).
     chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderRadius: 22, borderWidth: 1 },
+    etaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
+    etaChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      minHeight: 28,
+      borderRadius: 14,
+    },
+    liveOrder: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 10,
+      minHeight: MIN_TAP_TARGET,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: 14,
-      minHeight: 52,
+      minHeight: 56,
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
@@ -755,6 +880,15 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     rowVoiceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, marginLeft: 4 },
     searchPlaceholder: { flex: 1 },
     floatSwitch: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 20 },
+    floatRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    floatSearch: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
   });
 }

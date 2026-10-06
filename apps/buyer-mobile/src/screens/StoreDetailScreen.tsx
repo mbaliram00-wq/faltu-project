@@ -29,7 +29,7 @@ import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
-import { ProductCard } from '../components/ProductCard';
+import { ProductTile } from '../components/ProductTile';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
@@ -37,7 +37,7 @@ import { formatPaisa } from '../components/PriceText';
 import { StickyCartBar } from '../components/StickyCartBar';
 import { toast } from '../components/ToastContainer';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { maxContentWidth } from '../theme/adaptive';
+import { maxContentWidth, productTileWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { useLocation } from '../state/LocationContext';
 import { storeStatus, storeClosed, offerChipLabel } from '../utils/storeDetail';
@@ -70,6 +70,7 @@ export function StoreDetailScreen() {
   const { lat, lng } = useLocation();
   const cartCount = cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0;
   const bottomPad = useBottomChrome(cartCount > 0);
+  const tileW = productTileWidth();
 
   const [store, setStore] = useState<Store | null>((route.params?.store ?? null) as Store | null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -192,6 +193,17 @@ export function StoreDetailScreen() {
     () => buildMenuSections(products, categories, query),
     [products, categories, query],
   );
+  const gridSections = useMemo(
+    () =>
+      sections.map((s) => {
+        const data: { key: string; left: StoreProduct; right?: StoreProduct }[] = [];
+        for (let i = 0; i < s.data.length; i += 2) {
+          data.push({ key: String(s.data[i]!.id), left: s.data[i]!, right: s.data[i + 1] });
+        }
+        return { key: s.key, title: s.title, data };
+      }),
+    [sections],
+  );
 
   const listRef = useRef<{
     scrollToLocation: (opts: Record<string, unknown>) => void;
@@ -205,14 +217,14 @@ export function StoreDetailScreen() {
 
   const jumpToSection = useCallback((key: string) => {
     setActiveCategory(key);
-    const sectionIndex = sections.findIndex((s) => s.key === key);
+    const sectionIndex = gridSections.findIndex((s) => s.key === key);
     if (sectionIndex < 0) return;
     try {
       listRef.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: true });
     } catch {
       // empty/filtered section — harmless
     }
-  }, [sections]);
+  }, [gridSections]);
 
   const onShare = useCallback(async () => {
     try {
@@ -475,8 +487,8 @@ export function StoreDetailScreen() {
 
       <SectionList
         ref={listRef}
-        sections={sections}
-        keyExtractor={(p: StoreProduct) => String(p.id)}
+        sections={gridSections}
+        keyExtractor={(row: { key: string }) => row.key}
         ListHeaderComponent={header}
         ListFooterComponent={footer}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -486,24 +498,33 @@ export function StoreDetailScreen() {
             <Text style={[type.section, { color: colors.text }]}>{section.title}</Text>
           </View>
         )}
-        renderItem={({ item }: { item: StoreProduct }) => (
-          <View testID={`store-item-${String(item.id)}`}>
-            <ProductCard
-              product={item}
-              cartQty={cartItems[String(item.id)] ?? 0}
-              isFavorite={favorites.has(String(item.id))}
-              orderable={!closed}
-              onAdd={() => {
-                logEvent('cart.quick_add', { productId: String(item.id), source: 'store' });
-                void handleAddToCart(String(item.id));
-              }}
-              onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
-              onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-              onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
-              onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id), storeId, product: item })}
-            />
-          </View>
-        )}
+        renderItem={({ item: row }: { item: { left: StoreProduct; right?: StoreProduct } }) => {
+          const tile = (p: StoreProduct) => (
+            <View testID={`store-item-${String(p.id)}`}>
+              <ProductTile
+                width={tileW}
+                product={p}
+                cartQty={cartItems[String(p.id)] ?? 0}
+                isFavorite={favorites.has(String(p.id))}
+                onAdd={() => {
+                  logEvent('cart.quick_add', { productId: String(p.id), source: 'store' });
+                  void handleAddToCart(String(p.id));
+                }}
+                onDec={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) - 1)}
+                onInc={() => void handleSetQty(String(p.id), (cartItems[String(p.id)] ?? 0) + 1)}
+                onToggleFavorite={() => void handleToggleFavorite(String(p.id))}
+                orderable={!closed}
+                onPress={() => (navigation as any).navigate('productDetail', { productId: String(p.id), storeId, product: p })}
+              />
+            </View>
+          );
+          return (
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              {tile(row.left)}
+              {row.right ? tile(row.right) : <View style={{ width: tileW }} />}
+            </View>
+          );
+        }}
         onViewableItemsChanged={onViewRef.current}
         viewabilityConfig={VIEWABILITY_CONFIG}
         onScroll={(e: { nativeEvent: { contentOffset: { y: number } } }) => {

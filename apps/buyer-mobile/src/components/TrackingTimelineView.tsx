@@ -9,9 +9,11 @@ export { trackingTimeline } from '../utils/trackingTimeline';
 
 interface TrackingTimelineViewProps {
   timeline: TrackingTimeline;
+  /** Optional stepId → ISO timestamp (from order events); renders right-aligned per step. */
+  times?: Record<string, string>;
 }
 
-export function TrackingTimelineView({ timeline }: TrackingTimelineViewProps) {
+export function TrackingTimelineView({ timeline, times }: TrackingTimelineViewProps) {
   const { colors, space } = useTheme();
   const lastIndex = timeline.steps.length - 1;
   return (
@@ -26,14 +28,24 @@ export function TrackingTimelineView({ timeline }: TrackingTimelineViewProps) {
             accessibilityRole="text"
             accessibilityLabel={`${step.label}, ${stateLabel}`}
           >
-            <View style={{ width: 20, alignItems: 'center' }}>
+            {/* Full-height rail segment — rows are adjacent, so the line runs continuous across steps */}
+            {i < lastIndex ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 9,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  backgroundColor: step.done ? colors.statusSuccess : colors.border,
+                }}
+              />
+            ) : null}
+            <View style={{ width: 20, alignItems: 'center', zIndex: 1, backgroundColor: 'transparent' }}>
               <View style={{
                 width: 10, height: 10, borderRadius: 5,
                 backgroundColor: step.current ? colors.accent : step.done ? colors.statusSuccess : colors.border,
               }} />
-              {i < lastIndex ? (
-                <View style={{ width: 2, height: 16, backgroundColor: step.done ? colors.statusSuccess : colors.border }} />
-              ) : null}
             </View>
             <Text
               style={[
@@ -50,6 +62,22 @@ export function TrackingTimelineView({ timeline }: TrackingTimelineViewProps) {
               <ActivityIndicator size="small" color={colors.accent} />
             ) : step.done ? (
               <Feather name="check" size={12} color={colors.statusSuccess} />
+            ) : null}
+            {times?.[step.id] ? (
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.textMuted, marginLeft: 'auto' },
+                ]}
+                accessibilityLabel={`Done at ${new Date(times[step.id]).toLocaleString()}`}
+              >
+                {new Date(times[step.id]).toLocaleString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}
+              </Text>
             ) : null}
           </View>
         );

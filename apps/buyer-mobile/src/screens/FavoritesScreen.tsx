@@ -8,11 +8,11 @@ import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
-import { ProductCard } from '../components/ProductCard';
+import { ProductTile } from '../components/ProductTile';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
 import { toast } from '../components/ToastContainer';
-import { maxContentWidth } from '../theme/adaptive';
+import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 
 export function FavoritesScreen() {
   const { colors } = useTheme();
@@ -42,11 +42,17 @@ export function FavoritesScreen() {
 
   useEffect(() => { void load(); }, [load]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const tileW = productTileWidth();
+  const cols = productGridColumns();
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const it of cart?.items ?? []) map[it.productId] = it.quantity ?? 0;
     return map;
   }, [cart]);
+  const shown = useMemo(
+    () => items.filter((f: any) => products.some((p: any) => String(p.id) === String(f.productId))),
+    [items, products],
+  );
 
   const addAll = async () => {
     try {
@@ -67,7 +73,10 @@ export function FavoritesScreen() {
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
         <FlatList
           style={{ flex: 1 }}
-          data={items}
+          data={shown}
+          key={`favs-${cols}`}
+          numColumns={cols}
+          columnWrapperStyle={cols > 1 ? { gap: 8 } : undefined}
           keyExtractor={(f: any) => String(f.productId)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
           contentContainerStyle={{ flexGrow: 1 }}
@@ -85,13 +94,14 @@ export function FavoritesScreen() {
             )
           }
           renderItem={({ item }: { item: any }) => {
-            const p = products.find((x: any) => String(x.id) === String(item.productId));
-            if (!p) return null;
+            const p = products.find((x: any) => String(x.id) === String(item.productId))!;
             const id = String(p.id);
             const qty = cartItems[id] ?? 0;
             const storeId = String(item.storeId ?? p.storeId ?? '');
             return (
-              <ProductCard
+              <View style={{ width: tileW, marginBottom: 8 }}>
+              <ProductTile
+                width={tileW}
                 product={p}
                 cartQty={qty}
                 isFavorite
@@ -101,6 +111,7 @@ export function FavoritesScreen() {
                 onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
                 onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
               />
+              </View>
             );
           }}
         />

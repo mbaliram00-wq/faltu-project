@@ -12,6 +12,7 @@ import { toast } from '../components/ToastContainer';
 import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
+import { statusLabel } from '../utils/statusLabel';
 
 export function OffersScreen() {
   const { colors, radius } = useTheme();
@@ -77,7 +78,7 @@ export function OffersScreen() {
               <Text style={[type.bodyStrong, { color: colors.accentDeep }]}>{item.code}</Text>
             </View>
             <Text style={[type.body, { color: colors.text, marginTop: 8 }]}>
-              {item.description || String(item.kind ?? '').replace(/_/g, ' ')}
+              {item.description || statusLabel(String(item.kind ?? ''))}
             </Text>
             {item.discountPaisa ? <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} off</Text> : null}
             <TouchableOpacity

@@ -1,6 +1,6 @@
 /**
- * LocationBar — header address bar showing current location + serviceability.
- * Taps open the address picker. Shows red banner when not serviceable.
+ * LocationBar — address as operational fact, not a card.
+ * Taps open the address picker. Danger color when not serviceable.
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet, ActivityIndicator } from 'react-native';
@@ -11,7 +11,7 @@ import { useLocation } from '../state/LocationContext';
 import { useNavigation } from '@react-navigation/native';
 
 export function LocationBar() {
-  const { colors, radius, space } = useTheme();
+  const { colors, space } = useTheme();
   const navigation = useNavigation();
   const { lat, lng, label, citySlug, serviceable, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
@@ -20,7 +20,7 @@ export function LocationBar() {
 
   return (
     <TouchableOpacity
-      style={[styles.bar, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space.sm }]}
+      style={[styles.bar, { paddingHorizontal: space['2xs'] }]}
       onPress={() => {
         // After a failed lookup, go straight to manual entry instead of retrying the same call.
         if (serviceError && lat != null && lng != null) {
@@ -74,10 +74,9 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 4,
     minHeight: 44,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 6,
+    gap: 8,
   },
   label: {
     flex: 1,

@@ -12,7 +12,7 @@ tags:
     visible: "Network request failed"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…|Search restaurants, dishes & cuisines…"
+    element: "What do you need today?|Search restaurants, dishes & cuisines…"
     direction: UP
     timeout: 30000
 - swipe:
@@ -33,7 +33,7 @@ tags:
     id: "home-refresh-spinner"
 - runFlow:
     when:
-      visible: "Search products, brands & essentials…"
+      visible: "What do you need today?"
     commands:
       - assertVisible: "Shop by category"
 - runFlow:

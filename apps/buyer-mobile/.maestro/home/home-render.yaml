@@ -24,7 +24,7 @@ tags:
 - tapOn:
     id: "home-service-grocery"
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…"
+    element: "What do you need today?"
     direction: UP
     timeout: 30000
 - extendedWaitUntil:
@@ -60,7 +60,7 @@ tags:
     element: ".*from your orders.*"
     direction: DOWN
     timeout: 20000
-- assertVisible: "Buy Again"
+- assertVisible: "Your usuals"
 - scrollUntilVisible:
     element: "Daily essentials|Offers & promo codes"
     direction: DOWN
@@ -115,6 +115,7 @@ tags:
     timeout: 20000
 - assertNotVisible: "Shop by category"
 - assertNotVisible: "Search products, brands & essentials…"
+- assertNotVisible: "What do you need today?"
 - assertNotVisible: "8 items"
 # food IA: cuisines → order again → For you → Nearby
 - scrollUntilVisible:

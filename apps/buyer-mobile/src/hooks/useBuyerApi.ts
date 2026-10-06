@@ -60,13 +60,17 @@ export function useBuyerApi() {
     getPaymentByOrder: (orderId: string) => api.getPaymentByOrder(orderId),
     listReturnRequests: (orderId: string) =>
       api.listReturnRequests({ limit: 50 }).then((r) => r.find((x) => x.orderId === orderId) ?? null),
-    requestReturn: (orderId: string, reasonCode: string) =>
-      api.createReturnRequest({ orderId, reasonCode }),
+    requestReturn: (orderId: string, reasonCode: string, opts?: { orderItemIds?: string[]; description?: string }) =>
+      api.createReturnRequest({
+        orderId,
+        reasonCode,
+        ...(opts?.description ? { description: opts.description } : {}),
+        ...(opts?.orderItemIds?.length ? { orderItemIds: opts.orderItemIds } : {}),
+      }),
     addOrderItems: (orderId: string, items: { productId: string; quantity: number }[]): Promise<Order> =>
       api.addOrderItems(orderId, items),
     getDispatchAssignment: (orderId: string) => api.getDispatchAssignment(orderId),
-    getDispatchLocation: (riderId: string): Promise<{ lat: number; lng: number }> =>
-      api.getDispatchLocation(riderId),
+    getDispatchLocation: (riderId: string) => api.getDispatchLocation(riderId),
     // catalog
     searchCatalog: async (
       storeId: string,

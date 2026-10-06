@@ -29,6 +29,9 @@ interface ProductTileProps {
   onToggleFavorite: () => void;
   onPress?: () => void;
   width?: number;
+  /** City ETA, e.g. "8 min" — wins over catalog deliveryTime. */
+  etaLabel?: string;
+  orderable?: boolean;
 }
 
 export function ProductTile({
@@ -41,8 +44,11 @@ export function ProductTile({
   onToggleFavorite,
   onPress,
   width = 156,
+  etaLabel,
+  orderable = true,
 }: ProductTileProps) {
   const { colors, radius, space } = useTheme();
+  const showImg = Boolean(product.imageUrl);
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   // Same discount truth as PDP so a shelf tile never disagrees with the product.
@@ -80,7 +86,7 @@ export function ProductTile({
       accessibilityLabel={a11yLabel}
     >
       <View>
-        {product.imageUrl ? (
+        {showImg ? (
           <Image
             source={{ uri: apiBaseUrl() + product.imageUrl }}
             style={[styles.image, { backgroundColor: colors.skeletonBase, borderRadius: radius.md }]}
@@ -89,13 +95,13 @@ export function ProductTile({
           />
         ) : (
           <View style={[styles.image, { backgroundColor: colors.surfaceLow, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
-            <Feather name="image" size={20} color={colors.textDisabled} />
+            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
           </View>
         )}
 
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
-            <Text style={styles.offerText}>{offerPct}% OFF</Text>
+            <Text style={[styles.offerText, { color: colors.textOnAccent }]}>{offerPct}% OFF</Text>
           </View>
         ) : null}
 
@@ -105,13 +111,11 @@ export function ProductTile({
           accessibilityRole="button"
           accessibilityLabel={isFavorite ? `Unsave ${product.name}` : `Save ${product.name}`}
           accessibilityState={{ selected: isFavorite }}
+          hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
         >
-          <Feather
-            name="heart"
-            size={15}
-            color={isFavorite ? colors.danger : colors.textOnAccent}
-            style={styles.favIcon}
-          />
+          <View style={[styles.favDisc, { backgroundColor: colors.surface }]}>
+            <Feather name="heart" size={15} color={isFavorite ? colors.danger : colors.textMuted} />
+          </View>
         </TouchableOpacity>
 
         {outOfStock ? (
@@ -122,10 +126,10 @@ export function ProductTile({
       </View>
 
       <View style={styles.metaRow}>
-        {product.deliveryTime ? (
-          <View style={[styles.etaPill, { backgroundColor: colors.surfaceLow }]}>
-            <Feather name="clock" size={10} color={colors.textSecondary} />
-            <Text style={[styles.etaText, { color: colors.textSecondary }]}>{product.deliveryTime}</Text>
+        {etaLabel || product.deliveryTime ? (
+          <View style={[styles.etaPill, { backgroundColor: colors.accentPale }]}>
+            <Feather name="clock" size={10} color={colors.accent} />
+            <Text style={[styles.etaText, { color: colors.accent }]}>{etaLabel ?? product.deliveryTime}</Text>
           </View>
         ) : rating != null && rating > 0 ? (
           <View style={[styles.etaPill, { backgroundColor: colors.ratingSurface }]}>
@@ -148,7 +152,7 @@ export function ProductTile({
       <View style={styles.priceRow}>
         <Text style={[type.bodyStrong, { color: colors.price }]}>{formatPaisa(product.pricePaisa)}</Text>
         {savings > 0 ? (
-          <Text style={[type.caption, styles.strike, { color: colors.priceOld }]}>{formatPaisa(mrp)}</Text>
+            <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>{formatPaisa(mrp)}</Text>
         ) : null}
         {unit ? <Text style={[type.caption, { color: colors.textMuted }]}>{unit.label}</Text> : null}
       </View>
@@ -162,7 +166,7 @@ export function ProductTile({
           onAdd={onAdd}
           onDec={onDec}
           onInc={onInc}
-          disabled={outOfStock}
+          disabled={outOfStock || !orderable}
           productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
           testIds={productStepTestIds(String(product.id))}
         />
@@ -188,7 +192,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   offerText: {
-    color: '#ffffff',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -197,14 +200,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     right: 0,
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  favIcon: {
-    textShadowColor: 'rgba(0,0,0,0.35)',
-    textShadowRadius: 3,
+  favDisc: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   soldOut: {
     position: 'absolute',

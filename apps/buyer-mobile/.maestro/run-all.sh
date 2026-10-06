@@ -38,6 +38,8 @@ step "$HERE/food/run-all.sh"
 step "$HERE/grocery/run-all.sh"
 step "$HERE/payment/run-all.sh"
 step "$HERE/home/run-error-recovery.sh"
+step "$ROOT/scripts/e2e-buyer.sh" "$HERE/profile"
+step "$ROOT/scripts/e2e-buyer.sh" "$HERE/settings"
 
 echo ""
 echo "=== buyer e2e regression done rc=$RC ==="

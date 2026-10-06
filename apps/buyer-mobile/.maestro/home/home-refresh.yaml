@@ -35,7 +35,7 @@ tags:
     timeout: 30000
 # back to the top: pull-to-refresh only fires from scroll offset ~0
 - scrollUntilVisible:
-    element: "Search products, brands & essentials…"
+    element: "What do you need today?"
     direction: UP
     timeout: 30000
 
