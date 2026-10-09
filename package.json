@@ -29,7 +29,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
+    "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
     "prepare": "husky",
     "lint-staged": "lint-staged"
   },
