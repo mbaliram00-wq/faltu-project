@@ -19,7 +19,7 @@
     "test:integration": "vitest run --config vitest.integration.ts",
     "lint": "eslint .",
     "build": "pnpm -r build",
-    "build:packages": "pnpm -r --filter \"./packages/**\" build",
+    "build:packages": "pnpm -r --filter \"./packages/**\" --filter \"./apps/buyer-app\" build",
     "check:api-contract": "node docs/scripts/check-api-contract.mjs",
     "check:app-coverage": "node docs/scripts/check-app-coverage.mjs",
     "check:env-docs": "node docs/scripts/check-env-docs.mjs",
