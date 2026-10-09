@@ -75,7 +75,8 @@ jobs:
       - name: Start server
         run: |
           pnpm --filter @faltu/monolith build
-          pnpm --filter @faltu/monolith start &
+          # tsx: node dist hits ESM directory-import on workspace package roots
+          pnpm --filter @faltu/monolith exec tsx src/server.ts &
           ok=0
           for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && ok=1 && break; sleep 1; done
           test "$ok" = 1
@@ -102,7 +103,7 @@ jobs:
       - name: Start ws-gateway
         run: |
           pnpm --filter @faltu/ws-gateway build
-          pnpm --filter @faltu/ws-gateway start &
+          pnpm --filter @faltu/ws-gateway exec tsx src/server.ts &
           ok=0
           for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && ok=1 && break; sleep 1; done
           test "$ok" = 1
