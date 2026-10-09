@@ -44,7 +44,7 @@ jobs:
         ports:
           - 5434:5432
         options: >-
-          --health-cmd pg_isready -U faltu -d faltudb
+          --health-cmd "pg_isready -U faltu -d faltudb"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 5
@@ -65,6 +65,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install
+      - run: pnpm build:packages
       - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
