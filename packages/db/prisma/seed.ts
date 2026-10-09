@@ -168,6 +168,19 @@ async function main() {
   await prisma.payoutSettlement.deleteMany();
   await prisma.financialSettlement.deleteMany();
 
+  // Partner must exist before Store.partnerId FK (fresh DB).
+  await prisma.user.upsert({
+    where: { id: SEED.partnerId },
+    update: { role: 'partner', email: 'partner@demo.faltu.local' },
+    create: {
+      id: SEED.partnerId,
+      role: 'partner',
+      phone: '+918888888888',
+      email: 'partner@demo.faltu.local',
+      accountAgeDays: 180,
+    },
+  });
+
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
     update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId },
