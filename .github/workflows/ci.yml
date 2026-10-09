@@ -86,6 +86,8 @@ jobs:
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           RATE_LIMIT_MAX: "100000"
           LOG_LEVEL: error
+          AUTH_DEV_LOGIN: "1"
+          NODE_ENV: development
           NODE_V8_COVERAGE: coverage/integration-v8
       - run: pnpm vitest run --config vitest.integration.ts
         env:
