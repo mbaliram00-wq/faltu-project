@@ -88,7 +88,7 @@ jobs:
           LOG_LEVEL: error
           AUTH_DEV_LOGIN: "1"
           NODE_ENV: development
-          NODE_V8_COVERAGE: coverage/integration-v8
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/integration-v8
       - run: pnpm vitest run --config vitest.integration.ts
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
