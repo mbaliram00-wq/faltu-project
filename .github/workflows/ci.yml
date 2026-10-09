@@ -76,21 +76,22 @@ jobs:
         run: |
           pnpm --filter @faltu/monolith build
           pnpm --filter @faltu/monolith start &
-          sleep 3
-          for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && break; sleep 1; done
+          ok=0
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && ok=1 && break; sleep 1; done
+          test "$ok" = 1
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           RATE_LIMIT_MAX: "100000"
-          LOG_LEVEL: silent
+          LOG_LEVEL: error
           NODE_V8_COVERAGE: coverage/integration-v8
       - run: pnpm vitest run --config vitest.integration.ts
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          LOG_LEVEL: silent
+          LOG_LEVEL: error
       - name: Integration coverage report (monolith over HTTP)
         run: node scripts/integration-coverage.mjs
       - name: Upload integration coverage
@@ -102,12 +103,13 @@ jobs:
         run: |
           pnpm --filter @faltu/ws-gateway build
           pnpm --filter @faltu/ws-gateway start &
-          sleep 2
-          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && break; sleep 1; done
+          ok=0
+          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && ok=1 && break; sleep 1; done
+          test "$ok" = 1
         env:
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          LOG_LEVEL: silent
+          LOG_LEVEL: error
       - name: Build @faltu/utils (smoke scripts import dist/)
         run: pnpm --filter @faltu/utils build
       - name: Demo e2e smoke
