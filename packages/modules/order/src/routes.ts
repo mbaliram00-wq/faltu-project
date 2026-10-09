@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
+import * as repo from './repository.js';
 import { cxReply } from './cx.js';
 import { noteStore } from './service.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment } from './access.js';
@@ -988,6 +989,45 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const order = await service.transitionOrder(id, req.body.status, user.sub, deps);
     if (!order) throw notFound('Order');
     res.json(order);
+  }));
+
+  /** Picking list: server-owned per-line amount. */
+  orderRoutes.get('/:id/picklist', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const existing = await service.getOrder(id);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    let picklist = await repo.getPicklist(id);
+    if (!picklist && ['STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(existing.status))) {
+      const lines = (existing.items ?? []).map((i) => ({ productId: String(i.productId), quantity: i.quantity }));
+      if (lines.length) {
+        await repo.createPicklistIfMissing(id, existing.storeId, lines);
+        picklist = await repo.getPicklist(id);
+      }
+    }
+    res.json(picklist ?? { orderId: id, storeId: existing.storeId, status: 'PENDING', items: [] });
+  }));
+
+  orderRoutes.patch('/:id/picklist/item', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const existing = await service.getOrder(id);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
+      throw forbidden('Only store staff can update the picklist');
+    }
+    const { productId, pickedQty } = req.body as { productId?: string; pickedQty?: number };
+    if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
+      throw badRequest('productId and non-negative integer pickedQty required');
+    }
+    const picklist = await repo.getPicklist(id);
+    if (!picklist) throw notFound('Picklist');
+    const item = picklist.items.find((it) => it.productId === productId);
+    if (!item) throw notFound('Picklist item');
+    const ok = await repo.setPickItemPickedQty(item.id, Math.min(pickedQty, item.quantity), item.quantity);
+    if (!ok) throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
+    const fresh = await repo.getPicklist(id);
+    res.json(fresh);
   }));
 
   /** Phase 4: request a delivery OTP challenge — server sends it to the buyer. */

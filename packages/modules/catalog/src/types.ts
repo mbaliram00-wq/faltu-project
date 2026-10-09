@@ -36,6 +36,12 @@ export interface Store {
   updatedAt: string;
   /** Stage 18: null when no ratings yet. */
   rating: StoreRating | null;
+  /** Partner manual availability switch; absent = unset (treated as open). */
+  isOpen?: boolean;
+  /** Partner intake switch OPEN/BUSY/PAUSED/CLOSED/SCHEDULED; absent = unset (treated as open). */
+  intakeMode?: string;
+  /** When intakeMode is SCHEDULED: auto-open instant. null = none. */
+  intakeResumeAt?: string | null;
   /** Delivery ETA (city anchor); null = no promise. */
   etaMinutes: number | null;
   /** Server-clock hours; null = unknown (no city anchor). */

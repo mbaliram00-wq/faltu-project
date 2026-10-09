@@ -22,19 +22,30 @@ export function darkModeDefault(storage: { load: () => string | null }): Theme {
   return storage.load() === 'light' ? 'light' : DEFAULT_THEME;
 }
 
-/**
- * Format integer paisa as ₹XX.XX (omits .00 for whole rupees).
- * ADR-005: money is always integer paisa internally.
- */
-export function paisa(p: number): string {
-  return `₹${(p / 100).toFixed(p % 100 === 0 ? 0 : 2)}`;
+/** Indian digit grouping: 1505500 → "15,05,500" (last 3, then pairs). */
+function groupIN(n: number): string {
+  const s = String(Math.abs(n));
+  if (s.length <= 3) return s;
+  return `${s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${s.slice(-3)}`;
 }
 
 /**
- * Format integer paisa as ₹XX (no decimals, for compact display).
+ * Format integer paisa as ₹1,234.56 (omits .00 for whole rupees, Indian grouping).
+ * ADR-005: money is always integer paisa internally.
+ */
+export function paisa(p: number): string {
+  const neg = p < 0 ? '-' : '';
+  const abs = Math.abs(p);
+  const rupee = Math.floor(abs / 100);
+  const paise = abs % 100;
+  return `${neg}₹${groupIN(rupee)}${paise ? `.${String(paise).padStart(2, '0')}` : ''}`;
+}
+
+/**
+ * Format integer paisa as ₹1,234 (no decimals, for compact display).
  */
 export function paisaShort(p: number): string {
-  return `₹${Math.round(p / 100)}`;
+  return `₹${groupIN(Math.round(p / 100))}`;
 }
 
 /** Truncate a UUID/id to 8 chars for compact display. */

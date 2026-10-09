@@ -20,10 +20,6 @@ interface WsEnv {
   allowedOrigins: string[] | undefined;
 }
 
-const DEV_ORIGINS = [
-  5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181,
-].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]);
-
 function readEnv(): WsEnv {
   // WS_PORT wins so a shared shell/.env PORT (meant for the monolith) can't
   // collide with the gateway's default 3001 under `pnpm eco dev`.
@@ -75,7 +71,7 @@ const gw = createWsGateway({
   subscriber: sub,
   kafkaBrokers: env.kafkaBroker ? [env.kafkaBroker] : undefined,
   kafkaConsumerGroupId: env.kafkaConsumerGroupId,
-  allowedOrigins: env.allowedOrigins ?? DEV_ORIGINS,
+  allowedOrigins: env.allowedOrigins,
 });
 
 gw.server.listen(env.port, () => {

@@ -12,7 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order, OrderEvent } from '@faltu/api-client';
 import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
-import { keysFor, lineKey, pickerTransition, progressSummary, stageLabel, stageOf, summarisePick } from '../lib/picking';
+import { floorJob, floorTransition, keysFor, lineKey, progressSummary, stageLabel, stageOf, summarisePick } from '../lib/picking';
 import { orderRef, plural, relativeAge, shortId } from '../lib/format';
 import { humanizeEnum, t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -46,7 +46,7 @@ export function PickingScreen({
   const summary = summarisePick(order, availableOf, progress);
   const lineKeys = keysFor(summary.lines);
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
-  const transition = pickerTransition(status);
+  const transition = floorTransition(status, floorJob(state.me?.role));
   const canPick = stage === 'PICKING';
   const canSubstitute = stage === 'PICKING';
   // Everything the customer will not receive: catalogue shortfall plus units

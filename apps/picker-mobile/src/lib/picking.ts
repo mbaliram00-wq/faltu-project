@@ -59,6 +59,13 @@ export function stageLabel(stage: PickerStage): string {
   }
 }
 
+/** Floor job. Packer shares this app; they only seal bags. */
+export type FloorJob = 'picker' | 'packer';
+
+export function floorJob(role: string | null | undefined): FloorJob {
+  return role === 'packer' ? 'packer' : 'picker';
+}
+
 /** The single forward action the picker owns for this status. */
 export type PickerAction = 'start' | 'pack';
 
@@ -76,6 +83,14 @@ export function pickerTransition(status: string): PickerTransition | null {
     default:
       return null;
   }
+}
+
+/** Same transitions, cut to the job. A packer never starts a pick. */
+export function floorTransition(status: string, job: FloorJob = 'picker'): PickerTransition | null {
+  const next = pickerTransition(status);
+  if (!next) return null;
+  if (job === 'packer' && next.action !== 'pack') return null;
+  return next;
 }
 
 // ── Line resolution ─────────────────────────────────────────────────────────
@@ -329,9 +344,13 @@ export interface QueueLane<T> {
  * Queue order: work already in progress first, then work waiting to start, then
  * packed orders awaiting handoff. Oldest first within a lane.
  */
-export function groupQueue<T extends { status: string; createdAt?: string }>(orders: T[]): QueueLane<T>[] {
+export function groupQueue<T extends { status: string; createdAt?: string }>(
+  orders: T[],
+  job: FloorJob = 'picker',
+): QueueLane<T>[] {
+  const stages: PickerStage[] = job === 'packer' ? ['PICKING', 'PACKED'] : STAGE_ORDER;
   const lanes: QueueLane<T>[] = [];
-  for (const stage of STAGE_ORDER) {
+  for (const stage of stages) {
     const inLane = orders
       .filter((o) => stageOf(String(o.status)) === stage)
       .sort((a, b) => {

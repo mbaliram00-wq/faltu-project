@@ -1,0 +1,39 @@
+appId: app.faltu.partner
+---
+# Login → every tab renders its headline control.
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- assertVisible: "Faltu Demo Store"
+- tapOn:
+    id: tab-inventory
+- assertVisible: "Stock count"
+- tapOn:
+    id: tab-orders
+- assertVisible: "Search orders"
+- tapOn:
+    id: tab-more
+# Profile: merchant account center — no JWT, no modules, no scenarios.
+- tapOn: "Personal details and preferences"
+- scrollUntilVisible:
+    element: "Appearance"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Appearance"
+- scrollUntilVisible:
+    element: "Notification preferences"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Notification preferences"
+- scrollUntilVisible:
+    element: "Sign out"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Sign out"
+- assertNotVisible: "Modules"
+- assertNotVisible: "Demo scenario"
+# Tab returned home — header proves the render, not the below-fold Intake btn.
+- tapOn:
+    id: tab-dashboard
+- assertVisible: "Faltu Demo Store"

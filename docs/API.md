@@ -552,6 +552,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
+| `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
+| `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
 | `POST` | `/inventory/:storeId/consume` | Yes | Conditional HARD→CONSUMED `{ productId, quantity }` |
@@ -566,8 +568,15 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
 | `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) · fulfillment from city anchor: `etaMinutes`/`openNow`/`openLocal`/`closeLocal`/`timezone`/`deliveryFeePaisa`/`freeDeliveryAbovePaisa` (all nullable — null = no city anchor, show no promise) |
 | `GET` | `/stores/:storeId` | Yes | Store profile + `rating` `{ average, count }` + `cuisine`/`imageUrl` + same fulfillment fields as `GET /stores` (server-clock `openNow`; address-dependent serviceability stays on `GET /config/serviceability?storeId=`) |
+| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. |
+| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. |
+| `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
+| `GET` | `/me/stores` | JWT | Stores owned by this partner. |
+| `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown) |
+| `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
+| `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
@@ -602,6 +611,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
+| `GET` | `/orders/:id/picklist` | picker, partner, manager, admin | Server-owned pick list for the order; pick items with `pickedQty` |
+| `PATCH` | `/orders/:id/picklist/item` | picker, partner, manager, admin | Body `{ productId, pickedQty }` — per-line pick progress |
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |

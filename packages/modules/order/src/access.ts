@@ -2,7 +2,7 @@ import type { AuthPayload } from '@faltu/utils/auth';
 import { canTransition } from './state-machine.js';
 
 /** Store-scoped operational roles (JWT must include storeId). */
-const STORE_STAFF = new Set(['partner', 'picker', 'rider', 'kitchen', 'manager']);
+const STORE_STAFF = new Set(['partner', 'picker', 'packer', 'rider', 'kitchen', 'manager']);
 
 /**
  * Stage 1: owner, admin, support, or store-scoped staff.
@@ -52,11 +52,15 @@ export function listsAllOrders(role: string): boolean {
 const PARTNER_TO = new Set([
   'STORE_ACCEPTED',
   'PICKING',
+  'PACKING',
   'PACKED',
   'ASSIGNED',
   'RETURNED', // Stage 6: complete post-delivery return
+  'CANCELLED', // decline paid order (machine gates legal from-states)
 ]);
-const PICKER_TO = new Set(['PICKING', 'PACKED']);
+const PICKER_TO = new Set(['PICKING', 'PACKING', 'PACKED']);
+/** Pack station only. Starting a pick is the picker's job. */
+const PACKER_TO = new Set(['PACKING', 'PACKED']);
 const RIDER_TO = new Set([
   'PICKED_UP',
   'IN_TRANSIT',
@@ -65,11 +69,12 @@ const RIDER_TO = new Set([
   'RETURNED', // reverse logistics; releases HARD stock
   'RE_ATTEMPT',
 ]);
-const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKED']);
+const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'CANCELLED']);
 const MANAGER_TO = new Set([
   'CANCELLED',
   'STORE_ACCEPTED',
   'PICKING',
+  'PACKING',
   'PACKED',
   'ASSIGNED',
   'PICKED_UP',
@@ -106,6 +111,7 @@ export function canRequestTransition(
 
   if (user.role === 'partner') return PARTNER_TO.has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
+  if (user.role === 'packer') return PACKER_TO.has(toStatus);
   if (user.role === 'rider') return RIDER_TO.has(toStatus);
   if (user.role === 'kitchen') return KITCHEN_TO.has(toStatus);
   if (user.role === 'manager') return MANAGER_TO.has(toStatus);

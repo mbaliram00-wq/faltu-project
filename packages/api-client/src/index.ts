@@ -58,6 +58,9 @@ export interface Order {
   updatedAt?: string;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** First picker lock; second picker cannot advance this order. */
+  pickerId?: string | null;
+  pickerLockedAt?: string | null;
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
@@ -106,6 +109,10 @@ export interface StoreProduct {
   available?: number | null;
   /** Stage 24: vegetarian flag (boolean or string from API). */
   veg?: boolean | string;
+  /** GS1 GTIN for scan confirm; null = no scan for this SKU. */
+  barcode?: string | null;
+  /** Shelf location the picker walks to; null = unknown. */
+  location?: string | null;
   /** Stage 24: product image URL. */
   imageUrl?: string | null;
   /** Stage 24: delivery time in minutes. */
@@ -164,6 +171,12 @@ export interface Store {
   deliveryFeePaisa?: number | null;
   /** Stage 169: SLA minutes for this store. */
   slaMinutes?: number;
+  /** Partner manual intake. false forces openNow false. */
+  isOpen?: boolean;
+  /** Live intake mode: OPEN / BUSY / PAUSED / CLOSED / SCHEDULED. */
+  intakeMode?: string;
+  /** SCHEDULED intake: auto-resume instant. */
+  intakeResumeAt?: string | null;
   /** City-anchor delivery ETA in minutes; null = no promise (STORE_DETAILS.md). */
   etaMinutes?: number | null;
   /** City-anchor opening time HH:MM in `timezone`; null = no anchor. */
@@ -470,6 +483,8 @@ export interface FaltuApiClient {
     opts?: { idempotencyKey?: string },
   ) => Promise<Order>;
   transitionOrderStatus: (id: string, status: string) => Promise<Order>;
+  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>;
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<any>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -738,6 +753,10 @@ export interface FaltuApiClient {
 },
   ) => Promise<InventoryLevel[]>;
   restockInventory: (storeId: string, productId: string, quantity: number) => Promise<InventoryLevel>;
+  postInventoryCount: (
+    storeId: string,
+    lines: { productId: string; countedQty: number }[],
+  ) => Promise<{ counted: number }>;
   listStoreProducts: (
     storeId: string,
     opts?: {
@@ -883,6 +902,11 @@ export interface FaltuApiClient {
     excludeLocation?: string;
 }) => Promise<Store[]>;
   getStore: (storeId: string) => Promise<Store>;
+  setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
+  setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
+  scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
+  listMyStores: () => Promise<{ stores: { id: string; name: string }[] }>;
+  switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
     storeId: string,
@@ -2655,6 +2679,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     restockInventory: (storeId, productId, quantity) =>
       request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }),
+    postInventoryCount: (storeId, lines) =>
+      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines }),
     listStoreProducts: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
@@ -2746,6 +2772,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<Store[]>('GET', `/stores${q}`);
     },
     getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
+    setStoreOpen: (storeId, isOpen) => request<Store>('PATCH', `/stores/${storeId}/open`, { isOpen }),
+    setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
+    scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
+    listMyStores: () => request<{ stores: { id: string; name: string }[] }>('GET', '/me/stores'),
+    switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
+    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty) => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);

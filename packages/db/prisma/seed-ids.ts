@@ -10,6 +10,8 @@ export const SEED = {
   /** Dark-store partner for demo store */
   partnerId: '88888888-8888-4888-8888-888888888888',
   pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  /** Pack station. Same store as picker; cannot start a pick. */
+  packerId: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',
   riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   /** Second demo rider for least-load auto-assign */
   rider2Id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',

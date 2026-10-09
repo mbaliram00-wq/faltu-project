@@ -162,12 +162,12 @@ export const light: FaltuTheme = {
     /* Status */
     statusSuccess: '#047857',
     statusWarning: '#b45309',
-    statusError: '#dc2626',
-    statusInfo: '#475569',
+    statusError: '#b91c1c',
+    statusInfo: '#2563eb',
     statusSuccessSurface: '#ecfdf5',
     statusWarningSurface: '#fffbeb',
     statusErrorSurface: '#fef2f2',
-    statusInfoSurface: '#f1f5f9',
+    statusInfoSurface: '#eff6ff',
 
     /* On-status text */
     textOnSuccess: '#ffffff',
@@ -224,9 +224,9 @@ export const dark: FaltuTheme = {
     text: '#e2e8f0',
     textStrong: '#f1f5f9',
     textSecondary: '#cbd5e1',
-    textTertiary: '#cbd5e1',
-    textMuted: '#cbd5e1',
-    textDisabled: '#334155',
+    textTertiary: '#94a3b8',
+    textMuted: '#94a3b8',
+    textDisabled: '#475569',
 
     /* Border */
     border: '#334155',
@@ -248,19 +248,21 @@ export const dark: FaltuTheme = {
     statusSuccess: '#34d399',
     statusWarning: '#fbbf24',
     statusError: '#f87171',
-    statusInfo: '#94a3b8',
+    statusInfo: '#60a5fa',
     statusSuccessSurface: '#022c22',
     statusWarningSurface: '#451a03',
     statusErrorSurface: '#450a0a',
-    statusInfoSurface: '#1e293b',
+    statusInfoSurface: '#172554',
 
     /* On-status text */
     textOnSuccess: '#ffffff',
     textOnWarning: '#1a1a1a',
-    textOnError: '#ffffff',
+    textOnError: '#450a0a', /* dark danger is light red — dark text = 5.9:1 (white was 2.8:1) */
     textOnInfo: '#e2e8f0',
 
-    /* On-accent text */
+    /* On-accent text — stays white for parity with tokens.css dark
+       (buyer-web pairs it over dark overlays). Ops apps pick accentDeep at
+       the Btn call site when isDark (mint accent + white = 1.9:1). */
     textOnAccent: '#ffffff',
     textOnAccentMuted: 'rgba(255, 255, 255, 0.78)',
 

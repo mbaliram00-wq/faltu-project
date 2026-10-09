@@ -1,7 +1,8 @@
 /**
  * Picker/packer floor UI — Stage 1.
- * JWT: pnpm mint-token picker
+ * JWT: pnpm mint-token picker | packer
  * Tabs: Queue · Catalog · Low Stock
+ * Packer seals PICKING orders. They do not start a pick.
  */
 import {
   createApiClient,
@@ -44,6 +45,10 @@ let subError = '';
 
 /** Awaiting store acceptance — visible but not picker-actionable. */
 const AWAITING_ACCEPT = ['PAYMENT_CONFIRMED'];
+
+function floorJob(role: string | undefined): 'picker' | 'packer' {
+  return role === 'packer' ? 'packer' : 'picker';
+}
 
 function elapsedSince(iso: string | undefined): string {
   if (!iso) return '';
@@ -122,8 +127,8 @@ function render() {
 
   root!.innerHTML = `
     <main class="wrap">
-      <h1>Faltu Picker</h1>
-      <p class="muted">Floor ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token picker</code></p>
+      <h1>${floorJob(me?.role) === 'packer' ? 'Faltu Packer' : 'Faltu Picker'}</h1>
+      <p class="muted">Floor ops · ${escapeHtml(API_BASE)} · <code>pnpm mint-token picker</code> or <code>packer</code></p>
 
       <section class="card">
         <label>Picker JWT</label>
@@ -318,8 +323,11 @@ function renderQueueRow(o: Order): string {
       }).join(' · ')
     : '—';
   let action = '';
-  if (st === 'STORE_ACCEPTED') {
+  const job = floorJob(me?.role);
+  if (st === 'STORE_ACCEPTED' && job === 'picker') {
     action = `<button type="button" data-pick="${o.id}"${loading ? ' disabled' : ''}>Start picking</button>`;
+  } else if (st === 'STORE_ACCEPTED') {
+    action = '<span class="muted">waiting for picker</span>';
   } else if (st === 'PICKING') {
     action = `<button type="button" data-pack="${o.id}"${loading ? ' disabled' : ''}>Mark packed</button>`;
   } else if (st === 'PACKED') {
@@ -359,7 +367,8 @@ function renderQueueGroup(title: string, list: Order[]): string {
 function renderQueue(): string {
   const q = queueQuery;
   const visible = q ? orders.filter((o) => String(o.id).toLowerCase().includes(q)) : orders;
-  const action = visible.filter((o) => o.status === 'STORE_ACCEPTED');
+  const job = floorJob(me?.role);
+  const action = job === 'packer' ? [] : visible.filter((o) => o.status === 'STORE_ACCEPTED');
   const inProgress = visible.filter((o) => o.status === 'PICKING');
   const ready = visible.filter((o) => o.status === 'PACKED');
   const awaiting = visible.filter((o) => AWAITING_ACCEPT.includes(String(o.status)));
@@ -374,7 +383,7 @@ function renderQueue(): string {
         <input id="queueQuery" value="${escapeHtml(queueQuery)}" placeholder="Filter by order id…" style="flex:1;min-width:12rem" autocomplete="off" />
       </div>
       <p class="muted" style="margin:0 0 .6rem;font-size:.8rem">
-        ${action.length} to start · ${inProgress.length} picking · ${ready.length} ready
+        ${job === 'packer' ? '' : `${action.length} to start · `}${inProgress.length} to pack · ${ready.length} ready
       </p>
       ${empty ? '<p class="muted">No orders match</p>' : `
         ${renderQueueGroup('Action required', action)}
@@ -435,7 +444,7 @@ function renderLowStock(): string {
               <td class="muted">${escapeHtml(p.category ?? '—')}</td>
               <td>${avail === 0 ? '<span class="badge">out</span>' : `<span class="badge">${avail}</span>`}</td>
               <td class="muted">${reserved}</td>
-              <td><button type="button" data-restock-catalog="${p.id}"${loading ? ' disabled' : ''}>+10</button></td>
+              <td>${floorJob(me?.role) === 'packer' ? '<span class="muted">picker/partner restocks</span>' : `<button type="button" data-restock-catalog="${p.id}"${loading ? ' disabled' : ''}>+10</button>`}</td>
             </tr>`;
           }).join('') : '<tr><td colspan="5" class="muted">All items well stocked</td></tr>'}
         </tbody>

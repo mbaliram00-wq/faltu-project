@@ -14,10 +14,12 @@ vi.mock('@faltu/db', () => {
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn(), findMany: vi.fn() };
+  const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const tx = { order, orderEvent, orderItem };
   return {
     prisma: {
       product,
+      store,
       order,
       orderEvent,
       orderItem,
@@ -142,7 +144,17 @@ describe('createOrder (service)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' } as never);
     clearMemoryNotes();
+  });
+
+  it('rejects a closed store instead of queueing an order it will not accept', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: false } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    await expect(
+      createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] }),
+    ).rejects.toThrow('Store is closed');
+    expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
   it('persists fraud fingerprints and forwards them to recordFraudScore', async () => {

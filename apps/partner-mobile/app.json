@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Faltu Partner",
+    "name": "Faltu Grocery Store Partner",
     "slug": "faltu-partner",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -12,6 +12,14 @@
     },
     "android": {
       "package": "app.faltu.partner"
-    }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Faltu Partner uses the camera to scan product barcodes."
+        }
+      ]
+    ]
   }
 }

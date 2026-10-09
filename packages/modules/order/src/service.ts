@@ -244,6 +244,14 @@ export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined
   return deps.noteKv ?? deps.ratingKv;
 }
 
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const normalized = String(mode).toUpperCase();
+  if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
+    throw badRequest('intake mode must be OPEN, BUSY, PAUSED, CLOSED, or SCHEDULED');
+  }
+  return repo.setStoreIntake(storeId, normalized, resumeAt);
+}
+
 export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
@@ -271,6 +279,27 @@ export async function createOrder(
       return { ...item, unitPricePaisa: price };
     }),
   );
+  const storeIntake = await repo.getStoreIntake(input.storeId);
+  if (!storeIntake) throw badRequest(`Store not found: ${input.storeId}`);
+  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
+  if (intakeMode === 'SCHEDULED') {
+    const resumeT = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
+    if (Number.isFinite(resumeT) && resumeT <= Date.now()) {
+      await repo.setStoreIntake(input.storeId, 'OPEN');
+    } else {
+      throw conflict(
+        `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
+        { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+      );
+    }
+  } else if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
+    throw conflict(
+      intakeMode === 'OPEN'
+        ? 'Store is closed'
+        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
+      { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+    );
+  }
 
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
@@ -1497,8 +1526,19 @@ export async function transitionOrder(
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
 
+  // Lock is claimed inside the status CAS (repository). Packer seals after the picker.
+  if (status === 'PACKED' && current.pickerId && actorId !== current.pickerId) {
+    const role = await repo.getUserRole(actorId);
+    if (!role || !['admin', 'partner', 'manager', 'packer'].includes(role)) {
+      throw conflict('Order locked by another picker', { code: 'ORDER_LOCKED', pickerId: current.pickerId });
+    }
+  }
+
   const updated = await repo.updateOrderStatus(id, status, actorId, opts.note ? { note: opts.note } : {});
   if (!updated) return null;
+  if (status === 'STORE_ACCEPTED') {
+    await repo.createPicklistIfMissing(id, current.storeId, current.items.map((i) => ({ productId: i.productId, quantity: i.quantity })));
+  }
 
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).

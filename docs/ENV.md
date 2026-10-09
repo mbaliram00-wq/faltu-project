@@ -43,7 +43,7 @@ value/fallback lives in the reading code — schema has no default for them:
 | `TYPESENSE_URL` | No* | (unset) | Optional product search; omit → Postgres only — raw-read, schema-validated as optional |
 | `TYPESENSE_API_KEY` | No* | `xyz` (code) | Typesense API key when URL set — raw-read, schema-validated as optional |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
-| `WS_ALLOWED_ORIGINS` | No | localhost dev ports | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008; clients without Origin (native) allowed. Unset = `http://localhost:5173–5181` + `127.0.0.1` |
+| `WS_ALLOWED_ORIGINS` | No | localhost dev ports + native loopback | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008. Unset = `http://localhost:5173–5181` + `127.0.0.1` variants, plus native loopback origins (`http://localhost`, `http://127.0.0.1`, `http://localhost:3001`, `http://127.0.0.1:3001`) — RN/okhttp sends the WS host as Origin |
 | `KAFKA_CONSUMER_GROUP_ID` | No | `faltu-ws-gateway` | ws-gateway Kafka mirror consumer group id (only when `KAFKA_BROKER` set) |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |

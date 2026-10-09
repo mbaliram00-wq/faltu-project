@@ -18,6 +18,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import { usePicker, type Surface } from './src/hooks/usePicker';
+import { floorJob } from './src/lib/picking';
 import { t } from './src/lib/strings';
 import { ConfirmSheet } from './src/components/ConfirmSheet';
 import { FreshnessBar } from './src/components/ui';
@@ -197,10 +198,14 @@ function PickerApp() {
         <View style={s.headerTop}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.storeName} numberOfLines={1}>
+              {floorJob(state.me?.role) === 'packer' ? t('packerTitle') : t('appTitle')}
+              {' · '}
               {state.store?.name ?? t('storeLabel')}
             </Text>
             <Text style={s.sub} numberOfLines={1}>
-              {t('toStart')} {toStart} · {t('picking')} {picking}
+              {floorJob(state.me?.role) === 'packer'
+                ? `${t('picking')} ${picking}`
+                : `${t('toStart')} ${toStart} · ${t('picking')} ${picking}`}
             </Text>
           </View>
           <View style={s.headerRight}>

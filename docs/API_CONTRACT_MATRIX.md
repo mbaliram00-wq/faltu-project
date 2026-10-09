@@ -152,6 +152,8 @@ Mount prefix: `/inventory`
 | `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots |
 | `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
 | `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
+| `inventory-count` | POST | `/inventory/:storeId/count` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `postInventoryCount` | Cycle count; absolute AVAILABLE, submitted lines only |
+| `inventory-adjustments` | GET | `/inventory/:storeId/adjustments` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `listStoreAdjustments` | Count/restock audit trail; `?limit=` (default 50, max 200) |
 | `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short |
 | `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE |
 | `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED |
@@ -248,8 +250,17 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | JWT | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
 | `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed; `cuisine`/`imageUrl` |
 | `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
+| `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused |
+| `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED |
+| `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
+| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner |
+| `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
+| `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
+| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
+| `product-create` | POST | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `createStoreProduct` | Create SKU: `name` + `pricePaisa` (int paisa ≥ 1) required; 201 → row; 403 wrong store |
 | `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
+| `product-update` | PATCH | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `updateProduct` | Partial update (known keys only; money int paisa); ≥1 field; 404 unknown; 403 wrong store |
 | `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | JWT | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` · `brand` filter |
 | `catalog-search-global` | GET | `/catalog/search/global` | `packages/modules/catalog/src/routes.ts` | JWT | `searchGlobalProducts` | Cross-store search (Buyer global): mode-scoped store pool + matched stores + exact facets + `total` |
 

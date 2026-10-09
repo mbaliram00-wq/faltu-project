@@ -1,0 +1,12 @@
+appId: app.faltu.partner
+---
+# Sign-in: real mode uses POST /auth/dev-login; mock mode auto-logs-in
+# (EXPO_PUBLIC_USE_MOCK=true sets a mock token, skipping the login screen).
+# Both paths land on Home showing "Faltu Demo Store" — wait for that.
+- launchApp:
+    clearState: true
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: "Faltu Demo Store"
+    timeout: 30000

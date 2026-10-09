@@ -21,7 +21,7 @@ export interface OpsSocketOpts {
    * silently presenting stale data as current. Fires `open` on each successful
    * (re)connect and `closed` whenever the socket drops.
    */
-  onStatus?: (status: 'open' | 'closed') => void;
+  onStatus?: (status: 'open' | 'closed', detail?: { code?: number; reason?: string }) => void;
   /** Base reconnect delay; doubles per attempt, capped at 60s (+ jitter). Default 5000ms. */
   reconnectMs?: number;
   /** Injectable for tests. */
@@ -35,7 +35,7 @@ export interface OpsSocket {
 interface SocketLike {
   send(data: string): unknown;
   close(): unknown;
-  addEventListener(type: string, fn: (ev: { data?: unknown }) => void): unknown;
+  addEventListener(type: string, fn: (ev: { data?: unknown; code?: number; reason?: string }) => void): unknown;
 }
 
 /** Live channel subscription with auto-reconnect. No-op without a token. */
@@ -67,9 +67,9 @@ export function connectOpsSocket(opts: OpsSocketOpts): OpsSocket {
       const m = msg as { event?: string; data?: unknown };
       if (typeof m.event === 'string') opts.onEvent(m.event, m.data);
     });
-    s.addEventListener('close', () => {
+    s.addEventListener('close', (ev) => {
       if (sock === s) sock = null;
-      opts.onStatus?.('closed');
+      opts.onStatus?.('closed', { code: ev.code, reason: ev.reason });
       if (!closed && opts.reconnectMs !== 0) {
         // Exponential backoff + jitter — a gateway restart must not stampede
         // every console into a synchronized retry loop.

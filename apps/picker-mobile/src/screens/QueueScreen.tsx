@@ -13,7 +13,8 @@ import { availableLookup, type PickerActions, type PickerState } from '../hooks/
 import {
   deriveBlockers,
   groupQueue,
-  pickerTransition,
+  floorJob,
+  floorTransition,
   stageLabel,
   stageOf,
   summarisePick,
@@ -45,12 +46,15 @@ export function QueueScreen({
   onOpen: (orderId: string) => void;
   onBlocked: (orderId: string) => void;
 }) {
+  const job = floorJob(state.me?.role);
   const availableOf = useMemo(() => availableLookup(state.inventory), [state.inventory]);
   const snapshot = workSnapshot(state.orders);
-  const blockers = deriveBlockers(state.orders, availableOf);
+  const blockers = deriveBlockers(state.orders, availableOf).filter(
+    (b) => job === 'picker' || b.substitutable,
+  );
 
   const actionable = state.orders.filter((o) => stageOf(String(o.status)) !== 'OTHER');
-  const lanes = groupQueue(actionable);
+  const lanes = groupQueue(actionable, job);
 
   type Row =
     | { kind: 'lane'; key: string; stage: PickerStage; count: number }
@@ -83,7 +87,7 @@ export function QueueScreen({
   }
 
   const primaryFor = (order: Order) => {
-    const transition = pickerTransition(String(order.status));
+    const transition = floorTransition(String(order.status), job);
     if (!transition) return;
     const id = String(order.id);
     const ref = orderRef(id);
@@ -129,7 +133,9 @@ export function QueueScreen({
         <View>
           {/* Work at a glance — four facts, no charts. */}
           <View style={[styles.stats, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md }]}>
-            <StatRow label={t('toStart')} value={String(snapshot.toStart)} tone={snapshot.toStart > 0 ? 'warning' : undefined} theme={theme} />
+            {job === 'picker' ? (
+              <StatRow label={t('toStart')} value={String(snapshot.toStart)} tone={snapshot.toStart > 0 ? 'warning' : undefined} theme={theme} />
+            ) : null}
             <StatRow label={t('picking')} value={String(snapshot.picking)} tone={snapshot.picking > 0 ? 'accent' : undefined} theme={theme} />
             <StatRow label={t('packed')} value={String(snapshot.packed)} theme={theme} last />
           </View>
@@ -190,6 +196,7 @@ export function QueueScreen({
             pending={state.pendingOrders.has(id)}
             error={state.orderErrors[id] ?? null}
             onOpen={() => onOpen(id)}
+            job={job}
             onPrimary={() => primaryFor(item.order)}
           />
         );

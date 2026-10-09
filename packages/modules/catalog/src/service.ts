@@ -75,7 +75,52 @@ async function attachStoreMeta(base: StoreCore, deps: CatalogServiceDeps): Promi
       // keep nulls — a broken city config must not blank the store
     }
   }
-  return { ...base, rating, ...fulfillment };
+  return {
+    ...base,
+    rating,
+    ...fulfillment,
+    // Manual partner switch outranks city hours: closed store reports closed
+    // even inside the city's open window.
+    openNow: base.isOpen === false ? false : fulfillment.openNow,
+  };
+}
+
+/** Partner manual intake switch. Stores enter BUSY/PAUSED/CLOSED with no new orders. */
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const normalized = String(mode).toUpperCase();
+  if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
+    return false;
+  }
+  if (normalized === 'SCHEDULED') {
+    const t = resumeAt ? Date.parse(String(resumeAt)) : NaN;
+    if (!Number.isFinite(t) || t <= Date.now()) return false;
+  }
+  const isOpen = normalized === 'OPEN';
+  const updated = await prisma.store.updateMany({
+    where: { id: storeId },
+    data: {
+      intakeMode: normalized,
+      isOpen,
+      intakeResumeAt: normalized === 'SCHEDULED' ? new Date(String(resumeAt)) : null,
+    },
+  });
+  return updated.count === 1;
+}
+
+/** GS1 barcode first hit for this store. Never silent wrong-SKU. */
+export async function findProductByBarcode(storeId: string, barcode: string) {
+  return prisma.product.findFirst({ where: { storeId, barcode } });
+}
+
+/** Partner manual intake switch. City hours stay on `openNow` via getStore. */
+export async function setStoreOpen(storeId: string, isOpen: boolean): Promise<boolean> {
+  const updated = await prisma.store.updateMany({
+    where: { id: storeId },
+    data: isOpen
+      ? { isOpen: true, intakeMode: 'OPEN', intakeResumeAt: null }
+      : { isOpen: false },
+  });
+  return updated.count === 1;
 }
 
 /** Stage 64: optional name/location filter. */
@@ -419,9 +464,27 @@ export async function getStore(
 ): Promise<Store | null> {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      cuisine: true,
+      imageUrl: true,
+      createdAt: true,
+      updatedAt: true,
+      // Partner ops read these off GET/PATCH /stores/:id (openapi Store).
+      isOpen: true,
+      intakeMode: true,
+      intakeResumeAt: true,
+    },
   });
   if (!store) return null;
+  if (store.intakeMode === 'SCHEDULED' && store.intakeResumeAt && store.intakeResumeAt.getTime() <= Date.now()) {
+    await prisma.store.updateMany({ where: { id: storeId }, data: { intakeMode: 'OPEN', isOpen: true, intakeResumeAt: null } });
+    store.intakeMode = 'OPEN';
+    store.isOpen = true;
+    store.intakeResumeAt = null;
+  }
   return attachStoreMeta(
     {
       id: store.id,
@@ -431,6 +494,9 @@ export async function getStore(
       imageUrl: store.imageUrl,
       createdAt: store.createdAt.toISOString(),
       updatedAt: store.updatedAt.toISOString(),
+      isOpen: store.isOpen,
+      intakeMode: store.intakeMode,
+      intakeResumeAt: store.intakeResumeAt ? store.intakeResumeAt.toISOString() : null,
     },
     deps,
   );

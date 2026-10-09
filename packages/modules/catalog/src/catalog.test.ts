@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { isUuid } from './service.js';
+import { parseProductWriteBody } from './routes.js';
 import { getBreakerState, getTypesenseConfig, resetBreakerForTests, searchTypesenseProducts, searchTypesenseGlobal } from './typesense.js';
 
 vi.mock('@faltu/db', () => {
@@ -856,4 +857,31 @@ describe('searchTypesenseGlobal', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+});
+
+describe('parseProductWriteBody', () => {
+  it('create requires name + pricePaisa (integer paisa)', () => {
+    expect(() => parseProductWriteBody({ pricePaisa: 100 }, { requireName: true })).toThrow(/name and pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk' }, { requireName: true })).toThrow(/name and pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk', pricePaisa: 19.5 }, { requireName: true })).toThrow(/pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk', pricePaisa: 0 }, { requireName: true })).toThrow(/pricePaisa/);
+    const out = parseProductWriteBody({ name: '  Milk 1L ', pricePaisa: 1990, mrpPaisa: 2200 }, { requireName: true });
+    expect(out).toEqual({ name: 'Milk 1L', pricePaisa: 1990, mrpPaisa: 2200 });
+  });
+
+  it('patch picks only known keys and validates scalars', () => {
+    const out = parseProductWriteBody(
+      { description: 'fresh', veg: false, images: ['a.jpg'], evil: 'DROP TABLE' },
+      { requireName: false },
+    );
+    expect(out).toEqual({ description: 'fresh', veg: false, images: ['a.jpg'] });
+    expect(() => parseProductWriteBody({ pricePaisa: '99' }, { requireName: false })).toThrow(/pricePaisa/);
+    expect(() => parseProductWriteBody({ images: 'a.jpg' }, { requireName: false })).toThrow(/images/);
+    expect(() => parseProductWriteBody('Milk', { requireName: false })).toThrow(/JSON body/);
+  });
+
+  it('allows explicit nulls for optional fields', () => {
+    const out = parseProductWriteBody({ description: null, mrpPaisa: null, category: null }, { requireName: false });
+    expect(out).toEqual({ description: null, mrpPaisa: null, category: null });
+  });
 });

@@ -1025,7 +1025,7 @@ const actor = (req: Request) => {
   return u ? { role: u.role, sub: u.sub } : null;
 };
 const ALLOW_ROLES: Record<string, true> = Object.fromEntries(
-  ['buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]),
+  ['buyer', 'rider', 'picker', 'packer', 'partner', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]),
 );
 
 // Map-match routes (always mounted — bus consumer needs them)

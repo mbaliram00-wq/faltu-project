@@ -76,6 +76,16 @@
       "types": "./dist/kv.d.ts",
       "import": "./dist/kv.js",
       "default": "./dist/kv.js"
+    },
+    "./kds": {
+      "types": "./dist/kds.d.ts",
+      "import": "./dist/kds.js",
+      "default": "./dist/kds.js"
+    },
+    "./ops": {
+      "types": "./dist/ops.d.ts",
+      "import": "./dist/ops.js",
+      "default": "./dist/ops.js"
     }
   },
   "files": [

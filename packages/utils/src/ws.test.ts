@@ -6,7 +6,7 @@ class FakeSocket {
   static instances: FakeSocket[] = [];
   url: string;
   sent: string[] = [];
-  handlers = new Map<string, (ev: { data?: unknown }) => void>();
+  handlers = new Map<string, (ev: { data?: unknown; code?: number; reason?: string }) => void>();
   closed = false;
   constructor(url: string) {
     this.url = url;
@@ -19,11 +19,11 @@ class FakeSocket {
     this.closed = true;
     this.handlers.get('close')?.({});
   }
-  addEventListener(type: string, fn: (ev: { data?: unknown }) => void): void {
+  addEventListener(type: string, fn: (ev: { data?: unknown; code?: number; reason?: string }) => void): void {
     this.handlers.set(type, fn);
   }
-  emit(type: string, data?: unknown): void {
-    this.handlers.get(type)?.({ data });
+  emit(type: string, data?: unknown, extra?: { code?: number; reason?: string }): void {
+    this.handlers.get(type)?.({ data, ...extra });
   }
 }
 
@@ -107,8 +107,8 @@ describe('connectOpsSocket', () => {
     const s = FakeSocket.instances[0]!;
     s.emit('open');
     expect(onStatus).toHaveBeenLastCalledWith('open');
-    s.emit('close');
-    expect(onStatus).toHaveBeenLastCalledWith('closed');
+    s.emit('close', undefined, { code: 1008, reason: 'origin not allowed' });
+    expect(onStatus).toHaveBeenLastCalledWith('closed', { code: 1008, reason: 'origin not allowed' });
     sock.close();
   });
 

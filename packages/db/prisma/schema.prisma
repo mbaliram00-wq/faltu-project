@@ -29,6 +29,16 @@ model Store {
    */
   partnerId String?
   partner   User?            @relation("StorePartner", fields: [partnerId], references: [id])
+  /**
+   * Partner manual availability switch: false forces `openNow=false` on every
+   * store payload regardless of city hours. City open/close windows stay the
+   * time-of-day layer.
+   */
+  isOpen    Boolean          @default(true)
+  /** Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip. */
+  intakeMode String          @default("OPEN")
+  /** SCHEDULED intake: accept no orders until this instant, then auto-open. */
+  intakeResumeAt DateTime?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   products  Product[]
@@ -62,6 +72,10 @@ model Product {
   variantLabel   String?
   /** Explicit vegetarian flag. null = unknown (clients fall back to keyword heuristic). */
   veg            Boolean?
+  /** GS1 GTIN for scan confirm; null = no scan for this SKU. */
+  barcode        String?
+  /** Shelf location the picker walks to; null = location unknown. */
+  location       String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   store       Store       @relation(fields: [storeId], references: [id])
@@ -116,6 +130,9 @@ model Order {
    * First time the order entered PICKING — server-authoritative prep timer.
    */
   prepStartedAt    DateTime?
+  /** First picker lock; second picker cannot advance this order. */
+  pickerId         String?
+  pickerLockedAt   DateTime?
   /**
    * Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1).
    */
@@ -353,6 +370,8 @@ model PicklistItem {
   picklistId String
   productId  String
   quantity   Int
+  /** How many have been confirmed picked server-side. 0 may mean not started. */
+  pickedQty  Int      @default(0)
   picked     Boolean  @default(false)
   picklist   Picklist @relation(fields: [picklistId], references: [id])
 
@@ -479,6 +498,19 @@ model PartnerWebhook {
   deliveries    WebhookDelivery[]
 
   @@index([storeId])
+}
+
+/// Per-line count correction audit from POST /inventory/:storeId/count.
+model InventoryAdjustment {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  fromQty   Int
+  toQty     Int
+  delta     Int
+  createdAt DateTime @default(now())
+
+  @@index([storeId, createdAt])
 }
 
 /// Outbox for outbound partner webhook deliveries — survives restarts.

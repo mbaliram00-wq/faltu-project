@@ -11,7 +11,7 @@ describe('canAccessOrder', () => {
   });
 
   it('allows store staff for matching store', () => {
-    for (const role of ['partner', 'picker', 'rider', 'kitchen', 'manager'] as const) {
+    for (const role of ['partner', 'picker', 'packer', 'rider', 'kitchen', 'manager'] as const) {
       expect(canAccessOrder({ sub: 's1', role, storeId: 'store-1' }, order)).toBe(true);
     }
   });
@@ -55,6 +55,25 @@ describe('riderOwnsAssignment', () => {
 describe('canRequestTransition', () => {
   const order = { storeId: 'store-1' };
 
+  it('packer may pack a picking order and may not start a pick', () => {
+    expect(
+      canRequestTransition(
+        { sub: 'pk', role: 'packer', storeId: 'store-1' },
+        'PICKING',
+        'PACKED',
+        order,
+      ),
+    ).toBe(true);
+    expect(
+      canRequestTransition(
+        { sub: 'pk', role: 'packer', storeId: 'store-1' },
+        'STORE_ACCEPTED',
+        'PICKING',
+        order,
+      ),
+    ).toBe(false);
+  });
+
   it('kitchen may accept and pack', () => {
     expect(
       canRequestTransition(
@@ -72,6 +91,45 @@ describe('canRequestTransition', () => {
         order,
       ),
     ).toBe(true);
+  });
+
+  it('partner and kitchen may decline (cancel) a paid order; machine still gates', () => {
+    for (const role of ['partner', 'kitchen']) {
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-1' },
+          'PAYMENT_CONFIRMED',
+          'CANCELLED',
+          order,
+        ),
+      ).toBe(true);
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-1' },
+          'PACKED',
+          'CANCELLED',
+          order,
+        ),
+      ).toBe(true);
+      // post-assignment cancel stays machine-illegal for everyone but admin/support paths
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-1' },
+          'IN_TRANSIT',
+          'CANCELLED',
+          order,
+        ),
+      ).toBe(false);
+      // wrong store never passes
+      expect(
+        canRequestTransition(
+          { sub: role[0]!, role, storeId: 'store-other' },
+          'PAYMENT_CONFIRMED',
+          'CANCELLED',
+          order,
+        ),
+      ).toBe(false);
+    }
   });
 
   it('manager may cancel and deliver', () => {

@@ -1,0 +1,32 @@
+appId: app.faltu.partner
+tags:
+  - count
+---
+# Stock count: type a qty for one line, post, toast confirms 1 line.
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- tapOn:
+    id: tab-inventory
+- tapOn: "Stock count"
+- assertVisible: "Stock count · on"
+- scrollUntilVisible:
+    element:
+      id: inv-count-mock-p-1
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: inv-count-mock-p-1
+- inputText: ${COUNT_QTY}
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Post count (1)"
+    direction: UP
+    timeout: 10000
+- tapOn: "Post count (1)"
+- tapOn: "Post"
+- extendedWaitUntil:
+    visible: "Count posted for 1 line.*"
+    timeout: 15000
+- assertVisible: "Stock count"

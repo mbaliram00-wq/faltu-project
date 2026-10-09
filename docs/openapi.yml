@@ -3581,6 +3581,155 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/count:
+    post:
+      tags:
+      - Inventory
+      summary: Post cycle-count lines
+      description: 'Absolute AVAILABLE set for submitted lines only — uncounted lines unchanged, SOFT/HARD reserved untouched (countedQty is sellable shelf count). Auth: admin or partner/manager/supplier JWT with matching storeId claim. No count-session table; the draft is client-side.'
+      operationId: postInventoryCount
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - lines
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required:
+                    - productId
+                    - countedQty
+                    properties:
+                      productId:
+                        type: string
+                        format: uuid
+                      countedQty:
+                        type: integer
+                        minimum: 0
+            example:
+              lines:
+                - productId: 11111111-1111-1111-1111-111111111111
+                  countedQty: 7
+      responses:
+        '200':
+          description: Count posted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  counted:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not admin or partner for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: Count post failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /inventory/{storeId}/adjustments:
+    get:
+      tags:
+      - Inventory
+      summary: List count/adjustment audit entries
+      description: 'Recent InventoryAdjustment rows for the store (cycle counts, restocks)
+
+        — fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager
+
+        JWT with matching storeId claim.
+
+        '
+      operationId: listStoreAdjustments
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        description: Max entries (default 50, clamped 1–200)
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Adjustment audit entries, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adjustments:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - storeId
+                      - productId
+                      - fromQty
+                      - toQty
+                      - delta
+                      - createdAt
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        storeId:
+                          type: string
+                          format: uuid
+                        productId:
+                          type: string
+                          format: uuid
+                        fromQty:
+                          type: integer
+                        toQty:
+                          type: integer
+                        delta:
+                          type: integer
+                        createdAt:
+                          type: string
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
   /inventory/{storeId}/{productId}/restock:
     post:
       tags:
@@ -3942,6 +4091,268 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/open:
+    patch:
+      tags:
+      - Catalog
+      summary: Set store open
+      description: 'Partner manual intake switch (`Store.isOpen`). Not Busy or Paused.
+        Closed forces `openNow=false`. City hours still apply when open.
+        partner or manager for this store, or admin.'
+      operationId: setStoreOpen
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - isOpen
+              properties:
+                isOpen:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /stores/{storeId}/intake:
+    patch:
+      tags:
+      - Catalog
+      summary: Set store intake mode
+      description: 'OPEN accepts new orders. BUSY / PAUSED / CLOSED pause intake. partner or manager for this store, or admin.'
+      operationId: setStoreIntake
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - mode
+              properties:
+                mode:
+                  type: string
+                  enum:
+                  - OPEN
+                  - BUSY
+                  - PAUSED
+                  - CLOSED
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /stores/{storeId}/scan:
+    get:
+      tags:
+      - Catalog
+      summary: Find exact product by scanned barcode
+      description: 'GS1 scan confirm for the picker. Never a silent wrong-SKU hit.'
+      operationId: scanProductByBarcode
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: barcode
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /me/stores:
+    get:
+      tags:
+      - Auth
+      summary: List stores this partner operates
+      operationId: listMyStores
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: My stores
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stores:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/switch-store:
+    post:
+      tags:
+      - Auth
+      summary: Switch active store for this partner
+      operationId: switchStore
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - storeId
+              properties:
+                storeId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: New token scoped to that store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  storeId:
+                    type: string
+                  storeName:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /orders/{id}/picklist:
+    get:
+      tags:
+      - Orders
+      summary: Get pick list for an order
+      operationId: getOrderPicklist
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Pick list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Picklist'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/picklist/item:
+    patch:
+      tags:
+      - Orders
+      summary: Set picked qty for one line
+      operationId: setPickItemPickedQty
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - pickedQty
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                pickedQty:
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          description: Updated pick list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Picklist'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /products/{productId}:
     get:
       tags:
@@ -3973,6 +4384,113 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StoreProduct'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    patch:
+      tags:
+      - Catalog
+      summary: Update a store product
+      description: 'Partial update of product fields. Auth: admin or partner/manager JWT with
+
+        matching storeId claim. Money fields are integer paisa (ADR-005). 404 unknown
+
+        id, 403 wrong store, 400 empty body or bad scalar.
+
+        '
+      operationId: updateProduct
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                pricePaisa:
+                  type: integer
+                  minimum: 1
+                mrpPaisa:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                category:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                brand:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                packSize:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                unit:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                imageUrl:
+                  type: string
+                  maxLength: 300
+                  nullable: true
+                images:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 300
+                barcode:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                location:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                veg:
+                  type: boolean
+                  nullable: true
+            example:
+              pricePaisa: 1990
+              description: Fresh daily
+      responses:
+        '200':
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed to edit this product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '404':
           description: Product not found
           content:
@@ -4260,6 +4778,119 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Catalog
+      summary: Create a product in a store
+      description: 'Partner catalog write. Requires name + pricePaisa (integer paisa, ≥ 1).
+
+        Auth: admin or partner/manager JWT with matching storeId claim. Returns 201 with
+
+        the created row.
+
+        '
+      operationId: createStoreProduct
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - pricePaisa
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                pricePaisa:
+                  type: integer
+                  minimum: 1
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                mrpPaisa:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                category:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                brand:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                packSize:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                unit:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                imageUrl:
+                  type: string
+                  maxLength: 300
+                  nullable: true
+                images:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 300
+                barcode:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                location:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                veg:
+                  type: boolean
+                  nullable: true
+            example:
+              name: Amul Butter 500g
+              pricePaisa: 2750
+              mrpPaisa: 2800
+              category: Dairy
+              brand: Amul
+              packSize: 500 g
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed to add products for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /stores/{storeId}/recommendations:
     get:
       tags:
@@ -11735,6 +12366,7 @@ components:
       - PAYMENT_CONFIRMED
       - STORE_ACCEPTED
       - PICKING
+      - PACKING
       - PACKED
       - ASSIGNED
       - PICKED_UP
@@ -11838,6 +12470,53 @@ components:
           type: string
           format: date-time
           description: Return window expiry — DELIVERED orders only
+        pickerId:
+          type: string
+          description: First picker lock; second picker cannot advance this order.
+          nullable: true
+        pickerLockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        prepStartedAt:
+          type: string
+          format: date-time
+          description: First time the order entered PICKING.
+          nullable: true
+    PicklistItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        pickedQty:
+          type: integer
+          description: How many this line has had confirmed picked server-side.
+        picked:
+          type: boolean
+    Picklist:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PicklistItem'
     CreateOrderRequest:
       type: object
       required:
@@ -12221,6 +12900,14 @@ components:
           format: uuid
         name:
           type: string
+        isOpen:
+          type: boolean
+          description: Partner manual intake. false forces openNow false.
+        intakeMode:
+          type: string
+          description: Operator intake OPEN / BUSY / PAUSED / CLOSED. BUSY and PAUSED block creation like closed, but kept distinct for display.
+          nullable: false
+          default: 'OPEN'
         location:
           type: string
           nullable: true
@@ -12478,6 +13165,14 @@ components:
           type: boolean
           nullable: true
           description: Explicit vegetarian flag (null = unknown; clients fall back to keyword heuristic)
+        barcode:
+          type: string
+          nullable: true
+          description: GS1 GTIN for scan confirm; null = no scan for this SKU.
+        location:
+          type: string
+          nullable: true
+          description: Shelf location the picker walks to; null = unknown.
     Notification:
       type: object
       required:

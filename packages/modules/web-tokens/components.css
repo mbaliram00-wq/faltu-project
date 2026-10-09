@@ -58,7 +58,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 0.65rem;
+  margin-top: 0.5rem;
 }
 
 /* text */
@@ -164,9 +164,8 @@ th {
   display: inline-block;
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  border-radius: var(--radius-xs);
-  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  padding: 1px 8px;
   white-space: nowrap;
   color: var(--color-text-secondary);
   background: var(--color-border);
@@ -196,20 +195,15 @@ html.dark .wrap {
   padding: 1.25rem 1rem 3rem;
 }
 
-html.dark .row {
-  gap: 0.45rem;
-  margin-top: 0.55rem;
-}
-
 html.dark .card {
   /* FIX: Cards contain text — blur behind text violates Apple HIG constraint #1.
    * Cards are z0 opaque surfaces, NOT glass. No backdrop-filter here.
    * Glass is for decorative edges only (z1 raised, z2 floating).
    * GPU budget: each blur creates a compositor layer; cards×N = instant over-budget. */
   background: var(--color-card-overlay);
-  border: 1px solid var(--color-text-secondary);
-  padding: 0.9rem 1rem;
-  margin: 0.85rem 0;
+  border: 1px solid var(--color-border);
+  padding: 1rem;
+  margin: 1rem 0;
 }
 
 html.dark label {
@@ -218,10 +212,15 @@ html.dark label {
   color: var(--color-text-tertiary);
 }
 
-html.dark button {
+html.dark button:not(.ghost):not(.danger):not(.linkish) {
   background: var(--color-accent-strong);
   color: var(--color-accent-deep);
   font-weight: 700;
+}
+
+html.dark button.ghost {
+  background: var(--color-border);
+  color: var(--color-text);
 }
 
 html.dark button:hover {
@@ -245,14 +244,6 @@ html.dark td {
 
 html.dark .status {
   color: var(--color-accent-soft);
-}
-
-html.dark .badge {
-  border-radius: var(--radius-full);
-  font-size: 0.72rem;
-  text-transform: none;
-  background: var(--color-border);
-  color: var(--color-text);
 }
 
 /* ======================================================================
@@ -374,4 +365,17 @@ a[href] {
 .tab-btn,
 [data-tab] {
   min-height: 44px;
+}
+
+/* Active tab — must beat the dark ghost fill so current section is obvious */
+.tab-btn.active,
+[data-tab].active {
+  background: var(--color-accent);
+  color: var(--color-surface);
+  border-color: var(--color-accent);
+}
+html.dark .tab-btn.active,
+html.dark [data-tab].active {
+  background: var(--color-accent-strong);
+  color: var(--color-accent-deep);
 }

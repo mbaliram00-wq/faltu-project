@@ -395,3 +395,49 @@
 - **Fix:** sed the stale testIDs; `DELETE /cart` with a dev-login token before a fixture run that must start empty; replace the swipe with `scrollUntilVisible` + `centerElement: true`. journey + buy-again pass end-to-end.
 - **Prevention rule:** when a fixture fails on a missing testID, grep `src/` for the current testID of that component before blaming the app; when an add-to-cart fixture shows a conflict modal, dump `GET /cart` first; never use bare `swipe` to scroll past a horizontal rail — use `scrollUntilVisible`.
 - **Promoted:** not yet.
+
+### 2026-10-07 — `rtk` shim rewrites `pnpm typecheck` into an emitting typechecker → `.js` litter → coverage collapses
+
+- **Symptom:** `pnpm verify` failed exactly like the earlier bare-`tsc -b` incident (statements 11.53%, lines 11.99%, `src/*.js` untracked files with `.ts` siblings). Litter reappeared three times after manual cleanup.
+- **Root cause:** running `rtk pnpm typecheck` (the `rtk` ELF wrapper in `~/.local/bin`) does NOT run the package script — it runs its own typechecker that prints `TypeScript: No errors found` (vanilla tsc prints nothing on success) and **emits compiled `.js` next to every `.ts`**. Plain `pnpm typecheck` and `node node_modules/@typescript/native/bin/tsc --noEmit` both leave 0 litter (verified A/B: clean → `rtk pnpm typecheck` → +352 files → clean → plain `pnpm typecheck` → 0).
+- **Fix:** delete every `*.js` that has a `.ts`/`.tsx` sibling (but never `packages/modules/web-tokens/rn-tokens.js` — intentional root artifact, restore with `cp packages/modules/web-tokens/dist/rn-tokens.js packages/modules/web-tokens/rn-tokens.js`). Re-run verify with plain commands.
+- **Prevention rule:** never prefix pnpm/tsc with `rtk` (or any unknown shim) — run `pnpm <script>` directly. When coverage collapses to ~12%, first `git status | grep '\.js$'` before suspecting tests (same signature as the 2026-10-01/10-06 entries above).
+- **Promoted:** candidate for AGENTS.md hard rule alongside the existing "never run bare `tsc` at repo root".
+
+### 2026-10-07 — dev-launcher loads `/.expo/.virtual-metro-entry.bundle` from whoever owns :8081 — watchdog swaps in buyer Metro → wrong-app bundle, "missing native module" red screen
+
+- **Symptom:** kitchen-mobile red-screened `[runtime not ready]: Cannot find native module 'ExpoLinking'` on every cold start, while `curl localhost:8081/apps/kitchen-mobile/index.bundle` returned a clean kitchen bundle with zero ExpoLinking references.
+- **Root cause:** the Expo dev launcher does NOT fetch the app's `index.bundle` path — it fetches `/.expo/.virtual-metro-entry.bundle`, which resolves to the project of the Metro process that owns port 8081. Two traps stacked: (1) my kitchen Metro was started without `setsid`, so the bash tool's timeout killed its process group; (2) watchdog `scripts/keep-stack.sh` saw port 8081 dead (`18:04:44 restarting metro (died)`) and started **buyer-mobile** Metro (`setsid nohup … apps/buyer-mobile`) — buyer bundle has `expo-linking` JS, kitchen APK lacks the native module → crash. Stack line numbers were the tell: `global@265606:3` = entry of the 265,790-line buyer virtual-entry bundle, but the app's own downloaded bundle was 139,154 lines.
+- **Fix:** kill buyer Metro PIDs, start kitchen Metro with `setsid nohup … < /dev/null &` (pattern copied from the watchdog itself — it survives tool timeouts and matches the watchdog's `pgrep -f 'expo start --port 8081'` guard so it is not restarted); verify `readlink /proc/<listener-pid>/cwd` = intended app dir; curl the **virtual entry** (not `index.bundle`) and grep for the right app marker.
+- **Prevention rule:** for any Expo app on a shared :8081, the health check is `readlink /proc/$(ss -ltnp | grep 8081 | grep -oP 'pid=\K[0-9]+')/cwd` + virtual-entry bundle marker grep — a `Faltu <WrongApp>` string in that bundle explains every "missing native module" crash. Always `setsid` background Metro from an agent shell.
+- **Promoted:** not yet.
+
+### 2026-10-07 — RN Android dev build: native `RNCSafeAreaView` doesn't pad + `Press` drops its style → tab bar collapses to the top, labels under the gesture pill
+
+- **Symptom:** partner-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
+- **Root cause:** three stacked traps: (1) no `SafeAreaProvider` in these apps (buyer has it at `App.tsx:71`) so insets were zero; (2) even with the provider, the native `RNCSafeAreaView` in this APK build applies no padding (classes exist, padding doesn't) — verified via runtime insets log `{"top":43.2,"bottom":24}` while the view stayed flush; (3) the shared `Press` component (`src/ui.tsx`) wraps children in `<Animated.View style={{transform}}>` and never forwards `style`, so `styles.tab` landed on the inner `Pressable` — the tab-bar row's actual children were unstyled wrappers (natural width, collapsed height).
+- **Fix:** wrap app root in `SafeAreaProvider`; replace every `SafeAreaView` with `<View style={[…, safePad]}>` where `safePad` is `useSafeAreaInsets()`-derived (ponytail comment kept); give every tab-content `ScrollView` `style={{flex:1}}`; wrap each tab `<Press>` in `<View style={styles.tab}>` and give Press an inner `{alignSelf:'stretch', flex:1}` style; pin `tabBar` to `height: 64, flexShrink: 0` for a deterministic bar. Verify with pixel color-band scan (surface `(30,41,59)` vs bg `(15,23,42)`) + `onLayout` logs, then remove the debug loggers.
+- **Prevention rule:** any RN screen in this repo that shows a bottom bar must have (a) `SafeAreaProvider` at the root, (b) JS-inset padding (never trust `SafeAreaView` on this build), (c) content `ScrollView` with `flex:1` — and a new shared `Press`-style wrapper must not assume `style` reaches the outer wrapper until `ui.tsx` forwards it.
+- **Promoted:** candidate for AGENTS.md (mobile shell checklist).
+
+## 2026-10-08 — Home/nav pass
+
+- **Hooks after early return:** `useMemo` placed after auth-gate return crashed render ("Rendered more hooks than during the previous render"). Rule: all hooks above early returns.
+- **Maestro `assertVisible` is full-string regex,** not substring — `"Earnings"` does not match `"· Earnings"`. Match breadcrumb text explicitly.
+- **E2E data seeding:** zeroing the first AVAILABLE StockSlot row hit another store and then the Amul Butter row that the `count` flow depends on. Scope seeding by `storeid` AND exclude the count-flow SKU.
+- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in partner-web/style.css — keep CSS on token values.
+
+## 2026-10-08 — Home V2
+
+- **Store SLA is `etaMinutes`, not `slaMinutes`:** `GET /stores/:id` attaches city anchor SLA to `Store.etaMinutes`; reading `store.slaMinutes` always yields 0, silently disabling delayed-order logic.
+- **Today boundary:** compute local-midnight in `store.timezone` (Intl parts → adjust UTC midnight), fallback device-tz when null/invalid.
+- **Maestro:** `accessibilityLabel` on a View with children is not exposed to Maestro — assert visible child Text instead.
+- **Header "Open profile" icon vs "Profile" row:** Maestro text matching is unanchored; `tapOn: "Profile"` hit the header icon. Use the row's unique hint text.
+
+## 2026-10-09 — mock scenarios + catalog write API
+
+- **Expo injects `EXPO_PUBLIC_*` at bundle-serialize time, not Babel-inline:** `@expo/metro-config`'s serializer plugin rewrites the per-module `process.env?.EXPO_PUBLIC_X` into a prelude that defines `process.env` with all values — grepping the Metro module cache shows the raw optional-chain (looks "un-inlined") while the served bundle header carries the values. Source of truth is the Metro process env, not the app `.env`. Mock flip requires env on the `expo start` command.
+- **Metro file-watcher does not observe edits in this repo** (no watchman; `touch` produces no `Bundled (1 module)` line). Every code change reaches the device only via cold restart: force-stop + relaunch + full re-bundle. Fast Refresh is a no-op — scenario "didn't apply" is usually stale bundle, not logic.
+- **adb `input tap` silently misses and queued taps drain late** when the adb daemon cycles (USB reverse drops with it). Verify navigation with a fresh screenshot after every tap; re-run `adb reverse tcp:8081/3000/3001` after any device hiccup. `uiautomator dump` can return a stale file — `rm /sdcard/ui.xml` first and cross-check with a screenshot (More-list scroll position shifts row coordinates; a fixed (x,y) that opened Profile yesterday opens Earnings today).
+- **Raw screencaps are device-pixel (1080×2400)** even though the Read tool renders them scaled — convert display coordinates before tapping (`×1.2` for this phone), and never sample pixel colors at display-space coords.
+- **Mock `AuthUser` must be flat** (`{ sub, role, storeId }`, `packages/api-client/src/index.ts`) — returning `{ user: {...} }` made every screen stuck on "Loading store…". Method-coverage checks against App.tsx must tolerate multiline calls (`api\n.listStoreProducts`).

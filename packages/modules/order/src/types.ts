@@ -15,6 +15,9 @@ export interface Order {
   surgeFeePaisa: number;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** First picker lock; second picker cannot advance this order. */
+  pickerId?: string | null;
+  pickerLockedAt?: Date | string | null;
   /** PREPAID (PSP captured) or COD (cash on delivery). */
   paymentMethod?: string;
   /** COD amount due in paisa (0 for prepaid). */

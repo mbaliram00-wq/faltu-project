@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { pickerTransition, stageLabel, stageOf, summarisePick, type ProgressMap } from '../lib/picking';
+import { floorTransition, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -30,6 +30,7 @@ export function OrderCard({
   error,
   onOpen,
   onPrimary,
+  job = 'picker',
 }: {
   order: Order;
   availableOf: (productId: string) => number;
@@ -40,11 +41,12 @@ export function OrderCard({
   error?: string | null;
   onOpen: () => void;
   onPrimary: () => void;
+  job?: FloorJob;
 }) {
   const status = String(order.status);
   const stage = stageOf(status);
   const summary = summarisePick(order, availableOf, progress);
-  const transition = pickerTransition(status);
+  const transition = floorTransition(status, job);
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
   const now = useNow(1000, true);

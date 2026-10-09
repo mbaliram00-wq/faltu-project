@@ -40,6 +40,7 @@ ADR-010.
 | `PAYMENT_CONFIRMED`  | Payment verified and captured                         | No       | SLA timer starts. Renamed from `CONFIRMED`          |
 | `STORE_ACCEPTED`     | Store/partner has accepted the order                  | No       |                                                     |
 | `PICKING`            | Picker is assembling items                            | No       |                                                     |
+| `PACKING`           | Picker packing items into bags                       | No       |                                                     |
 | `PACKED`             | All items packed, order on handoff shelf              | No       |                                                     |
 | `ASSIGNED`           | Rider assigned to the order                           | No       | Not `DRIVER_ASSIGNED`                               |
 | `PICKED_UP`          | Rider scanned and collected the order                 | No       |                                                     |
@@ -64,7 +65,8 @@ CREATED            → PENDING_PAYMENT | CANCELLED
 PENDING_PAYMENT    → PAYMENT_CONFIRMED | CANCELLED
 PAYMENT_CONFIRMED  → STORE_ACCEPTED | CANCELLED
 STORE_ACCEPTED     → PICKING | CANCELLED
-PICKING            → PACKED | CANCELLED
+PICKING            → PACKING | PACKED | CANCELLED
+PACKING            → PACKED | CANCELLED
 PACKED             → ASSIGNED | CANCELLED
 ASSIGNED           → PICKED_UP
 PICKED_UP          → IN_TRANSIT
@@ -141,10 +143,10 @@ facility kind:
 
 | Type              | Facility                      | App Surface            |
 | ----------------- | ----------------------------- | ---------------------- |
-| `restaurant`      | Restaurant Kitchen            | partner-app            |
-| `dark_store`      | Standard / Gourmet Dark Store | partner-app            |
-| `qcom_dark_store` | QCom Dark Store               | partner-app            |
-| `kirana`          | Kirana Node                   | partner-app            |
+| `restaurant`      | Restaurant Kitchen            | Faltu Grocery Store Partner |
+| `dark_store`      | Standard / Gourmet Dark Store | Faltu Grocery Store Partner |
+| `qcom_dark_store` | QCom Dark Store               | Faltu Grocery Store Partner |
+| `kirana`          | Kirana Node                   | Faltu Grocery Store Partner |
 
 _Deprecated aliases:_ `vendor`, `merchant`, `store partner`, `restaurant partner`
 
@@ -736,7 +738,7 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `rider-onboarding-app`     | Prospective Rider    | —                                            |
 | `picker-packer-app`        | Picker, Packer       | `dark-store-app` (former bundle — now split) |
 | `kitchen-app`              | Chef / Kitchen Staff | `KDS app`, `Kitchen Display System`          |
-| `partner-app`              | Partner              | `restaurant-partner-app` (alias kept for backward compat), `store partner app` |
+| `partner-mobile`           | Partner              | Product name **Faltu Grocery Store Partner**. Code: `apps/partner-mobile`, web twin `apps/partner-web`. Spec: `docs/grocery-store-partner/SPEC.md`. Deprecated: `partner-app`, `store partner-app`, `Faltu Partner`, `restaurant-partner-app` |
 | `manager-app`              | Manager              | —                                            |
 | `admin-app`                | Admin                | `ops dashboard`                              |
 | `support-agent-app`        | Support Agent        | `support app`, `agent app`                   |

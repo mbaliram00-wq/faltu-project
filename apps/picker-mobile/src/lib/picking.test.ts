@@ -7,6 +7,8 @@ import {
   keysFor,
   lineKey,
   lineStateOf,
+  floorJob,
+  floorTransition,
   pickerTransition,
   progressSummary,
   resolveLine,
@@ -65,6 +67,14 @@ describe('pickerTransition', () => {
   it('offers start and pack, and nothing else', () => {
     expect(pickerTransition('STORE_ACCEPTED')).toEqual({ action: 'start', to: 'PICKING' });
     expect(pickerTransition('PICKING')).toEqual({ action: 'pack', to: 'PACKED' });
+  });
+
+  it('packer only seals a picking order', () => {
+    expect(floorJob('packer')).toBe('packer');
+    expect(floorJob('picker')).toBe('picker');
+    expect(floorTransition('STORE_ACCEPTED', 'packer')).toBeNull();
+    expect(floorTransition('PICKING', 'packer')).toEqual({ action: 'pack', to: 'PACKED' });
+    expect(floorTransition('STORE_ACCEPTED', 'picker')?.action).toBe('start');
   });
 
   it('offers no action for statuses the picker does not own', () => {
@@ -166,12 +176,13 @@ describe('summarisePick', () => {
 
 describe('groupQueue', () => {
   it('orders lanes PICKING → TO_START → PACKED and drops empty lanes', () => {
-    const lanes = groupQueue([
+    const rows = [
       order({ id: 'p', status: 'PACKED' }),
       order({ id: 's', status: 'STORE_ACCEPTED' }),
       order({ id: 'k', status: 'PICKING' }),
-    ]);
-    expect(lanes.map((l) => l.stage)).toEqual(['PICKING', 'TO_START', 'PACKED']);
+    ];
+    expect(groupQueue(rows).map((l) => l.stage)).toEqual(['PICKING', 'TO_START', 'PACKED']);
+    expect(groupQueue(rows, 'packer').map((l) => l.stage)).toEqual(['PICKING', 'PACKED']);
   });
 
   it('puts the oldest order first within a lane', () => {

@@ -9,6 +9,7 @@ export type Lang = 'en';
 
 type Key =
   | 'appTitle'
+  | 'packerTitle'
   | 'connectHint'
   | 'connectAction'
   | 'refresh'
@@ -101,6 +102,7 @@ type Key =
 
 const en: Record<Key, string> = {
   appTitle: 'Picker',
+  packerTitle: 'Packer',
   connectHint: 'Paste a store token (pnpm mint-token picker)',
   connectAction: 'Connect',
   refresh: 'Refresh',

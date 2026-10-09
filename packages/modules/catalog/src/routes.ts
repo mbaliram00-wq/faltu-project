@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import type { AuthPayload } from '@faltu/utils/auth';
+import { prisma } from '@faltu/db';
+import { signToken } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
 import { getHomeFeed } from './feed.js';
@@ -64,6 +67,69 @@ function parseProductQueryExtras(req: {
   }
   if (req.query['variantGroupId'] !== undefined && req.query['variantGroupId'] !== '') {
     out.variantGroupId = String(req.query['variantGroupId']).slice(0, 64);
+  }
+  return out;
+}
+
+interface ProductWriteData {
+  name?: string;
+  pricePaisa?: number;
+  mrpPaisa?: number | null;
+  description?: string | null;
+  [key: string]: string | number | boolean | string[] | null | undefined;
+};
+
+const PRODUCT_WRITE_TEXT_KEYS = ['category', 'brand', 'packSize', 'unit', 'imageUrl', 'barcode', 'location'] as const;
+
+/**
+ * POST/PATCH product write body — picks only known keys, validates scalars.
+ * Money fields are integer paisa (ADR-005); name/pricePaisa required on create.
+ */
+export function parseProductWriteBody(body: unknown, opts: { requireName: true }): ProductWriteData & { name: string; pricePaisa: number };
+export function parseProductWriteBody(body: unknown, opts: { requireName: boolean }): ProductWriteData;
+export function parseProductWriteBody(body: unknown, opts: { requireName: boolean }): ProductWriteData {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw badRequest('JSON body required');
+  const b = body as Record<string, unknown>;
+  const out: ProductWriteData = {};
+  if (b.name !== undefined) {
+    if (typeof b.name !== 'string' || !b.name.trim()) throw badRequest('name must be a non-empty string');
+    out.name = b.name.trim().slice(0, 200);
+  }
+  if (b.pricePaisa !== undefined) {
+    if (typeof b.pricePaisa !== 'number' || !Number.isInteger(b.pricePaisa) || b.pricePaisa < 1) {
+      throw badRequest('pricePaisa must be an integer ≥ 1 (paisa; ₹1 = 100 paisa)');
+    }
+    out.pricePaisa = b.pricePaisa;
+  }
+  if (b.mrpPaisa !== undefined) {
+    if (b.mrpPaisa !== null && (typeof b.mrpPaisa !== 'number' || !Number.isInteger(b.mrpPaisa) || b.mrpPaisa < 0)) {
+      throw badRequest('mrpPaisa must be an integer ≥ 0 or null');
+    }
+    out.mrpPaisa = b.mrpPaisa as number | null;
+  }
+  if (b.description !== undefined) {
+    if (b.description !== null && typeof b.description !== 'string') throw badRequest('description must be a string or null');
+    out.description = b.description === null ? null : b.description.slice(0, 2000);
+  }
+  for (const key of PRODUCT_WRITE_TEXT_KEYS) {
+    const v = b[key];
+    if (v === undefined) continue;
+    if (v !== null && typeof v !== 'string') throw badRequest(`${key} must be a string or null`);
+    out[key] = v === null ? null : v.slice(0, 200);
+  }
+  if (b.images !== undefined) {
+    if (!Array.isArray(b.images) || b.images.some((i) => typeof i !== 'string')) {
+      throw badRequest('images must be an array of strings');
+    }
+    if (b.images.length > 10) throw badRequest('images max 10');
+    out.images = (b.images as string[]).map((i) => i.slice(0, 300));
+  }
+  if (b.veg !== undefined) {
+    if (b.veg !== null && typeof b.veg !== 'boolean') throw badRequest('veg must be a boolean or null');
+    out.veg = b.veg as boolean | null;
+  }
+  if (opts.requireName && (out.name === undefined || out.pricePaisa === undefined)) {
+    throw badRequest('name and pricePaisa are required');
   }
   return out;
 }
@@ -339,6 +405,99 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const store = await service.getStore(storeId, deps);
       if (!store) throw notFound('Store');
       res.json(store);
+    }),
+  );
+
+  catalogRoutes.patch(
+    '/stores/:storeId/open',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to change this store');
+      const isOpen = (req.body as { isOpen?: unknown } | undefined)?.isOpen;
+      if (typeof isOpen !== 'boolean') throw badRequest('isOpen must be a boolean');
+      const ok = await service.setStoreOpen(storeId, isOpen);
+      if (!ok) throw notFound('Store');
+      const store = await service.getStore(storeId, deps);
+      if (!store) throw notFound('Store');
+      res.json(store);
+    }),
+  );
+
+  catalogRoutes.patch(
+    '/stores/:storeId/intake',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to change this store');
+      const mode = String((req.body as { mode?: unknown } | undefined)?.mode ?? '').toUpperCase();
+      if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(mode)) {
+        throw badRequest('mode must be OPEN, BUSY, PAUSED, CLOSED, or SCHEDULED');
+      }
+      const resumeAt = (req.body as { resumeAt?: unknown } | undefined)?.resumeAt;
+      if (mode === 'SCHEDULED' && (typeof resumeAt !== 'string' || !resumeAt)) {
+        throw badRequest('resumeAt (ISO timestamp) required for SCHEDULED');
+      }
+      const ok = await service.setStoreIntake(storeId, mode, typeof resumeAt === 'string' ? resumeAt : null);
+      if (!ok) throw notFound('Store');
+      const store = await service.getStore(storeId, deps);
+      if (!store) throw notFound('Store');
+      res.json(store);
+    }),
+  );
+
+  catalogRoutes.get(
+    '/stores/:storeId/scan',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const barcode = String(req.query['barcode'] ?? '').trim();
+      if (!barcode) throw badRequest('barcode query required');
+      const product = await service.findProductByBarcode(storeId, barcode);
+      if (!product) throw notFound('Product');
+      res.json(product);
+    }),
+  );
+
+  catalogRoutes.get(
+    '/me/stores',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const where = user.role === 'admin' ? {} : { partnerId: user.sub };
+      const stores = await prisma.store.findMany({ where, select: { id: true, name: true } });
+      res.json({ stores });
+    }),
+  );
+
+  catalogRoutes.post(
+    '/me/switch-store',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const { storeId } = (req.body ?? {}) as { storeId?: string };
+      if (!storeId || !service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const store = await prisma.store.findFirst({
+        where: { id: storeId, ...(user.role === 'admin' ? {} : { partnerId: user.sub }) },
+        select: { id: true, name: true },
+      });
+      if (!store) throw forbidden('Not your store');
+      const token = await signToken(
+        { sub: user.sub, role: user.role, storeId: store.id, ...(user.restricted ? { restricted: true } : {}) },
+        user.cnf ? { cnf: user.cnf } : {},
+      );
+      res.json({ token, storeId: store.id, storeName: store.name });
     }),
   );
 
@@ -949,6 +1108,46 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           deps,
         ),
       );
+    }),
+  );
+
+  // Partner catalog write (SPEC Option B backend; UI stays read-only until wired)
+  catalogRoutes.post(
+    '/stores/:storeId/products',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to add products for this store');
+      const store = await prisma.store.findUnique({ where: { id: storeId }, select: { id: true } });
+      if (!store) throw notFound('Store');
+      const data = parseProductWriteBody(req.body, { requireName: true });
+      const product = await prisma.product.create({ data: { ...data, storeId } });
+      res.status(201).json(product);
+    }),
+  );
+
+  catalogRoutes.patch(
+    '/products/:productId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const productId = req.params['productId'] as string;
+      if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
+      const existing = await prisma.product.findUnique({ where: { id: productId }, select: { storeId: true } });
+      if (!existing) throw notFound('Product');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === existing.storeId);
+      if (!allowed) throw forbidden('Not allowed to edit this product');
+      const data = parseProductWriteBody(req.body, { requireName: false });
+      if (Object.keys(data).length === 0) throw badRequest('no updatable fields');
+      const product = await prisma.product.update({ where: { id: productId }, data });
+      res.json(product);
     }),
   );
 

@@ -2,6 +2,49 @@ import { prisma } from '@faltu/db';
 import { conflict } from '@faltu/utils/error';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
 
+/** true = open, false = closed, null = unknown store. */
+export async function getStoreIntake(storeId: string): Promise<{ isOpen: boolean; intakeMode: string; intakeResumeAt?: Date | null } | null> {
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { isOpen: true, intakeMode: true, intakeResumeAt: true } });
+  return store;
+}
+
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const isOpen = mode === 'OPEN';
+  const updated = await prisma.store.updateMany({ where: { id: storeId }, data: { intakeMode: mode, isOpen, intakeResumeAt: mode === 'SCHEDULED' ? (resumeAt ? new Date(String(resumeAt)) : null) : null } });
+  return updated.count === 1;
+}
+
+export async function getUserRole(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  return user?.role ?? null;
+}
+
+export async function setOrderPickerLock(orderId: string, pickerId: string): Promise<void> {
+  await prisma.order.update({ where: { id: orderId }, data: { pickerId, pickerLockedAt: new Date() } });
+}
+
+export async function createPicklistIfMissing(orderId: string, storeId: string, items: { productId: string; quantity: number }[]): Promise<void> {
+  const existing = await prisma.picklist.findUnique({ where: { orderId } });
+  if (existing) return;
+  await prisma.picklist.create({
+    data: {
+      orderId,
+      storeId,
+      items: { create: items.map((i) => ({ productId: i.productId, quantity: i.quantity })) },
+    },
+  });
+}
+
+export async function getPicklist(orderId: string) {
+  return prisma.picklist.findUnique({ where: { orderId }, include: { items: true } });
+}
+
+export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number): Promise<boolean> {
+  const picked = pickedQty >= quantity;
+  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked } });
+  return updated.count === 1;
+}
+
 /**
  * Shared read projection: line items + store anchor. The store coords/name are
  * rider navigation inputs (maps handoff); no buyer PII beyond the address the
@@ -72,6 +115,8 @@ function toOrder(row: {
     surgeMultiplier: row.surgeMultiplier ?? 1,
     surgeFeePaisa: row.surgeFeePaisa ?? 0,
     prepStartedAt: row.prepStartedAt ? row.prepStartedAt.toISOString() : null,
+    pickerId: (row as { pickerId?: string | null }).pickerId ?? null,
+    pickerLockedAt: (row as { pickerLockedAt?: Date | null }).pickerLockedAt ?? null,
     paymentMethod: row.paymentMethod ?? 'PREPAID',
     codDuePaisa: row.codDuePaisa ?? 0,
     codCollectedPaisa: row.codCollectedPaisa ?? 0,
@@ -532,13 +577,15 @@ export async function updateOrderStatus(
     const now = new Date();
     const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
     const stampPrep = status === 'PICKING' && !current.prepStartedAt;
+    const claimPick = status === 'PICKING' && !current.pickerId;
     const cas = await tx.order.updateMany({
-      where: { id, version: expected },
+      where: { id, version: expected, ...(claimPick ? { pickerId: null } : {}) },
       data: {
         status,
         version: { increment: 1 },
         ...(stampDelivered ? { deliveredAt: now } : {}),
         ...(stampPrep ? { prepStartedAt: now } : {}),
+        ...(claimPick ? { pickerId: actorId, pickerLockedAt: now } : {}),
       },
     });
     if (cas.count === 0) {

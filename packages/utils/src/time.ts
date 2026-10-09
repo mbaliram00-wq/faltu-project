@@ -38,3 +38,21 @@ export function localMinutes(now: Date, timeZone: string): number {
 export function localHours(now: Date, timeZone: string): number {
   return Math.floor(localMinutes(now, timeZone) / 60);
 }
+
+/**
+ * Compact relative timestamp for ops surfaces: `just now`, `3m ago`,
+ * `2h ago`, `4d ago`. Takes server ISO strings; invalid → ''. Display only.
+ */
+export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return '';
+  const sec = Math.max(0, Math.floor((now - t) / 1000));
+  if (sec < 45) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${Math.max(1, min)}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  return `${day}d ago`;
+}

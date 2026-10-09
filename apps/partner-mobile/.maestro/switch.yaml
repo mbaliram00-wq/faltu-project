@@ -1,0 +1,16 @@
+appId: app.faltu.partner
+tags:
+  - switch
+---
+# Switch store: mock has 1 store (Faltu Demo Store); skip multi-store test.
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- tapOn:
+    id: tab-more
+- tapOn: "Personal details and preferences"
+- assertVisible: "Faltu Demo Store"
+- tapOn:
+    id: tab-dashboard
+- assertVisible: "Faltu Demo Store"

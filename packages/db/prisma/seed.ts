@@ -170,11 +170,12 @@ async function main() {
 
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
-    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29' },
+    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId },
     create: {
       id: SEED.storeId,
       name: 'Faltu Demo Store',
       location: 'Gurgaon Sector 29',
+      partnerId: SEED.partnerId,
     },
   });
 
@@ -272,6 +273,18 @@ async function main() {
   });
 
   await prisma.user.upsert({
+    where: { id: SEED.packerId },
+    update: { role: 'packer', email: 'packer@demo.faltu.local' },
+    create: {
+      id: SEED.packerId,
+      role: 'packer',
+      phone: '+915555555551',
+      email: 'packer@demo.faltu.local',
+      accountAgeDays: 40,
+    },
+  });
+
+  await prisma.user.upsert({
     where: { id: SEED.riderId },
     update: { role: 'rider', email: 'rider@demo.faltu.local' },
     create: {
@@ -359,6 +372,7 @@ async function main() {
       variantGroupId: SEED.variantGroups.butter,
       variantLabel: '100 g',
       veg: true,
+      barcode: '8901030500015',
     },
     create: {
       id: SEED.productId,
@@ -375,6 +389,7 @@ async function main() {
       variantGroupId: SEED.variantGroups.butter,
       variantLabel: '100 g',
       veg: true,
+      barcode: '8901030500015',
     },
   });
 
@@ -581,6 +596,7 @@ async function main() {
   console.log(`  adminId   ${SEED.adminId}  (role=admin)`);
   console.log(`  partnerId ${SEED.partnerId}  (role=partner; JWT storeId=${SEED.storeId})`);
   console.log(`  pickerId  ${SEED.pickerId}  (role=picker)`);
+  console.log(`  packerId  ${SEED.packerId}  (role=packer)`);
   console.log(`  riderId   ${SEED.riderId}  (role=rider)`);
   console.log(`  rider2Id  ${SEED.rider2Id}  (role=rider; least-load pool)`);
   console.log(`  kitchenId ${SEED.kitchenId}  (role=kitchen)`);

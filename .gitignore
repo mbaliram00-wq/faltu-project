@@ -27,3 +27,12 @@ packages/db/prisma/*.js
 packages/modules/web-tokens/*.js
 scripts/*.js
 e2e-artifacts/
+
+# Android native build output — never commit (GitHub 100MB cap)
+**/android/app/build/
+**/android/app/.cxx/
+**/android/build/
+**/android/.gradle/
+**/android/local.properties
+*.apk
+*.aab
