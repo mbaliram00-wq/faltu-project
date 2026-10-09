@@ -470,9 +470,11 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           trimStock: body.trimStock,
           paymentMethod: body.paymentMethod,
         });
-        // Store orderId under idem key so concurrent requests can find it
+        // Double-tap only: hold key while pending. On success clear it so a
+        // deliberate next checkout is not 409'd for 30s (in-flight losers
+        // already got their 409 via setNx miss above).
         if (kv) {
-          await kv.set(idemKey, result.order.id, 30);
+          kv.del(idemKey).catch(() => undefined);
         }
         res.status(201).json(result);
       } catch (err) {
