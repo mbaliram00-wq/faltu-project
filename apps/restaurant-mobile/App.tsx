@@ -65,10 +65,9 @@ import {
   type OrderBucket,
 } from './src/labels';
 
-const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
-const WS_URL =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_WS_URL) || 'ws://localhost:3001';
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+const API_BASE = env?.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const WS_URL = env?.EXPO_PUBLIC_WS_URL || 'ws://localhost:3001';
 
 const TOKEN_KEY = 'faltu_restaurant_token';
 const THEME_KEY = 'faltu_restaurant_theme';
