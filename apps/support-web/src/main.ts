@@ -450,7 +450,7 @@ function casesHtml() {
         <thead><tr><th>Subject</th><th>Buyer</th><th>Order</th><th>Intent</th><th>Status</th><th></th></tr></thead>
         <tbody>
           ${cases.length
-            ? cases.map((c) => `<tr><td>${escapeHtml(c.subject)}</td><td><code>${short(c.buyerId)}</code></td><td>${c.orderId ? `<code title="${escapeHtml(c.orderId)}">${short(c.orderId)}</code>` : '<span class="muted">—</span>'}</td><td class="muted">${escapeHtml(c.intent)}</td><td>${statusBadge(c.status)}</td><td><button type="button" class="ghost" data-case-open="${escapeHtml(c.id)}" disabled="${loading}">Open</button></td></tr>`).join('')
+            ? cases.map((c) => `<tr><td>${escapeHtml(c.subject)}</td><td><code>${c.buyerId ? short(c.buyerId) : '—'}</code></td><td>${c.orderId ? `<code title="${escapeHtml(c.orderId)}">${short(c.orderId)}</code>` : '<span class="muted">—</span>'}</td><td class="muted">${escapeHtml(c.intent)}</td><td>${statusBadge(c.status)}</td><td><button type="button" class="ghost" data-case-open="${escapeHtml(c.id)}" disabled="${loading}">Open</button></td></tr>`).join('')
             : '<tr><td colspan="6" class="muted">No cases yet</td></tr>'}
         </tbody>
       </table>
