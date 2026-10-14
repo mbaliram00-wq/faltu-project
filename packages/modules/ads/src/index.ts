@@ -1,0 +1,23 @@
+/**
+ * ETERNAL_SPLIT retail media (Zomato ads shape, deliberately small).
+ * Campaign CRUD + ingest + rank. The counters come from Redis, written by the
+ * Flink SQL jobs in infra/flink/. Money is integer paisa (ADR-005).
+ */
+export {
+  createCampaign,
+  listCampaigns,
+  setCampaignStatus,
+  rankCampaigns,
+  relevanceOf,
+  RELEVANCE_CAP,
+  AD_STATUSES,
+} from './service.js';
+export type {
+  AdCampaignView,
+  AdStatus,
+  CreateCampaignInput,
+  RankInput,
+  RankedCampaign,
+} from './service.js';
+export { createAdsRoutes } from './routes.js';
+export type { AdsRouteDeps, AdCounterReader } from './routes.js';

@@ -1471,6 +1471,40 @@ export interface FaltuApiClient {
   >;
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
+  /** Supplier (ETERNAL_SPLIT supply): replenishment requests. */
+  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<
+    {
+      id: string;
+      storeId: string;
+      productId: string;
+      quantity: number;
+      status: string;
+      createdAt: string;
+    }[]
+  >;
+  /** Supplier (ETERNAL_SPLIT supply): raise a replenishment request. */
+  createReplenishment: (input: {
+    storeId: string;
+    productId: string;
+    quantity: number;
+  }) => Promise<{ replenishment: { id: string } }>;
+  /** Supplier (ETERNAL_SPLIT supply): receive goods — the only stock writer. */
+  receiveReplenishment: (input: {
+    requestId: string;
+    quantity: number;
+    coldChain?: boolean;
+    receiptId?: string;
+  }) => Promise<{
+    receipt: {
+      id: string;
+      requestId: string;
+      storeId: string;
+      productId: string;
+      quantity: number;
+      coldChain: boolean;
+      receivedAt: string;
+    };
+  }>;
   /** DR: failover controller status. */
   drStatus: () => Promise<{ state: string; failureStreak: number; reason?: string; replayOffset?: string }>;
   /** DR: manual tick. */
@@ -3318,6 +3352,15 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
+    listReplenishments: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.storeId) params.set('storeId', opts.storeId);
+      if (opts?.status) params.set('status', opts.status);
+      const qs = params.toString();
+      return request('GET', `/supplier/replenishments${qs ? `?${qs}` : ''}`);
+    },
+    createReplenishment: (input) => request('POST', '/supplier/replenishments', input),
+    receiveReplenishment: (input) => request('POST', '/supplier/receipts', input),
     drStatus: () => request('GET', '/dr/status'),
     drTick: () => request('POST', '/dr/tick'),
     issueInvite: (code, maxUses) => request('POST', '/subscriptions/invites', { code, maxUses }),

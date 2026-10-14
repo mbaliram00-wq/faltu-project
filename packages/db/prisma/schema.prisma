@@ -46,6 +46,8 @@ model Store {
   slots     StockSlot[]
   picklists Picklist[]
   webhooks  PartnerWebhook[]
+  replenishments ReplenishmentRequest[]
+  adCampaigns    AdCampaign[]
 }
 
 model Product {
@@ -816,4 +818,64 @@ model FinancialSettlement {
   @@unique([provider, pspBatchId])
   @@index([reportDate])
   @@index([status])
+}
+
+/**
+ * ETERNAL_SPLIT retail media (Zomato ads shape). A campaign bids on a product;
+ * impression/click counters live in Redis, written by the Flink SQL jobs in
+ * infra/flink/. Ranking reads those counters and never moves money.
+ */
+model AdCampaign {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  /** Bid in integer paisa (ADR-005) — never a float. */
+  bidPaisa  Int
+  status    String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, status])
+  @@index([status])
+}
+
+/**
+ * ETERNAL_SPLIT supply (Hyperpure-shaped). A ReplenishmentRequest is raised
+ * when a store SKU crosses its reorder point; receiving it is the ONLY writer
+ * of retail stock (restockLines → StockSlot AVAILABLE).
+ */
+model ReplenishmentRequest {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  quantity  Int
+  status    String   @default("OPEN") // OPEN | RECEIVED | CANCELLED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  receipts  InboundReceipt[]
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, status])
+}
+
+/**
+ * Goods physically received against a ReplenishmentRequest. `coldChain` marks
+ * temperature-controlled batches — a receiver flag, not a new stock status.
+ * A kitchen (Mode F) receipt carries no sellable SKU, so the monolith skips
+ * the stock write for cuisine stores.
+ */
+model InboundReceipt {
+  id         String   @id @default(uuid())
+  requestId  String
+  quantity   Int
+  coldChain  Boolean  @default(false)
+  receivedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  request ReplenishmentRequest @relation(fields: [requestId], references: [id])
+
+  @@unique([requestId, id])
 }
