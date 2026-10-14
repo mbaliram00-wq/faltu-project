@@ -1,0 +1,804 @@
+import { Router } from 'express';
+import { validate } from '@faltu/utils/validate';
+import { requireAuth, requireRole } from '@faltu/utils/auth';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import * as service from './service.js';
+import * as repo from './repository.js';
+import { cxReply } from './cx.js';
+import { noteStore } from './service.js';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment, pickFloorBlocked, } from './access.js';
+import { createOrderSchema, updateStatusSchema, addItemsSchema, requestReturnSchema, rateOrderSchema, cancelOrderSchema, updateDeliveryNoteSchema, addTipExtraSchema, substituteSchema, cxSchema, returnPhotoSchema, deliveryProofSchema, codCollectSchema, } from './validators.js';
+import { isValidStatus } from './state-machine.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import { collectCod, failCod, getCod } from './cod.js';
+/** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
+export function listFilter(req) {
+    const out = {};
+    const raw = req.query['status'];
+    if (raw !== undefined && raw !== '') {
+        const status = String(raw);
+        if (!isValidStatus(status)) {
+            throw badRequest(`Invalid status filter: ${status}`);
+        }
+        out.status = status;
+    }
+    // Stage 52: optional limit
+    if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+        const n = Number(req.query['limit']);
+        if (!Number.isInteger(n) || n < 1 || n > 200) {
+            throw badRequest('limit must be an integer 1–200');
+        }
+        out.limit = n;
+    }
+    // Stage 58: optional offset skip
+    if (req.query['offset'] !== undefined && req.query['offset'] !== '') {
+        const n = Number(req.query['offset']);
+        if (!Number.isInteger(n) || n < 0 || n > 10_000) {
+            throw badRequest('offset must be an integer 0–10000');
+        }
+        out.offset = n;
+    }
+    // Stage 87/139: optional sort
+    if (req.query['sort'] !== undefined && req.query['sort'] !== '') {
+        const s = String(req.query['sort']);
+        if (s !== 'created_asc' &&
+            s !== 'created_desc' &&
+            s !== 'total_asc' &&
+            s !== 'total_desc' &&
+            s !== 'updated_asc' &&
+            s !== 'updated_desc' &&
+            s !== 'status_asc' &&
+            s !== 'status_desc' &&
+            s !== 'buyerId_asc' &&
+            s !== 'buyerId_desc' &&
+            s !== 'storeId_asc' &&
+            s !== 'storeId_desc') {
+            throw badRequest('sort must be created_asc, created_desc, total_asc, total_desc, updated_asc, updated_desc, status_asc, status_desc, buyerId_asc, buyerId_desc, storeId_asc, or storeId_desc');
+        }
+        out.sort = s;
+    }
+    // Stage 93: total bounds
+    if (req.query['minTotalPaisa'] !== undefined && req.query['minTotalPaisa'] !== '') {
+        const n = Number(req.query['minTotalPaisa']);
+        if (!Number.isInteger(n) || n < 0) {
+            throw badRequest('minTotalPaisa must be a non-negative integer');
+        }
+        out.minTotalPaisa = n;
+    }
+    if (req.query['maxTotalPaisa'] !== undefined && req.query['maxTotalPaisa'] !== '') {
+        const n = Number(req.query['maxTotalPaisa']);
+        if (!Number.isInteger(n) || n < 0) {
+            throw badRequest('maxTotalPaisa must be a non-negative integer');
+        }
+        out.maxTotalPaisa = n;
+    }
+    // Stage 531
+    if (req.query['exactTotalPaisa'] !== undefined && req.query['exactTotalPaisa'] !== '') {
+        const n = Number(req.query['exactTotalPaisa']);
+        if (!Number.isInteger(n) || n < 0)
+            throw badRequest('exactTotalPaisa must be a non-negative integer');
+        out.exactTotalPaisa = n;
+    }
+    if (out.minTotalPaisa !== undefined &&
+        out.maxTotalPaisa !== undefined &&
+        out.minTotalPaisa > out.maxTotalPaisa) {
+        throw badRequest('minTotalPaisa must be ≤ maxTotalPaisa');
+    }
+    // Stage 103: storeId (admin/support list only — applied when buyerId scope is null)
+    if (req.query['storeId'] !== undefined && req.query['storeId'] !== '') {
+        const sid = String(req.query['storeId']);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sid)) {
+            throw badRequest('storeId must be a UUID');
+        }
+        out.storeId = sid;
+    }
+    // Stage 124: createdAt window
+    if (req.query['since'] !== undefined && req.query['since'] !== '') {
+        const d = new Date(String(req.query['since']));
+        if (Number.isNaN(d.getTime()))
+            throw badRequest('since must be a valid ISO date-time');
+        out.since = d.toISOString();
+    }
+    if (req.query['until'] !== undefined && req.query['until'] !== '') {
+        const d = new Date(String(req.query['until']));
+        if (Number.isNaN(d.getTime()))
+            throw badRequest('until must be a valid ISO date-time');
+        out.until = d.toISOString();
+    }
+    // Stage 149: statusPrefix when exact status not set
+    if (!out.status &&
+        req.query['statusPrefix'] !== undefined &&
+        req.query['statusPrefix'] !== '') {
+        out.statusPrefix = String(req.query['statusPrefix']).slice(0, 32);
+    }
+    // Stage 171: updatedAt window
+    if (req.query['updatedSince'] !== undefined && req.query['updatedSince'] !== '') {
+        const d = new Date(String(req.query['updatedSince']));
+        if (Number.isNaN(d.getTime()))
+            throw badRequest('updatedSince must be a valid ISO date-time');
+        out.updatedSince = d.toISOString();
+    }
+    if (req.query['updatedUntil'] !== undefined && req.query['updatedUntil'] !== '') {
+        const d = new Date(String(req.query['updatedUntil']));
+        if (Number.isNaN(d.getTime()))
+            throw badRequest('updatedUntil must be a valid ISO date-time');
+        out.updatedUntil = d.toISOString();
+    }
+    // Stage 191: storeIdPrefix when storeId not set
+    if (!out.storeId &&
+        req.query['storeIdPrefix'] !== undefined &&
+        req.query['storeIdPrefix'] !== '') {
+        out.storeIdPrefix = String(req.query['storeIdPrefix']).slice(0, 64);
+    }
+    // Stage 211: buyerIdPrefix (admin all-list applies when buyer scope null)
+    if (req.query['buyerIdPrefix'] !== undefined &&
+        req.query['buyerIdPrefix'] !== '') {
+        out.buyerIdPrefix = String(req.query['buyerIdPrefix']).slice(0, 64);
+    }
+    // Stage 221
+    if (!out.status &&
+        !out.statusPrefix &&
+        req.query['statusSuffix'] !== undefined &&
+        req.query['statusSuffix'] !== '') {
+        out.statusSuffix = String(req.query['statusSuffix']).slice(0, 32);
+    }
+    // Stage 231
+    if (!out.storeId &&
+        !out.storeIdPrefix &&
+        req.query['storeIdSuffix'] !== undefined &&
+        req.query['storeIdSuffix'] !== '') {
+        out.storeIdSuffix = String(req.query['storeIdSuffix']).slice(0, 64);
+    }
+    // Stage 241
+    if (!out.buyerIdPrefix &&
+        req.query['buyerIdSuffix'] !== undefined &&
+        req.query['buyerIdSuffix'] !== '') {
+        out.buyerIdSuffix = String(req.query['buyerIdSuffix']).slice(0, 64);
+    }
+    // Stage 251
+    if (!out.status &&
+        req.query['excludeStatus'] !== undefined &&
+        req.query['excludeStatus'] !== '') {
+        const s = String(req.query['excludeStatus']);
+        if (!isValidStatus(s))
+            throw badRequest(`Invalid excludeStatus: ${s}`);
+        out.excludeStatus = s;
+    }
+    // Stage 291
+    if (!out.status &&
+        !out.excludeStatus &&
+        req.query['excludeStatusPrefix'] !== undefined &&
+        req.query['excludeStatusPrefix'] !== '') {
+        out.excludeStatusPrefix = String(req.query['excludeStatusPrefix']).slice(0, 64);
+    }
+    // Stage 311
+    if (!out.status &&
+        !out.excludeStatus &&
+        !out.excludeStatusPrefix &&
+        req.query['excludeStatusSuffix'] !== undefined &&
+        req.query['excludeStatusSuffix'] !== '') {
+        out.excludeStatusSuffix = String(req.query['excludeStatusSuffix']).slice(0, 64);
+    }
+    // Stage 331
+    if (!out.buyerIdPrefix &&
+        !out.buyerIdSuffix &&
+        req.query['excludeBuyerIdPrefix'] !== undefined &&
+        req.query['excludeBuyerIdPrefix'] !== '') {
+        out.excludeBuyerIdPrefix = String(req.query['excludeBuyerIdPrefix']).slice(0, 64);
+    }
+    // Stage 351
+    if (!out.buyerIdPrefix &&
+        !out.buyerIdSuffix &&
+        !out.excludeBuyerIdPrefix &&
+        req.query['excludeBuyerIdSuffix'] !== undefined &&
+        req.query['excludeBuyerIdSuffix'] !== '') {
+        out.excludeBuyerIdSuffix = String(req.query['excludeBuyerIdSuffix']).slice(0, 64);
+    }
+    // Stage 371
+    if (!out.status &&
+        !out.excludeStatus &&
+        !out.excludeStatusPrefix &&
+        !out.excludeStatusSuffix &&
+        req.query['excludeStatusContains'] !== undefined &&
+        req.query['excludeStatusContains'] !== '') {
+        out.excludeStatusContains = String(req.query['excludeStatusContains']).slice(0, 64);
+    }
+    // Stage 431/441/450
+    if (!out.storeId &&
+        !out.storeIdPrefix &&
+        !out.storeIdSuffix &&
+        req.query['storeIdContains'] !== undefined &&
+        req.query['storeIdContains'] !== '') {
+        out.storeIdContains = String(req.query['storeIdContains']).slice(0, 64);
+    }
+    if (!out.buyerIdPrefix &&
+        !out.buyerIdSuffix &&
+        !out.excludeBuyerIdPrefix &&
+        !out.excludeBuyerIdSuffix &&
+        req.query['buyerIdContains'] !== undefined &&
+        req.query['buyerIdContains'] !== '') {
+        out.buyerIdContains = String(req.query['buyerIdContains']).slice(0, 64);
+    }
+    if (!out.status &&
+        !out.statusPrefix &&
+        !out.statusSuffix &&
+        !out.excludeStatus &&
+        !out.excludeStatusPrefix &&
+        !out.excludeStatusSuffix &&
+        !out.excludeStatusContains &&
+        req.query['statusContains'] !== undefined &&
+        req.query['statusContains'] !== '') {
+        out.statusContains = String(req.query['statusContains']).slice(0, 64);
+    }
+    // Stage 451/461
+    if (!out.storeId &&
+        !out.storeIdPrefix &&
+        !out.storeIdSuffix &&
+        !out.storeIdContains &&
+        req.query['excludeStoreIdContains'] !== undefined &&
+        req.query['excludeStoreIdContains'] !== '') {
+        out.excludeStoreIdContains = String(req.query['excludeStoreIdContains']).slice(0, 64);
+    }
+    // Stage 511/513/514
+    if (!out.storeId &&
+        !out.storeIdPrefix &&
+        !out.storeIdSuffix &&
+        !out.storeIdContains &&
+        !out.excludeStoreIdContains &&
+        req.query['excludeStoreId'] !== undefined &&
+        req.query['excludeStoreId'] !== '') {
+        out.excludeStoreId = String(req.query['excludeStoreId']).slice(0, 64);
+    }
+    if (!out.storeId &&
+        !out.excludeStoreId &&
+        !out.storeIdPrefix &&
+        req.query['excludeStoreIdPrefix'] !== undefined &&
+        req.query['excludeStoreIdPrefix'] !== '') {
+        out.excludeStoreIdPrefix = String(req.query['excludeStoreIdPrefix']).slice(0, 64);
+    }
+    if (!out.storeId &&
+        !out.excludeStoreId &&
+        !out.storeIdPrefix &&
+        !out.excludeStoreIdPrefix &&
+        !out.storeIdSuffix &&
+        req.query['excludeStoreIdSuffix'] !== undefined &&
+        req.query['excludeStoreIdSuffix'] !== '') {
+        out.excludeStoreIdSuffix = String(req.query['excludeStoreIdSuffix']).slice(0, 64);
+    }
+    if (!out.buyerIdPrefix &&
+        !out.buyerIdSuffix &&
+        !out.buyerIdContains &&
+        !out.excludeBuyerIdPrefix &&
+        !out.excludeBuyerIdSuffix &&
+        req.query['excludeBuyerIdContains'] !== undefined &&
+        req.query['excludeBuyerIdContains'] !== '') {
+        out.excludeBuyerIdContains = String(req.query['excludeBuyerIdContains']).slice(0, 64);
+    }
+    // Stage 512
+    if (!out.buyerIdPrefix &&
+        !out.buyerIdSuffix &&
+        !out.buyerIdContains &&
+        !out.excludeBuyerIdContains &&
+        !out.excludeBuyerIdPrefix &&
+        !out.excludeBuyerIdSuffix &&
+        req.query['excludeBuyerId'] !== undefined &&
+        req.query['excludeBuyerId'] !== '') {
+        out.excludeBuyerId = String(req.query['excludeBuyerId']).slice(0, 64);
+    }
+    return out;
+}
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+/** Claim marker written by the race winner before the order exists (30s TTL —
+ * long enough for createOrder, short enough that a crash frees the key). */
+const IDEM_CLAIM_MARKER = 'in-flight';
+/** Poll a claimed key until the winner publishes the orderId (or timeout). */
+async function awaitIdempotentWinner(key, kv, getOrderById, buyerId) {
+    for (let i = 0; i < 10; i++) {
+        const claimed = await resolveIdempotentOrder(key, kv, getOrderById, buyerId);
+        if (claimed)
+            return claimed;
+        const raw = await kv.get(key);
+        if (!raw || raw === IDEM_CLAIM_MARKER) {
+            await new Promise((r) => setTimeout(r, 50));
+            continue;
+        }
+        return null;
+    }
+    return null;
+}
+/** Idempotent order create (architecture §9.2): same key + same buyer → return
+ * the already-created order, else null. Exported for tests. */
+export async function resolveIdempotentOrder(key, kv, getOrderById, buyerId) {
+    const existingId = await kv.get(key);
+    if (!existingId)
+        return null;
+    const existing = await getOrderById(existingId);
+    return existing && existing.buyerId === buyerId ? existing : null;
+}
+export function createOrderRoutes(deps = {}) {
+    // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
+    const orderRoutes = Router();
+    /**
+     * Phase 4 — proof/COD access: rider must own the active assignment; ops
+     * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
+     */
+    const assertRiderOrOps = async (user, orderId) => {
+        const existing = await service.getOrder(orderId);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (user.role === 'rider') {
+            if (!deps.assignedRiderOf)
+                throw forbidden('Rider assignment check not configured');
+            const assigned = await deps.assignedRiderOf(orderId);
+            if (!riderOwnsAssignment(user, assigned))
+                throw forbidden('Not your delivery');
+            return;
+        }
+        if (user.role !== 'admin' && user.role !== 'support' && user.role !== 'manager') {
+            throw forbidden('Not allowed');
+        }
+    };
+    /** Substitution V2: ranked candidate suggestions (picker, before swapping). */
+    orderRoutes.get('/:id/substitute-candidates', requireAuth, requireRole('picker'), asyncHandler(async (req, res) => {
+        const id = req.params['id'];
+        const productId = req.query['productId'] ? String(req.query['productId']) : undefined;
+        if (!productId)
+            throw badRequest('productId query required');
+        const user = req.user;
+        res.json(await service.suggestSubstituteCandidates(id, productId, user, deps));
+    }));
+    /** Substitution V1: picker marks item out-of-stock, swaps in a same-category product. */
+    orderRoutes.post('/:id/substitute', requireAuth, requireRole('picker'), validate(substituteSchema), asyncHandler(async (req, res) => {
+        const id = req.params['id'];
+        const body = substituteSchema.parse(req.body);
+        const user = req.user;
+        res.json(await service.substituteOrderItem(id, body.productId, body.substituteProductId, user, deps));
+    }));
+    /** B.5 — Autonomous CX agent: intent-classified chat reply (rules-first + optional LLM). */
+    orderRoutes.post('/cx', requireAuth, validate(cxSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const body = cxSchema.parse(req.body);
+        const order = await service.getOrder(body.orderId);
+        if (!order || !canAccessOrder(user, order, deps.enforce?.(user)))
+            throw notFound('Order');
+        res.json(await cxReply(body.orderId, body.query, { llm: deps.cxLlm }));
+    }));
+    orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const input = { ...req.body, buyerId: user.sub };
+        // Idempotency-Key (architecture §9.2): retry with the same key returns the
+        // already-created order (same buyer only) instead of creating a duplicate.
+        // Redis SETNX dedup, 24h TTL; without deps.idempotencyKv behavior is unchanged.
+        // X-Idempotency-Key accepted as legacy alias (architecture §12.1) — same
+        // convention as X-Correlation-ID/X-Request-Id in the monolith.
+        // The key is CLAIMED BEFORE create: the claim is the atomic guard against
+        // concurrent double-tap, so exactly one order is persisted and stock is
+        // reserved once. The winner writes the real orderId after create; a crash
+        // between claim and create leaves a short-TTL marker that expires.
+        const idemKey = req.headers['idempotency-key'] ??
+            req.headers['x-idempotency-key'];
+        const kv = deps.idempotencyKv;
+        if (idemKey !== undefined && kv) {
+            const key = String(idemKey);
+            if (!IDEMPOTENCY_KEY_RE.test(key)) {
+                throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
+            }
+            const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
+            if (existing) {
+                res.status(200).json(existing);
+                return;
+            }
+            const claimed = await kv.setNx(key, IDEM_CLAIM_MARKER, 30);
+            if (!claimed) {
+                const winner = await awaitIdempotentWinner(key, kv, service.getOrder, user.sub);
+                if (winner) {
+                    res.status(200).json(winner);
+                    return;
+                }
+                const raw = await kv.get(key);
+                if (raw && raw !== IDEM_CLAIM_MARKER) {
+                    // Key claimed by a different buyer — key is buyer-scoped, so proceed
+                    // with a fresh create (historical semantics).
+                }
+                else {
+                    throw conflict('Concurrent same-key create still in flight — retry', {
+                        code: 'IDEMPOTENCY_IN_FLIGHT',
+                    });
+                }
+            }
+        }
+        const order = await service.createOrder(input, deps);
+        if (idemKey !== undefined && kv) {
+            const key = String(idemKey);
+            if (kv.set) {
+                await kv.set(key, order.id, 86_400);
+            }
+            else {
+                await kv.setNx(key, order.id, 86_400);
+            }
+        }
+        res.status(201).json(order);
+    }));
+    orderRoutes.get('/:id/events', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const order = await service.getOrder(id);
+        if (!order || !canAccessOrder(user, order, deps.enforce?.(user)))
+            throw notFound('Order');
+        // Stage 74: optional ?limit=
+        let limit;
+        if (req.query['limit'] !== undefined && req.query['limit'] !== '') {
+            const n = Number(req.query['limit']);
+            if (!Number.isInteger(n) || n < 1 || n > 200) {
+                throw badRequest('limit must be an integer 1–200');
+            }
+            limit = n;
+        }
+        // Stage 89: optional ?offset=
+        let offset;
+        if (req.query['offset'] !== undefined && req.query['offset'] !== '') {
+            const n = Number(req.query['offset']);
+            if (!Number.isInteger(n) || n < 0 || n > 10_000) {
+                throw badRequest('offset must be an integer 0–10000');
+            }
+            offset = n;
+        }
+        const events = await service.listOrderEvents(id, { limit, offset });
+        res.json(events);
+    }));
+    /** Stage 12–13: status + events + action flags + ETA. Stage 17: rating. */
+    orderRoutes.get('/:id/timeline', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        // Stage 112: optional ?eventsLimit=
+        let eventsLimit;
+        if (req.query['eventsLimit'] !== undefined && req.query['eventsLimit'] !== '') {
+            const n = Number(req.query['eventsLimit']);
+            if (!Number.isInteger(n) || n < 1 || n > 200) {
+                throw badRequest('eventsLimit must be an integer 1–200');
+            }
+            eventsLimit = n;
+        }
+        res.json(await service.getOrderTimeline(id, user, deps, { eventsLimit }));
+    }));
+    /** Stage 17 lite: submit order rating (buyer, post-delivery, once). */
+    orderRoutes.post('/:id/rating', requireAuth, validate(rateOrderSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may rate an order');
+        }
+        const body = req.body;
+        const rating = await service.rateOrder(id, user.sub, body, deps);
+        res.status(201).json(rating);
+    }));
+    /** Stage 17 lite: read order rating. */
+    orderRoutes.get('/:id/rating', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const rating = await service.getOrderRating(id, user, deps);
+        if (!rating)
+            throw notFound('Rating');
+        res.json(rating);
+    }));
+    /** Stage 37 lite: buyer deletes own rating (re-rate allowed after). */
+    orderRoutes.delete('/:id/rating', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may delete a rating');
+        }
+        res.json(await service.deleteOrderRating(id, user.sub, deps));
+    }));
+    /** Stage 51 lite: buyer edits existing rating stars/comment. */
+    orderRoutes.patch('/:id/rating', requireAuth, validate(rateOrderSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may edit a rating');
+        }
+        const body = req.body;
+        res.json(await service.updateOrderRating(id, user.sub, body, deps));
+    }));
+    /** Stage 33 lite: buyer edits delivery note pre-dispatch (empty clears). */
+    orderRoutes.patch('/:id/note', requireAuth, validate(updateDeliveryNoteSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may edit the delivery note');
+        }
+        const body = req.body;
+        const result = await service.updateDeliveryNote(id, user.sub, body.deliveryNote ?? '', deps, { code: body.code });
+        res.status(200).json(result);
+    }));
+    /** Stage 40 lite: post-delivery tip add-on (Redis; no PSP recapture). */
+    orderRoutes.post('/:id/tip', requireAuth, validate(addTipExtraSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may add a tip');
+        }
+        const body = req.body;
+        const result = await service.addOrderTipExtra(id, user.sub, body.tipPaisa, deps);
+        res.status(201).json(result);
+    }));
+    /** Stage 55 lite: replace post-delivery tip amount. */
+    orderRoutes.patch('/:id/tip', requireAuth, validate(addTipExtraSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may edit a tip');
+        }
+        const body = req.body;
+        res.json(await service.updateOrderTipExtra(id, user.sub, body.tipPaisa, deps));
+    }));
+    /** Stage 56 lite: remove post-delivery tip. */
+    orderRoutes.delete('/:id/tip', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (user.role !== 'buyer') {
+            throw forbidden('Only the buyer may remove a tip');
+        }
+        res.json(await service.deleteOrderTipExtra(id, user.sub, deps));
+    }));
+    /** Stage 4 lite: add items within 5 min of PAYMENT_CONFIRMED (buyer only). */
+    orderRoutes.post('/:id/items', requireAuth, validate(addItemsSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing)
+            throw notFound('Order');
+        if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
+            throw forbidden('Only the buyer may add items after checkout');
+        }
+        const order = await service.addItemsToPaidOrder(id, req.body.items, user.sub, deps);
+        res.status(200).json(order);
+    }));
+    /** Stage 6 lite: buyer requests return within 24h of DELIVERED. */
+    orderRoutes.post('/:id/return', requireAuth, validate(requestReturnSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing)
+            throw notFound('Order');
+        if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
+            throw forbidden('Only the buyer may request a return');
+        }
+        const body = (req.body ?? {});
+        const order = await service.requestReturn(id, user.sub, body.reason, deps, undefined, {
+            code: body.code,
+            evidence: body.evidence,
+            photoUrl: body.photoUrl,
+        });
+        res.status(200).json(order);
+    }));
+    /** Stage 6 lite: ops rejects a return request (REJECTED terminal). */
+    /** Stage 6 lite: ops completes return (restock). Admin/support/partner/manager/rider. */
+    orderRoutes.post('/:id/return/complete', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (!canRequestTransition(user, existing.status, 'RETURNED', existing)) {
+            throw forbidden('Not allowed to complete return');
+        }
+        const order = await service.completeReturn(id, user.sub, deps);
+        res.status(200).json(order);
+    }));
+    /** D.1 lite: AI forensics verdict on a buyer-supplied return photo. */
+    orderRoutes.post('/:id/return/photo', requireAuth, validate(returnPhotoSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        const body = returnPhotoSchema.parse(req.body);
+        // ponytail: vision seam always undefined — inline until multimodal provider ships
+        res.json({ verdict: 'unverifiable', confidence: 0, reason: 'no vision model' });
+    }));
+    orderRoutes.get('/:id', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const order = await service.getOrder(id);
+        if (!order || !canAccessOrder(user, order, deps.enforce?.(user)))
+            throw notFound('Order');
+        // Stage 111: optional ?includeEvents=true
+        const raw = String(req.query['includeEvents'] ?? '').toLowerCase();
+        if (raw === 'true' || raw === '1' || raw === 'yes') {
+            const events = await service.listOrderEvents(id, { limit: 100 });
+            res.json({ ...order, events });
+            return;
+        }
+        res.json(order);
+    }));
+    orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const filter = listFilter(req);
+        // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
+        if (listsStoreOrders(user.role)) {
+            if (!user.storeId) {
+                res.json([]);
+                return;
+            }
+            const orders = await service.listOrdersByStore(user.storeId, filter);
+            res.json(orders);
+            return;
+        }
+        const buyerId = listsAllOrders(user.role)
+            ? req.query['buyerId']
+                ? String(req.query['buyerId'])
+                : null
+            : user.sub;
+        const orders = await service.listOrders(buyerId, filter);
+        res.json(orders);
+    }));
+    /** Stage 10 lite: cancel + optional auto-refund (buyer / ops when ACL allows). */
+    /** Stage 29: optional body `{ reason }` stored in Redis. */
+    orderRoutes.post('/:id/cancel', requireAuth, validate(cancelOrderSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (!canRequestTransition(user, existing.status, 'CANCELLED', existing)) {
+            throw forbidden('Not allowed to cancel this order');
+        }
+        const body = (req.body ?? {});
+        // Buyer may only cancel own orders (canAccessOrder already); ACL edge is CANCELLED
+        const order = await service.cancelOrder(id, user.sub, deps, {
+            reason: body.reason,
+            code: body.code,
+        });
+        res.status(200).json(order);
+    }));
+    /** Stage 11 lite: ops settle RETURNED / REFUNDED → SETTLED. */
+    orderRoutes.post('/:id/settle', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        const role = user.role;
+        if (role !== 'admin' && role !== 'support' && role !== 'manager') {
+            throw forbidden('Only admin/support/manager may settle orders');
+        }
+        if (role === 'manager' && user.storeId && existing.storeId !== user.storeId) {
+            throw forbidden('Manager store mismatch');
+        }
+        const order = await service.settleOrder(id, user.sub, deps);
+        res.status(200).json(order);
+    }));
+    orderRoutes.patch('/:id/status', requireAuth, validate(updateStatusSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+            throw forbidden('Transition not allowed for this role');
+        }
+        // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
+        const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+        if (pickFloorBlocked(user.role, menuStore))
+            throw forbidden('Menu store has no pick floor');
+        // Rider may act only on their own active assignment — store scope alone is
+        // not ownership (two riders share a store). Fail closed if the seam is absent.
+        if (user.role === 'rider') {
+            if (!deps.assignedRiderOf)
+                throw forbidden('Rider assignment check not configured');
+            const assignedRiderId = await deps.assignedRiderOf(id);
+            if (!riderOwnsAssignment(user, assignedRiderId))
+                throw forbidden('Not your delivery');
+        }
+        const order = await service.transitionOrder(id, req.body.status, user.sub, deps, {
+            note: req.body.reason,
+        });
+        if (!order)
+            throw notFound('Order');
+        res.json(order);
+    }));
+    /** Picking list: server-owned per-line amount. */
+    orderRoutes.get('/:id/picklist', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        // ETERNAL_SPLIT: a menu store never gets a picklist row (and its floor roles
+        // are refused outright) — an empty shape keeps kitchen/partner reads working.
+        const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+        if (pickFloorBlocked(user.role, menuStore))
+            throw forbidden('Menu store has no pick floor');
+        let picklist = await repo.getPicklist(id);
+        if (!picklist && !menuStore && ['STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(existing.status))) {
+            const lines = (existing.items ?? []).map((i) => ({ productId: String(i.productId), quantity: i.quantity }));
+            if (lines.length) {
+                await repo.createPicklistIfMissing(id, existing.storeId, lines);
+                picklist = await repo.getPicklist(id);
+            }
+        }
+        res.json(picklist ?? { orderId: id, storeId: existing.storeId, status: 'PENDING', items: [] });
+    }));
+    orderRoutes.patch('/:id/picklist/item', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
+            throw forbidden('Only store staff can update the picklist');
+        }
+        // ETERNAL_SPLIT: a menu store has no picklist line to write against.
+        const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+        if (pickFloorBlocked(user.role, menuStore))
+            throw forbidden('Menu store has no pick floor');
+        const { productId, pickedQty } = req.body;
+        if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
+            throw badRequest('productId and non-negative integer pickedQty required');
+        }
+        const picklist = await repo.getPicklist(id);
+        if (!picklist)
+            throw notFound('Picklist');
+        const item = picklist.items.find((it) => it.productId === productId);
+        if (!item)
+            throw notFound('Picklist item');
+        const ok = await repo.setPickItemPickedQty(item.id, Math.min(pickedQty, item.quantity), item.quantity);
+        if (!ok)
+            throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
+        const fresh = await repo.getPicklist(id);
+        res.json(fresh);
+    }));
+    /** Phase 4: request a delivery OTP challenge — server sends it to the buyer. */
+    orderRoutes.post('/:id/delivery-proof/otp', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        const result = await requestDeliveryOtp(id, user.sub, deps);
+        res.status(201).json(result);
+    }));
+    /** Phase 4: submit proof (OTP / photo / signature) → order becomes DELIVERED. */
+    orderRoutes.post('/:id/delivery-proof', requireAuth, validate(deliveryProofSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        const body = deliveryProofSchema.parse(req.body);
+        const result = await submitDeliveryProof(id, user.sub, body, deps);
+        res.status(200).json(result);
+    }));
+    orderRoutes.get('/:id/delivery-proof', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        const proof = await getDeliveryProof(id);
+        if (!proof)
+            throw notFound('DeliveryProof');
+        res.json(proof);
+    }));
+    /** Phase 4: COD collection status for the order. */
+    orderRoutes.get('/:id/cod', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        res.json(await getCod(id));
+    }));
+    /** Phase 4: record a (possibly partial) COD collection. */
+    orderRoutes.post('/:id/cod/collect', requireAuth, validate(codCollectSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        const body = codCollectSchema.parse(req.body);
+        res.json(await collectCod(id, body.amountPaisa));
+    }));
+    /** Phase 4: collection failed — flagged for reconciliation, not silently lost. */
+    orderRoutes.post('/:id/cod/fail', requireAuth, asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        await assertRiderOrOps(user, id);
+        res.json(await failCod(id));
+    }));
+    return orderRoutes;
+}
+/** Default mount without stock hooks (tests / standalone). Prefer createOrderRoutes at composition root. */
+export const orderRoutes = createOrderRoutes();
+//# sourceMappingURL=routes.js.map

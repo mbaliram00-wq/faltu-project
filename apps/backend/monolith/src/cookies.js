@@ -1,0 +1,93 @@
+import { verifyToken } from '@faltu/utils/auth';
+export const SESSION_COOKIE = 'faltu_session';
+export const CSRF_COOKIE = 'faltu_csrf';
+const COOKIE_MAX_AGE_SEC = 24 * 3600;
+const secure = process.env['NODE_ENV'] === 'production';
+function sessionCookieHeader(token) {
+    return [
+        `${SESSION_COOKIE}=${token}`,
+        'HttpOnly',
+        `Max-Age=${COOKIE_MAX_AGE_SEC}`,
+        'Path=/',
+        'SameSite=Strict',
+        ...(secure ? ['Secure'] : []),
+    ].join('; ');
+}
+/** Issue session (HttpOnly) + CSRF double-submit cookies alongside a login. */
+export function setAuthCookies(res, token) {
+    res.append('Set-Cookie', sessionCookieHeader(token));
+    res.append('Set-Cookie', [
+        `${CSRF_COOKIE}=${crypto.randomUUID()}`,
+        `Max-Age=${COOKIE_MAX_AGE_SEC}`,
+        'Path=/',
+        'SameSite=Strict',
+        ...(secure ? ['Secure'] : []),
+    ].join('; '));
+}
+/** Expire both cookies (logout / session teardown). */
+export function clearAuthCookies(res) {
+    for (const name of [SESSION_COOKIE, CSRF_COOKIE]) {
+        res.append('Set-Cookie', `${name}=; Max-Age=0; Path=/; SameSite=Strict`);
+    }
+}
+function parseCookies(req) {
+    const header = req.headers['cookie'];
+    if (!header)
+        return {};
+    const out = {};
+    for (const part of header.split(';')) {
+        const eq = part.indexOf('=');
+        if (eq === -1)
+            continue;
+        out[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+    }
+    return out;
+}
+/** Bearer first (expressAuth ran already), then HttpOnly session cookie. */
+async function resolveUser(req) {
+    const existing = req.user;
+    if (existing)
+        return existing;
+    const token = parseCookies(req)[SESSION_COOKIE];
+    if (!token)
+        return undefined;
+    const user = await verifyToken(token);
+    if (user)
+        req.user = user;
+    return user ?? undefined;
+}
+/** Global: cookie-authed requests behave like bearer-authed (never rejects). */
+export async function attachCookieAuth(req, _res, next) {
+    await resolveUser(req);
+    next();
+}
+/** Per-route: cookie or bearer required (401 when neither). */
+export async function requireCookieAuth(req, res, next) {
+    if (!(await resolveUser(req))) {
+        res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
+        return;
+    }
+    next();
+}
+/**
+ * Double-submit CSRF: mutating requests authed via cookie must echo the
+ * (non-HttpOnly) csrf cookie in `x-csrf-token`. Bearer-authed requests are
+ * immune (no ambient cookie authority) and skip the check.
+ */
+export function csrfGuard(req, res, next) {
+    if (req.headers['authorization'] || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        next();
+        return;
+    }
+    const cookies = parseCookies(req);
+    if (!cookies[SESSION_COOKIE]) {
+        next();
+        return;
+    }
+    if (req.headers['x-csrf-token'] !== cookies[CSRF_COOKIE]) {
+        res.status(403).json({ error: { code: 'CSRF_INVALID', message: 'Missing or invalid CSRF token' } });
+        return;
+    }
+    next();
+}
+//# sourceMappingURL=cookies.js.map

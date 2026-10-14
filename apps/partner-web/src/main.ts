@@ -17,9 +17,9 @@ import {
   type Store,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
-import { escapeHtml, short, bindEvent, paisa, paisaShort } from '@faltu/utils/ui';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
+import { escapeHtml, short, bindEvent, paisa, paisaShort, captureFocus, restoreFocus } from '@faltu/utils/ui';
 import { relativeTime } from '@faltu/utils/time';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
@@ -112,42 +112,6 @@ function handleUnauthorized(msg = 'Session expired — sign in again') {
   try { localStorage.removeItem('faltu_partner_token'); } catch { /* private mode */ }
   setStatus(msg);
 }
-
-interface FocusSnap {
-  sel: string;
-  start: number | null;
-  end: number | null;
-}
-
-/** Keep keyboard focus + caret across innerHTML re-renders (poll/WS/actions). */
-function captureFocus(): FocusSnap | null {
-  const el = document.activeElement as (HTMLElement & { selectionStart?: number | null; selectionEnd?: number | null }) | null;
-  if (!el) return null;
-  const key = el.dataset?.['focusKey'];
-  const sel = key ? `[data-focus-key="${key}"]` : el.id ? `#${el.id}` : null;
-  if (!sel) return null;
-  return {
-    sel,
-    start: typeof el.selectionStart === 'number' ? el.selectionStart : null,
-    end: typeof el.selectionEnd === 'number' ? el.selectionEnd : null,
-  };
-}
-
-function restoreFocus(f: FocusSnap | null): void {
-  if (!f) return;
-  const el = document.querySelector(f.sel) as (HTMLInputElement & { setSelectionRange?: (a: number, b: number) => void }) | null;
-  if (!el) return;
-  el.focus();
-  if (f.start != null && typeof el.setSelectionRange === 'function') {
-    try {
-      el.setSelectionRange(f.start, f.end ?? f.start);
-    } catch {
-      /* some inputs disallow selection APIs */
-    }
-  }
-}
-
-
 
 /** Store scope comes from the JWT only — never a client fallback. */
 function storeId(): string {

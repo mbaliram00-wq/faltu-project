@@ -11,8 +11,8 @@ import {
   type MyWelfare,
   type Notification,
 } from '@faltu/api-client';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
 import { urgencyBorder, thumbZoneCss, formatPaisa, type PayoutSummary } from '@faltu/delivery-app';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';

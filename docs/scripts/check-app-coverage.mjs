@@ -23,7 +23,6 @@ const FLOORS = {
   monolith: 20,
   'admin-web': 15,
   'buyer-web': 15,
-  'kitchen-web': 15,
   'manager-web': 15,
   'partner-web': 15,
   'picker-web': 15,

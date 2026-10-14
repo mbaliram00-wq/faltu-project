@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
+.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -11,7 +11,6 @@ help:
 	@echo "  make support-web — Vite support CS UI on :5176"
 	@echo "  make picker-web — Vite picker UI on :5177"
 	@echo "  make rider-web — Vite rider UI on :5178"
-	@echo "  make kitchen-web — Vite kitchen prep UI on :5179"
 	@echo "  make manager-web — Vite manager UI on :5180"
 	@echo "  make restaurant-web — Faltu Restaurant partner console (Vite) on :5182"
 	@echo "  make supplier-web — Vite supplier restock UI on :5181"
@@ -22,7 +21,6 @@ help:
 	@echo "  make buyer-mobile — Expo buyer app (pnpm --filter @faltu/buyer-mobile start)"
 	@echo "  make delivery-mobile — Expo rider shell (pnpm --filter @faltu/delivery-mobile start)"
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
-	@echo "  make kitchen-mobile — Expo kitchen shell (pnpm --filter @faltu/kitchen-mobile start)"
 	@echo "  make partner-mobile — Faltu Grocery Store Partner (pnpm --filter @faltu/partner-mobile start)"
 	@echo "  make restaurant-mobile — Faltu Restaurant partner console (pnpm --filter @faltu/restaurant-mobile start)"
 	@echo "  make manager-mobile — Expo manager shell (pnpm --filter @faltu/manager-mobile start)"
@@ -83,9 +81,6 @@ picker-web:
 rider-web:
 	pnpm --filter @faltu/rider-web dev
 
-kitchen-web:
-	pnpm --filter @faltu/kitchen-web dev
-
 manager-web:
 	pnpm --filter @faltu/manager-web dev
 
@@ -116,9 +111,6 @@ delivery-mobile:
 
 picker-mobile:
 	pnpm --filter @faltu/picker-mobile start
-
-kitchen-mobile:
-	pnpm --filter @faltu/kitchen-mobile start
 
 partner-mobile:
 	pnpm --filter @faltu/partner-mobile start

@@ -20,10 +20,10 @@ import {
 } from '@faltu/api-client';
 import { darkModeDefault } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
-import { escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
 import { createOpsSection } from './sections/ops-section.js';
 import { actionImpact, shortTarget, type AdminActionKind } from './lib/action-safety.js';
 
@@ -244,23 +244,9 @@ async function refresh() {
 function updateConnStatus() {
   const el = document.querySelector('#connStatus');
   if (!el) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    el.textContent = 'Offline — privileged writes blocked; showing last loaded data';
-    el.className = 'muted conn-offline';
-    return;
-  }
-  if (!loadedAt) {
-    el.textContent = '';
-    el.className = 'muted';
-    return;
-  }
-  const ageMs = Date.now() - loadedAt;
-  const stale = ageMs > STALE_MS;
-  const sec = Math.floor(ageMs / 1000);
-  el.textContent = stale
-    ? `Stale — last updated ${Math.floor(sec / 60)}m ago`
-    : `Live — updated ${sec}s ago`;
-  el.className = stale ? 'muted conn-stale' : 'muted';
+  const s = connStatus({ loadedAt: loadedAt || null, staleMs: STALE_MS, offlineLabel: 'Offline — privileged writes blocked; showing last loaded data' });
+  el.textContent = s.text;
+  el.className = s.className;
 }
 
 function evidenceThumb(r: ReturnRequest | undefined): string {

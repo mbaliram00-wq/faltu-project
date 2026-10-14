@@ -56,8 +56,6 @@
       "@faltu/buyer-mobile>metro": "0.81.5",
       "@faltu/partner-mobile>react": "19.1.0",
       "@faltu/partner-mobile>react-dom": "19.1.0",
-      "@faltu/kitchen-mobile>react": "19.1.0",
-      "@faltu/kitchen-mobile>react-dom": "19.1.0",
       "@faltu/restaurant-mobile>react": "19.1.0",
       "@faltu/restaurant-mobile>react-dom": "19.1.0",
       "@faltu/admin-mobile>react": "19.1.0",

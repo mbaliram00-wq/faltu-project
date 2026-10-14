@@ -10,8 +10,8 @@ import {
   type Store,
   type StoreProduct,
 } from '@faltu/api-client';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';

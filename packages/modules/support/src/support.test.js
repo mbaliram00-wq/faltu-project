@@ -1,0 +1,234 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { prisma } from '@faltu/db';
+import { createCase, listCases, getCase, replyToCase, updateCase, } from './service.js';
+import { createCaseSchema } from './validators.js';
+vi.mock('@faltu/db', () => ({
+    prisma: {
+        supportCase: {
+            findUnique: vi.fn(),
+            findMany: vi.fn(),
+            create: vi.fn(),
+            update: vi.fn(),
+        },
+        supportCaseMessage: {
+            create: vi.fn(),
+        },
+        $transaction: vi.fn(),
+    },
+}));
+const deps = {
+    classify: vi.fn(async () => ({ intent: 'refund' })),
+};
+const caseRow = {
+    id: 'c1',
+    buyerId: 'b1',
+    orderId: null,
+    subject: 'Missing item',
+    status: 'OPEN',
+    intent: 'other',
+    agentId: null,
+    createdAt: new Date('2026-10-11T00:00:00Z'),
+    updatedAt: new Date('2026-10-11T00:00:00Z'),
+    resolvedAt: null,
+};
+beforeEach(() => {
+    vi.clearAllMocks();
+});
+describe('createCase', () => {
+    it('classifies the case and creates the initial buyer message', async () => {
+        const tx = {
+            supportCase: { create: vi.fn(async () => caseRow) },
+            supportCaseMessage: { create: vi.fn(async () => ({ id: 'm1' })) },
+        };
+        prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+        const out = await createCase({ buyerId: 'b1', subject: 'Missing item', message: 'Milk carton missing' }, deps);
+        expect(deps.classify).toHaveBeenCalledWith('Missing item Milk carton missing');
+        expect(tx.supportCase.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ buyerId: 'b1', intent: 'refund' }),
+        });
+        expect(tx.supportCaseMessage.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ authorRole: 'buyer', body: 'Milk carton missing' }),
+        });
+        expect(out.id).toBe('c1');
+    });
+    it('falls back to other when classifier throws', async () => {
+        const tx = {
+            supportCase: { create: vi.fn(async () => caseRow) },
+            supportCaseMessage: { create: vi.fn(async () => ({ id: 'm1' })) },
+        };
+        prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+        const boom = { classify: vi.fn(async () => { throw new Error('down'); }) };
+        await createCase({ buyerId: 'b1', subject: 'x y', message: 'z w' }, boom);
+        expect(tx.supportCase.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ intent: 'other' }),
+        });
+    });
+    it('creates a rider case with riderId and rider role', async () => {
+        const riderRow = { ...caseRow, buyerId: null, riderId: 'r1' };
+        const tx = {
+            supportCase: { create: vi.fn(async () => riderRow) },
+            supportCaseMessage: { create: vi.fn(async () => ({ id: 'm1' })) },
+        };
+        prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+        await createCase({ riderId: 'r1', subject: 'Late delivery', message: 'Order 45 min late' }, deps);
+        expect(tx.supportCase.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ riderId: 'r1', buyerId: null }),
+        });
+        expect(tx.supportCaseMessage.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ authorRole: 'rider', authorId: 'r1' }),
+        });
+    });
+    it('rejects when neither buyerId nor riderId is given', async () => {
+        await expect(createCase({ subject: 'x y z', message: 'hello there' }, deps)).rejects.toThrow();
+    });
+});
+describe('listCases', () => {
+    it('scopes to buyer when buyerId given', async () => {
+        prisma.supportCase.findMany.mockResolvedValue([]);
+        await listCases({ buyerId: 'b1', status: 'OPEN', limit: 10 });
+        expect(prisma.supportCase.findMany).toHaveBeenCalledWith({
+            where: { buyerId: 'b1', status: 'OPEN' },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+        });
+    });
+    it('scopes to rider when riderId given', async () => {
+        prisma.supportCase.findMany.mockResolvedValue([]);
+        await listCases({ riderId: 'r1', status: 'OPEN', limit: 10 });
+        expect(prisma.supportCase.findMany).toHaveBeenCalledWith({
+            where: { riderId: 'r1', status: 'OPEN' },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+        });
+    });
+});
+describe('getCase', () => {
+    it('includes messages', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            messages: [],
+        });
+        const out = await getCase('c1');
+        expect(prisma.supportCase.findUnique).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            include: { messages: { orderBy: { createdAt: 'asc' } } },
+        });
+        expect(out?.id).toBe('c1');
+    });
+});
+describe('replyToCase', () => {
+    it('rejects buyer reply on non-open case', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            status: 'RESOLVED',
+        });
+        await expect(replyToCase('c1', { authorId: 'b1', authorRole: 'buyer', body: 'hello' })).rejects.toThrow(/not open/i);
+    });
+    it('rejects buyer reply on someone elses case', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue(caseRow);
+        await expect(replyToCase('c1', { authorId: 'b2', authorRole: 'buyer', body: 'hello' })).rejects.toThrow(/owner/i);
+    });
+    it('rejects rider reply on someone elses case', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            buyerId: null,
+            riderId: 'r1',
+        });
+        await expect(replyToCase('c1', { authorId: 'r2', authorRole: 'rider', body: 'hello' })).rejects.toThrow(/owner/i);
+    });
+    it('accepts rider reply on own case', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            buyerId: null,
+            riderId: 'r1',
+        });
+        prisma.supportCaseMessage.create.mockResolvedValue({ id: 'm3' });
+        const out = await replyToCase('c1', { authorId: 'r1', authorRole: 'rider', body: 'Thanks' });
+        expect(out.id).toBe('m3');
+        expect(prisma.supportCase.update).not.toHaveBeenCalled();
+    });
+    it('rejects any reply on closed case', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            status: 'CLOSED',
+        });
+        await expect(replyToCase('c1', { authorId: 'a1', authorRole: 'support', body: 'hello' })).rejects.toThrow(/closed/i);
+    });
+    it('records agent reply and stamps agentId', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue(caseRow);
+        prisma.supportCaseMessage.create.mockResolvedValue({ id: 'm2' });
+        prisma.supportCase.update.mockResolvedValue({});
+        const out = await replyToCase('c1', {
+            authorId: 'a1',
+            authorRole: 'support',
+            body: 'Checking now',
+        });
+        expect(out.id).toBe('m2');
+        expect(prisma.supportCase.update).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: { agentId: 'a1' },
+        });
+    });
+});
+describe('updateCase', () => {
+    it('sets resolvedAt on resolve', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue(caseRow);
+        prisma.supportCase.update.mockResolvedValue({
+            ...caseRow,
+            status: 'RESOLVED',
+        });
+        await updateCase('c1', { status: 'RESOLVED', agentId: 'a1' });
+        expect(prisma.supportCase.update).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: expect.objectContaining({
+                status: 'RESOLVED',
+                agentId: 'a1',
+                resolvedAt: expect.any(Date),
+            }),
+        });
+    });
+    it('does not touch resolvedAt on intent-only update', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue(caseRow);
+        prisma.supportCase.update.mockResolvedValue(caseRow);
+        await updateCase('c1', { intent: 'delivery', agentId: 'a1' });
+        expect(prisma.supportCase.update).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: { intent: 'delivery', agentId: 'a1' },
+        });
+    });
+    it('rejects updates on closed cases', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            status: 'CLOSED',
+        });
+        await expect(updateCase('c1', { status: 'RESOLVED', agentId: 'a1' })).rejects.toThrow(/closed/i);
+    });
+    it('clears resolvedAt when reopened', async () => {
+        prisma.supportCase.findUnique.mockResolvedValue({
+            ...caseRow,
+            status: 'RESOLVED',
+        });
+        prisma.supportCase.update.mockResolvedValue({});
+        await updateCase('c1', { status: 'OPEN', agentId: 'a1' });
+        expect(prisma.supportCase.update).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: expect.objectContaining({ status: 'OPEN', resolvedAt: null }),
+        });
+    });
+});
+describe('createCaseSchema', () => {
+    it('rejects short subject/message and bad orderId', () => {
+        expect(() => createCaseSchema.parse({ subject: 'ab', message: 'hello there' })).toThrow();
+        expect(() => createCaseSchema.parse({ subject: 'Missing milk', message: 'ab' })).toThrow();
+        expect(() => createCaseSchema.parse({ subject: 'Missing milk', message: 'hello there', orderId: 'nope' })).toThrow();
+    });
+    it('accepts a valid case payload', () => {
+        const out = createCaseSchema.parse({
+            subject: 'Missing milk',
+            message: 'One carton was not in the bag',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        });
+        expect(out.subject).toBe('Missing milk');
+    });
+});
+//# sourceMappingURL=support.test.js.map

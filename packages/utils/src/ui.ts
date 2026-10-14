@@ -83,3 +83,46 @@ export function bindEvent(el: EventTarget | null, type: string, fn: () => void) 
   m.set(type, fn);
   _bound.set(el, m);
 }
+
+/** Focus + caret snapshot, so an innerHTML re-render doesn't drop keyboard focus. */
+export function captureFocus(): { sel: string; start: number | null; end: number | null } | null {
+  const el = document.activeElement as (HTMLElement & { selectionStart?: number | null; selectionEnd?: number | null }) | null;
+  if (!el) return null;
+  const key = el.dataset?.['focusKey'];
+  const sel = key ? `[data-focus-key="${key}"]` : el.id ? `#${el.id}` : null;
+  if (!sel) return null;
+  return {
+    sel,
+    start: typeof el.selectionStart === 'number' ? el.selectionStart : null,
+    end: typeof el.selectionEnd === 'number' ? el.selectionEnd : null,
+  };
+}
+
+export function restoreFocus(f: ReturnType<typeof captureFocus>): void {
+  if (!f) return;
+  const el = document.querySelector(f.sel) as (HTMLInputElement & { setSelectionRange?: (a: number, b: number) => void }) | null;
+  if (!el) return;
+  el.focus();
+  if (f.start != null && typeof el.setSelectionRange === 'function') {
+    try {
+      el.setSelectionRange(f.start, f.end ?? f.start);
+    } catch {
+      /* some inputs disallow selection APIs */
+    }
+  }
+}
+
+/** Text + class for a `#connStatus` pill — offline, fresh, or stale against the last load. */
+export function connStatus(o: { loadedAt: number | null; staleMs: number; offlineLabel: string }): { text: string; className: string } {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { text: o.offlineLabel, className: 'muted conn-offline' };
+  }
+  if (!o.loadedAt) return { text: '', className: 'muted' };
+  const ageMs = Date.now() - o.loadedAt;
+  const stale = ageMs > o.staleMs;
+  const sec = Math.floor(ageMs / 1000);
+  return {
+    text: stale ? `Stale — last updated ${Math.floor(sec / 60)}m ago` : `Live — updated ${sec}s ago`,
+    className: stale ? 'muted conn-stale' : 'muted',
+  };
+}

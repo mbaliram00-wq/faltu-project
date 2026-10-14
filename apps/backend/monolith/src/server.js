@@ -1,0 +1,1954 @@
+import compression from 'compression';
+import cors from 'cors';
+import express from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import helmet from 'helmet';
+import RedisStore from 'rate-limit-redis';
+import { Redis } from 'ioredis';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getEnv, getCorsOrigins } from '@faltu/utils/env';
+import { logger } from '@faltu/utils/logger';
+import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
+import { createOrderStatusReaction } from './order-reactions.js';
+import { whenStocked } from './fulfilment.js';
+import { apiVersionMiddleware } from './versioning.js';
+import { ordersListFork } from './versioned-handlers.js';
+import { parseOrderEventsCursor, serializeOrderEventsCursor, orderEventsKeysetWhere, } from './order-events-cursor.js';
+import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
+import { requireDpop } from '@faltu/utils/dpop';
+import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
+import { validateEventBatch } from '@faltu/analytics';
+import { activeOrdersByStatus, orderVelocity, slaBreaches, SLA_STUCK_STATUSES } from './ops-dashboard.js';
+import { prisma } from '@faltu/db';
+import { createOrderRoutes, createOrder, getOrder, listOrders, transitionOrder, requestReturn, completeReturn, rejectOrder, advanceToPaymentConfirmed, advanceToRefunded, advanceToSettled, cancelOrder, readStoreRating, } from '@faltu/modules/order';
+import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
+import { createPaymentRoutes, syncAmountToOrderTotal, getPaymentByOrderId, markRefunded, mockCardFingerprint, createRazorpayProvider, } from '@faltu/modules/payment';
+import { inventoryRoutes, reserveLines, promoteLines, softReserveLines, releaseSoftLines, releaseLines, consumeLines, restockLines, listStoreLevels, } from '@faltu/modules/inventory';
+import { createNotificationRoutes, createChannelProviders, filterChannelsFor, createNotifier, deviceTokenOf, getPreference, } from '@faltu/modules/notification';
+import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
+import { latLngToCell, cellToLatLng } from 'h3-js';
+import { haversineKm } from '@faltu/utils/geo';
+import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
+import { createSupplierRoutes } from '@faltu/modules/supplier';
+import { createAdsRoutes } from '@faltu/modules/ads';
+import { createEtaProvider } from '@faltu/modules/eta';
+import { createComplianceRoutes, accrueDelivery, getStoreState, } from '@faltu/modules/compliance';
+import { createReturnRoutes } from '@faltu/modules/returns';
+import { createSupportRoutes } from '@faltu/modules/support';
+import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
+import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
+import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createAiRoutes, createAssistantRoutes } from './ai-routes.js';
+import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
+import { IMAGE_UUID_RE, ImageService, diskImageStorage, imageRoutes, } from '@faltu/modules/images';
+import { createBusProducer, createBusConsumer, createBusEmitter, createAnalyticsEmitter, BUS_TOPIC, ANALYTICS_TOPIC, } from '@faltu/modules/event-bus';
+import { cardVelocityScore, evaluateOrderFraud, buildTier3Prompt, parseLlmAdvisory } from '@faltu/modules/risk-engine';
+import { pushWindowItem, windowItems, windowItemsSince } from '@faltu/utils/window-kv';
+import { AiGateway, OllamaProvider } from '@faltu/ai-gateway';
+import { recordAiCall, aiCostSnapshot } from './ai-costs.js';
+import { createCartRoutes, createFavoritesRoutes, configureCartKv, configureFavoritesKv, configurePinKv, configurePinBookKv, } from '@faltu/modules/cart';
+import { createConfigRoutes, getCity, listCities, isFlagEnabled, isOpenAt, checkServiceability, getPromo, storeGeoOf, resetFlagCache, FLAG_INVALIDATE_CHANNEL, } from '@faltu/modules/config';
+import { createWebhookRoutes, enqueueWebhookDelivery, processWebhookDeliveries } from '@faltu/modules/webhooks';
+import { createModerationRoutes } from '@faltu/modules/moderation';
+import { conflict } from '@faltu/utils/error';
+import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
+import { policyEnforcer } from './policy.js';
+import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
+const env = getEnv();
+const isProd = env.NODE_ENV === 'production';
+const app = express();
+// ponytail: one-hop trust for real client IP behind Caddy; required for rate-limit fairness
+// Trust XFF only when explicitly configured behind a verified reverse proxy
+// (audit M2 — `trust proxy 1` on a direct-facing app lets clients spoof XFF
+// and bypass per-IP rate limits).
+if (env.TRUST_PROXY === '1')
+    app.set('trust proxy', 1);
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+// Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
+// KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
+// pub/sub stays the source of truth for the WS gateway.
+const busProducer = env.KAFKA_BROKER ? createBusProducer([env.KAFKA_BROKER], 'faltu-monolith') : null;
+async function bcast(channel, event, data) {
+    await redis.publish(WS_BROADCAST_CHANNEL, JSON.stringify({ channel, event, data }));
+    if (busProducer) {
+        await busProducer.publish(BUS_TOPIC, { channel, event, data });
+    }
+}
+// ponytail: shared helper — was duplicated as getAvailableByProduct + getAvailableForCart
+async function storeAvailableMap(storeId, productIds) {
+    const levels = await listStoreLevels(storeId);
+    const byId = new Map(levels.map((l) => [l.productId, l.available]));
+    const out = {};
+    for (const id of productIds)
+        out[id] = byId.get(id) ?? 0;
+    return out;
+}
+// Redpanda integration (roadmap Phase 3): domain-event sink handed to modules
+// (location.ping, notification.created, fraud.verdict). Undefined without a
+// broker → modules stay silent; Redis/Postgres stay authoritative either way.
+const busEvents = busProducer ? createBusEmitter(busProducer) : undefined;
+// Analytics events leg (ANALYTICS_INSTRUMENTATION.md): `domain:action`
+// telemetry on its own topic, decoupled from ws mirror + domain events.
+const analyticsBus = busProducer ? createAnalyticsEmitter(busProducer) : undefined;
+/** Best-effort analytics emission — never breaks the order hot path. */
+function analyticsEvent(name, data) {
+    analyticsBus?.emit(name, data).catch((err) => {
+        logger.error({ err }, `[analytics] ${name} failed`);
+    });
+}
+/** ponytail: one shared gateway, all LLM features share the budget map. */
+const llmGateway = new AiGateway({
+    providers: [new OllamaProvider('ollama')],
+    budgetPaisa: {
+        'fraud-advisory': 5_000,
+        'subst-rerank': 2_000,
+        'cx-reply': 3_000,
+        'reply-suggestions': 3_000,
+        'assistant': 3_000,
+        'search': 2_000,
+        'voice': 2_000,
+    },
+    onCall: recordAiCall,
+});
+// Bus monitor (roadmap Phase 3): own consumer group on faltu.events so every
+// produced event is observable in the monolith log without touching ws fanout.
+if (env.KAFKA_BROKER) {
+    createBusConsumer([env.KAFKA_BROKER], 'faltu-monolith-monitor', BUS_TOPIC, (value) => {
+        if (value && typeof value === 'object' && 'event' in value) {
+            const msg = value;
+            logger.info({ event: msg.event, data: msg.data }, 'bus event');
+        }
+    });
+    createBusConsumer([env.KAFKA_BROKER], 'faltu-analytics-monitor', ANALYTICS_TOPIC, (value) => {
+        if (value && typeof value === 'object' && 'event' in value) {
+            const msg = value;
+            logger.info({ event: msg.event, data: msg.data }, 'analytics event');
+        }
+    });
+    // Map-match daemon (DELIVERY_MATCHING.md): consume location.ping fixes into
+    // per-rider windows; match at 4 fixes and publish location.matched back.
+    createBusConsumer([env.KAFKA_BROKER], 'faltu-map-match', BUS_TOPIC, (value) => {
+        if (value && typeof value === 'object' && 'event' in value) {
+            const msg = value;
+            if (msg.event !== 'location.ping' || !msg.data?.riderId)
+                return;
+            const fix = {
+                riderId: msg.data.riderId,
+                lat: msg.data.lat,
+                lng: msg.data.lng,
+                accuracy: msg.data.accuracy,
+                time: Math.floor(Date.parse(msg.data.updatedAt ?? new Date().toISOString()) / 1000),
+                updatedAt: msg.data.updatedAt,
+            };
+            mapMatchWindow
+                .push(fix)
+                .then(async () => {
+                if (!(await mapMatchWindow.isReady(fix.riderId)))
+                    return;
+                const points = await mapMatchWindow.drain(fix.riderId);
+                // guard: concurrent pings can double-pass isReady; the second drain
+                // comes back empty — skip rather than fire an empty trace_route
+                if (points.length < WINDOW_MIN_FIXES)
+                    return;
+                const res = await mapMatchService.matchTrack(fix.riderId, points);
+                if (res.matched) {
+                    await busEvents?.emit('location.matched', {
+                        riderId: res.riderId,
+                        trackId: res.trackId,
+                        distanceKm: res.distanceKm,
+                        durationMin: res.durationMin,
+                        pointsMatched: res.pointsMatched,
+                    });
+                    logger.info({ trackId: res.trackId, riderId: res.riderId, distanceKm: res.distanceKm }, 'location.matched');
+                }
+            })
+                .catch((err) => {
+                // daemon is best-effort — never crash the consumer
+                logger.error({ err }, '[map-match] window/match failed');
+            });
+        }
+    });
+}
+// Cross-process flag invalidation (FEATURE_FLAGS.md): any process's admin write
+// drops the 60s DB-row flag cache here. Loopback in the current single-process
+// deployment; protects future replicas/consumers.
+{
+    const redisSub = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+    redisSub.on('message', () => {
+        resetFlagCache();
+    });
+    redisSub.subscribe(FLAG_INVALIDATE_CHANNEL).catch((err) => {
+        logger.error({ err }, 'flag invalidation subscribe failed');
+    });
+    // ponytail: subscriber connection only ever subscribes; never put commands on it
+}
+// Shared Redis KV — ponytail: 1 adapter covers get/set(ttl?)/del
+const redisKv = {
+    get: (k) => redis.get(k),
+    set: async (k, v, ttlSec) => {
+        if (ttlSec)
+            await redis.set(k, v, 'EX', ttlSec);
+        else
+            await redis.set(k, v);
+    },
+    del: async (k) => {
+        await redis.del(k);
+    },
+};
+// Map-match daemon (DELIVERY_MATCHING.md): Valhalla /trace_route seam, fail-open
+// without VALHALLA_URL (matches nothing, stores nothing). KV windows per rider.
+const mapMatchService = new MapMatchService({
+    kv: redisKv,
+    viaValhalla: process.env['VALHALLA_URL']
+        ? async (payload) => {
+            const res = await fetch(`${String(process.env['VALHALLA_URL']).replace(/\/$/, '')}/trace_route`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const body = (await res.json());
+            if (!res.ok || body.status_code === 400) {
+                // no tiles / no edges near location — fail open like the ETA provider
+                throw new Error(`trace_route rejected (${body.error_code ?? res.status})`);
+            }
+            return body;
+        }
+        : undefined,
+});
+// 10-min idle expiry: a rider stalling under 4 fixes cannot leak a window key.
+const mapMatchWindow = new MatchWindow(redisKv, { windowTtlSec: 600 });
+const imageService = new ImageService(redisKv, { baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app' });
+/** WebP encoder (sharp, max 1024px, quality 80) — lazy import so sharp absence never breaks boot. */
+let webpEncoderPromise;
+function loadWebpEncoder() {
+    webpEncoderPromise ??= (async () => {
+        try {
+            const sharp = (await import('sharp')).default;
+            return (bytes) => sharp(bytes)
+                .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true })
+                .webp({ quality: 80 })
+                .toBuffer();
+        }
+        catch {
+            return undefined; // sharp unavailable → passthrough (stored as-is)
+        }
+    })();
+    return webpEncoderPromise;
+}
+/**
+ * City timezone resolve shared by kitchen hours + surge anchoring (multi-city
+ * config): the city's zone on success; caller's fallback + warn log on failure.
+ */
+const cityTimeZoneOr = async (slug, fallback, warnMsg) => {
+    try {
+        return (await getCity(slug)).timezone;
+    }
+    catch (err) {
+        logger.warn({ err, city: slug }, warnMsg);
+        return fallback;
+    }
+};
+/** Resolve OpenAPI artifacts from monorepo, package cwd, or Docker image layout. */
+function resolveOpenApiFile(name) {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+        process.env['OPENAPI_SPEC_DIR'] ? join(process.env['OPENAPI_SPEC_DIR'], name) : null,
+        join(process.cwd(), 'docs', name),
+        join(process.cwd(), '../../docs', name),
+        join(process.cwd(), name),
+        join(here, '../../../docs', name),
+        join(here, '../../../../docs', name),
+    ].filter((p) => Boolean(p));
+    for (const path of candidates) {
+        if (existsSync(path))
+            return path;
+    }
+    return null;
+}
+const corsOrigins = getCorsOrigins(env);
+app.use(helmet());
+app.use(cors({
+    origin: (origin, cb) => {
+        // allow non-browser / same-origin tools (no Origin header)
+        if (!origin || corsOrigins.includes(origin)) {
+            cb(null, true);
+            return;
+        }
+        cb(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'],
+    // ADR-024: buyer-web cookie mode needs credentials on cross-origin (same-site) fetch
+    credentials: true,
+}));
+app.use(compression());
+// Capture raw body for Razorpay-style HMAC webhook verification.
+// 7mb: image uploads are base64 JSON (5MB binary ≈ 6.7MB on the wire).
+app.use(express.json({
+    limit: '7mb',
+    verify: (req, _res, buf) => {
+        req.rawBody = buf;
+    },
+}));
+app.use((req, res, next) => {
+    // X-Correlation-ID is the canonical trace header (architecture doc §3.4/§19.1);
+    // X-Request-Id kept as a legacy alias — accept either, echo both downstream.
+    const id = req.headers['x-correlation-id'] ??
+        req.headers['x-request-id'] ??
+        crypto.randomUUID();
+    req.headers['x-correlation-id'] = id;
+    req.headers['x-request-id'] = id;
+    res.setHeader('X-Correlation-ID', id);
+    next();
+});
+// Header API versioning (API_VERSIONING.md): Accept-Version negotiation,
+// Faltu-Version* response headers, 410 for sunset versions.
+app.use(apiVersionMiddleware());
+/** TTL counter KV for fraud velocity windows (Redis). */
+const velocityKv = redisKv;
+/** Tier-2 device window: recent order fingerprints per device (24h, best-effort). */
+const FRAUD_EVENT_WINDOW_SEC = 86_400;
+const FRAUD_EVENT_WINDOW_MAX = 100;
+/**
+ * Card velocity window (FRAUD_DETECTION.md VelocityCounter): uses per card
+ * fingerprint, 10-min sliding. Breach (>3 in window) escalates the order's
+ * FraudScore to REVIEW — the doc's "Manual review" action.
+ */
+const CARD_WINDOW_SEC = 600;
+const CARD_WINDOW_MAX_USES = 50;
+async function recordCardUse(fp, orderId) {
+    try {
+        const kv = velocityKv;
+        const key = `faltu:fraud:cards:${fp}`;
+        await pushWindowItem(kv, key, new Date().toISOString(), {
+            ttlSec: CARD_WINDOW_SEC,
+            cap: CARD_WINDOW_MAX_USES,
+        });
+        // ponytail: window write is still non-atomic GET+SET — concurrent writers
+        // can lose updates; fine for advisory windows, Redis Lua if that ever matters
+        const cutoff = Date.now() - CARD_WINDOW_SEC * 1000;
+        const recent = await windowItemsSince(kv, key, cutoff);
+        const score = cardVelocityScore(recent.map((at) => ({ at })), { now: new Date().toISOString(), windowMin: CARD_WINDOW_SEC / 60, maxOrders: 3 });
+        if (score === 1) {
+            // Token rotation defeats this check — client-supplied tokens are the
+            // identity proxy; stable network tokens arrive with a real PSP.
+            logger.warn({ fingerprint: fp.slice(0, 8), orderId, usesInWindow: recent.length }, 'CARD_VELOCITY breach — escalating to manual review');
+            const row = await prisma.fraudScore.findUnique({ where: { orderId } });
+            if (!row || row.decision === 'BLOCK')
+                return; // never touch a block
+            const rules = Array.isArray(row.triggeredRules)
+                ? row.triggeredRules
+                : [];
+            if (!rules.includes('card_velocity'))
+                rules.push('card_velocity');
+            await prisma.fraudScore.updateMany({
+                // decision guard closes the BLOCK-clobber race (concurrent tier-1
+                // escalation between our read and write); 0.4 = REVIEW band entry
+                // per fraudDecision (<0.4 ALLOW, 0.4–0.7 REVIEW).
+                where: { orderId, decision: { not: 'BLOCK' } },
+                data: {
+                    decision: 'REVIEW',
+                    triggeredRules: rules,
+                    finalScore: Math.max(row.finalScore, 0.4),
+                },
+            });
+        }
+    }
+    catch (err) {
+        // velocity is advisory — a Redis/DB hiccup must not fail checkout
+        logger.warn({ err }, 'recordCardUse failed');
+    }
+}
+async function deviceEventsFor(redis, o) {
+    if (!o.deviceId)
+        return [];
+    try {
+        const kv = velocityKv;
+        const key = `faltu:fraud:events:${o.deviceId}`;
+        await pushWindowItem(kv, key, { deviceId: o.deviceId, address: o.deliveryAddress, at: new Date().toISOString() }, { ttlSec: FRAUD_EVENT_WINDOW_SEC, cap: FRAUD_EVENT_WINDOW_MAX });
+        return await windowItems(kv, key);
+    }
+    catch {
+        return [];
+    }
+}
+/**
+ * Tier-3 fraud advisory (FRAUD_DETECTION.md) — local Ollama when LLM_ENABLED=1,
+ * else undefined (rules-only scoring). Output is logged, never used in the decision.
+ */
+const fraudLlmReasoner = env.LLM_ENABLED === '1'
+    ? async (ctx) => {
+        const res = await llmGateway.generate({
+            feature: 'fraud-advisory',
+            messages: buildTier3Prompt(ctx),
+        });
+        return parseLlmAdvisory(res.text);
+    }
+    : undefined;
+app.use((req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+        const durationMs = Date.now() - start;
+        const route = req.route?.path ?? req.path;
+        const labels = { route, method: req.method, status: String(res.statusCode) };
+        incCounter('http_requests_total', labels);
+        recordHttpRequest(route, res.statusCode);
+        observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
+        logger.info({
+            method: req.method,
+            url: req.originalUrl,
+            status: res.statusCode,
+            duration: durationMs,
+            requestId: req.headers['x-request-id'],
+        });
+    });
+    next();
+});
+app.use(expressAuth);
+// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
+// double-submit guards mutating cookie-authed calls (bearer skips).
+app.use(attachCookieAuth);
+app.use(csrfGuard);
+const limiter = rateLimit({
+    windowMs: 60_000,
+    max: env.RATE_LIMIT_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: redis.status === 'ready'
+        ? new RedisStore({
+            sendCommand: (command, ...args) => redis.call(command, ...args),
+        })
+        : undefined,
+});
+app.use(limiter);
+// Per-endpoint rate limiters (RATE_LIMITING.md target design)
+// Scale with global RATE_LIMIT_MAX so tests with high limits don't hit per-endpoint limits.
+const isTestMode = env.RATE_LIMIT_MAX > 5000;
+const scale = isTestMode ? 1000 : 1;
+function makeLimiter(max, windowMs = 60_000, keyGenerator) {
+    return rateLimit({
+        windowMs,
+        max: max * scale,
+        standardHeaders: true,
+        legacyHeaders: false,
+        keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
+        store: redis.status === 'ready'
+            ? new RedisStore({
+                sendCommand: (command, ...args) => redis.call(command, ...args),
+            })
+            : undefined,
+        handler: (req, res) => {
+            const retryAfter = Math.ceil(windowMs / 1000);
+            res.set('Retry-After', String(retryAfter));
+            res.status(429).json({
+                error: { code: 'RATE_LIMITED', message: 'Too many requests', details: { retryAfterSec: retryAfter } },
+            });
+        },
+    });
+}
+// Key generators (pure — unit-tested in rate-limit-keys.test.ts)
+import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
+// Rate limiters per endpoint group (RATE_LIMITING.md target)
+const authLimiter = makeLimiter(10, 60_000, ipKey); // 10 req/min per IP
+const ordersPostLimiter = makeLimiter(30, 60_000, userIdKey); // 30 req/min per user
+const cartLimiter = makeLimiter(100, 60_000, userIdKey); // 100 req/min per user
+const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey); // 60 req/min per rider
+const adminLimiter = makeLimiter(30, 60_000, adminKey); // 30 req/min per admin
+const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
+const publicLimiter = makeLimiter(60, 60_000, ipKey); // 60 req/min per IP
+const catalogLimiter = makeLimiter(200, 60_000, userIdKey); // 200 req/min per user
+const aiLimiter = makeLimiter(30, 60_000, userIdKey); // 30 req/min per user (LLM burn)
+// Single stuck-status source: the /metrics gauge and the ops-dashboard SLA
+// breach list must never disagree about the same order.
+const STUCK_ORDER_STATUSES = SLA_STUCK_STATUSES;
+const STUCK_ORDER_MS = 45 * 60 * 1000;
+// Return requests awaiting ops action (PENDING) older than 2h.
+const STUCK_RETURN_MS = 2 * 60 * 60 * 1000;
+app.get('/metrics', async (_req, res) => {
+    try {
+        // Scrape-time gauges: orders stuck in an active status for > 45 min.
+        const stuck = await prisma.order.groupBy({
+            by: ['status'],
+            where: { status: { in: [...STUCK_ORDER_STATUSES] }, updatedAt: { lt: new Date(Date.now() - STUCK_ORDER_MS) } },
+            _count: true,
+        });
+        for (const s of stuck) {
+            const n = s._count;
+            const value = typeof n === 'number' ? n : n?._all ?? 0;
+            setGauge('orders_stuck_total', { status: String(s.status) }, value);
+        }
+    }
+    catch {
+        // metrics still serve; gauges just absent this pull
+    }
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.send(renderMetrics());
+});
+// AI spend visibility (IMPLEMENTATION_STAGES.md D2) — per-feature cost rows
+// from the live onCall hook; in-memory, resets on restart.
+app.get('/ai/costs', adminLimiter, requireAuth, requireRole('admin'), asyncHandler(async (_req, res) => {
+    res.json({ costs: aiCostSnapshot() });
+}));
+/** Dependency gate shared by /health and /readyz (architecture §12.3). */
+async function dependencyChecks() {
+    const checks = {};
+    let healthy = true;
+    try {
+        await prisma.$queryRaw `SELECT 1`;
+        checks['database'] = 'ok';
+    }
+    catch {
+        checks['database'] = 'error';
+        healthy = false;
+    }
+    try {
+        await redis.ping();
+        checks['redis'] = 'ok';
+    }
+    catch {
+        checks['redis'] = 'error';
+        healthy = false;
+    }
+    return { checks, healthy };
+}
+// K8s-style probes (architecture §12.3): liveness = process alive (no dependency
+// check); readiness = same dependency gate as /health; /health stays the
+// aggregate used by the ws-gateway smoke + demo e2e.
+app.get('/healthz', (_req, res) => {
+    res.json({ status: 'ok' });
+});
+app.get('/readyz', async (_req, res) => {
+    const { checks, healthy } = await dependencyChecks();
+    if (!healthy) {
+        res.status(503).json({ status: 'degraded', checks });
+        return;
+    }
+    res.json({ status: 'ok', checks });
+});
+app.get('/health', async (_req, res) => {
+    const { checks, healthy } = await dependencyChecks();
+    checks['uptime'] = String(process.uptime());
+    if (!healthy) {
+        res.status(503).json({ status: 'degraded', checks });
+        return;
+    }
+    res.json({ status: 'ok', checks });
+});
+app.get('/openapi.json', (_req, res) => {
+    const path = resolveOpenApiFile('openapi.json');
+    if (!path) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'OpenAPI JSON not found' } });
+        return;
+    }
+    res.type('application/json').send(readFileSync(path, 'utf8'));
+});
+app.get('/openapi.yaml', (_req, res) => {
+    const path = resolveOpenApiFile('openapi.yml');
+    if (!path) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'OpenAPI YAML not found' } });
+        return;
+    }
+    res.type('application/yaml').send(readFileSync(path, 'utf8'));
+});
+// ponytail: placeholder SVGs for products without uploaded images — uuid ids
+// fall through to imageRoutes (registered below) which serves stored bytes.
+import { categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
+app.get('/images/:productId', asyncHandler(async (req, res, next) => {
+    const productId = String(req.params.productId ?? '');
+    if (IMAGE_UUID_RE.test(productId)) {
+        next();
+        return;
+    }
+    const product = await prisma.product.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, category: true, imageUrl: true },
+    });
+    if (!product || !product.imageUrl) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product image not found' } });
+        return;
+    }
+    const name = product.name.slice(0, 40);
+    const svg = placeholderSvg(product.name, product.category);
+    const etag = placeholderEtag(product.id, product.name, product.category);
+    res.setHeader('ETag', etag);
+    // CDN-ready: max-age 1 day; ETag changes when name/category change.
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    if (String(req.headers['if-none-match'] ?? '') === etag) {
+        res.status(304).end();
+        return;
+    }
+    res.type('image/svg+xml').send(svg);
+}));
+// Uploaded-image serving (spine: catalog cards + buyer-web render product
+// images). uuid ids fall through from the placeholder route above; missing
+// files fall back to the deterministic placeholder instead of 404.
+// helmet() defaults these to CORP: same-origin, which breaks cross-origin
+// <img> loads from the Vite dev ports — images are public cacheable assets.
+app.use('/images', (_req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+}, imageRoutes({
+    service: imageService,
+    storage: diskImageStorage(process.env['UPLOAD_DIR'] ?? './uploads'),
+    baseUrl: process.env['CDN_URL'] ?? 'https://cdn.faltu.app',
+    encoder: loadWebpEncoder(),
+    placeholder: async (productId) => {
+        const product = await prisma.product.findUnique({
+            where: { id: productId },
+            select: { id: true, name: true, category: true },
+        });
+        if (product) {
+            return {
+                svg: placeholderSvg(product.name, product.category),
+                etag: placeholderEtag(product.id, product.name, product.category),
+            };
+        }
+        // Restaurant cover (`Store.imageUrl = /images/{storeId}`) — same
+        // deterministic SVG, cuisine stands in as the colour category.
+        const store = await prisma.store.findUnique({
+            where: { id: productId },
+            select: { id: true, name: true, cuisine: true },
+        });
+        if (!store)
+            return undefined;
+        return {
+            svg: placeholderSvg(store.name, store.cuisine),
+            etag: placeholderEtag(store.id, store.name, store.cuisine),
+        };
+    },
+}));
+/** Shared Redis for city config + feature flags (`faltu:city:*`, `faltu:flags`). */
+const configKv = redisKv;
+/** ponytail: stateless KV adapters — one singleton each, not per-call factories. */
+const redisGeoKv = {
+    hgetall: (k) => redis.hgetall(k),
+    hset: async (k, f, v) => { await redis.hset(k, f, v); },
+    hdel: async (k, f) => { await redis.hdel(k, f); },
+    get: (k) => redis.get(k),
+    set: async (k, v, ttl) => { await redis.set(k, v, 'EX', ttl); },
+    expire: async (k, ttl) => { await redis.expire(k, ttl); },
+};
+const redisTtlKv = redisKv;
+/** Store coverage GeoHash index KV (SERVICEABILITY.md) — Redis HASH buckets. */
+const storeGeoKv = redisGeoKv;
+/** Store lat/lng for dispatch/surge seams — fail-open to null on geo lookup errors. */
+const dispatchStoreLocation = async (storeId) => {
+    try {
+        const g = await storeGeoOf(storeId, { prisma });
+        return g ? { lat: g.lat, lng: g.lng } : null;
+    }
+    catch {
+        return null;
+    }
+};
+/** Stage 17 lite: order ratings (`faltu:order:rating:{orderId}`). Stage 37: del. */
+const ratingKv = redisKv;
+/** Stage 5 lite — kill switches via GET /config/flags overlay. */
+const isFeatureEnabled = (key) => isFlagEnabled(key, { kv: configKv });
+const pairStatsKv = {
+    // faltu:subst:{from} → hash {to: JSON {offered, accepted}}
+    getPairStats: async (fromProductId) => {
+        try {
+            const raw = await redis.hgetall(`faltu:subst:${fromProductId}`);
+            const out = {};
+            for (const [to, v] of Object.entries(raw)) {
+                try {
+                    out[to] = JSON.parse(v);
+                }
+                catch {
+                    // skip corrupt entry
+                }
+            }
+            return out;
+        }
+        catch {
+            return {};
+        }
+    },
+    bump: async (fromProductId, toProductId, stat) => {
+        try {
+            const key = `faltu:subst:${fromProductId}`;
+            const raw = await redis.hget(key, toProductId);
+            const cur = raw
+                ? JSON.parse(raw)
+                : { offered: 0, accepted: 0 };
+            cur[stat] += 1;
+            await redis.hset(key, toProductId, JSON.stringify(cur));
+            await redis.expire(key, 60 * 60 * 24 * 90); // 90-day cohort window
+        }
+        catch {
+            // learning is best-effort
+        }
+    },
+};
+const channelProviders = createChannelProviders(process.env, {
+    getDeviceToken: async (userId) => {
+        const row = await deviceTokenOf(userId);
+        return row?.token ?? process.env['PUSH_DEVICE_TOKEN'] ?? null;
+    },
+});
+/** NOTIFICATIONS.md §4: per-user channel toggles + quiet hours. */
+async function providersFor(userId) {
+    const prefs = await getPreference(userId);
+    return filterChannelsFor(channelProviders, prefs);
+}
+// Shared fan-out composite (durable inbox → channels → ws mirrors) for the
+// three record→deliver→bcast call sites below.
+const notifier = createNotifier({
+    broadcast: bcast,
+    resolveProviders: providersFor,
+    setNx: async (k, v, ttl) => (await redis.set(k, v, 'EX', ttl, 'NX')) === 'OK',
+    busEvents,
+    observeDuration,
+});
+/**
+ * Fulfilment fork (ETERNAL_SPLIT): `Store.cuisine` set = restaurant (Mode F,
+ * Zomato shape) — the partner owns its own food and has no StockSlot rows, so
+ * every stock hook is a no-op. `cuisine` null = dark store / kirana (Mode Q,
+ * Blinkit shape) — inventory is platform-owned and SOFT→HARD reserved.
+ */
+async function isMenuStore(storeId) {
+    // ponytail: one extra read per stock call; add a TTL cache if profiling shows it on the hot path.
+    const row = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
+    return Boolean(row?.cuisine);
+}
+/** Mode Q reserve: promote the cart's SOFT hold, else reserve fresh AVAILABLE. */
+async function reserveStoreLines(storeId, lines) {
+    const promoted = await promoteLines(storeId, lines);
+    if (promoted)
+        return true;
+    return reserveLines(storeId, lines);
+}
+const orderStock = {
+    reserveLines: whenStocked(isMenuStore, reserveStoreLines),
+    releaseLines: whenStocked(isMenuStore, releaseLines),
+    consumeLines: whenStocked(isMenuStore, consumeLines),
+    restockLines: whenStocked(isMenuStore, restockLines),
+    isFeatureEnabled,
+    ratingKv,
+    pairStatsKv,
+    /**
+     * Substitution V2 rerank (LLM-Enhanced, roadmap 212): local Qwen3 via
+     * Ollama when LLM_ENABLED=1 (dietary fit / meal context), else the
+     * deterministic dietary rerank (veg-fit, price comfort band).
+     */
+    rerankCandidates: env.LLM_ENABLED === '1'
+        ? async (ranked, orig) => {
+            const res = await llmGateway.generate({
+                feature: 'subst-rerank',
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'You rank substitute grocery products for a picker. Prefer dietary fit, meal context and brand quality. Reply with ONLY a JSON array of productIds in preference order, e.g. ["p2","p1"], or [] if none fit.',
+                    },
+                    {
+                        role: 'user',
+                        content: JSON.stringify({
+                            original: orig.name,
+                            pricePaisa: orig.pricePaisa,
+                            candidates: ranked.map((c) => ({ id: c.productId, name: c.name, pricePaisa: c.pricePaisa })),
+                        }),
+                    },
+                ],
+            });
+            const reordered = llmRankReorder(res.text, ranked);
+            return reordered.length > 0 ? reordered : dietaryRerank(ranked, orig);
+        }
+        : async (ranked, orig) => dietaryRerank(ranked, orig),
+    /** Tier-1 order fraud scoring (FRAUD_DETECTION.md) — audit row per order. */
+    recordFraudScore: async (o) => {
+        await evaluateOrderFraud({
+            ...o,
+            velocityKv: velocityKv,
+            llmReasoner: fraudLlmReasoner,
+            deviceEvents: await deviceEventsFor(redis, o),
+            busEvents,
+        });
+    },
+    /**
+     * B.5 — Autonomous CX agent (ai-integration-plan.md B.5): local Ollama when
+     * LLM_ENABLED=1 refines the rules-first canned reply, else rules stand.
+     */
+    cxLlm: env.LLM_ENABLED === '1'
+        ? async (query, context) => {
+            const res = await llmGateway.generate({
+                feature: 'cx-reply',
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'You are a customer-experience agent. Answer the customer query using only the order context. Be concise and helpful; if the query is out of scope, suggest contacting support.',
+                    },
+                    {
+                        role: 'user',
+                        content: `Order context:\n${context}\n\nCustomer query: ${query}`,
+                    },
+                ],
+            });
+            return res.text;
+        }
+        : undefined,
+    // ponytail: D.1 vision seam stays undefined — OllamaProvider is text-only
+    // (ChatMessage.content: string, providers.ts), no image-message support;
+    // verdicts fall back to unverifiable until a multimodal provider lands.
+    returnVision: undefined,
+    /** Stage 13: SLA from city config for store (default city when store unmatched). */
+    getSlaMinutes: async (storeId) => {
+        try {
+            const cities = await listCities({ kv: configKv });
+            const hit = cities.find((c) => c.defaultStoreId === storeId);
+            if (hit)
+                return hit.slaMinutes;
+            const ggn = cities.find((c) => c.slug === 'gurgaon');
+            return ggn?.slaMinutes ?? 10;
+        }
+        catch {
+            return 10;
+        }
+    },
+    onOrderTotalIncreased: async (orderId, totalPaisa) => {
+        const p = await syncAmountToOrderTotal(orderId, totalPaisa);
+        return p ? { amountPaisa: p.amountPaisa } : null;
+    },
+    /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */
+    onReturnCompleted: async (orderId, actorId, refundAmountPaisa) => {
+        const pay = await getPaymentByOrderId(orderId);
+        if (!pay)
+            return null;
+        if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED')
+            return null;
+        const updated = await markRefunded(pay.id, actorId, {
+            // Order is already RETURNED — advanceToRefunded cannot cancel; payment still REFUNDED
+            onRefunded: async (oid, aid) => {
+                await advanceToRefunded(oid, aid, orderStock);
+            },
+        }, refundAmountPaisa);
+        if (await isFeatureEnabled('auto_settle_on_refund')) {
+            try {
+                await advanceToSettled(orderId, actorId, orderStock);
+            }
+            catch {
+                /* support can POST /orders/:id/settle */
+            }
+        }
+        return {
+            paymentId: updated.id,
+            paymentStatus: updated.status,
+            amountPaisa: updated.refundedAmountPaisa ?? updated.amountPaisa,
+        };
+    },
+    /** Stage 10–11: cancel refund → REFUNDED order, then optionally SETTLED. */
+    onOrderCancelled: async (orderId, actorId) => {
+        const pay = await getPaymentByOrderId(orderId);
+        if (!pay)
+            return null;
+        if (pay.status !== 'CONFIRMED' && pay.status !== 'REFUNDED')
+            return null;
+        const updated = await markRefunded(pay.id, actorId, {
+            onRefunded: async (oid, aid) => {
+                await advanceToRefunded(oid, aid, orderStock);
+            },
+        });
+        if (await isFeatureEnabled('auto_settle_on_refund')) {
+            try {
+                await advanceToSettled(orderId, actorId, orderStock);
+            }
+            catch {
+                /* support can POST /orders/:id/settle */
+            }
+        }
+        return {
+            paymentId: updated.id,
+            paymentStatus: updated.status,
+            amountPaisa: updated.amountPaisa,
+        };
+    },
+    onSubstituted: async (order, swap) => {
+        incCounter('orders_substituted_total', {});
+        analyticsEvent('order:substituted', { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa });
+        try {
+            await notifier({
+                userId: order.buyerId,
+                type: 'ORDER_STATUS',
+                title: 'Item substituted',
+                body: `${swap.quantity}× item replaced (${swap.deltaPaisa >= 0 ? '+' : ''}${swap.deltaPaisa}p)`,
+                data: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId },
+                deliverData: { orderId: order.id },
+                event: 'order.substituted',
+                wsData: { orderId: order.id, fromProductId: swap.fromProductId, toProductId: swap.toProductId, deltaPaisa: swap.deltaPaisa },
+                opsData: { orderId: order.id },
+            });
+        }
+        catch {
+            // substitution already committed — notification is best-effort
+        }
+    },
+    onStatusChange: createOrderStatusReaction({
+        notifier,
+        analytics: analyticsEvent,
+        prisma,
+        getRiderLocation: (riderId) => getRiderLocation(riderId, { locationKv: redisTtlKv }),
+        getStoreState,
+        accrueDelivery,
+        enqueueWebhookDelivery: (wh, payload) => enqueueWebhookDelivery({ prisma }, wh, payload),
+        incCounter,
+        logger,
+    }),
+};
+const actor = (req) => {
+    const u = req.user;
+    return u ? { role: u.role, sub: u.sub } : null;
+};
+const ALLOW_ROLES = Object.fromEntries(['buyer', 'rider', 'picker', 'packer', 'partner', 'store', 'ops', 'manager', 'admin', 'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support'].map((r) => [r, true]));
+// Map-match routes (always mounted — bus consumer needs them)
+app.use('/map-match', mapMatchRoutes({
+    service: mapMatchService,
+    valhallaUrl: process.env['VALHALLA_URL'],
+    brokerConfigured: Boolean(env.KAFKA_BROKER),
+    actor,
+}));
+// Dark store routes (always mounted — demand helper used by dispatch)
+app.use('/darkstore', createDarkStoreRoutes({
+    zones: async () => {
+        const cells = await darkStoreDemandByCell();
+        return [...cells.entries()].map(([cell, d]) => ({ cell, demand: d.orders }));
+    },
+    zoneDemand: async (cell) => (await darkStoreDemandByCell()).get(cell) ?? null,
+    meta: async () => ({}),
+}));
+// Versioned handler fork for GET /orders (2026-08-01 meta shape); legacy
+// versions fall through to the module router below (API_VERSIONING.md).
+// requireAuth: the fork itself never re-checks the caller (C1 audit fix —
+// anonymous requests resolved buyerId=null → repository listed ALL orders).
+app.get('/orders', requireAuth, ordersListFork);
+app.use('/orders', ordersPostLimiter, createOrderRoutes({
+    ...orderStock,
+    // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
+    // A menu store has no pick floor — no picklist row, no picker claim.
+    isMenuStore,
+    enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
+    // Rider delivery transitions are scoped to the rider's own assignment.
+    assignedRiderOf: async (orderId) => (await getAssignment(orderId))?.riderId ?? null,
+    // Phase 4: delivery OTP goes to the buyer through the shared notifier.
+    notifyDeliveryOtp: async ({ orderId, buyerId, otp }) => {
+        await notifier({
+            userId: buyerId,
+            type: 'ORDER',
+            title: 'Delivery code',
+            body: `Share this code with your rider: ${otp}`,
+            data: { orderId, otp },
+            deliverData: { orderId },
+            priority: 'high',
+            event: 'order.delivery_otp',
+            wsData: { orderId },
+            onError: (err) => logger.warn({ err, orderId }, 'Delivery OTP notification failed'),
+        });
+    },
+    // Order-create idempotency (architecture §9.2): Idempotency-Key → orderId, 24h TTL.
+    idempotencyKv: {
+        get: (key) => redis.get(`faltu:idem:orders:${key}`),
+        setNx: async (key, orderId, ttlSec) => (await redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec, 'NX')) === 'OK',
+        set: (key, orderId, ttlSec) => redis.set(`faltu:idem:orders:${key}`, orderId, 'EX', ttlSec).then(() => undefined),
+    },
+}));
+let razorpayProvider;
+if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
+    razorpayProvider = createRazorpayProvider({
+        keyId: env.RAZORPAY_KEY_ID,
+        keySecret: env.RAZORPAY_KEY_SECRET,
+        apiBase: env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com/v1',
+        webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? env.PAYMENT_WEBHOOK_SECRET,
+    });
+    logger.info('Razorpay provider initialized');
+}
+else {
+    logger.info('Razorpay not configured — using mock PSP (dev only)');
+}
+app.use('/payments', (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()), 
+// Refund-advice verdict distribution — the manual-review queue trigger
+// (refund-engine.ts: ML layer swap when MANUAL_REVIEW > 100/day, alert
+// HighManualReviewQueue). Count on the way out so the verdict body is ready.
+(req, res, next) => {
+    if (req.method === 'GET' && req.path.endsWith('/refund-advice')) {
+        const orig = res.json.bind(res);
+        res.json = ((body) => {
+            if (body && typeof body === 'object' && 'verdict' in body) {
+                incCounter('refund_verdicts_total', { verdict: String(body.verdict) });
+            }
+            return orig(body);
+        });
+    }
+    next();
+}, (req, res, next) => {
+    if (req.method === 'POST' && req.path === '/checkout') {
+        void (async () => {
+            if (await isFeatureEnabled('dpop_required')) {
+                requireDpop({
+                    proofKeyToJkt: async (token) => {
+                        const payload = await verifyToken(token);
+                        return payload?.cnf?.jkt ?? null;
+                    },
+                    seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
+                    rememberJti: async (jti) => {
+                        await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
+                    },
+                })(req, res, next);
+            }
+            else {
+                next();
+            }
+        })();
+        return;
+    }
+    next();
+}, createPaymentRoutes({
+    webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    razorpay: razorpayProvider,
+    // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
+    // return their own network token — swap this dep when one is configured.
+    cardFingerprint: mockCardFingerprint,
+    onCardUse: (fp, orderId) => recordCardUse(fp, orderId),
+    // Audit C2: with a real PSP configured, payments are confirmed only via
+    // the HMAC-verified webhook — client-side POST /payments/:id/confirm
+    // would be free goods (no PSP order is ever created in the mock flow).
+    disableClientConfirm: !!razorpayProvider,
+    getOrder: async (orderId) => {
+        const o = await getOrder(orderId);
+        if (!o)
+            return null;
+        return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status };
+    },
+    onConfirmed: async (orderId, actorId) => {
+        await advanceToPaymentConfirmed(orderId, actorId, orderStock);
+    },
+    onRefunded: async (orderId, actorId) => {
+        await advanceToRefunded(orderId, actorId, orderStock);
+    },
+    onFailed: async (orderId, actorId) => {
+        // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → cancel order,
+        // release inventory. Payment already FAILED — orderStock.onOrderCancelled
+        // skips the refund (payment not CONFIRMED).
+        await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+    },
+}));
+app.use('/inventory', catalogLimiter, inventoryRoutes);
+// ETERNAL_SPLIT supply (Hyperpure-shaped): receiving is the only writer of
+// retail stock, injected as `restockLines` here so the supplier package never
+// imports @faltu/modules/inventory (ADR-013).
+app.use('/supplier', createSupplierRoutes({
+    applyReceipt: restockLines,
+    isMenuStore,
+}));
+// ETERNAL_SPLIT retail media (Zomato ads shape). Counters are written by the
+// Flink SQL jobs in infra/flink/ — this route only reads them, and degrades to
+// bid-only ordering when Redis is unreachable.
+app.use('/ads', createAdsRoutes({
+    counters: async (storeId) => {
+        const rows = await prisma.adCampaign.findMany({
+            where: { storeId, status: 'ACTIVE' },
+            select: { id: true },
+        });
+        const counts = {};
+        for (const { id } of rows) {
+            const [imp, click] = await redis.mget(`faltu:ads:count:${id}:impression`, `faltu:ads:count:${id}:click`);
+            counts[id] = { impression: Number(imp ?? 0), click: Number(click ?? 0) };
+        }
+        return counts;
+    },
+    onAdEvent: busEvents ? (event, data) => busEvents.emit(event, data) : undefined,
+}));
+app.use('/notifications', createNotificationRoutes());
+app.use('/compliance', createComplianceRoutes());
+app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
+    razorpayProvider,
+}));
+/** Account registration (passkey enrollment starts from here). */
+app.post('/auth/register', authLimiter, asyncHandler(async (req, res) => {
+    const { email, phone } = req.body;
+    if (!email && !phone) {
+        throw new AppError(400, 'BAD_REQUEST', 'email or phone required');
+    }
+    const existing = email
+        ? await prisma.user.findFirst({ where: { email } })
+        : await prisma.user.findFirst({ where: { phone } });
+    if (existing) {
+        throw new AppError(409, 'ALREADY_REGISTERED', 'Account exists');
+    }
+    const user = await prisma.user.create({
+        data: { email: email ?? null, phone: phone ?? null, role: 'buyer' },
+    });
+    res.status(201).json({ userId: user.id, email: user.email, phone: user.phone });
+}));
+/**
+ * Dev/local JWT mint without CLI. Dead in production; elsewhere dead unless
+ * AUTH_DEV_LOGIN=1 (explicit opt-in — audit H1: NODE_ENV defaulted to
+ * development, so any unconfigured deploy could mint admin tokens).
+ * Body: { userId, role?, storeId? } — userId must exist in User table (or seed UUID).
+ */
+app.post('/auth/dev-login', authLimiter, asyncHandler(async (req, res) => {
+    if (env.NODE_ENV === 'production' || env.AUTH_DEV_LOGIN !== '1') {
+        throw new AppError(404, 'NOT_FOUND', 'Not found');
+    }
+    const body = (req.body ?? {});
+    const userId = body.userId?.trim();
+    if (!userId) {
+        throw new AppError(400, 'BAD_REQUEST', 'userId required');
+    }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+        throw new AppError(404, 'NOT_FOUND', 'User not found — seed DB or register first');
+    }
+    const role = (body.role?.trim() || user.role || 'buyer').slice(0, 32);
+    if (!ALLOW_ROLES[role]) {
+        throw new AppError(400, 'BAD_REQUEST', `role must be one of: ${Object.keys(ALLOW_ROLES).join(', ')}`);
+    }
+    const storeId = body.storeId?.trim() || undefined;
+    const token = await signToken({ sub: user.id, role, storeId });
+    // ADR-024: always set session+csrf cookies; `cookie: true` also proves the
+    // flow in response shape (buyer-web cookie-mode demo). Bearer unchanged.
+    setAuthCookies(res, token);
+    res.json(body.cookie
+        ? { ok: true, token, userId: user.id, role, storeId: storeId ?? null }
+        : { token, userId: user.id, role, storeId: storeId ?? null });
+}));
+/**
+ * POST /auth/logout — clear HttpOnly session + CSRF cookies.
+ * Bearer-authed clients can also call this to expire cookies they may have received.
+ */
+app.post('/auth/logout', publicLimiter, asyncHandler(async (_req, res) => {
+    clearAuthCookies(res);
+    res.json({ ok: true });
+}));
+app.use('/returns', publicLimiter, createReturnRoutes({
+    requestReturn: (orderId, buyerId, reason, code, evidenceUrls) => {
+        incCounter('returns_created_total', {});
+        return requestReturn(orderId, buyerId, reason, orderStock, undefined, { code, evidence: evidenceUrls });
+    },
+    completeReturn: (orderId, actorId, refundAmountPaisa, restockItemIds) => completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),
+    rejectOrder: (orderId, actorId, reason) => rejectOrder(orderId, actorId, orderStock, reason),
+}));
+// Support cases: buyer ticket intake; intent from moderation's deterministic
+// classifier (composition-root wiring — modules must not import siblings).
+app.use('/support', publicLimiter, createSupportRoutes({
+    classify: async (text) => ({ intent: topTicketIntent(classifyTicket(text)) }),
+}));
+// Seed riders — least-load (+ distance when locations known) auto-assign
+const DISPATCH_RIDER_POOL = [
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
+];
+// Surge peak-hour timezone: the anchor city's zone (multi-city config;
+// timezone stays code-bound, so no Redis overlay read). Failure → undefined →
+// dispatch falls back to server-local hour.
+const SURGE_ANCHOR_CITY = 'gurgaon';
+// Weather feed (DYNAMIC_PRICING.md weather_factor): Open-Meteo-compatible
+// current-rain endpoint. Unset → dry surge (heuristic-only, prior behavior).
+const WEATHER_FEED_URL = process.env['WEATHER_FEED_URL'];
+const surgeWeatherAt = WEATHER_FEED_URL ? createHttpWeatherProvider({ baseUrl: WEATHER_FEED_URL }) : undefined;
+const surgeTimeZone = async () => cityTimeZoneOr(SURGE_ANCHOR_CITY, undefined, 'city timezone resolve failed; server-local hour fallback');
+// One surge deps assembly shared by every surge call site (seam, zone
+// fallback, precompute writers, ops metrics) — stops the blocks drifting.
+const surgeDeps = async () => ({
+    riderPool: DISPATCH_RIDER_POOL,
+    timeZone: await surgeTimeZone(),
+    weatherAt: surgeWeatherAt,
+    locationKv: { get: (k) => redis.get(k), set: async () => { } }, // readOnly: precompute must not write rider KV
+    getStoreLocation: dispatchStoreLocation,
+});
+// Dark Store Location AI (C.5) demand seam: orders + GMV per store over the
+// last 30 days, bucketed to H3 res-7 zones via store lat/lng — same zone
+// resolution as Dispatch surge. Lazy per-process cache; wiped by restart.
+const DARKSTORE_ZONE_RES = 7;
+const DARKSTORE_WINDOW_DAYS = 30;
+const darkStoreDemandByCell = (() => {
+    let cache = null;
+    return async () => {
+        if (cache)
+            return cache;
+        const since = new Date(Date.now() - DARKSTORE_WINDOW_DAYS * 86_400_000);
+        const groups = await prisma.order.groupBy({
+            by: ['storeId'],
+            where: { createdAt: { gte: since } },
+            _count: true,
+            _sum: { totalPaisa: true },
+        });
+        const stores = await prisma.store.findMany({ select: { id: true, lat: true, lng: true } });
+        const cellOfStore = new Map();
+        for (const s of stores) {
+            if (s.lat != null && s.lng != null) {
+                cellOfStore.set(s.id, latLngToCell(s.lat, s.lng, DARKSTORE_ZONE_RES));
+            }
+        }
+        const cells = new Map();
+        for (const g of groups) {
+            const cell = cellOfStore.get(g.storeId);
+            if (!cell)
+                continue; // store without coords contributes no zone
+            const cur = cells.get(cell) ?? { orders: 0, gmvPaisa: 0 };
+            const count = g._count;
+            cur.orders += typeof count === 'number' ? count : count?._all ?? 0;
+            cur.gmvPaisa += g._sum.totalPaisa ?? 0;
+            cells.set(cell, cur);
+        }
+        cache = cells;
+        return cache;
+    };
+})();
+app.use('/dispatch', (req, res, next) => {
+    if (req.path.startsWith('/location')) {
+        return locationIngestLimiter(req, res, next);
+    }
+    next();
+}, createDispatchRoutes({
+    defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    riderPool: DISPATCH_RIDER_POOL,
+    // Weather feed for the ops surge status/zones routes (fail-open; see
+    // surgeWeatherAt above). Nested seams below pass it per-call.
+    weatherAt: surgeWeatherAt,
+    // Stage A4.4: high-priority push to the rider on a fresh assignment —
+    // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
+    notifyRiderOnAssign: async (riderId, orderId) => {
+        try {
+            await notifier({
+                userId: riderId,
+                type: 'DISPATCH',
+                title: 'New delivery assigned',
+                body: `Pick up order ${orderId.slice(0, 8)}`,
+                data: { orderId },
+                deliverData: { orderId },
+                priority: 'high',
+                event: 'dispatch.assigned',
+                wsData: { orderId },
+                onError: (err) => logger.warn({ err, riderId, orderId }, 'Rider assign notification failed'),
+            });
+        }
+        catch {
+            // Push must never fail the assignment (the ledger is already written).
+        }
+    },
+    // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
+    getSurgeMultiplier: async () => (await currentSurgeStatus(await surgeDeps())).multiplier,
+    // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
+    // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
+    getStoreLocation: dispatchStoreLocation,
+    // Per-city surge peak bands (multi-city config): zone cell → containing
+    // city (nearest anchor within radius + ~1km res-7 half-cell) → peakBands.
+    peakBandsForCell: async (cell) => {
+        try {
+            const [lat, lng] = cellToLatLng(cell);
+            const cities = await listCities({ kv: configKv });
+            let best = null;
+            for (const c of cities) {
+                const d = haversineKm({ lat, lng }, { lat: c.lat, lng: c.lng });
+                if (d <= c.radiusKm + 1 && (!best || d < best.d))
+                    best = { bands: c.peakBands, d };
+            }
+            return best?.bands ?? null;
+        }
+        catch (err) {
+            logger.warn({ err, cell }, 'peakBandsForCell resolve failed; default bands');
+            return null;
+        }
+    },
+    getZoneSurgeMultiplier: async (cell) => {
+        // Check 5-min precomputed cache first (DYNAMIC_PRICING.md)
+        const cacheKey = `surge:zone:${cell}`;
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+            try {
+                const parsed = JSON.parse(cached);
+                if (parsed.multiplier != null)
+                    return parsed.multiplier;
+            }
+            catch {
+                /* fall through to on-demand */
+            }
+        }
+        // Fallback: compute on-demand
+        const s = await zoneSurgeStatus(await surgeDeps());
+        return s.zones.find((z) => z.cell === cell)?.multiplier ?? 1.0;
+    },
+    // Demo store ~ Gurgaon Sector 29
+    storeAnchor: { lat: 28.4595, lng: 77.0266 },
+    // Valhalla ETA seam (DELIVERY_MATCHING.md): road ETA when VALHALLA_URL
+    // set; haversine straight-line proxy otherwise (fail-open).
+    etaProvider: createEtaProvider({
+        valhallaUrl: process.env['VALHALLA_URL'],
+    }),
+    locationKv: redisTtlKv,
+    availabilityKv: redisTtlKv,
+    geoIndexKv: redisGeoKv,
+    h3IndexKv: redisGeoKv,
+    surgeCacheKv: redisTtlKv,
+    surgeAcceptanceKv: redisTtlKv,
+    escalateToOps: async (orderId, reason, bestScore) => {
+        incCounter('dispatch_escalations_total', { reason });
+        logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
+        // In production: page on-call, create PagerDuty incident, etc.
+    },
+    escalationKv: redisKv,
+    getPenaltyCount: async (riderId) => {
+        const raw = await redis.get(`dispatch:penalty:${riderId}`);
+        return parseInt(raw ?? '0', 10) || 0;
+    },
+    penalizeOnTimeout: async (riderId, orderId) => {
+        incCounter('dispatch_penalties_total', {});
+        // Store penalty in Redis for score adjustment in future matches
+        const key = `dispatch:penalty:${riderId}`;
+        const current = parseInt((await redis.get(key)) ?? '0', 10);
+        await redis.set(key, String(current + 1), 'EX', 86400); // 24h TTL
+        logger.info({ riderId, orderId, penaltyCount: current + 1 }, 'Dispatch penalty applied for timeout');
+    },
+    busEvents,
+    isFeatureEnabled,
+    transitionOrder: async (orderId, status, actorId) => {
+        if (status === 'ASSIGNED') {
+            incCounter('dispatch_assigns_total', {});
+            // ponytail: no PACKED_at column — updatedAt is the PACKED write time (orders
+            // aren't touched between PACKED and ASSIGNED). Enough to track the 60s p99 target.
+            const before = await prisma.order.findUnique({
+                where: { id: orderId },
+                select: { updatedAt: true },
+            });
+            if (before) {
+                observeDuration('assignment_delay_seconds', {}, (Date.now() - before.updatedAt.getTime()) / 1000);
+            }
+        }
+        const o = await transitionOrder(orderId, status, actorId, orderStock);
+        if (!o)
+            return null;
+        return { id: o.id, status: o.status };
+    },
+}));
+app.get('/me', requireAuth, asyncHandler(async (req, res) => {
+    const user = req.user;
+    let profile = {};
+    try {
+        const row = await prisma.user.findUnique({
+            where: { id: user.sub },
+            select: { name: true, phone: true, email: true },
+        });
+        if (row)
+            profile = { name: row.name ?? undefined, phone: row.phone ?? undefined, email: row.email ?? undefined };
+    }
+    catch {
+        // ponytail: profile fields are best-effort; principal alone still answers
+    }
+    res.json({ ...user, ...profile });
+}));
+// Profile edit: display name + email only. Phone is identity — change needs OTP
+// flow (not built); never allow PATCH to rewrite it.
+app.patch('/me', requireAuth, asyncHandler(async (req, res) => {
+    const user = req.user;
+    const body = (req.body ?? {});
+    const data = {};
+    if (body.name !== undefined) {
+        if (typeof body.name !== 'string')
+            throw new AppError(400, 'BAD_REQUEST', 'name must be a string');
+        const trimmed = body.name.trim();
+        if (trimmed.length === 0)
+            data.name = null;
+        else if (trimmed.length > 60)
+            throw new AppError(400, 'BAD_REQUEST', 'name must be 60 characters or fewer');
+        else
+            data.name = trimmed;
+    }
+    if (body.email !== undefined) {
+        if (typeof body.email !== 'string')
+            throw new AppError(400, 'BAD_REQUEST', 'email must be a string');
+        const trimmed = body.email.trim().toLowerCase();
+        if (trimmed.length === 0)
+            data.email = null;
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) || trimmed.length > 254) {
+            throw new AppError(400, 'BAD_REQUEST', 'email must be a valid address');
+        }
+        else
+            data.email = trimmed;
+    }
+    if (Object.keys(data).length === 0)
+        throw new AppError(400, 'BAD_REQUEST', 'nothing to update');
+    if (data.email != null) {
+        const taken = await prisma.user.findFirst({ where: { email: data.email, NOT: { id: user.sub } }, select: { id: true } });
+        if (taken)
+            throw new AppError(409, 'ALREADY_REGISTERED', 'Email already in use');
+    }
+    try {
+        await prisma.user.update({ where: { id: user.sub }, data });
+    }
+    catch (e) {
+        // Only a missing user is a 404 — DB outages/timeouts must surface as 500.
+        if (e && typeof e === 'object' && 'code' in e && e.code === 'P2025') {
+            throw new AppError(404, 'NOT_FOUND', 'User not found');
+        }
+        throw e;
+    }
+    const row = await prisma.user.findUnique({
+        where: { id: user.sub },
+        select: { name: true, phone: true, email: true },
+    });
+    res.json({
+        sub: user.sub,
+        role: user.role,
+        ...(user.restricted ? { restricted: true } : {}),
+        name: row?.name ?? undefined,
+        phone: row?.phone ?? undefined,
+        email: row?.email ?? undefined,
+    });
+}));
+// ADR-024: /auth/me works with bearer OR HttpOnly session cookie.
+app.get('/auth/me', requireCookieAuth, (req, res) => {
+    const user = req.user;
+    res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
+});
+// ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.
+app.get('/policy/decide', adminLimiter, requireAuth, requireRole('admin'), (req, res) => {
+    const user = req.user;
+    const resource = req.query['resource'];
+    const action = req.query['action'];
+    if (resource === undefined || action === undefined) {
+        throw badRequest('resource and action query params required');
+    }
+    const role = req.query['role'] !== undefined ? String(req.query['role']) : user.role;
+    const decision = policyEnforcer({ role, sub: user.sub })(String(resource), String(action));
+    res.json({ decision });
+});
+// Ops dashboard aggregation legs (REALTIME_OPS_DASHBOARD.md): active orders
+// by status + velocity + fleet/surge snapshot; alerts = SLA breach list.
+app.get('/ops/metrics', adminLimiter, requireAuth, requireRole('admin'), asyncHandler(async (_req, res) => {
+    const [activeByStatus, velocity, fleet, surge] = await Promise.all([
+        activeOrdersByStatus({ order: prisma.order }),
+        orderVelocity({ order: prisma.order }),
+        currentSurgeStatus(await surgeDeps()).catch((err) => {
+            logger.warn({ err }, 'ops fleet leg failed; null section');
+            return null;
+        }),
+        zoneSurgeStatus(await surgeDeps()).catch((err) => {
+            logger.warn({ err }, 'ops surge leg failed; empty zones');
+            return null;
+        }),
+    ]);
+    res.json({
+        activeByStatus,
+        velocity,
+        fleet: fleet
+            ? { availableRiders: fleet.availableRiders, poolSize: fleet.poolSize, surgeMultiplier: fleet.multiplier }
+            : null,
+        topSurgeZones: surge ? surge.zones.slice(0, 3) : [],
+        errors: httpErrorSnapshot(),
+    });
+}));
+app.get('/ops/alerts', adminLimiter, requireAuth, requireRole('admin'), asyncHandler(async (_req, res) => {
+    res.json({ slaBreaches: await slaBreaches({ order: prisma.order }) });
+}));
+// Catalog: /stores, /stores/:id/products, /catalog/search (Postgres; Typesense when allowed)
+// Stage 18: store rating aggregates; Stage 24: product available stock
+// Store details: fulfillment promise from the store's city anchor.
+// ponytail: city list cached 30s; openNow is computed per call from the
+// cached hours so it never lies across an open/close boundary — checkout
+// re-checks hours authoritatively (assertCheckoutAllowed below).
+let storeFulfillCache = null;
+async function getStoreFulfillment(storeId) {
+    try {
+        const now = Date.now();
+        if (!storeFulfillCache || now - storeFulfillCache.at > 30_000) {
+            storeFulfillCache = { at: now, cities: await listCities({ kv: configKv }) };
+        }
+        const city = storeFulfillCache.cities.find((c) => c.defaultStoreId === storeId);
+        if (!city)
+            return null;
+        return {
+            etaMinutes: city.slaMinutes,
+            openNow: isOpenAt(city.openLocal, city.closeLocal, new Date(), city.timezone),
+            openLocal: city.openLocal,
+            closeLocal: city.closeLocal,
+            timezone: city.timezone,
+            deliveryFeePaisa: city.deliveryFeePaisa,
+            freeDeliveryAbovePaisa: city.freeDeliveryAbovePaisa,
+        };
+    }
+    catch {
+        return null;
+    }
+}
+app.use(createCatalogRoutes({
+    isFeatureEnabled,
+    getStoreRating: async (storeId) => {
+        const s = await readStoreRating(storeId, ratingKv);
+        if (!s)
+            return null;
+        return { average: s.average, count: s.count };
+    },
+    getAvailableByProduct: storeAvailableMap,
+    getStoreFulfillment,
+}));
+// Cart + favorites: Redis-backed when REDIS_URL is up; in-process fallback if Redis fails
+const cartRedisKv = redisKv;
+configureCartKv(cartRedisKv);
+configureFavoritesKv(cartRedisKv);
+configurePinKv(cartRedisKv);
+configurePinBookKv(cartRedisKv);
+// City config + flags: built-in defaults + optional Redis overlay + Postgres SoT
+app.use('/config', adminLimiter, createConfigRoutes({
+    kv: configKv,
+    prisma,
+    geoKv: storeGeoKv,
+}));
+// Partner notification webhooks: admin CRUD; delivery fired from order transitions.
+app.use('/webhooks', adminLimiter, createWebhookRoutes({
+    prisma,
+    // audit H3: loopback/private webhook URLs (dev + demo smoke receivers)
+    // are rejected in production; dev/test allows them.
+    allowPrivateHosts: env.NODE_ENV !== 'production',
+}));
+// Content moderation: Stage 1 pre-filter + policy engine + human review queue.
+// Reply suggestions (ai-integration-plan.md B.6): local Ollama when LLM_ENABLED=1,
+// else deterministic canned drafts inside the module.
+app.use('/moderation', adminLimiter, createModerationRoutes({
+    prisma,
+    llm: env.LLM_ENABLED === '1'
+        ? async (text) => {
+            const res = await llmGateway.generate({
+                feature: 'reply-suggestions',
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'You are a support agent. Given a customer message, reply with exactly 3 draft responses as a JSON array of strings. Only output the JSON array.',
+                    },
+                    { role: 'user', content: text },
+                ],
+            });
+            return res.text;
+        }
+        : undefined,
+}));
+const cartDeps = {
+    defaultCitySlug: 'gurgaon',
+    isFeatureEnabled,
+    getAvailableForCart: storeAvailableMap,
+    /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → SOFT w/ 60s TTL. */
+    softReserveStock: async (storeId, lines) => softReserveLines(storeId, lines),
+    /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
+    releaseSoftStock: async (storeId, lines) => releaseSoftLines(storeId, lines),
+    getCityDeliveryFees: async (citySlug) => {
+        try {
+            const city = await getCity(citySlug, { kv: configKv });
+            return {
+                deliveryFeePaisa: city.deliveryFeePaisa,
+                freeDeliveryAbovePaisa: city.freeDeliveryAbovePaisa,
+            };
+        }
+        catch {
+            return null;
+        }
+    },
+    /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
+    getSurgeMultiplier: async () => (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
+    /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
+    resolvePromo: async ({ code }) => {
+        try {
+            const p = await getPromo(code, { kv: configKv });
+            return {
+                code: p.code,
+                freeDelivery: p.kind === 'free_delivery',
+                discountPaisa: p.kind === 'fixed_discount' ? p.discountPaisa : 0,
+                discountPercent: p.kind === 'percent_discount' ? p.discountPercent : 0,
+                minSubtotalPaisa: p.minSubtotalPaisa,
+                description: p.description,
+            };
+        }
+        catch {
+            return null;
+        }
+    },
+    /** Stage 8 lite: closed city or pin outside radius → 409 */
+    assertCheckoutAllowed: async ({ citySlug, lat, lng, }) => {
+        let city;
+        try {
+            city = await getCity(citySlug, { kv: configKv });
+        }
+        catch {
+            throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+        }
+        // require_pin flag (SERVICEABILITY.md): pin is mandatory at checkout;
+        // without it the city anchor would bypass the range check entirely.
+        if (lat == null || lng == null) {
+            const rp = await isFeatureEnabled('require_pin');
+            if (rp) {
+                throw new AppError(400, 'PIN_REQUIRED', 'lat/lng required at checkout', { citySlug });
+            }
+            // No pin → use city anchor so only open-hours is enforced
+        }
+        const pinLat = lat ?? city.lat;
+        const pinLng = lng ?? city.lng;
+        const result = await checkServiceability({ lat: pinLat, lng: pinLng, citySlug }, { kv: configKv });
+        const hit = result.hits.find((h) => h.citySlug === citySlug) ?? result.best;
+        if (!hit) {
+            throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+        }
+        // Explicit pin first — range is independent of hours
+        if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {
+            throw conflict('Location is outside delivery range', {
+                code: 'NOT_SERVICEABLE',
+                citySlug,
+                distanceKm: hit.distanceKm,
+                radiusKm: hit.radiusKm,
+            });
+        }
+        if (!hit.openNow) {
+            throw conflict('Store is closed for delivery right now', {
+                code: 'STORE_CLOSED',
+                citySlug,
+                openLocal: hit.openLocal,
+                closeLocal: hit.closeLocal,
+            });
+        }
+    },
+    createOrder: (input) => {
+        incCounter('orders_total', {});
+        return createOrder(input, orderStock);
+    },
+    listRecentOrdersForReorder: async (buyerId, limit) => {
+        const history = await listOrders(buyerId);
+        return history
+            .slice(0, limit)
+            .map((o) => ({
+            orderId: o.id,
+            storeId: o.storeId,
+            status: o.status,
+            createdAt: o.createdAt,
+            items: o.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        }));
+    },
+    getOrderLinesForReorder: async ({ buyerId, orderId, }) => {
+        if (orderId) {
+            const o = await getOrder(orderId);
+            if (!o || o.buyerId !== buyerId)
+                return null;
+            return {
+                orderId: o.id,
+                storeId: o.storeId,
+                items: o.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+            };
+        }
+        const history = await listOrders(buyerId);
+        const withItems = history.filter((o) => o.items.length > 0);
+        const preferred = withItems.find((o) => o.status === 'DELIVERED') ??
+            withItems.find((o) => o.status === 'RETURNED') ??
+            withItems[0];
+        if (!preferred)
+            return null;
+        return {
+            orderId: preferred.id,
+            storeId: preferred.storeId,
+            items: preferred.items.map((i) => ({
+                productId: i.productId,
+                quantity: i.quantity,
+            })),
+        };
+    },
+    // ponytail: checkout idempotency — prevent double-tap creating duplicate orders.
+    idempotencyKv: {
+        get: (key) => redis.get(key),
+        set: (key, value, ttlSec) => redis.set(key, value, 'EX', ttlSec).then(() => undefined),
+        setNx: async (key, value, ttlSec) => (await redis.set(key, value, 'EX', ttlSec, 'NX')) === 'OK',
+        del: (key) => redis.del(key).then(() => undefined),
+    },
+};
+app.use('/cart', cartLimiter, createCartRoutes(cartDeps));
+// Buyer AI surfaces (ECOSYSTEM_SERVICES.md :3029): assistant plan (buyer-web
+// "AI plan" button, api-client `assistantPlan`), suggest + voice-intent
+// (buyer-mobile useAI/useVoiceSession). LLM_ENABLED=1 → gateway (budgets above),
+// else deterministic — both paths identical degraded output.
+const defaultStoreId = async () => {
+    try {
+        const cities = await listCities({ kv: configKv });
+        return cities.find((c) => c.defaultStoreId)?.defaultStoreId ?? null;
+    }
+    catch {
+        return null;
+    }
+};
+const aiDeps = {
+    gateway: llmGateway,
+    llmEnabled: env.LLM_ENABLED === '1',
+    search: async (storeId, opts) => {
+        const r = await searchProducts(storeId, { q: opts.q, limit: opts.limit, maxPricePaisa: opts.maxPricePaisa });
+        return { products: r.products };
+    },
+    defaultStoreId,
+};
+app.use('/assistant', aiLimiter, requireAuth, createAssistantRoutes(aiDeps));
+app.use('/ai', aiLimiter, createAiRoutes(aiDeps));
+// Stage 19: buyer favorites (Redis `faltu:favorites:{userId}`)
+// Stage 36: attach product names from catalog on list
+// Stage 48: stock-aware favorites→cart via cartDeps
+app.use('/favorites', createFavoritesRoutes({
+    cartDeps,
+    resolveProductNames: async (productIds) => {
+        if (productIds.length === 0)
+            return {};
+        const rows = await prisma.product.findMany({
+            where: { id: { in: productIds } },
+            select: { id: true, name: true },
+        });
+        const out = {};
+        for (const r of rows)
+            out[r.id] = r.name;
+        return out;
+    },
+}));
+// Analytics ingest (ANALYTICS_INSTRUMENTATION.md): client SDK batches land
+// here — schema-validated, PII re-scrubbed server-side, then mirrored onto
+// the faltu.analytics bus topic (warehouse projection stays out of scope).
+app.post('/analytics/events', asyncHandler(async (req, res) => {
+    const { accepted, rejected } = validateEventBatch(req.body);
+    for (const e of accepted) {
+        analyticsEvent(e.event, e);
+    }
+    res.status(202).json({ accepted: accepted.length, rejected });
+}));
+// Catch-all for unmatched routes — keep every 404 in the AppError envelope.
+app.use((req, res) => {
+    res.status(404).json(notFound(`Route ${req.method} ${req.path}`).toJson());
+});
+app.use((err, _req, res, _next) => {
+    if (err instanceof AppError) {
+        logger.warn({ err }, 'Application error');
+        if (err.headers) {
+            for (const [name, value] of Object.entries(err.headers)) {
+                res.set(name, value);
+            }
+        }
+        res.status(err.statusCode).json(err.toJson());
+        return;
+    }
+    logger.error({ err }, 'Unhandled error');
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' } });
+});
+// 5-min zone surge precompute cache (DYNAMIC_PRICING.md)
+const SURGE_PRECOMPUTE_INTERVAL_MS = 5 * 60 * 1000;
+let surgePrecomputeTimer = null;
+// 60s stale-rider sweeper (LOCATION_INGESTION.md B1.2) — cleans geo-index/H3 entries
+// for riders whose location KV TTL has expired (60s no-ping = offline).
+const STALE_RIDER_SWEEP_INTERVAL_MS = 60 * 1000;
+let staleRiderSweepTimer = null;
+// Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
+// WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
+const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
+let webhookWorkerTimer = null;
+function startSurgePrecompute() {
+    if (surgePrecomputeTimer)
+        return;
+    surgePrecomputeTimer = setInterval(async () => {
+        try {
+            const cached = await precomputeZoneSurgeCache({
+                ...(await surgeDeps()),
+                surgeCacheKv: redisTtlKv,
+            });
+            if (cached > 0) {
+                logger.debug({ cached }, 'Zone surge cache updated');
+            }
+        }
+        catch (err) {
+            logger.warn({ err }, 'Zone surge precompute failed');
+        }
+    }, SURGE_PRECOMPUTE_INTERVAL_MS);
+}
+function startStaleRiderSweep() {
+    if (staleRiderSweepTimer)
+        return;
+    staleRiderSweepTimer = setInterval(async () => {
+        try {
+            const pattern = 'faltu:rider:loc:*';
+            let cursor = '0';
+            let swept = 0;
+            do {
+                const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+                cursor = nextCursor;
+                for (const key of keys) {
+                    const ttl = await redis.ttl(key);
+                    if (ttl === -2) { // key doesn't exist (expired)
+                        const riderId = key.replace('faltu:rider:loc:', '');
+                        // Clean geo-index (geohash) - best effort
+                        try {
+                            const gKey = `faltu:geo:rider:${riderId}`;
+                            const cell = await redis.get(gKey);
+                            if (cell)
+                                await redis.del(gKey);
+                        }
+                        catch { /* ignore */ }
+                        // Clean H3 index - best effort
+                        try {
+                            const h3Key = `faltu:h3:rider:${riderId}`;
+                            const cell = await redis.get(h3Key);
+                            if (cell)
+                                await redis.del(h3Key);
+                        }
+                        catch { /* ignore */ }
+                        swept++;
+                    }
+                }
+            } while (cursor !== '0');
+            if (swept > 0)
+                logger.debug({ swept }, 'Stale rider sweep completed');
+        }
+        catch (err) {
+            logger.warn({ err }, 'Stale rider sweep failed');
+        }
+    }, STALE_RIDER_SWEEP_INTERVAL_MS);
+}
+function startWebhookWorker() {
+    if (webhookWorkerTimer)
+        return;
+    webhookWorkerTimer = setInterval(async () => {
+        try {
+            const handled = await processWebhookDeliveries({
+                prisma,
+                allowPrivateHosts: env.NODE_ENV !== 'production',
+            });
+            if (handled > 0)
+                logger.debug({ handled }, 'Webhook outbox worker processed rows');
+        }
+        catch (err) {
+            logger.warn({ err }, 'Webhook outbox worker failed');
+        }
+    }, WEBHOOK_WORKER_INTERVAL_MS);
+}
+// E2 — outbox from PG: order_events is append-only, so a polling publisher
+// mirrors every transition to the bus as `order.transitions`. Cursor kept in
+// Redis so restarts resume instead of re-publishing. Duplicate-safe by design
+// (mirror bus; consumers filter by (orderId, from, to, at)).
+//
+// Two safety properties this publisher must hold:
+//  1. Single publisher per tick — otherwise every monolith replica sweeps and
+//     re-publishes the same batch (duplicate storm). Guarded by a Redis NX lock.
+//  2. Lossless cursor — a bare createdAt cursor drops events that share the
+//     batch's last millisecond. The cursor is now `createdAtMs|id` (keyset).
+const ORDER_EVENTS_BUS_INTERVAL_MS = 5_000;
+const ORDER_EVENTS_BUS_BATCH = 200;
+const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
+const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
+const ORDER_EVENTS_LOCK_TTL_SEC = 30;
+let orderEventsBusTimer = null;
+async function publishOrderEventsToBus() {
+    if (!busProducer)
+        return;
+    const token = randomUUID();
+    let acquired = null;
+    try {
+        acquired = await redis.set(ORDER_EVENTS_LOCK_KEY, token, 'EX', ORDER_EVENTS_LOCK_TTL_SEC, 'NX');
+    }
+    catch {
+        return; // Redis unavailable — skip this tick, cursor stays durable
+    }
+    if (acquired !== 'OK')
+        return; // another replica is publishing
+    try {
+        let raw = null;
+        try {
+            raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
+        }
+        catch {
+            // fresh cursor
+        }
+        const cursor = parseOrderEventsCursor(raw);
+        const rows = await prisma.orderEvent.findMany({
+            where: orderEventsKeysetWhere(cursor),
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: ORDER_EVENTS_BUS_BATCH,
+        });
+        if (rows.length === 0)
+            return;
+        for (const row of rows) {
+            await busProducer.publish(BUS_TOPIC, {
+                event: 'order.transitions',
+                data: {
+                    orderId: row.orderId,
+                    fromStatus: row.fromStatus,
+                    toStatus: row.toStatus,
+                    actorId: row.actorId,
+                    note: row.note ?? undefined,
+                    at: row.createdAt.toISOString(),
+                },
+            });
+        }
+        const last = rows[rows.length - 1];
+        await redis.set(ORDER_EVENTS_CURSOR_KEY, serializeOrderEventsCursor(last.createdAt.getTime(), last.id));
+    }
+    finally {
+        // Release only our own lock; a failed release is covered by the TTL.
+        try {
+            if ((await redis.get(ORDER_EVENTS_LOCK_KEY)) === token)
+                await redis.del(ORDER_EVENTS_LOCK_KEY);
+        }
+        catch {
+            /* TTL will clear it */
+        }
+    }
+}
+function startOrderEventsBusPublisher() {
+    if (orderEventsBusTimer || !env.KAFKA_BROKER)
+        return;
+    orderEventsBusTimer = setInterval(async () => {
+        try {
+            await publishOrderEventsToBus();
+        }
+        catch (err) {
+            logger.warn({ err }, 'Order-events bus publisher failed');
+        }
+    }, ORDER_EVENTS_BUS_INTERVAL_MS);
+}
+// Run once on startup
+setImmediate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises
+    (async () => {
+        try {
+            const cached = await precomputeZoneSurgeCache({
+                ...(await surgeDeps()),
+                surgeCacheKv: redisTtlKv,
+            });
+            if (cached > 0)
+                logger.info({ cached }, 'Initial zone surge cache populated');
+        }
+        catch { /* ignore startup failure */ }
+    })();
+});
+const server = app.listen(env.PORT, () => {
+    logger.info({ port: env.PORT }, 'faltu monolith started');
+    startSurgePrecompute();
+    startStaleRiderSweep();
+    startWebhookWorker();
+    startOrderEventsBusPublisher();
+});
+function shutdown(signal) {
+    logger.info({ signal }, 'Shutdown signal received');
+    if (surgePrecomputeTimer)
+        clearInterval(surgePrecomputeTimer);
+    if (staleRiderSweepTimer)
+        clearInterval(staleRiderSweepTimer);
+    if (webhookWorkerTimer)
+        clearInterval(webhookWorkerTimer);
+    if (orderEventsBusTimer)
+        clearInterval(orderEventsBusTimer);
+    server.close(() => {
+        void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
+            logger.info('Connections closed');
+            process.exit(0);
+        });
+    });
+    setTimeout(() => {
+        logger.error('Forced shutdown after timeout');
+        process.exit(1);
+    }, 10_000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled rejection');
+});
+process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception');
+    process.exit(1);
+});
+//# sourceMappingURL=server.js.map

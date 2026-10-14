@@ -114,7 +114,6 @@
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 26 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
-| `apps/kitchen-web/src/main.test.ts` | kitchen-web | 1 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
 | `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
 | `apps/partner-mobile/src/role-surface.test.ts` | partner-mobile | 1 tests |
@@ -184,6 +183,7 @@
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/order.test.ts` | order | 106 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 16 tests |
+| `packages/modules/order/src/routes.mode-f.test.ts` | order | 5 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 31 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |

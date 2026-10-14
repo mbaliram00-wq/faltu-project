@@ -17,8 +17,8 @@ import {
   CANCEL_REASON_CODES,
   RETURN_REASON_CODES,
 } from '@faltu/api-client';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
 import {
   etaRangeLabel,
@@ -41,6 +41,7 @@ import {
   contextualChips,
 } from '@faltu/buyer-app';
 import { prefersReducedMotion, escapeHtml, short, paisa, bindEvent } from '@faltu/utils/ui';
+import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { correctTypo, fuzzyMatch } from './lib/search';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
@@ -132,7 +133,6 @@ let bootLoading = true;
 let productsLoading = false;
 /** Seed buyer from demo:e2e / db seed */
 const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
-let ws: WebSocket | null = null;
 let stores: Store[] = [];
 let products: StoreProduct[] = [];
 let categories: CatalogCategoryFacet[] = [];
@@ -2307,12 +2307,12 @@ function render() {
           <button type="button" id="cycleSort" class="${productSort !== 'name' ? '' : 'ghost'}" aria-label="Sort: ${{ name: 'Name', price_asc: 'Price ↑', price_desc: 'Price ↓', rating: '★ Rating', delivery_time: '⚡ Fast', popularity: '🔥 Pop' }[productSort] ?? productSort} — click to cycle" title="Sort products">
             Sort: ${{ name: 'Name', price_asc: 'Price ↑', price_desc: 'Price ↓', rating: '★ Rating', delivery_time: '⚡ Fast', popularity: '🔥 Pop' }[productSort] ?? productSort}
           </button>
-          <button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" aria-label="${productInStockOnly ? 'In stock' : 'All stock'} — toggle stock filter" aria-pressed="${productInStockOnly}" title="Show only items in stock">
-            ${productInStockOnly ? 'In stock' : 'All stock'}
-          </button>
           <button type="button" id="toggleVeg" class="${vegOnlyFilter !== null ? '' : 'ghost'}" aria-label="${vegOnlyFilter === true ? 'Veg' : vegOnlyFilter === false ? 'Non-veg' : 'All items'} — toggle dietary filter" aria-pressed="${vegOnlyFilter !== null}" title="Filter by dietary preference">
             ${vegOnlyFilter === true ? `${icon('leaf', 'icon-sm')} Veg` : vegOnlyFilter === false ? `${icon('coffee', 'icon-sm')} Non-veg` : 'All items'}
           </button>
+          ${serviceMode === 'grocery' ? `<button type="button" id="toggleInStock" class="${productInStockOnly ? '' : 'ghost'}" aria-label="${productInStockOnly ? 'In stock' : 'All stock'} — toggle stock filter" aria-pressed="${productInStockOnly}" title="Show only items in stock">
+            ${productInStockOnly ? 'In stock' : 'All stock'}
+          </button>` : ''}
         </div>
         ${currentIntent && (currentIntent.budgetPaisa || currentIntent.mealTime || currentIntent.diets.length || currentIntent.people) ? `
         <div class="row" style="margin:0 0 .75rem;flex-wrap:wrap;gap:.35rem;align-items:center" role="status" aria-live="polite">
@@ -2403,7 +2403,7 @@ function render() {
                     })
                     .map((p) => {
                       const isFav = favorites?.items?.some((f) => f.productId === p.id);
-                      const sb = p.available != null ? stockBadge(p.available) : null;
+                      const sb = serviceMode === 'grocery' && p.available != null ? stockBadge(p.available) : null;
                       const stock = sb
                         ? ` · <span class="stock-badge stock-${sb.tone}" aria-label="${escapeHtml(sb.ariaLabel)}">${escapeHtml(sb.label)}</span>`
                         : '';
@@ -2473,7 +2473,7 @@ function render() {
             <h2 class="u-m0" aria-live="polite">
               Cart (${cart?.items?.length ?? 0})
               ${
-                cartStock && cart?.items?.length
+                serviceMode === 'grocery' && cartStock && cart?.items?.length
                   ? cartStock.ok
                     ? ' <span class="badge">stock ok</span>'
                     : ' <span class="badge">stock short</span>'
@@ -2497,7 +2497,7 @@ function render() {
           <div class="row u-row-between u-m0">
             <button type="button" id="reorder" class="ghost" title="Last DELIVERED → cart">Order again</button>
             <button type="button" id="clearCart" class="ghost danger" aria-label="Clear cart">Clear</button>
-            ${cartStock && !cartStock.ok ? `<button type="button" id="trimStock" class="ghost">Trim stock</button>` : ''}
+            ${serviceMode === 'grocery' && cartStock && !cartStock.ok ? `<button type="button" id="trimStock" class="ghost">Trim stock</button>` : ''}
             <button type="button" id="checkoutCart" title="${cartStock && !cartStock.ok ? 'Will auto-trim short stock (Stage 46)' : 'Checkout'}">
               ${cartStock && !cartStock.ok ? 'Trim & checkout' : `Pay ${fmtPaisa(cartTotals().totalPaisa)} →`}
             </button>
@@ -3153,11 +3153,13 @@ function render() {
         <button type="button" class="filter-btn${vegOnlyFilter === false ? " active" : ""}" data-filter-veg="nonveg" aria-pressed="${vegOnlyFilter === false}">Non-veg</button>
       </div>
       <div class="filter-divider"></div>
+      ${serviceMode === 'grocery' ? `
       <div class="filter-group">
         <div class="filter-group-label">Availability</div>
         <button type="button" class="filter-btn${!productInStockOnly ? " active" : ""}" data-filter-stock="all" aria-pressed="${!productInStockOnly}">All</button>
         <button type="button" class="filter-btn${productInStockOnly ? " active" : ""}" data-filter-stock="instock" aria-pressed="${productInStockOnly}">In stock</button>
       </div>
+      ` : ''}
     </aside>
 
     <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
@@ -5425,7 +5427,7 @@ function showItemDetail(productId: string) {
       </div>
       ${product.category ? `<div style="margin-bottom:0.75rem"><span class="badge">${escapeHtml(String(product.category))}</span></div>` : ''}
       ${product.description ? `<p style="margin:0 0 0.75rem;color:var(--color-text-secondary);font-size:0.875rem;line-height:1.5">${escapeHtml(product.description)}</p>` : ''}
-      ${product.available != null ? `<div style="margin-bottom:0.75rem;font-size:0.8125rem;color:${product.available > 0 ? 'var(--color-status-success)' : 'var(--color-danger)'}">${product.available > 0 ? `${product.available} in stock` : 'Out of stock'}</div>` : ''}
+        ${serviceMode === 'grocery' && product.available != null ? `<div style="margin-bottom:0.75rem;font-size:0.8125rem;color:${product.available > 0 ? 'var(--color-status-success)' : 'var(--color-danger)'}">${product.available > 0 ? `${product.available} in stock` : 'Out of stock'}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:1rem">
         ${cartControl(product)}
         <button type="button" data-buy="${product.id}" ${product.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
@@ -5902,58 +5904,35 @@ function jwtSub(tokenRaw: string): string | null {
   }
 }
 
-/** Live order-status pushes via ws-gateway (Redis pub/sub fan-out on the server side). */
-let wsRetries = 0;
-let wsHeartbeat: ReturnType<typeof setInterval> | undefined;
+let ws: OpsSocket | null = null;
 function connectSocket(userId: string | null) {
   ws?.close();
   ws = null;
-  clearInterval(wsHeartbeat);
-  wsRetries = 0;
   if (!userId || !token) return;
-  function attempt() {
-    const s = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
-    ws = s;
-    s.addEventListener('open', () => {
-      wsRetries = 0;
-      s.send(JSON.stringify({ type: 'subscribe', channel: `user:${userId}` }));
-      wsHeartbeat = setInterval(() => {
-        if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: 'ping' }));
-      }, 30_000);
-    });
-    s.addEventListener('message', (ev) => {
-      let msg: unknown;
-      try { msg = JSON.parse(String(ev.data)); } catch { return; }
-      const m = msg as { event?: string; data?: { orderId?: string; etaMinutes?: number } };
-      if (m.event === 'order.status' || m.event === 'order.substituted') {
-        const orderId = m.data?.orderId;
-        // P0-3: fetch the specific order to get live ETA and update countdown
-        if (orderId) {
-          client().getOrder(orderId).then((o) => {
-            const eta = (o as any).etaMinutes ?? (o as any).slaMinutes ?? null;
+  ws = connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token,
+    getChannel: () => `user:${userId}`,
+    onEvent: (event, data) => {
+      if (event !== 'order.status' && event !== 'order.substituted') return;
+      const orderId = (data as { orderId?: string } | null)?.orderId;
+      // P0-3: fetch the specific order to get live ETA and update countdown
+      if (orderId) {
+        client()
+          .getOrder(orderId)
+          .then((o) => {
+            const eta = (o as { etaMinutes?: number; slaMinutes?: number }).etaMinutes ?? (o as { slaMinutes?: number }).slaMinutes ?? null;
             if (eta) startCountdown(eta);
             // Update lastOrder if this is the order being tracked
-            if (lastOrder && (lastOrder as any).id === orderId) {
-              lastOrder = o as Order;
-            }
-          }).catch((e) => console.warn('getOrder failed', e));
-        }
-        setStatus('Live order update — refreshing', 'info');
-        document.title = '⟳ Updating… — Faltu';
-        void loadOrders().then(() => loadNotifications()).then(() => { document.title = 'Faltu'; render(); }).catch(() => undefined);
+            if (lastOrder && lastOrder.id === orderId) lastOrder = o as Order;
+          })
+          .catch((e) => console.warn('getOrder failed', e));
       }
-    });
-    s.addEventListener('close', () => {
-      clearInterval(wsHeartbeat);
-      if (ws === s) {
-        ws = null;
-        wsRetries++;
-        // ponytail: exponential backoff, max 30s reconnect
-        setTimeout(attempt, Math.min(1000 * 2 ** wsRetries, 30_000));
-      }
-    });
-  }
-  attempt();
+      setStatus('Live order update — refreshing', 'info');
+      document.title = '⟳ Updating… — Faltu';
+      void loadOrders().then(() => loadNotifications()).then(() => { document.title = 'Faltu'; render(); }).catch(() => undefined);
+    },
+  });
 }
 
 /** Offline banner — shows when connectivity drops, hides on reconnect. */

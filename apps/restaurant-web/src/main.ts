@@ -14,7 +14,19 @@ import {
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
-import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import {
+  darkModeDefault,
+  escapeHtml,
+  short,
+  bindEvent,
+} from '@faltu/utils/ui';
+import {
+  classifyDelay,
+  delayLabel,
+  elapsedSeconds,
+  formatElapsed,
+  prepStartFor,
+} from '@faltu/utils/kds';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, canCancel, storeStatusLabel, intakeAction, bucketOf } from './labels.js';
 
@@ -42,6 +54,10 @@ let tokenDraft = token;
 let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
+/** Order ids last seen awaiting acceptance — drives the new-order chime. */
+let seenNew = new Set<string>();
+let timerId: ReturnType<typeof setInterval> | null = null;
+let audioCtx: AudioContext | null = null;
 
 /** 401 on a bearer request: wipe the stored session back to the login card. */
 function sessionExpired(): void {
@@ -87,6 +103,65 @@ function actionFailed(e: unknown): void {
   setStatus(friendlyError(e));
 }
 
+/** Tick server-anchored prep clocks in place — never re-render the board. */
+function tickTimers(): void {
+  const now = Date.now();
+  const byId = new Map(orders.map((o) => [String(o.id), o]));
+  document.querySelectorAll<HTMLElement>('[data-timer-prep]').forEach((el) => {
+    const o = byId.get(el.dataset['timerPrep'] ?? '');
+    if (!o) return;
+    const sec = elapsedSeconds(prepStartFor(o), now);
+    const band = classifyDelay(sec == null ? 0 : Math.floor(sec / 60));
+    const label = delayLabel(band);
+    el.textContent = `${label ? `${label} ` : ''}${formatElapsed(sec) || '—'}`;
+    el.classList.toggle('status-warning', band !== 'NORMAL');
+  });
+}
+
+function startTimer() {
+  if (timerId) return;
+  timerId = setInterval(tickTimers, 1000);
+}
+
+function stopTimer() {
+  if (!timerId) return;
+  clearInterval(timerId);
+  timerId = null;
+}
+
+/** Short chime when an order arrives awaiting acceptance. */
+function playAlert() {
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.value = 880;
+    gain.gain.value = 0.15;
+    osc.start();
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+    osc.stop(audioCtx.currentTime + 0.3);
+  } catch { /* audio not available */ }
+}
+
+/**
+ * Chime once per newly-arrived order. Suppressed on the first pass after login
+ * so an existing queue does not fire a burst.
+ */
+function announceNewOrders(): void {
+  const current = new Set(
+    orders.filter((o) => bucketOf(String(o.status)) === 'NEW').map((o) => String(o.id)),
+  );
+  if (seenNew.size === 0 && current.size > 0) {
+    seenNew = current;
+    return;
+  }
+  const fresh = [...current].filter((id) => !seenNew.has(id));
+  if (fresh.length > 0) playAlert();
+  seenNew = current;
+}
+
 async function refresh() {
   const api = client();
   me = await api.me();
@@ -99,6 +174,7 @@ async function refresh() {
   });
   try { store = await api.getStore(sid); } catch { store = null; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  announceNewOrders();
   render();
 }
 
@@ -116,8 +192,12 @@ function renderBoard() {
           const st = String(o.status);
           const b = bucketOf(st);
           const cta = primaryCta(st);
+          const timer =
+            b === 'PREPARING'
+              ? ` <span class="badge status-info" data-timer-prep="${id}">—</span>`
+              : '';
           const actions = cta
-            ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>`
+            ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>${timer}`
             : '<span class="muted">waiting for rider</span>';
           const cancel = canCancel(st)
             ? `<button type="button" class="danger" data-cancel="${id}"${loading ? ' disabled' : ''}>Decline</button>`
@@ -296,6 +376,7 @@ document.documentElement.classList.toggle(
 
 render();
 if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
+startTimer();
 
 connectOpsSocket({
   url: WS_URL,

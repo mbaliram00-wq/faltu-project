@@ -1,0 +1,1301 @@
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
+import { hmToMinutes, localTimeHm } from '@faltu/utils/time';
+import { DEFAULT_CITIES, DEFAULT_FLAGS, DEFAULT_PROMOS } from './defaults.js';
+import { findCoveredStoreIds, geoIndexStoreCoverages } from './store-geo.js';
+const REDIS_CITY_KEY = (slug) => `faltu:city:${slug}`;
+/** Single JSON map of flag key → boolean | partial FeatureFlag. */
+export const REDIS_FLAGS_KEY = 'faltu:flags';
+/** Stage 15: map of promo code → partial PromoCode. */
+export const REDIS_PROMOS_KEY = 'faltu:promos';
+/** Redis channel used to invalidate the in-process flag cache across processes. */
+export const FLAG_INVALIDATE_CHANNEL = 'faltu:flags:invalidate';
+function cloneCityDefaults() {
+    return DEFAULT_CITIES.map((c) => ({ ...c }));
+}
+function cloneFlagDefaults() {
+    return DEFAULT_FLAGS.map((f) => ({ ...f }));
+}
+function mergeCity(base, overlay) {
+    return {
+        ...base,
+        ...overlay,
+        slug: base.slug,
+        currency: 'INR',
+    };
+}
+function applyKillSwitch(flag) {
+    if (flag.killSwitch)
+        return { ...flag, enabled: false };
+    return flag;
+}
+function mergeFlag(base, overlay) {
+    if (overlay === undefined)
+        return applyKillSwitch({ ...base });
+    if (typeof overlay === 'boolean') {
+        return applyKillSwitch({ ...base, enabled: overlay });
+    }
+    return applyKillSwitch({
+        ...base,
+        ...overlay,
+        key: base.key,
+    });
+}
+export async function listCities(deps = {}, opts = {}) {
+    let out = [];
+    for (const base of cloneCityDefaults()) {
+        out.push(await resolveCity(base, deps));
+    }
+    const q = opts.q?.trim().toLowerCase() ?? '';
+    if (q) {
+        out = out.filter((c) => c.slug.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+    }
+    // Stage 527
+    if (opts.slug) {
+        const s = opts.slug.trim().toLowerCase();
+        if (s)
+            out = out.filter((c) => c.slug.toLowerCase() === s);
+    }
+    // Stage 206
+    if (opts.slugPrefix) {
+        const pref = opts.slugPrefix.trim().toLowerCase();
+        if (pref) {
+            out = out.filter((c) => c.slug.toLowerCase().startsWith(pref));
+        }
+    }
+    // Stage 216
+    if (opts.namePrefix) {
+        const pref = opts.namePrefix.trim().toLowerCase();
+        if (pref) {
+            out = out.filter((c) => c.name.toLowerCase().startsWith(pref));
+        }
+    }
+    // Stage 226
+    if (opts.slugSuffix) {
+        const suf = opts.slugSuffix.trim().toLowerCase();
+        if (suf) {
+            out = out.filter((c) => c.slug.toLowerCase().endsWith(suf));
+        }
+    }
+    // Stage 236
+    if (opts.nameSuffix) {
+        const suf = opts.nameSuffix.trim().toLowerCase();
+        if (suf) {
+            out = out.filter((c) => c.name.toLowerCase().endsWith(suf));
+        }
+    }
+    // Stage 266
+    if (opts.hasFreeDelivery === true) {
+        out = out.filter((c) => c.freeDeliveryAbovePaisa > 0);
+    }
+    else if (opts.hasFreeDelivery === false) {
+        out = out.filter((c) => !(c.freeDeliveryAbovePaisa > 0));
+    }
+    // Stage 276
+    if (opts.timezone) {
+        const tz = opts.timezone.trim();
+        if (tz)
+            out = out.filter((c) => c.timezone === tz);
+    }
+    // Stage 285
+    if (opts.currency) {
+        const cur = opts.currency.trim().toUpperCase();
+        if (cur)
+            out = out.filter((c) => c.currency === cur);
+    }
+    // Stage 296
+    if (!opts.timezone && opts.excludeTimezone) {
+        const tz = opts.excludeTimezone.trim();
+        if (tz)
+            out = out.filter((c) => c.timezone !== tz);
+    }
+    // Stage 305
+    if (!opts.currency && opts.excludeCurrency) {
+        const cur = opts.excludeCurrency.trim().toUpperCase();
+        if (cur)
+            out = out.filter((c) => c.currency !== cur);
+    }
+    // Stage 325
+    if (opts.excludeSlug) {
+        const s = opts.excludeSlug.trim().toLowerCase();
+        if (s)
+            out = out.filter((c) => c.slug.toLowerCase() !== s);
+    }
+    // Stage 316
+    if (!opts.excludeSlug && opts.excludeSlugPrefix) {
+        const pref = opts.excludeSlugPrefix.trim().toLowerCase();
+        if (pref)
+            out = out.filter((c) => !c.slug.toLowerCase().startsWith(pref));
+    }
+    // Stage 336
+    if (!opts.excludeSlug && !opts.excludeSlugPrefix && opts.excludeSlugSuffix) {
+        const suf = opts.excludeSlugSuffix.trim().toLowerCase();
+        if (suf)
+            out = out.filter((c) => !c.slug.toLowerCase().endsWith(suf));
+    }
+    // Stage 345
+    if (!opts.timezone && !opts.excludeTimezone && opts.excludeTimezonePrefix) {
+        const pref = opts.excludeTimezonePrefix.trim();
+        if (pref)
+            out = out.filter((c) => !c.timezone.startsWith(pref));
+    }
+    // Stage 356
+    if (!opts.namePrefix && opts.excludeNamePrefix) {
+        const pref = opts.excludeNamePrefix.trim().toLowerCase();
+        if (pref)
+            out = out.filter((c) => !c.name.toLowerCase().startsWith(pref));
+    }
+    // Stage 365
+    if (!opts.namePrefix && !opts.nameSuffix && !opts.excludeNamePrefix && opts.excludeNameSuffix) {
+        const suf = opts.excludeNameSuffix.trim().toLowerCase();
+        if (suf)
+            out = out.filter((c) => !c.name.toLowerCase().endsWith(suf));
+    }
+    // Stage 376
+    if (!opts.excludeSlug &&
+        !opts.excludeSlugPrefix &&
+        !opts.excludeSlugSuffix &&
+        opts.excludeSlugContains) {
+        const sub = opts.excludeSlugContains.trim().toLowerCase();
+        if (sub)
+            out = out.filter((c) => !c.slug.toLowerCase().includes(sub));
+    }
+    // Stage 385
+    if (!opts.timezone && !opts.excludeTimezone && !opts.excludeTimezonePrefix && opts.excludeTimezoneSuffix) {
+        const suf = opts.excludeTimezoneSuffix.trim();
+        if (suf)
+            out = out.filter((c) => !c.timezone.endsWith(suf));
+    }
+    // Stage 396
+    if (!opts.namePrefix &&
+        !opts.nameSuffix &&
+        !opts.excludeNamePrefix &&
+        !opts.excludeNameSuffix &&
+        opts.excludeNameContains) {
+        const sub = opts.excludeNameContains.trim().toLowerCase();
+        if (sub)
+            out = out.filter((c) => !c.name.toLowerCase().includes(sub));
+    }
+    // Stage 405
+    if (!opts.currency && !opts.excludeCurrency && opts.excludeCurrencyPrefix) {
+        const pref = opts.excludeCurrencyPrefix.trim().toUpperCase();
+        if (pref)
+            out = out.filter((c) => !c.currency.startsWith(pref));
+    }
+    // Stage 416
+    if (!opts.slugPrefix && !opts.slugSuffix && opts.slugContains) {
+        const sub = opts.slugContains.trim().toLowerCase();
+        if (sub)
+            out = out.filter((c) => c.slug.toLowerCase().includes(sub));
+    }
+    // Stage 425
+    if (!opts.namePrefix && !opts.nameSuffix && opts.nameContains) {
+        const sub = opts.nameContains.trim().toLowerCase();
+        if (sub)
+            out = out.filter((c) => c.name.toLowerCase().includes(sub));
+    }
+    // Stage 489
+    if (!opts.namePrefix && !opts.nameSuffix && !opts.nameContains && opts.name) {
+        const d = opts.name.trim().toLowerCase();
+        if (d)
+            out = out.filter((c) => c.name.toLowerCase() === d);
+    }
+    // Stage 495
+    if (opts.excludeName) {
+        const d = opts.excludeName.trim().toLowerCase();
+        if (d)
+            out = out.filter((c) => c.name.toLowerCase() !== d);
+    }
+    // Stage 505
+    if (opts.exactFreeDeliveryAbovePaisa !== undefined) {
+        const n = Math.floor(Number(opts.exactFreeDeliveryAbovePaisa));
+        if (Number.isFinite(n) && n >= 0) {
+            out = out.filter((c) => c.freeDeliveryAbovePaisa === n);
+        }
+    }
+    // Stage 518–520
+    if (opts.exactSlaMinutes !== undefined) {
+        const n = Math.floor(Number(opts.exactSlaMinutes));
+        if (Number.isFinite(n) && n >= 0)
+            out = out.filter((c) => c.slaMinutes === n);
+    }
+    if (opts.exactRadiusKm !== undefined) {
+        const n = Number(opts.exactRadiusKm);
+        if (Number.isFinite(n) && n >= 0)
+            out = out.filter((c) => c.radiusKm === n);
+    }
+    if (opts.exactDeliveryFeePaisa !== undefined) {
+        const n = Math.floor(Number(opts.exactDeliveryFeePaisa));
+        if (Number.isFinite(n) && n >= 0)
+            out = out.filter((c) => c.deliveryFeePaisa === n);
+    }
+    // Stage 425b currencyContains
+    if (!opts.currency && opts.currencyContains) {
+        const sub = opts.currencyContains.trim().toUpperCase();
+        if (sub)
+            out = out.filter((c) => c.currency.includes(sub));
+    }
+    // Stage 436
+    if (!opts.timezone && !opts.excludeTimezone && opts.timezoneContains) {
+        const sub = opts.timezoneContains.trim();
+        if (sub)
+            out = out.filter((c) => c.timezone.includes(sub));
+    }
+    // Stage 445
+    if (!opts.currency && !opts.excludeCurrency && !opts.excludeCurrencyPrefix && opts.excludeCurrencySuffix) {
+        const suf = opts.excludeCurrencySuffix.trim().toUpperCase();
+        if (suf)
+            out = out.filter((c) => !c.currency.endsWith(suf));
+    }
+    if (!opts.timezone && !opts.excludeTimezone && !opts.excludeTimezonePrefix && !opts.excludeTimezoneSuffix && opts.excludeTimezoneContains) {
+        const sub = opts.excludeTimezoneContains.trim();
+        if (sub)
+            out = out.filter((c) => !c.timezone.includes(sub));
+    }
+    // Stage 465/466
+    if (!opts.timezone && !opts.excludeTimezone && opts.timezonePrefix) {
+        const pref = opts.timezonePrefix.trim();
+        if (pref)
+            out = out.filter((c) => c.timezone.startsWith(pref));
+    }
+    if (!opts.timezone && !opts.excludeTimezone && !opts.timezonePrefix && opts.timezoneSuffix) {
+        const suf = opts.timezoneSuffix.trim();
+        if (suf)
+            out = out.filter((c) => c.timezone.endsWith(suf));
+    }
+    // Stage 467/468
+    if (!opts.currency && !opts.excludeCurrency && opts.currencyPrefix) {
+        const pref = opts.currencyPrefix.trim().toUpperCase();
+        if (pref)
+            out = out.filter((c) => c.currency.startsWith(pref));
+    }
+    if (!opts.currency && !opts.excludeCurrency && !opts.currencyPrefix && opts.currencySuffix) {
+        const suf = opts.currencySuffix.trim().toUpperCase();
+        if (suf)
+            out = out.filter((c) => c.currency.endsWith(suf));
+    }
+    // Stage 116: SLA ceiling
+    if (opts.maxSlaMinutes !== undefined) {
+        const max = Math.floor(Number(opts.maxSlaMinutes));
+        if (Number.isFinite(max) && max >= 0) {
+            out = out.filter((c) => c.slaMinutes <= max);
+        }
+    }
+    // Stage 136: SLA floor
+    if (opts.minSlaMinutes !== undefined) {
+        const min = Math.floor(Number(opts.minSlaMinutes));
+        if (Number.isFinite(min) && min >= 0) {
+            out = out.filter((c) => c.slaMinutes >= min);
+        }
+    }
+    // Stage 130: radius bounds
+    if (opts.minRadiusKm !== undefined) {
+        const min = Number(opts.minRadiusKm);
+        if (Number.isFinite(min)) {
+            out = out.filter((c) => c.radiusKm >= min);
+        }
+    }
+    if (opts.maxRadiusKm !== undefined) {
+        const max = Number(opts.maxRadiusKm);
+        if (Number.isFinite(max)) {
+            out = out.filter((c) => c.radiusKm <= max);
+        }
+    }
+    // Stage 155
+    if (opts.hasDefaultStore === true) {
+        out = out.filter((c) => !!c.defaultStoreId);
+    }
+    else if (opts.hasDefaultStore === false) {
+        out = out.filter((c) => !c.defaultStoreId);
+    }
+    // Stage 165
+    if (opts.maxDeliveryFeePaisa !== undefined) {
+        const max = Math.floor(Number(opts.maxDeliveryFeePaisa));
+        if (Number.isFinite(max) && max >= 0) {
+            out = out.filter((c) => c.deliveryFeePaisa <= max);
+        }
+    }
+    // Stage 176
+    if (opts.minDeliveryFeePaisa !== undefined) {
+        const min = Math.floor(Number(opts.minDeliveryFeePaisa));
+        if (Number.isFinite(min) && min >= 0) {
+            out = out.filter((c) => c.deliveryFeePaisa >= min);
+        }
+    }
+    // Stage 185
+    if (opts.maxFreeDeliveryAbovePaisa !== undefined) {
+        const max = Math.floor(Number(opts.maxFreeDeliveryAbovePaisa));
+        if (Number.isFinite(max) && max >= 0) {
+            out = out.filter((c) => c.freeDeliveryAbovePaisa <= max);
+        }
+    }
+    // Stage 196
+    if (opts.minFreeDeliveryAbovePaisa !== undefined) {
+        const min = Math.floor(Number(opts.minFreeDeliveryAbovePaisa));
+        if (Number.isFinite(min) && min >= 0) {
+            out = out.filter((c) => c.freeDeliveryAbovePaisa >= min);
+        }
+    }
+    // Stage 146
+    if (opts.sort === 'name_asc') {
+        out = [...out].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    else if (opts.sort === 'name_desc') {
+        out = [...out].sort((a, b) => b.name.localeCompare(a.name));
+    }
+    else if (opts.sort === 'sla_asc') {
+        out = [...out].sort((a, b) => a.slaMinutes - b.slaMinutes);
+    }
+    else if (opts.sort === 'sla_desc') {
+        out = [...out].sort((a, b) => b.slaMinutes - a.slaMinutes);
+    }
+    else if (opts.sort === 'radius_asc') {
+        out = [...out].sort((a, b) => a.radiusKm - b.radiusKm);
+    }
+    else if (opts.sort === 'radius_desc') {
+        out = [...out].sort((a, b) => b.radiusKm - a.radiusKm);
+    }
+    else if (opts.sort === 'fee_asc') {
+        out = [...out].sort((a, b) => a.deliveryFeePaisa - b.deliveryFeePaisa);
+    }
+    else if (opts.sort === 'fee_desc') {
+        out = [...out].sort((a, b) => b.deliveryFeePaisa - a.deliveryFeePaisa);
+    }
+    else if (opts.sort === 'slug_asc') {
+        out = [...out].sort((a, b) => a.slug.localeCompare(b.slug));
+    }
+    else if (opts.sort === 'slug_desc') {
+        out = [...out].sort((a, b) => b.slug.localeCompare(a.slug));
+    }
+    else if (opts.sort === 'currency_asc') {
+        out = [...out].sort((a, b) => a.currency.localeCompare(b.currency));
+    }
+    else if (opts.sort === 'currency_desc') {
+        out = [...out].sort((a, b) => b.currency.localeCompare(a.currency));
+    }
+    else if (opts.sort === 'timezone_asc') {
+        out = [...out].sort((a, b) => a.timezone.localeCompare(b.timezone));
+    }
+    else if (opts.sort === 'timezone_desc') {
+        out = [...out].sort((a, b) => b.timezone.localeCompare(a.timezone));
+    }
+    else if (opts.sort === 'freeDelivery_asc') {
+        // Stage 477
+        out = [...out].sort((a, b) => a.freeDeliveryAbovePaisa - b.freeDeliveryAbovePaisa);
+    }
+    else if (opts.sort === 'freeDelivery_desc') {
+        out = [...out].sort((a, b) => b.freeDeliveryAbovePaisa - a.freeDeliveryAbovePaisa);
+    }
+    if (opts.offset !== undefined) {
+        const off = Math.floor(Number(opts.offset));
+        if (Number.isFinite(off) && off > 0) {
+            out = out.slice(Math.min(10_000, off));
+        }
+    }
+    if (opts.limit !== undefined) {
+        const n = Math.floor(Number(opts.limit));
+        if (Number.isFinite(n) && n >= 1) {
+            out = out.slice(0, Math.min(50, n));
+        }
+    }
+    return out;
+}
+export async function getCity(slug, deps = {}) {
+    const key = slug.trim().toLowerCase();
+    const base = DEFAULT_CITIES.find((c) => c.slug === key);
+    if (!base)
+        throw notFound('City');
+    return resolveCity({ ...base }, deps);
+}
+async function resolveCity(base, deps) {
+    if (!deps.kv)
+        return base;
+    try {
+        const raw = await deps.kv.get(REDIS_CITY_KEY(base.slug));
+        if (!raw)
+            return base;
+        const partial = JSON.parse(raw);
+        return mergeCity(base, partial);
+    }
+    catch {
+        return base;
+    }
+}
+/** Admin hot-update: merge whitelisted fields into the city's Redis overlay. */
+export async function updateCity(slug, patch, deps = {}) {
+    const key = slug.trim().toLowerCase();
+    await getCity(key, deps); // throws notFound for unknown cities
+    if (!deps.kv?.set) {
+        throw conflict('City writes not configured', { code: 'CITY_NOT_WRITABLE' });
+    }
+    let overlay = {};
+    try {
+        const raw = await deps.kv.get(REDIS_CITY_KEY(key));
+        if (raw)
+            overlay = JSON.parse(raw);
+    }
+    catch {
+        // unreadable overlay → start fresh
+    }
+    const next = { ...overlay, ...patch };
+    await deps.kv.set(REDIS_CITY_KEY(key), JSON.stringify(next));
+    return getCity(key, deps);
+}
+/** Local cache of the DB flag rows (FEATURE_FLAGS.md: local cache, 60s TTL). */
+const FLAG_CACHE_MS = 60_000;
+let flagCache = null;
+function rowToFlag(row) {
+    return {
+        enabled: row.enabled,
+        killSwitch: row.killSwitch,
+        rolloutPercentage: row.rolloutPercentage,
+        userIds: row.userIds,
+        cohorts: row.cohorts,
+        ...(row.devices?.length ? { devices: row.devices } : {}),
+        ...(row.geoAreas?.length ? { geoAreas: row.geoAreas } : {}),
+        ...(row.afterDate ? { afterDate: row.afterDate.toISOString() } : {}),
+    };
+}
+/** Postgres source-of-truth rows, cached in-process for 60s. */
+async function loadDbFlagRows(deps) {
+    if (!deps.prisma)
+        return new Map();
+    const now = Date.now();
+    if (flagCache && now - flagCache.at < FLAG_CACHE_MS)
+        return flagCache.rows;
+    try {
+        const findMany = deps.prisma.featureFlag.findMany;
+        const rows = await findMany();
+        flagCache = { at: now, rows: new Map(rows.map((r) => [r.key, rowToFlag(r)])) };
+    }
+    catch {
+        // DB down → degrade to defaults + Redis overlay
+        flagCache = { at: now, rows: new Map() };
+    }
+    return flagCache.rows;
+}
+/** Test/hot-reload hook — drop the in-process flag cache. */
+export function resetFlagCache() {
+    flagCache = null;
+}
+async function loadFlagOverlay(deps) {
+    const overlay = {};
+    for (const [key, row] of await loadDbFlagRows(deps))
+        overlay[key] = row;
+    if (deps.kv) {
+        try {
+            const raw = await deps.kv.get(REDIS_FLAGS_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    // Redis overlay is the legacy emergency layer — wins over DB rows.
+                    for (const [k, v] of Object.entries(parsed))
+                        overlay[k] = v;
+                }
+            }
+        }
+        catch {
+            // fall through
+        }
+    }
+    return overlay;
+}
+/** Deterministic 32-bit hash (FNV-1a) — stable per (flag, userId) bucketing. */
+function fnv1a(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+    }
+    return h >>> 0;
+}
+/**
+ * Rollout + targeting evaluation (FEATURE_FLAGS.md): killSwitch → afterDate →
+ * userIds allowlist → cohort match → rolloutPercentage bucket → enabled.
+ */
+export function evaluateFlag(flag, ctx = {}) {
+    if (flag.killSwitch)
+        return false;
+    if (flag.afterDate && Date.now() >= Date.parse(flag.afterDate))
+        return true;
+    if (flag.userIds?.includes(ctx.userId ?? ''))
+        return true;
+    if (ctx.cohorts?.some((c) => flag.cohorts?.includes(c)))
+        return true;
+    if (flag.devices?.includes(ctx.device ?? ''))
+        return true;
+    const geo = ctx.geo;
+    if (geo &&
+        flag.geoAreas?.some((a) => haversineKm(geo, { lat: a.lat, lng: a.lng }) <= a.radiusKm)) {
+        return true;
+    }
+    const pct = flag.rolloutPercentage ?? 100;
+    if (pct >= 100)
+        return flag.enabled;
+    if (pct <= 0 || !ctx.userId)
+        return false; // cannot bucket without a user
+    return flag.enabled && fnv1a(`${flag.key}:${ctx.userId}`) % 100 < pct;
+}
+export async function listFlags(deps = {}, opts = {}) {
+    const overlay = await loadFlagOverlay(deps);
+    let all = cloneFlagDefaults().map((base) => mergeFlag(base, overlay[base.key]));
+    if (opts.enabled !== undefined) {
+        all = all.filter((f) => f.enabled === opts.enabled);
+    }
+    // Stage 275
+    if (opts.key) {
+        const k = opts.key.trim();
+        if (k)
+            all = all.filter((f) => f.key === k);
+    }
+    // Stage 295
+    if (!opts.key && opts.excludeKey) {
+        const k = opts.excludeKey.trim();
+        if (k)
+            all = all.filter((f) => f.key !== k);
+    }
+    // Stage 315
+    if (!opts.key && !opts.excludeKey && opts.excludeKeyPrefix) {
+        const pref = opts.excludeKeyPrefix.trim().toLowerCase();
+        if (pref)
+            all = all.filter((f) => !f.key.toLowerCase().startsWith(pref));
+    }
+    // Stage 335
+    if (!opts.key && !opts.excludeKey && !opts.excludeKeyPrefix && opts.excludeKeySuffix) {
+        const suf = opts.excludeKeySuffix.trim().toLowerCase();
+        if (suf)
+            all = all.filter((f) => !f.key.toLowerCase().endsWith(suf));
+    }
+    // Stage 355
+    if (!opts.key &&
+        !opts.excludeKey &&
+        !opts.excludeKeyPrefix &&
+        !opts.excludeKeySuffix &&
+        opts.excludeKeyContains) {
+        const sub = opts.excludeKeyContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((f) => !f.key.toLowerCase().includes(sub));
+    }
+    // Stage 375
+    if (opts.excludeDescriptionContains) {
+        const sub = opts.excludeDescriptionContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((f) => !f.description.toLowerCase().includes(sub));
+    }
+    // Stage 395
+    if (!opts.descriptionPrefix && opts.excludeDescriptionPrefix) {
+        const pref = opts.excludeDescriptionPrefix.trim().toLowerCase();
+        if (pref)
+            all = all.filter((f) => !f.description.toLowerCase().startsWith(pref));
+    }
+    // Stage 405-flags
+    if (!opts.descriptionPrefix && !opts.descriptionSuffix && !opts.excludeDescriptionPrefix && opts.excludeDescriptionSuffix) {
+        const suf = opts.excludeDescriptionSuffix.trim().toLowerCase();
+        if (suf)
+            all = all.filter((f) => !f.description.toLowerCase().endsWith(suf));
+    }
+    // Stage 415
+    if (!opts.key && !opts.keyPrefix && !opts.keySuffix && opts.keyContains) {
+        const sub = opts.keyContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((f) => f.key.toLowerCase().includes(sub));
+    }
+    // Stage 435
+    if (!opts.descriptionPrefix &&
+        !opts.descriptionSuffix &&
+        opts.descriptionContains) {
+        const sub = opts.descriptionContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((f) => f.description.toLowerCase().includes(sub));
+    }
+    // Stage 455
+    if (opts.description) {
+        const d = opts.description.trim().toLowerCase();
+        if (d)
+            all = all.filter((f) => f.description.toLowerCase() === d);
+    }
+    // Stage 516
+    if (opts.excludeDescription) {
+        const d = opts.excludeDescription.trim().toLowerCase();
+        if (d)
+            all = all.filter((f) => f.description.toLowerCase() !== d);
+    }
+    // Stage 129
+    if (opts.killSwitch !== undefined) {
+        all = all.filter((f) => f.killSwitch === opts.killSwitch);
+    }
+    const q = opts.q?.trim().toLowerCase() ?? '';
+    if (q) {
+        all = all.filter((f) => f.key.toLowerCase().includes(q) || f.description.toLowerCase().includes(q));
+    }
+    // Stage 145
+    if (opts.keyPrefix) {
+        const pref = opts.keyPrefix.trim().toLowerCase();
+        if (pref) {
+            all = all.filter((f) => f.key.toLowerCase().startsWith(pref));
+        }
+    }
+    // Stage 181
+    if (opts.keySuffix) {
+        const suf = opts.keySuffix.trim().toLowerCase();
+        if (suf) {
+            all = all.filter((f) => f.key.toLowerCase().endsWith(suf));
+        }
+    }
+    // Stage 195
+    if (opts.descriptionPrefix) {
+        const pref = opts.descriptionPrefix.trim().toLowerCase();
+        if (pref) {
+            all = all.filter((f) => f.description.toLowerCase().startsWith(pref));
+        }
+    }
+    // Stage 215
+    if (opts.descriptionSuffix) {
+        const suf = opts.descriptionSuffix.trim().toLowerCase();
+        if (suf) {
+            all = all.filter((f) => f.description.toLowerCase().endsWith(suf));
+        }
+    }
+    // Stage 135/235
+    if (opts.sort === 'key_asc') {
+        all = [...all].sort((a, b) => a.key.localeCompare(b.key));
+    }
+    else if (opts.sort === 'key_desc') {
+        all = [...all].sort((a, b) => b.key.localeCompare(a.key));
+    }
+    else if (opts.sort === 'description_asc') {
+        all = [...all].sort((a, b) => a.description.localeCompare(b.description));
+    }
+    else if (opts.sort === 'description_desc') {
+        all = [...all].sort((a, b) => b.description.localeCompare(a.description));
+    }
+    else if (opts.sort === 'enabled_asc') {
+        all = [...all].sort((a, b) => Number(a.enabled) - Number(b.enabled));
+    }
+    else if (opts.sort === 'enabled_desc') {
+        all = [...all].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+    }
+    if (opts.offset !== undefined) {
+        const off = Math.floor(Number(opts.offset));
+        if (Number.isFinite(off) && off > 0) {
+            all = all.slice(Math.min(10_000, off));
+        }
+    }
+    if (opts.limit !== undefined) {
+        const n = Math.floor(Number(opts.limit));
+        if (Number.isFinite(n) && n >= 1) {
+            all = all.slice(0, Math.min(100, n));
+        }
+    }
+    return all;
+}
+export async function getFlag(key, deps = {}) {
+    const k = key.trim();
+    const base = DEFAULT_FLAGS.find((f) => f.key === k);
+    if (!base)
+        throw notFound('Feature flag');
+    const overlay = await loadFlagOverlay(deps);
+    return mergeFlag({ ...base }, overlay[base.key]);
+}
+/** Convenience for server-side checks. */
+export async function isFlagEnabled(key, deps = {}, ctx = {}) {
+    try {
+        const f = await getFlag(key, deps);
+        return evaluateFlag(f, ctx);
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Stage 5 admin: merge patch into Redis `faltu:flags` overlay and return effective flag.
+ * Requires `kv.set`. Unknown keys 404. Empty patch 400.
+ */
+export async function updateFlag(key, patch, deps = {}) {
+    const k = key.trim();
+    if (!DEFAULT_FLAGS.some((f) => f.key === k))
+        throw notFound('Feature flag');
+    const hasPatch = patch.enabled !== undefined ||
+        patch.killSwitch !== undefined ||
+        patch.rolloutPercentage !== undefined ||
+        patch.userIds !== undefined ||
+        patch.cohorts !== undefined ||
+        patch.devices !== undefined ||
+        patch.geoAreas !== undefined ||
+        patch.afterDate !== undefined;
+    if (!hasPatch)
+        throw badRequest('at least one field required');
+    if (!deps.kv?.set) {
+        throw conflict('Flag writes not configured', { code: 'FLAGS_NOT_WRITABLE' });
+    }
+    const overlay = await loadFlagOverlay(deps);
+    const prev = overlay[k];
+    const prevObj = typeof prev === 'boolean' ? { enabled: prev } : prev && typeof prev === 'object' ? { ...prev } : {};
+    const next = { ...prevObj };
+    if (patch.enabled !== undefined)
+        next.enabled = patch.enabled;
+    if (patch.killSwitch !== undefined)
+        next.killSwitch = patch.killSwitch;
+    if (patch.rolloutPercentage !== undefined)
+        next.rolloutPercentage = patch.rolloutPercentage;
+    if (patch.userIds !== undefined)
+        next.userIds = patch.userIds;
+    if (patch.cohorts !== undefined)
+        next.cohorts = patch.cohorts;
+    if (patch.devices !== undefined)
+        next.devices = patch.devices;
+    if (patch.geoAreas !== undefined)
+        next.geoAreas = patch.geoAreas;
+    if (patch.afterDate !== undefined)
+        next.afterDate = patch.afterDate;
+    // Postgres is the durable source of truth; Redis overlay stays as the hot
+    // path + legacy emergency layer. Write both so they agree.
+    if (deps.prisma) {
+        const afterDate = next.afterDate ? new Date(next.afterDate) : null;
+        const upsert = deps.prisma.featureFlag.upsert;
+        await upsert({
+            where: { key: k },
+            create: {
+                key: k,
+                description: DEFAULT_FLAGS.find((f) => f.key === k)?.description,
+                enabled: next.enabled ?? true,
+                killSwitch: next.killSwitch ?? false,
+                rolloutPercentage: next.rolloutPercentage ?? 100,
+                userIds: next.userIds ?? [],
+                cohorts: next.cohorts ?? [],
+                devices: next.devices ?? [],
+                geoAreas: next.geoAreas ?? [],
+                afterDate,
+            },
+            update: {
+                enabled: next.enabled,
+                killSwitch: next.killSwitch,
+                rolloutPercentage: next.rolloutPercentage,
+                userIds: next.userIds,
+                cohorts: next.cohorts,
+                devices: next.devices,
+                geoAreas: next.geoAreas,
+                afterDate,
+            },
+        });
+        flagCache = null; // invalidate local cache
+    }
+    overlay[k] = next;
+    await deps.kv.set(REDIS_FLAGS_KEY, JSON.stringify(overlay));
+    try {
+        await deps.pub?.publish(FLAG_INVALIDATE_CHANNEL, JSON.stringify({ key: k }));
+    }
+    catch {
+        // pub failure never fails the admin write
+    }
+    return getFlag(k, deps);
+}
+function clonePromoDefaults() {
+    return DEFAULT_PROMOS.map((p) => ({ ...p }));
+}
+async function loadPromoOverlay(deps) {
+    if (!deps.kv)
+        return {};
+    try {
+        const raw = await deps.kv.get(REDIS_PROMOS_KEY);
+        if (!raw)
+            return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+            return {};
+        return parsed;
+    }
+    catch {
+        return {};
+    }
+}
+const PROMO_KINDS = new Set([
+    'free_delivery',
+    'fixed_discount',
+    'percent_discount',
+]);
+function mergePromo(base, overlay) {
+    if (overlay === undefined)
+        return { ...base };
+    if (typeof overlay === 'boolean')
+        return { ...base, enabled: overlay };
+    const kind = overlay.kind && PROMO_KINDS.has(overlay.kind)
+        ? overlay.kind
+        : base.kind;
+    return {
+        ...base,
+        ...overlay,
+        code: base.code,
+        kind,
+        discountPercent: Math.max(0, Math.min(100, overlay.discountPercent ?? base.discountPercent)),
+        discountPaisa: Math.max(0, overlay.discountPaisa ?? base.discountPaisa),
+    };
+}
+export async function listPromos(deps = {}, opts = {}) {
+    const overlay = await loadPromoOverlay(deps);
+    let all = clonePromoDefaults().map((base) => mergePromo(base, overlay[base.code] ?? overlay[base.code.toUpperCase()]));
+    if (!opts.includeDisabled) {
+        all = all.filter((p) => p.enabled);
+    }
+    const q = opts.q?.trim().toLowerCase() ?? '';
+    if (q) {
+        all = all.filter((p) => p.code.toLowerCase().includes(q) || p.description.toLowerCase().includes(q));
+    }
+    if (opts.kind) {
+        all = all.filter((p) => p.kind === opts.kind);
+    }
+    // Stage 491
+    if (opts.code) {
+        const c = opts.code.trim().toLowerCase();
+        if (c)
+            all = all.filter((p) => p.code.toLowerCase() === c);
+    }
+    // Stage 501
+    if (opts.excludeCode) {
+        const c = opts.excludeCode.trim().toLowerCase();
+        if (c)
+            all = all.filter((p) => p.code.toLowerCase() !== c);
+    }
+    // Stage 284
+    if (opts.excludeKind) {
+        all = all.filter((p) => p.kind !== opts.excludeKind);
+    }
+    // Stage 304
+    if (!opts.kind && !opts.excludeKind && opts.kindPrefix) {
+        const pref = opts.kindPrefix.trim().toLowerCase();
+        if (pref)
+            all = all.filter((p) => p.kind.toLowerCase().startsWith(pref));
+    }
+    // Stage 364
+    if (!opts.kind && !opts.excludeKind && !opts.kindPrefix && opts.excludeKindPrefix) {
+        const pref = opts.excludeKindPrefix.trim().toLowerCase();
+        if (pref)
+            all = all.filter((p) => !p.kind.toLowerCase().startsWith(pref));
+    }
+    // Stage 384
+    if (!opts.kind &&
+        !opts.excludeKind &&
+        !opts.kindPrefix &&
+        !opts.excludeKindPrefix &&
+        opts.excludeKindSuffix) {
+        const suf = opts.excludeKindSuffix.trim().toLowerCase();
+        if (suf)
+            all = all.filter((p) => !p.kind.toLowerCase().endsWith(suf));
+    }
+    // Stage 404
+    if (!opts.codePrefix &&
+        !opts.codeSuffix &&
+        !opts.excludeCodePrefix &&
+        !opts.excludeCodeSuffix &&
+        opts.excludeCodeContains) {
+        const sub = opts.excludeCodeContains.trim().toUpperCase();
+        if (sub)
+            all = all.filter((p) => !p.code.toUpperCase().includes(sub));
+    }
+    // Stage 424
+    if (!opts.codePrefix && !opts.codeSuffix && opts.codeContains) {
+        const sub = opts.codeContains.trim().toUpperCase();
+        if (sub)
+            all = all.filter((p) => p.code.toUpperCase().includes(sub));
+    }
+    if (!opts.kind && !opts.kindPrefix && opts.kindContains) {
+        const sub = opts.kindContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((p) => p.kind.toLowerCase().includes(sub));
+    }
+    // Stage 444
+    if (opts.descriptionContains) {
+        const sub = opts.descriptionContains.trim().toLowerCase();
+        if (sub)
+            all = all.filter((p) => p.description.toLowerCase().includes(sub));
+    }
+    // Stage 175
+    if (opts.codePrefix) {
+        const pref = opts.codePrefix.trim().toUpperCase();
+        if (pref) {
+            all = all.filter((p) => p.code.toUpperCase().startsWith(pref));
+        }
+        // Stage 482
+        if (opts.description) {
+            const d = opts.description.trim().toLowerCase();
+            if (d)
+                all = all.filter((p) => p.description.toLowerCase() === d);
+        }
+    }
+    // Stage 324
+    if (!opts.codePrefix && opts.excludeCodePrefix) {
+        const pref = opts.excludeCodePrefix.trim().toUpperCase();
+        if (pref)
+            all = all.filter((p) => !p.code.toUpperCase().startsWith(pref));
+    }
+    // Stage 344
+    if (!opts.codePrefix && !opts.excludeCodePrefix && !opts.codeSuffix && opts.excludeCodeSuffix) {
+        const suf = opts.excludeCodeSuffix.trim().toUpperCase();
+        if (suf)
+            all = all.filter((p) => !p.code.toUpperCase().endsWith(suf));
+    }
+    // Stage 205
+    if (opts.codeSuffix) {
+        const suf = opts.codeSuffix.trim().toUpperCase();
+        if (suf) {
+            all = all.filter((p) => p.code.toUpperCase().endsWith(suf));
+        }
+    }
+    // Stage 225
+    if (opts.hasPercentDiscount === true) {
+        all = all.filter((p) => p.discountPercent > 0);
+    }
+    else if (opts.hasPercentDiscount === false) {
+        all = all.filter((p) => !(p.discountPercent > 0));
+    }
+    // Stage 245
+    if (opts.hasFixedDiscount === true) {
+        all = all.filter((p) => p.discountPaisa > 0);
+    }
+    else if (opts.hasFixedDiscount === false) {
+        all = all.filter((p) => !(p.discountPaisa > 0));
+    }
+    // Stage 144
+    if (opts.minDiscountPaisa !== undefined) {
+        const min = Math.floor(Number(opts.minDiscountPaisa));
+        if (Number.isFinite(min) && min >= 0) {
+            all = all.filter((p) => p.discountPaisa >= min);
+        }
+    }
+    // Stage 154
+    if (opts.maxDiscountPaisa !== undefined) {
+        const max = Math.floor(Number(opts.maxDiscountPaisa));
+        if (Number.isFinite(max) && max >= 0) {
+            all = all.filter((p) => p.discountPaisa <= max);
+        }
+    }
+    // Stage 164
+    if (opts.minDiscountPercent !== undefined) {
+        const min = Number(opts.minDiscountPercent);
+        if (Number.isFinite(min) && min >= 0) {
+            all = all.filter((p) => p.discountPercent >= min);
+        }
+    }
+    // Stage 184
+    if (opts.maxDiscountPercent !== undefined) {
+        const max = Number(opts.maxDiscountPercent);
+        if (Number.isFinite(max) && max >= 0) {
+            all = all.filter((p) => p.discountPercent <= max);
+        }
+    }
+    // Stage 134/265
+    if (opts.sort === 'code_asc') {
+        all = [...all].sort((a, b) => a.code.localeCompare(b.code));
+    }
+    else if (opts.sort === 'code_desc') {
+        all = [...all].sort((a, b) => b.code.localeCompare(a.code));
+    }
+    else if (opts.sort === 'kind_asc') {
+        all = [...all].sort((a, b) => a.kind.localeCompare(b.kind));
+    }
+    else if (opts.sort === 'kind_desc') {
+        all = [...all].sort((a, b) => b.kind.localeCompare(a.kind));
+    }
+    if (opts.offset !== undefined) {
+        const off = Math.floor(Number(opts.offset));
+        if (Number.isFinite(off) && off > 0) {
+            all = all.slice(Math.min(10_000, off));
+        }
+    }
+    if (opts.limit !== undefined) {
+        const n = Math.floor(Number(opts.limit));
+        if (Number.isFinite(n) && n >= 1) {
+            all = all.slice(0, Math.min(100, n));
+        }
+    }
+    return all;
+}
+export async function getPromo(code, deps = {}) {
+    const k = code.trim().toUpperCase();
+    if (!k)
+        throw badRequest('promo code required');
+    const base = DEFAULT_PROMOS.find((p) => p.code === k);
+    if (!base)
+        throw notFound('Promo');
+    const overlay = await loadPromoOverlay(deps);
+    const promo = mergePromo({ ...base }, overlay[k] ?? overlay[base.code]);
+    if (!promo.enabled)
+        throw notFound('Promo');
+    return promo;
+}
+/**
+ * Stage 15–16: validate promo against subtotal; throw 409 if invalid/min not met.
+ */
+export async function resolvePromo(code, subtotalPaisa, deps = {}) {
+    const promo = await getPromo(code, deps);
+    if (subtotalPaisa < promo.minSubtotalPaisa) {
+        throw conflict(`Promo ${promo.code} requires minimum subtotal ${promo.minSubtotalPaisa} paisa`, {
+            code: 'PROMO_MIN_SUBTOTAL',
+            promoCode: promo.code,
+            minSubtotalPaisa: promo.minSubtotalPaisa,
+            subtotalPaisa,
+        });
+    }
+    if (promo.kind === 'free_delivery') {
+        return {
+            code: promo.code,
+            kind: promo.kind,
+            description: promo.description,
+            discountPaisa: 0,
+            discountPercent: 0,
+            freeDelivery: true,
+            minSubtotalPaisa: promo.minSubtotalPaisa,
+        };
+    }
+    if (promo.kind === 'percent_discount') {
+        const pct = Math.max(0, Math.min(100, promo.discountPercent));
+        const discountPaisa = Math.min(Math.max(0, subtotalPaisa), Math.floor((Math.max(0, subtotalPaisa) * pct) / 100));
+        return {
+            code: promo.code,
+            kind: promo.kind,
+            description: promo.description,
+            discountPaisa,
+            discountPercent: pct,
+            freeDelivery: false,
+            minSubtotalPaisa: promo.minSubtotalPaisa,
+        };
+    }
+    const discountPaisa = Math.min(Math.max(0, promo.discountPaisa), Math.max(0, subtotalPaisa));
+    return {
+        code: promo.code,
+        kind: promo.kind,
+        description: promo.description,
+        discountPaisa,
+        discountPercent: 0,
+        freeDelivery: false,
+        minSubtotalPaisa: promo.minSubtotalPaisa,
+    };
+}
+/**
+ * Stage 16 admin: merge patch into Redis `faltu:promos` for a known code.
+ */
+export async function updatePromo(code, patch, deps = {}) {
+    const k = code.trim().toUpperCase();
+    if (!DEFAULT_PROMOS.some((p) => p.code === k))
+        throw notFound('Promo');
+    if (patch.enabled === undefined &&
+        patch.description === undefined &&
+        patch.discountPaisa === undefined &&
+        patch.discountPercent === undefined &&
+        patch.minSubtotalPaisa === undefined &&
+        patch.kind === undefined) {
+        throw badRequest('at least one promo field required');
+    }
+    if (patch.kind !== undefined && !PROMO_KINDS.has(patch.kind)) {
+        throw badRequest('invalid promo kind');
+    }
+    if (patch.discountPercent !== undefined &&
+        (!Number.isInteger(patch.discountPercent) ||
+            patch.discountPercent < 0 ||
+            patch.discountPercent > 100)) {
+        throw badRequest('discountPercent must be integer 0–100');
+    }
+    if (patch.discountPaisa !== undefined &&
+        (!Number.isInteger(patch.discountPaisa) || patch.discountPaisa < 0)) {
+        throw badRequest('discountPaisa must be non-negative integer');
+    }
+    if (!deps.kv?.set) {
+        throw conflict('Promo writes not configured', { code: 'PROMOS_NOT_WRITABLE' });
+    }
+    const overlay = await loadPromoOverlay(deps);
+    const prev = overlay[k];
+    const prevObj = typeof prev === 'boolean' ? { enabled: prev } : prev && typeof prev === 'object' ? { ...prev } : {};
+    const next = { ...prevObj, ...patch };
+    overlay[k] = next;
+    await deps.kv.set(REDIS_PROMOS_KEY, JSON.stringify(overlay));
+    // getPromo hides disabled as 404 — for admin update, merge and return even if disabled
+    const base = DEFAULT_PROMOS.find((p) => p.code === k);
+    return mergePromo({ ...base }, overlay[k]);
+}
+/** Inclusive open, exclusive close; handles overnight windows (close < open). */
+export function isOpenAt(openLocal, closeLocal, now, timeZone) {
+    const openM = hmToMinutes(openLocal);
+    const closeM = hmToMinutes(closeLocal);
+    if (openM == null || closeM == null)
+        return true;
+    const nowM = hmToMinutes(localTimeHm(now, timeZone));
+    if (nowM == null)
+        return true;
+    if (openM === closeM)
+        return true; // 24h
+    if (closeM > openM)
+        return nowM >= openM && nowM < closeM;
+    // overnight e.g. 22:00–06:00
+    return nowM >= openM || nowM < closeM;
+}
+function storeApi(deps) {
+    return deps.prisma?.store;
+}
+/**
+ * SERVICEABILITY.md — per-store coordinates/radius (admin). Overrides the
+ * city anchor for that store's coverage and distance checks when set.
+ */
+export async function setStoreGeo(storeId, geo, deps = {}) {
+    const api = storeApi(deps);
+    if (!api)
+        throw conflict('Store geo store not configured', { code: 'GEO_STORE_UNCONFIGURED' });
+    const { lat, lng } = geo;
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        throw badRequest('lat must be between -90 and 90');
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        throw badRequest('lng must be between -180 and 180');
+    }
+    const radiusKm = geo.radiusKm ?? null;
+    if (radiusKm !== null && (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100)) {
+        throw badRequest('radiusKm must be > 0 and ≤ 100');
+    }
+    const data = { lat, lng };
+    if (radiusKm !== null)
+        data['radiusKm'] = radiusKm;
+    const updated = await api.update({
+        where: { id: storeId },
+        data,
+    });
+    if (!updated) {
+        throw notFound(`Store not found: ${storeId}`);
+    }
+    return { storeId, lat, lng, radiusKm };
+}
+/**
+ * Per-store serviceability override for a store (null = none configured).
+ */
+export async function storeGeoOf(storeId, deps = {}) {
+    const api = storeApi(deps);
+    if (!api)
+        return null;
+    const row = await api.findUnique({ where: { id: storeId } });
+    if (!row || row.lat == null || row.lng == null)
+        return null;
+    return { storeId: row.id, lat: row.lat, lng: row.lng, radiusKm: row.radiusKm };
+}
+/**
+ * Stage 7 lite + GeoHash index (SERVICEABILITY.md): which cities can deliver
+ * to lat/lng. With `geoKv` injected, candidates resolve via the tile index
+ * (res 7, fallback 6); index miss or no geoKv → full haversine scan.
+ */
+export async function checkServiceability(opts, deps = {}) {
+    const { lat, lng } = opts;
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        throw badRequest('lat must be between -90 and 90');
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        throw badRequest('lng must be between -180 and 180');
+    }
+    const now = opts.now ?? new Date();
+    let cities = await listCities(deps);
+    if (opts.citySlug?.trim()) {
+        const slug = opts.citySlug.trim().toLowerCase();
+        cities = cities.filter((c) => c.slug === slug);
+    }
+    if (opts.storeId?.trim()) {
+        const sid = opts.storeId.trim();
+        cities = cities.filter((c) => c.defaultStoreId === sid);
+        // Per-store coords override the city anchor when configured.
+        const storeGeo = await storeGeoOf(sid, deps);
+        if (storeGeo) {
+            cities = cities.map((c) => c.defaultStoreId === sid
+                ? { ...c, lat: storeGeo.lat, lng: storeGeo.lng, radiusKm: storeGeo.radiusKm ?? c.radiusKm }
+                : c);
+        }
+    }
+    if (deps.geoKv) {
+        const covered = await findCoveredStoreIds(deps.geoKv, { lat, lng });
+        if (covered.length > 0) {
+            // Exact distance is still verified per hit — index over-inclusion is fine.
+            cities = cities.filter((c) => c.defaultStoreId != null && covered.includes(c.defaultStoreId));
+        }
+        // Empty index → fail open to full scan (Redis down / not yet rebuilt).
+    }
+    const point = { lat, lng };
+    const hits = cities.map((c) => {
+        const distanceKm = Math.round(haversineKm(point, { lat: c.lat, lng: c.lng }) * 1000) / 1000;
+        const inRange = distanceKm <= c.radiusKm;
+        const openNow = isOpenAt(c.openLocal, c.closeLocal, now, c.timezone);
+        const serviceable = inRange && openNow;
+        return {
+            citySlug: c.slug,
+            cityName: c.name,
+            storeId: c.defaultStoreId,
+            distanceKm,
+            radiusKm: c.radiusKm,
+            serviceable,
+            etaMinutes: serviceable ? c.slaMinutes : null,
+            openNow,
+            openLocal: c.openLocal,
+            closeLocal: c.closeLocal,
+        };
+    });
+    hits.sort((a, b) => a.distanceKm - b.distanceKm);
+    const best = hits.find((h) => h.serviceable) ?? null;
+    return {
+        lat,
+        lng,
+        serviceable: best != null,
+        best,
+        hits,
+    };
+}
+/**
+ * Rebuild the store coverage index from city config (city anchor + radius).
+ * Per-store coordinates/radius are not modeled yet — coverage is city-scoped
+ * (SERVICEABILITY.md target notes this gap). No geoKv → empty result.
+ */
+export async function rebuildServiceabilityIndex(deps) {
+    if (!deps.geoKv) {
+        return { cities: 0, tiles: 0, at: new Date().toISOString() };
+    }
+    const cities = await listCities(deps);
+    const anchors = new Map();
+    for (const c of cities) {
+        if (c.defaultStoreId != null) {
+            anchors.set(c.defaultStoreId, { lat: c.lat, lng: c.lng, radiusKm: c.radiusKm });
+        }
+    }
+    // Per-store coords (SERVICEABILITY.md) override city anchors; stores with
+    // coords but no city linkage still get covered.
+    const storesWithGeo = await listStoresWithGeo(deps);
+    const coverages = [];
+    const seen = new Set();
+    for (const s of storesWithGeo) {
+        const anchor = anchors.get(s.storeId);
+        coverages.push({
+            storeId: s.storeId,
+            lat: s.lat,
+            lng: s.lng,
+            radiusKm: s.radiusKm ?? anchor?.radiusKm ?? 5,
+        });
+        seen.add(s.storeId);
+    }
+    for (const [storeId, anchor] of anchors) {
+        if (seen.has(storeId))
+            continue;
+        coverages.push({ storeId, ...anchor });
+    }
+    const tiles = await geoIndexStoreCoverages(coverages, deps.geoKv);
+    return { cities: coverages.length, tiles, at: new Date().toISOString() };
+}
+/** Stores with per-store serviceability coords (structural prisma subset). */
+async function listStoresWithGeo(deps) {
+    const api = storeApi(deps);
+    if (!api?.findMany)
+        return [];
+    const rows = await api.findMany({ where: { lat: { not: null }, lng: { not: null } } });
+    return rows
+        .filter((r) => r.lat != null && r.lng != null)
+        .map((r) => ({ storeId: r.id, lat: r.lat, lng: r.lng, radiusKm: r.radiusKm }));
+}
+/** Test helper */
+export function defaultCitySlugs() {
+    return DEFAULT_CITIES.map((c) => c.slug);
+}
+/** Test helper */
+export function defaultFlagKeys() {
+    return DEFAULT_FLAGS.map((f) => f.key);
+}
+//# sourceMappingURL=service.js.map
