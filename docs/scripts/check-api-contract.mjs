@@ -38,7 +38,9 @@ const ROUTE_SOURCES = [
   'packages/modules/webhooks/src/routes.ts',
   'packages/modules/moderation/src/routes.ts',
   'packages/modules/payout-settlement/src/routes.ts',
-  // Prototype modules (supplier/AI/DR/passkey/…) mount only when ENABLE_PROTOTYPES=true.
+  'packages/modules/supplier/src/routes.ts',
+  'packages/modules/ads/src/routes.ts',
+  // Prototype modules (AI/DR/passkey/…) mount only when ENABLE_PROTOTYPES=true.
   // Not part of Stage 1 OpenAPI contract — do not list here.
 ];
 
@@ -202,6 +204,8 @@ function collectRouteMarkers(sourcesText, serverText) {
       webhooksRoutes: mounts.get('webhooksRoutes') ?? '/webhooks',
       moderationRoutes: mounts.get('moderationRoutes') ?? '/moderation',
       payoutSettlementRoutes: mounts.get('payoutSettlementRoutes') ?? '/payouts',
+      supplierRoutes: mounts.get('supplierRoutes') ?? '/supplier',
+      adsRoutes: mounts.get('adsRoutes') ?? '/ads',
     };
     const base = prefixByExport[routerVar] ?? prefix ?? '';
     const path = (base + (sub === '/' ? '' : sub)).replace(/\/{2,}/g, '/') || '/';

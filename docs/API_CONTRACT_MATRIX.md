@@ -313,6 +313,14 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
 | `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
+| `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
+| `supplier-replenishments-create` | POST | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `createReplenishment` | raises a reorder request |
+| `supplier-receipts-create` | POST | `/supplier/receipts` | `packages/modules/supplier/src/routes.ts` | partner/admin | `receiveReplenishment` | idempotent per `receiptId`; only writer of retail stock; no StockSlot for cuisine stores |
+| `ads-campaigns-list` | GET | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `listCampaigns` | filters storeId/status |
+| `ads-campaigns-create` | POST | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `createCampaign` | integer paisa bid (ADR-005) |
+| `ads-campaigns-status` | PATCH | `/ads/campaigns/:id` | `packages/modules/ads/src/routes.ts` | partner/admin | `setCampaignStatus` | DRAFT/ACTIVE/PAUSED |
+| `ads-events-ingest` | POST | `/ads/events` | `packages/modules/ads/src/routes.ts` | buyer | `ingestAdEvent` | impression/click → `ads:*` analytics topic; fire-and-forget |
+| `ads-rank` | GET | `/ads/rank` | `packages/modules/ads/src/routes.ts` | partner/admin | `rankCampaigns` | relevance-capped; bid-only when Redis is down |
 
 ---
 

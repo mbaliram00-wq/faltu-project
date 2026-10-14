@@ -798,7 +798,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | **Purpose** | Create a new order in `CREATED` status for the authenticated buyer |
 | **Method / URL** | `POST /orders` |
 | **Auth** | Bearer JWT required |
-| **Side effects** | Prices from `Product.pricePaisa` (missing/wrong store → **400**); HARD-reserves stock via inventory `reserveLines` (**409** if insufficient); then inserts `Order` + `OrderItem` |
+| **Side effects** | Prices from `Product.pricePaisa` (missing/wrong store → **400**); HARD-reserves stock via inventory `reserveLines` (**409** if insufficient) **only for grocery stores** — a store with `cuisine` set is a restaurant (Mode F, no `StockSlot` rows) and skips the reserve; then inserts `Order` + `OrderItem` |
 
 #### Request body
 
@@ -1604,6 +1604,77 @@ Per-feature AI spend snapshot from the live `onCall` hook: `{ costs: [{ feature,
 | 403 | `FORBIDDEN` | Role below admin/support (or buyer on earnings) | Use ops JWT |
 | 404 | `NOT_FOUND` | Payout/clawback missing | Check ids |
 | 409 | `CLAWBACK_NOT_PENDING` / `CLAWBACK_EXCEEDS_PAYOUT` / `CLAWBACK_DEMAND_REQUIRED` | Clawback state/amount/notice | Apply only PENDING clawbacks to a larger payout; add `demandNoticeRef` above ₹10,000 |
+
+---
+
+### 17.13 Supplier replenishment (ETERNAL_SPLIT supply)
+
+| Field | Value |
+| --- | --- |
+| **Name** | List / raise replenishment requests, receive goods |
+| **Purpose** | Hyperpure-shaped supply leg — receiving is the only writer of retail stock |
+| **Method / URL** | `GET /supplier/replenishments` · `POST /supplier/replenishments` · `POST /supplier/receipts` |
+| **Auth** | Bearer JWT, role `partner` or `admin` |
+
+**GET /supplier/replenishments** — query `storeId` (UUID), `status`
+(`OPEN|RECEIVED|CANCELLED`). Returns `{ replenishments: [...] }`, max 100 newest.
+
+**POST /supplier/replenishments** — body `{ storeId, productId, quantity }`
+(integer paisa-free count ≥ 1). No forecast engine: the caller supplies the
+quantity.
+
+**POST /supplier/receipts** — body `{ requestId, quantity, coldChain?, receiptId? }`.
+`receiptId` is the idempotency key (server UUID when omitted), so a retried
+delivery never double-adds stock. A partial receipt leaves the request `OPEN`
+for the remainder; an exact one closes it `RECEIVED`.
+
+A store with `cuisine` set is a restaurant (Mode F): it owns its own food and
+has no `StockSlot` rows, so the receipt row is still written for cold-chain
+audit but no stock is added.
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 400 | `BAD_REQUEST` | `quantity` < 1 / not an integer, or missing ids | Fix the body |
+| 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
+| 404 | `NOT_FOUND` | `requestId` unknown | Check the id |
+| 409 | `REPLENISHMENT_NOT_OPEN` | Request is already `RECEIVED`/`CANCELLED` | Raise a new request |
+| 409 | `RECEIPT_OVER_QUANTITY` | Receiving more than the request asked for | Receive split amounts |
+| 409 | `RECEIPT_STOCK_FAILED` | Injected stock write returned false | Retry / inspect inventory |
+
+---
+
+### 17.14 Ads (ETERNAL_SPLIT retail media)
+
+| Field | Value |
+| --- | --- |
+| **Name** | Ad campaigns, event ingest, ranking |
+| **Purpose** | Zomato-shaped retail media — sponsored slots for store products |
+| **Method / URL** | `GET/POST /ads/campaigns` · `PATCH /ads/campaigns/:id` · `POST /ads/events` · `GET /ads/rank` |
+| **Auth** | Bearer JWT; `partner` or `admin` for campaign CRUD, any authenticated caller for ingest |
+
+**Campaigns** carry `storeId`, `productId` and `bidPaisa` — integer paisa only
+(ADR-005). `status` is `DRAFT | ACTIVE | PAUSED`; only ACTIVE campaigns rank.
+
+**POST /ads/events** accepts `{ campaignId, type: "impression"|"click", userId? }`
+and emits onto `faltu.analytics`. The Flink SQL job in
+`infra/flink/02-ads-dedupe.sql` dedupes per (user, campaign, type) over a 2-hour
+TTL and publishes counts to Redis. The response is `202` and the emit is
+fire-and-forget — a failed emit never fails the caller.
+
+**GET /ads/rank** returns `score = bidPaisa × min(relevance, 1)`. Relevance is
+the click share of the impressions in Redis, so a zero-engagement campaign
+scores 0 even at the top bid. When Redis is unreachable the route returns a
+bid-ordered list with all scores 0 — never a 500.
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 400 | `BAD_REQUEST` | Non-integer/negative `bidPaisa`, bad `type`, missing ids, bad `status` | Fix the body |
+| 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
+| 404 | `NOT_FOUND` | `campaignId` unknown on PATCH | Check the id |
 
 ---
 

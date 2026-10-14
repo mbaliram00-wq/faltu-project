@@ -33,6 +33,7 @@
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
+| `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
@@ -42,6 +43,7 @@
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/versioned-handlers.test.ts` | monolith | 6 tests |
 | `apps/backend/monolith/src/versioning.test.ts` | monolith | 11 tests |
+| `apps/backend/temporal-worker/src/activities.test.ts` | temporal-worker | 4 tests |
 | `apps/backend/ws-gateway/src/e2e-mirror.test.ts` | ws-gateway | 1 tests |
 | `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 22 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
@@ -126,6 +128,7 @@
 | `apps/picker-mobile/src/lib/substitution.test.ts` | picker-mobile | 13 tests |
 | `apps/picker-web/src/main.test.ts` | picker-web | 1 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 29 tests |
+| `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 9 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |
 | `apps/support-mobile/src/action-safety.test.ts` | support-mobile | 5 tests |
@@ -141,6 +144,7 @@
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
 | `packages/api-client/src/api-client.test.ts` | api-client | 11 tests |
+| `packages/modules/ads/src/ads.test.ts` | ads | 6 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 84 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 40 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
@@ -192,6 +196,7 @@
 | `packages/modules/returns/src/returns.test.ts` | returns | 19 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/risk-engine/src/risk-engine.test.ts` | risk-engine | 8 tests |
+| `packages/modules/supplier/src/supplier.test.ts` | supplier | 3 tests |
 | `packages/modules/support/src/support.test.ts` | support | 19 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
@@ -205,7 +210,7 @@
 | `packages/utils/src/ops.test.ts` | utils | 14 tests |
 | `packages/utils/src/search.test.ts` | utils | 7 tests |
 | `packages/utils/src/time.test.ts` | utils | 7 tests |
-| `packages/utils/src/ui.test.ts` | utils | 14 tests |
+| `packages/utils/src/ui.test.ts` | utils | 21 tests |
 | `packages/utils/src/validate.test.ts` | utils | 1 tests |
 | `packages/utils/src/window-kv.test.ts` | utils | 9 tests |
 | `packages/utils/src/ws.test.ts` | utils | 6 tests |
