@@ -1,5 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { canAccessOrder, canRequestTransition, listsStoreOrders, riderOwnsAssignment } from './access.js';
+import {
+  canAccessOrder,
+  canRequestTransition,
+  listsStoreOrders,
+  riderOwnsAssignment,
+  pickFloorBlocked,
+} from './access.js';
+
+describe('pickFloorBlocked', () => {
+  it('blocks picker and packer on a menu store', () => {
+    expect(pickFloorBlocked('picker', true)).toBe(true);
+    expect(pickFloorBlocked('packer', true)).toBe(true);
+  });
+
+  it('keeps kitchen and partner on a menu store', () => {
+    for (const role of ['kitchen', 'partner', 'manager', 'admin', 'support', 'rider', 'buyer']) {
+      expect(pickFloorBlocked(role, true)).toBe(false);
+    }
+  });
+
+  it('never blocks a stocked store', () => {
+    expect(pickFloorBlocked('picker', false)).toBe(false);
+    expect(pickFloorBlocked('packer', false)).toBe(false);
+  });
+});
 
 describe('canAccessOrder', () => {
   const order = { buyerId: 'buyer-1', storeId: 'store-1' };

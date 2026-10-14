@@ -1081,6 +1081,9 @@ app.get('/orders', requireAuth, ordersListFork);
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
+  // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
+  // A menu store has no pick floor — no picklist row, no picker claim.
+  isMenuStore,
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,

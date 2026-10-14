@@ -101,6 +101,13 @@ export interface OrderServiceDeps {
    * (CONSUMED path already closed HARD; restock increments AVAILABLE).
    */
   restockLines?: StockLines;
+  /**
+   * ETERNAL_SPLIT fulfilment fork: true when the store is a restaurant
+   * (`Store.cuisine` set). A menu store has no floor — the order skips the
+   * picklist and no `pickerId` is claimed on prep. Missing → stocked store.
+   * Injected at the composition root (order must not import Prisma Store).
+   */
+  isMenuStore?: (storeId: string) => Promise<boolean>;
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
   /**
@@ -1554,6 +1561,10 @@ export async function transitionOrder(
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
 
+  // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep
+  // never claims a picker (which would also lock the kitchen out of PACKED).
+  const menuStore = (await deps.isMenuStore?.(current.storeId)) ?? false;
+
   // Lock is claimed inside the status CAS (repository). Packer seals after the picker.
   if (status === 'PACKED' && current.pickerId && actorId !== current.pickerId) {
     const role = await repo.getUserRole(actorId);
@@ -1562,9 +1573,12 @@ export async function transitionOrder(
     }
   }
 
-  const updated = await repo.updateOrderStatus(id, status, actorId, opts.note ? { note: opts.note } : {});
+  const updated = await repo.updateOrderStatus(id, status, actorId, {
+    ...(opts.note ? { note: opts.note } : {}),
+    ...(status === 'PICKING' ? { claimPicker: !menuStore } : {}),
+  });
   if (!updated) return null;
-  if (status === 'STORE_ACCEPTED') {
+  if (status === 'STORE_ACCEPTED' && !menuStore) {
     await repo.createPicklistIfMissing(id, current.storeId, current.items.map((i) => ({ productId: i.productId, quantity: i.quantity })));
   }
 

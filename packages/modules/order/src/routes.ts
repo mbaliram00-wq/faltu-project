@@ -7,7 +7,14 @@ import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
 import { noteStore } from './service.js';
-import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment } from './access.js';
+import {
+  canAccessOrder,
+  canRequestTransition,
+  listsStoreOrders,
+  listsAllOrders,
+  riderOwnsAssignment,
+  pickFloorBlocked,
+} from './access.js';
 import {
   createOrderSchema,
   updateStatusSchema,
@@ -979,6 +986,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       throw forbidden('Transition not allowed for this role');
     }
+    // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     // Rider may act only on their own active assignment — store scope alone is
     // not ownership (two riders share a store). Fail closed if the seam is absent.
     if (user.role === 'rider') {
@@ -999,8 +1009,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
     if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    // ETERNAL_SPLIT: a menu store never gets a picklist row (and its floor roles
+    // are refused outright) — an empty shape keeps kitchen/partner reads working.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     let picklist = await repo.getPicklist(id);
-    if (!picklist && ['STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(existing.status))) {
+    if (!picklist && !menuStore && ['STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(existing.status))) {
       const lines = (existing.items ?? []).map((i) => ({ productId: String(i.productId), quantity: i.quantity }));
       if (lines.length) {
         await repo.createPicklistIfMissing(id, existing.storeId, lines);
@@ -1018,6 +1032,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
       throw forbidden('Only store staff can update the picklist');
     }
+    // ETERNAL_SPLIT: a menu store has no picklist line to write against.
+    const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+    if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
     const { productId, pickedQty } = req.body as { productId?: string; pickedQty?: number };
     if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
       throw badRequest('productId and non-negative integer pickedQty required');

@@ -568,7 +568,7 @@ export async function updateOrderStatus(
   id: string,
   status: string,
   actorId: string,
-  opts: { note?: string } = {},
+  opts: { note?: string; claimPicker?: boolean } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
@@ -577,7 +577,9 @@ export async function updateOrderStatus(
     const now = new Date();
     const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
     const stampPrep = status === 'PICKING' && !current.prepStartedAt;
-    const claimPick = status === 'PICKING' && !current.pickerId;
+    // ETERNAL_SPLIT: opted out by the caller on a menu store. Absent → claimed
+    // (stocked store behaviour), so other callers are unchanged.
+    const claimPick = status === 'PICKING' && !current.pickerId && opts.claimPicker !== false;
     const cas = await tx.order.updateMany({
       where: { id, version: expected, ...(claimPick ? { pickerId: null } : {}) },
       data: {

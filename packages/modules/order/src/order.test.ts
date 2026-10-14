@@ -15,6 +15,7 @@ vi.mock('@faltu/db', () => {
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn(), findMany: vi.fn() };
   const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
+  const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const tx = { order, orderEvent, orderItem };
   return {
     prisma: {
@@ -23,6 +24,7 @@ vi.mock('@faltu/db', () => {
       order,
       orderEvent,
       orderItem,
+      picklist,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -624,6 +626,58 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
       statusCode: 409,
       code: 'CONFLICT',
       details: { code: 'STALE_ORDER_VERSION', orderId },
+    });
+  });
+
+  describe('ETERNAL_SPLIT menu store (no pick floor)', () => {
+    const menuStore = async () => true;
+    const stockedStore = async () => false;
+
+    it('creates the picklist on STORE_ACCEPTED for a stocked store', async () => {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('PAYMENT_CONFIRMED') as never);
+      vi.mocked(prisma.order.update).mockResolvedValue(orderRow('STORE_ACCEPTED') as never);
+      vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+      await transitionOrder(orderId, 'STORE_ACCEPTED', buyerId, { isMenuStore: stockedStore });
+      expect(prisma.picklist.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('creates no picklist for a menu store', async () => {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('PAYMENT_CONFIRMED') as never);
+      vi.mocked(prisma.order.update).mockResolvedValue(orderRow('STORE_ACCEPTED') as never);
+      vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+      await transitionOrder(orderId, 'STORE_ACCEPTED', buyerId, { isMenuStore: menuStore });
+      expect(prisma.picklist.create).not.toHaveBeenCalled();
+    });
+
+    it('claims a picker on PICKING for a stocked store', async () => {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('STORE_ACCEPTED') as never);
+      vi.mocked(prisma.order.update).mockResolvedValue(orderRow('PICKING') as never);
+      vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+      await transitionOrder(orderId, 'PICKING', buyerId, { isMenuStore: stockedStore });
+      const call = vi.mocked(prisma.order.updateMany).mock.calls[0]?.[0] as { data: Record<string, unknown> };
+      expect(call.data['pickerId']).toBe(buyerId);
+    });
+
+    it('claims no picker on PICKING for a menu store', async () => {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('STORE_ACCEPTED') as never);
+      vi.mocked(prisma.order.update).mockResolvedValue(orderRow('PICKING') as never);
+      vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+      await transitionOrder(orderId, 'PICKING', buyerId, { isMenuStore: menuStore });
+      const call = vi.mocked(prisma.order.updateMany).mock.calls[0]?.[0] as { data: Record<string, unknown> };
+      expect(call.data['pickerId']).toBeUndefined();
+    });
+
+    it('an unset predicate keeps the stocked-store behaviour', async () => {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('PAYMENT_CONFIRMED') as never);
+      vi.mocked(prisma.order.update).mockResolvedValue(orderRow('STORE_ACCEPTED') as never);
+      vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+
+      await transitionOrder(orderId, 'STORE_ACCEPTED', buyerId, {});
+      expect(prisma.picklist.create).toHaveBeenCalledTimes(1);
     });
   });
 });

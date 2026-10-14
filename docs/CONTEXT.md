@@ -39,9 +39,9 @@ ADR-010.
 | `PENDING_PAYMENT`    | Payment session opened, awaiting completion           | No       | New — SLA timer does NOT start here                 |
 | `PAYMENT_CONFIRMED`  | Payment verified and captured                         | No       | SLA timer starts. Renamed from `CONFIRMED`          |
 | `STORE_ACCEPTED`     | Store/partner has accepted the order                  | No       |                                                     |
-| `PICKING`            | Picker is assembling items                            | No       |                                                     |
+| `PICKING`            | Picker is assembling items                            | No       | On a cuisine store (Mode F) this is kitchen prep    |
 | `PACKING`           | Picker packing items into bags                       | No       |                                                     |
-| `PACKED`             | All items packed, order on handoff shelf              | No       |                                                     |
+| `PACKED`             | All items packed, order on handoff shelf              | No       | On a cuisine store (Mode F) this is ready for rider  |
 | `ASSIGNED`           | Rider assigned to the order                           | No       | Not `DRIVER_ASSIGNED`                               |
 | `PICKED_UP`          | Rider scanned and collected the order                 | No       |                                                     |
 | `IN_TRANSIT`         | Rider en route to customer                            | No       | Not `OUT_FOR_DELIVERY`                              |

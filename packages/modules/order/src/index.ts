@@ -25,6 +25,7 @@ export {
   canRequestTransition,
   listsStoreOrders,
   listsAllOrders,
+  pickFloorBlocked,
 } from './access.js';
 export {
   createOrder,

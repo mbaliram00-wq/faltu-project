@@ -180,9 +180,9 @@
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 8 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 14 tests |
-| `packages/modules/order/src/access.test.ts` | order | 17 tests |
+| `packages/modules/order/src/access.test.ts` | order | 20 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
-| `packages/modules/order/src/order.test.ts` | order | 101 tests |
+| `packages/modules/order/src/order.test.ts` | order | 106 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 16 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 31 tests |
