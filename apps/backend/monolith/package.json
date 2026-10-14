@@ -31,6 +31,8 @@
     "@faltu/modules/returns": "workspace:*",
     "@faltu/modules/support": "workspace:*",
     "@faltu/modules/risk-engine": "workspace:*",
+    "@faltu/modules/supplier": "workspace:*",
+    "@faltu/modules/ads": "workspace:*",
     "@faltu/modules/webhooks": "workspace:*",
     "@faltu/modules/moderation": "workspace:*",
     "@faltu/utils": "workspace:*",

@@ -13,6 +13,7 @@ import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
+import { whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
@@ -76,6 +77,8 @@ import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZo
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
+import { createSupplierRoutes } from '@faltu/modules/supplier';
+import { createAdsRoutes } from '@faltu/modules/ads';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
@@ -846,17 +849,33 @@ const notifier = createNotifier({
   observeDuration,
 });
 
+/**
+ * Fulfilment fork (ETERNAL_SPLIT): `Store.cuisine` set = restaurant (Mode F,
+ * Zomato shape) — the partner owns its own food and has no StockSlot rows, so
+ * every stock hook is a no-op. `cuisine` null = dark store / kirana (Mode Q,
+ * Blinkit shape) — inventory is platform-owned and SOFT→HARD reserved.
+ */
+async function isMenuStore(storeId: string): Promise<boolean> {
+  // ponytail: one extra read per stock call; add a TTL cache if profiling shows it on the hot path.
+  const row = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
+  return Boolean(row?.cuisine);
+}
+
+/** Mode Q reserve: promote the cart's SOFT hold, else reserve fresh AVAILABLE. */
+async function reserveStoreLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+): Promise<boolean> {
+  const promoted = await promoteLines(storeId, lines);
+  if (promoted) return true;
+  return reserveLines(storeId, lines);
+}
+
 const orderStock: OrderServiceDeps = {
-  // SOFT hold at checkout: promote the cart's hold first; fall back to a
-  // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
-  reserveLines: async (storeId: string, lines: { productId: string; quantity: number }[]) => {
-    const promoted = await promoteLines(storeId, lines);
-    if (promoted) return true;
-    return reserveLines(storeId, lines);
-  },
-  releaseLines,
-  consumeLines,
-  restockLines,
+  reserveLines: whenStocked(isMenuStore, reserveStoreLines),
+  releaseLines: whenStocked(isMenuStore, releaseLines),
+  consumeLines: whenStocked(isMenuStore, consumeLines),
+  restockLines: whenStocked(isMenuStore, restockLines),
   isFeatureEnabled,
   ratingKv,
   pairStatsKv,
@@ -1173,6 +1192,37 @@ app.use(
   }),
 );
 app.use('/inventory', catalogLimiter, inventoryRoutes);
+// ETERNAL_SPLIT supply (Hyperpure-shaped): receiving is the only writer of
+// retail stock, injected as `restockLines` here so the supplier package never
+// imports @faltu/modules/inventory (ADR-013).
+app.use(
+  '/supplier',
+  createSupplierRoutes({
+    applyReceipt: restockLines,
+    isMenuStore,
+  }),
+);
+// ETERNAL_SPLIT retail media (Zomato ads shape). Counters are written by the
+// Flink SQL jobs in infra/flink/ — this route only reads them, and degrades to
+// bid-only ordering when Redis is unreachable.
+app.use(
+  '/ads',
+  createAdsRoutes({
+    counters: async (storeId: string) => {
+      const rows = await prisma.adCampaign.findMany({
+        where: { storeId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      const counts: Record<string, { impression: number; click: number }> = {};
+      for (const { id } of rows) {
+        const [imp, click] = await redis.mget(`faltu:ads:count:${id}:impression`, `faltu:ads:count:${id}:click`);
+        counts[id] = { impression: Number(imp ?? 0), click: Number(click ?? 0) };
+      }
+      return counts;
+    },
+    onAdEvent: busEvents ? (event, data) => busEvents.emit(event, data) : undefined,
+  }),
+);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
 app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
