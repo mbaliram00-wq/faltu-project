@@ -1,7 +1,7 @@
 # Monorepo Layout (Stage 1)
 
 **Last Updated:** 2026-08-14
-**Status: Partial** — backend live; 9 Vite web UIs + 9 Expo mobile shells runnable; only `buyer-app`/`delivery-app` TS domain shells remain (10 dead shells + `ad-platform` removed 2026-08)
+**Status: Partial** — backend live; 9 Vite web UIs + Expo mobile (buyer-mobile is a real app; other `*-mobile` shells); only `buyer-app`/`delivery-app` TS domain shells remain
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 > Naming: [NAMING.md](./NAMING.md) · Reading list: [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md)
@@ -20,7 +20,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/api-client` | `packages/api-client` | Stage 1 fetch client for all apps |
 | `@faltu/buyer-app` / `@faltu/delivery-app` | `apps/buyer-app`, `apps/delivery-app` | Client domain shells — `createApp()` + Stage 1 API (only 2 remaining) |
 | `@faltu/*-web` | `apps/*-web` (9) | Vite role UIs `:5173`–`:5181` |
-| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo; **buyer, kitchen, admin, partner, picker and delivery mobile are real apps**, others shells |
+| `@faltu/*-mobile` | `apps/*-mobile` (9) | Expo; **buyer-mobile is a real app**, others shells |
 | `@faltu/db` | `packages/db` | Prisma schema + client — [modules/db.md](./modules/db.md) |
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
@@ -29,7 +29,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ai-gateway` · `@faltu/session-manager` | `packages/*` | Cross-cutting seams (prototype-grade); `feature-flags` + `mcp-gateway` removed 2026-08 (zero consumers) |
 | `@faltu/modules/*` (36) | `packages/modules/*` | 8 spine (order, payment, inventory, notification, dispatch, catalog, cart, config — see [modules/README.md](./modules/README.md)) + prototypes per [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
 
-**Client apps:** `*-web` Vite UIs and `*-mobile` Expo shells are runnable; `buyer-app`/`delivery-app` hold TDD'd headless UX logic consumed by the web UIs.
+**Client apps:** `*-web` Vite UIs (buyer-web = React UI, vanilla actions) and `*-mobile` Expo apps are runnable; `buyer-app`/`delivery-app` hold TDD'd headless UX logic.
 
 ---
 

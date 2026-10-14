@@ -49,6 +49,77 @@ describe('createApiClient', () => {
     await expect(client.listOrders()).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('anonymous 401 does not signal session death (onUnauthorized skipped)', async () => {
+    // Regression: pre-boot requests carry no Authorization header; their 401
+    // lands after the stored token loads and must not wipe the live session.
+    // The retry still runs so a mid-flight token load heals the request.
+    const onUnauthorized = vi.fn();
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      text: async () =>
+        JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => null,
+      onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(client.listOrders()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(2); // original + healing retry
+  });
+
+  it('anonymous 401 heals when the token loaded mid-flight', async () => {
+    const onUnauthorized = vi.fn();
+    let current: string | null = null;
+    const fetchImpl = vi.fn().mockImplementation(async (_url: string, init?: { headers: Record<string, string> }) => {
+      const authed = Boolean(init?.headers?.Authorization);
+      if (!authed) {
+        current = 'tok'; // token becomes available after the first attempt
+        return {
+          ok: false,
+          status: 401,
+          statusText: 'Unauthorized',
+          text: async () =>
+            JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }),
+        };
+      }
+      return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify([{ id: 'o1' }]) };
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => current,
+      onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const orders = await client.listOrders();
+    expect(orders).toEqual([{ id: 'o1' }]);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('401 with a bearer token signals session death and retries once', async () => {
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      text: async () =>
+        JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok',
+      onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(client.listOrders()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2); // original + one retry
+  });
+
   it('createPaymentCheckout sends orderId only by default', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,

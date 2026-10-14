@@ -1,0 +1,29 @@
+appId: app.faltu.buyer
+name: Grocery stock change (before) — listing shows current stock badge
+tags:
+  - grocery
+---
+# Baseline half of the stock-change scenario: captured before the fixture
+# mutates stock. run-stock-change.sh asserts server-side available > 3 first,
+# so a visible "Only N left" here would be a product bug (stale/cached stock).
+- runFlow: _prelude.yaml
+
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+# Butter badge exists (testID only renders when available > 0)…
+- assertVisible:
+    id: "product-stock-33333333-3333-4333-8333-333333333333"
+# …and with server stock ≥ 4 neither Dairy line may show a low-stock caption.
+- assertVisible: "In stock"
+- assertNotVisible: "Only [0-9]+ left"
+- takeScreenshot: "grocery-stock-change-before"

@@ -1,0 +1,36 @@
+appId: app.faltu.buyer
+---
+# Shared cart prelude: cold start → LogBox guard → seed-buyer login → grocery home.
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Addresses"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Addresses"
+          timeout: 20000
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000

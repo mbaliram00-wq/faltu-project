@@ -6,6 +6,7 @@ import { EmptyState } from './ui/EmptyState';
 import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
 import { statusLabel } from '../lib/labels';
+import { canCancelOrder } from '../lib/orderHelp';
 
 const VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   DELIVERED: 'success',
@@ -45,7 +46,7 @@ export function OrderHistoryPage() {
         {orders.map((order) => {
           const status = String(order.status ?? '');
           const trackable = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(status);
-          const cancellable = ['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(status);
+          const cancellable = canCancelOrder(status);
           return (
             <Card key={String(order.id)}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '.75rem' }}>
@@ -63,7 +64,16 @@ export function OrderHistoryPage() {
               </div>
               <div className="row" style={{ marginTop: '.5rem', gap: '.5rem' }}>
                 {trackable && <Link to={`/orders/${order.id}`} className="primary" style={{ padding: '.35rem .75rem', textDecoration: 'none' }}>Track</Link>}
-                {cancellable && <button type="button" className="ghost danger" onClick={() => void cancelOrder?.(String(order.id))}>Cancel</button>}
+                {!trackable && <Link to={`/orders/${order.id}`}>Help</Link>}
+                {cancellable && (
+                  <button
+                    type="button"
+                    className="ghost danger"
+                    onClick={() => void cancelOrder?.(String(order.id)).catch(() => undefined)}
+                  >
+                    Cancel
+                  </button>
+                )}
                 <button type="button" className="ghost" onClick={() => void reorder?.(String(order.id))}>{repeatLabel}</button>
               </div>
             </Card>

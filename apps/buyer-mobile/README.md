@@ -1,31 +1,29 @@
 # Faltu Buyer Mobile (Expo)
 
-**Status: Partial** — Stage 1 Expo shell using `@faltu/api-client` (not full product UI).
+**Status: Partial** — real Expo app (Food + Grocery). Guest Home/Search/Cart; Orders/Profile need JWT.
 
 ## Run
 
 ```bash
-# API + seed
 make dev
-pnpm mint-token   # copy JWT
-
-# Mobile
+# monolith needs AUTH_DEV_LOGIN=1 for POST /auth/dev-login
 pnpm --filter @faltu/buyer-mobile start
-# then press i / a / w for simulator / device / web
 ```
 
-Set API host for physical devices:
+Physical device:
 
 ```bash
-EXPO_PUBLIC_API_URL=http://<your-lan-ip>:3000 pnpm --filter @faltu/buyer-mobile start
+EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/buyer-mobile start
 ```
 
-## Stage 1 scope
+## Live
 
-- Paste JWT (no OTP yet — Firebase Auth is ADR deferred)
-- List stores / products
-- Buy 1 → create order + checkout + confirm
-- Cart: + Cart / remove / clear / checkout & pay
-- Inbox: list order-status notifications + mark read
+- Tabs: Home / Search / Cart / Orders / Profile
+- Guest browse; checkout/orders/profile → Auth
+- Search intent (`under 300`, veg, meal time) — regex, not an LLM
+- Cart conflict dialog, sticky cart, paisa prices
+- Android: edge-to-edge insets (`useBottomChrome`), keyboard `resize`, rotation unlocked
 
-Full product UX (cart, maps, push): later phases — [docs/apps/buyer-app.md](../../docs/apps/buyer-app.md).
+Not live: voice, chatbot, Live Activities, Firebase Auth, TanStack Query.
+
+Spec vs code: [docs/apps/buyer-app.md](../../docs/apps/buyer-app.md) (aspirational below the status block). Truth: [docs/IMPLEMENTATION_STATUS.md](../../docs/IMPLEMENTATION_STATUS.md).

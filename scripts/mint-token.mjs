@@ -11,6 +11,7 @@ const ROLES = [
   'admin',
   'partner',
   'picker',
+  'packer',
   'rider',
   'kitchen',
   'manager',
@@ -26,6 +27,7 @@ const IDS = {
   admin: '99999999-9999-4999-8999-999999999999',
   partner: '88888888-8888-4888-8888-888888888888',
   picker: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  packer: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',
   rider: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   rider2: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
   kitchen: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -34,7 +36,7 @@ const IDS = {
   supplier: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
 };
 const STORE_ID = '22222222-2222-4222-8222-222222222222';
-const STORE_ROLES = new Set(['partner', 'picker', 'rider', 'kitchen', 'manager', 'supplier']);
+const STORE_ROLES = new Set(['partner', 'picker', 'packer', 'rider', 'kitchen', 'manager', 'supplier']);
 
 const sub = process.argv[3] ?? (roleArg === 'rider2' ? IDS.rider2 : IDS[role]);
 

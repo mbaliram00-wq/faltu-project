@@ -1,0 +1,111 @@
+appId: app.faltu.buyer
+name: Cart → checkout navigation — address + payment sections render
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+
+# --- butter detail → qty 1 → cart ----------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+
+# --- cart → checkout ------------------------------------------------------------
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+- assertVisible: "Checkout"
+
+# address section
+- assertVisible: "Deliver to"
+- assertVisible:
+    id: "checkout-address"
+
+# items carried over with their prices
+- assertVisible: "Items \\(1\\)"
+- assertVisible: "Amul Butter 100g × 1"
+- assertVisible: "₹45"
+
+# payment section — below the fold, same trap as the bill below
+- assertVisible: "Pay with"
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- assertVisible:
+    id: "checkout-payment"
+- assertVisible: "UPI"
+- assertVisible: "CARD"
+- assertVisible: "COD"
+
+# delivery-instruction presets (one tap writes the note, tap again clears)
+- assertVisible: "Delivery instructions"
+- tapOn: "Leave at the door"
+- assertVisible: "Leave at the door"
+
+# bill + place-order CTA.
+# Trap: saving a delivery pin adds a "Deliver to" card, pushing the bill under
+# the sticky Pay bar — `assertVisible` never scrolls, so scroll to it first.
+# Totals come from the city fee (Gurgaon 2900 paisa), the same record the
+# server charges: 4500 (butter) + 2900 (delivery) = 7400 → Pay ₹74.
+- scrollUntilVisible:
+    element: "Delivery"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Bill details"
+- assertVisible: "Delivery"
+- assertVisible: "₹29"
+- assertVisible:
+    id: "checkout-place-order"
+- assertVisible: "Pay ₹74"
+- takeScreenshot: "cart-checkout-nav"

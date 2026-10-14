@@ -1,0 +1,38 @@
+appId: app.faltu.buyer
+---
+# Shared food prelude: cold start → LogBox guard → seed sign-in → food home.
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Addresses"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Addresses"
+          timeout: 20000
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-service-food"
+# Hero store slide ("Delivering now") renders only once restaurants load —
+# Nearby/order-again sit below the fold since the cuisine + feed rails landed.
+- extendedWaitUntil:
+    visible: "Delivering now|Cuisines"
+    timeout: 25000

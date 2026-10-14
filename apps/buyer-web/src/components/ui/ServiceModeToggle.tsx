@@ -14,8 +14,8 @@ export function ServiceModeToggle() {
         aria-selected={mode === 'grocery'}
         onClick={() => void setMode?.('grocery')}
       >
-        <span className="service-switcher-tag service-switcher-tag--new">10 min</span>
         Grocery
+        <span className="service-switcher-tag service-switcher-tag--new">10 min</span>
       </button>
       <button
         type="button"

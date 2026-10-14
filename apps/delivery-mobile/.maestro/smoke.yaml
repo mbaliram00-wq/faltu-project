@@ -1,0 +1,34 @@
+appId: app.faltu.delivery
+name: Rider smoke — sign in and walk the tabs
+tags:
+  - smoke
+---
+- launchApp:
+    clearState: true
+    permissions:
+      location: inuse
+      notifications: allow
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- tapOn: "Sign in as seed rider"
+# Home renders regardless of dispatch availability: anchor on a section title,
+# then assert the offline CTA so the card copy matches the state.
+- extendedWaitUntil:
+    visible: "AVAILABILITY"
+    timeout: 60000
+- assertNoDefectsWithAI
+# Four tabs (Home · Offers · Earnings · Profile). Active delivery and inbox are
+# pushed surfaces, not tabs — see App.tsx.
+- tapOn: "Offers"
+- assertVisible: "OFFERS.*"
+- assertNoDefectsWithAI
+- tapOn: "Earnings"
+- assertVisible: "EARNINGS"
+- assertNoDefectsWithAI
+- tapOn: "Profile"
+- assertVisible: "ACCOUNT"
+- assertNoDefectsWithAI
+- tapOn: "Home"
+- assertVisible: "AVAILABILITY"
+- takeScreenshot: "rider-home"

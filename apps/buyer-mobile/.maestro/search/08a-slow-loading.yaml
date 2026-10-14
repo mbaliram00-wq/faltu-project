@@ -1,0 +1,42 @@
+appId: app.faltu.buyer
+name: "Search slow network: loading holds while the response is delayed"
+tags:
+  - search-network
+---
+# Runs under bin/backend-break.sh hold: the search request stays in flight
+# (backend stopped, fake holds the socket). Asserts the loading indicator
+# stays up for the WHOLE delay and tears down when the user clears the box —
+# indicator correctness without timing hacks. Setup (setup.yaml) ran healthy,
+# so storeId is already resolved and the held request is /catalog/search.
+# No launchApp: app state must survive between runner invocations.
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+# request in flight, no response yet → skeleton must be showing
+- extendedWaitUntil:
+    visible:
+      id: "search-loading"
+    timeout: 15000
+- assertVisible:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-result-product"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-08-loading-held"
+
+# --- clearing mid-flight must release the spinner immediately ---------------
+- tapOn:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-loading"
+- assertNotVisible:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-08-cleared-midflight"

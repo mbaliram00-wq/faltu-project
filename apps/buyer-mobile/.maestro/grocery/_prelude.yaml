@@ -1,0 +1,76 @@
+appId: app.faltu.buyer
+---
+# Shared grocery prelude: cold start → LogBox guard → sign-in (seed buyer) →
+# grocery home ready. Every grocery flow starts with `runFlow: _prelude.yaml`.
+- stopApp
+- launchApp
+# Metro LogBox banner overlays the dock on cold launch (startup console
+# warnings; guarded coordinate tap — LogBox exposes no semantic handle).
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+# Auth guard: seed buyer via dev-login (catalog/cart APIs require auth).
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Addresses"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Addresses"
+          timeout: 20000
+# Heal the persisted location before any shelf wait: a stale non-serviceable
+# cache (e.g. a pin that was since deleted) renders the "Not delivering"
+# empty state, hides "Shop by category" and deadlocks every grocery flow.
+# The seeded Home pin sits at serviceable Gurgaon coords — selecting it is
+# idempotent when the cache is already healthy (setLocation also goes back).
+- tapOn:
+    text: "Addresses"
+- extendedWaitUntil:
+    visible: "Add Address"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Deliver to Home"
+    commands:
+      - tapOn:
+          text: "Deliver to Home"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-home"
+          timeout: 15000
+# Home pin missing → picker still open (profile has the tab bar, the picker
+# does not): one level back lands on profile.
+- runFlow:
+    when:
+      visible: "Add Address"
+    commands:
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: "tab-home"
+          timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 15000
+# Grocery mode on (idempotent) → home catalog reloads with the fresh token.
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000

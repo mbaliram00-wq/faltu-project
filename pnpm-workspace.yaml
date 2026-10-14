@@ -16,6 +16,7 @@ packages:
   - 'apps/kitchen-mobile'
   - 'apps/partner-mobile'
   - 'apps/manager-mobile'
+  - 'apps/restaurant-mobile'
   - 'apps/support-mobile'
   - 'apps/supplier-mobile'
   - 'apps/admin-mobile'

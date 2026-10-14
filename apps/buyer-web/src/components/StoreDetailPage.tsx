@@ -15,7 +15,6 @@ export function StoreDetailPage() {
   const stores = useStore((s) => s.stores ?? []);
   const products = useStore((s) => s.products ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
-  const selectedStoreId = useStore((s) => s.selectedStoreId ?? '');
   const category = useStore((s) => s.productCategory ?? '');
   const selectStore = useStore((s) => s.selectStore);
   const setCat = useStore((s) => s.setProductCategory);
@@ -26,8 +25,10 @@ export function StoreDetailPage() {
   const [menuQ, setMenuQ] = useState('');
 
   useEffect(() => {
-    if (storeId && storeId !== selectedStoreId) void selectStore?.(storeId);
-  }, [storeId, selectedStoreId, selectStore]);
+    // Always reload on mount: `products` may hold cross-store search results
+    // (shared state), so matching selectedStoreId does not mean fresh data.
+    if (storeId) void selectStore?.(storeId);
+  }, [storeId, selectStore]);
 
   const store = stores.find((s) => String(s.id) === storeId);
   const cats = useMemo(() => [...new Set(products.map((p) => String((p as { category?: string }).category ?? '')).filter(Boolean))], [products]);
@@ -49,6 +50,15 @@ export function StoreDetailPage() {
   const src = imgSrc(typeof store.imageUrl === 'string' ? store.imageUrl : null);
   const totals = cartTotals?.();
   const cartCount = cart?.items?.reduce((n, i) => n + i.quantity, 0) ?? 0;
+  // City-anchor fulfillment — null means "no promise", never an invented one.
+  const etaMin = typeof store.etaMinutes === 'number' ? store.etaMinutes : null;
+  const feePaisa = typeof store.deliveryFeePaisa === 'number' ? store.deliveryFeePaisa : null;
+  const freeAbovePaisa = typeof store.freeDeliveryAbovePaisa === 'number' ? store.freeDeliveryAbovePaisa : null;
+  const openNow = typeof store.openNow === 'boolean' ? store.openNow : null;
+  const hours =
+    typeof store.openLocal === 'string' && typeof store.closeLocal === 'string'
+      ? `${store.openLocal} – ${store.closeLocal}`
+      : null;
 
   return (
     <PageContainer>
@@ -62,9 +72,26 @@ export function StoreDetailPage() {
               <div>
                 <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{store.name}</h1>
                 {cuisine && <div className="muted">{cuisine}</div>}
-                <div style={{ display: 'flex', gap: '.5rem', marginTop: '.25rem' }}>
+                <div style={{ display: 'flex', gap: '.5rem', marginTop: '.25rem', flexWrap: 'wrap' }}>
                   <Badge variant="success">★ {rating?.toFixed(1) ?? 'New'}</Badge>
+                  {openNow != null && (
+                    <Badge variant={openNow ? 'success' : 'warning'}>
+                      {openNow ? 'Open now' : `Closed${store.openLocal ? ` · opens ${store.openLocal}` : ''}`}
+                    </Badge>
+                  )}
+                  {etaMin != null && <Badge variant="neutral">{etaMin} min</Badge>}
+                  {feePaisa != null && (
+                    <Badge variant="neutral">
+                      {feePaisa === 0 ? 'Free delivery' : `${fmtPaisa(feePaisa)} delivery`}
+                    </Badge>
+                  )}
                 </div>
+                {(freeAbovePaisa != null && freeAbovePaisa > 0 && feePaisa != null && feePaisa > 0) && (
+                  <div className="muted" style={{ marginTop: '.25rem' }}>
+                    Free delivery above {fmtPaisa(freeAbovePaisa)}
+                  </div>
+                )}
+                {hours && <div className="muted" style={{ marginTop: '.25rem' }}>Hours {hours}</div>}
               </div>
             </div>
           </Card>

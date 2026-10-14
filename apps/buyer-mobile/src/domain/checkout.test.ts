@@ -18,6 +18,24 @@ describe('runCheckoutCart', () => {
     expect(api.confirmPayment).toHaveBeenCalledWith('pay_1', 'confirm_order_1');
   });
 
+  it('COD: skips payment create/confirm (server confirms at creation)', async () => {
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+    };
+    const result = await runCheckoutCart(api as any, {
+      citySlug: 'gurgaon',
+      paymentMethod: 'COD',
+    });
+    expect(result.order.id).toBe('order_1');
+    expect(api.checkoutCart).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentMethod: 'COD' }),
+    );
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
   it('retries on transient network failure then succeeds', async () => {
     const api = {
       checkoutCart: vi

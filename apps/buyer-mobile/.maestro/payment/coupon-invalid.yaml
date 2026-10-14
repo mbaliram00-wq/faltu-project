@@ -1,0 +1,43 @@
+appId: app.faltu.buyer
+name: Payment coupon — unknown code rejected, no order placed
+tags:
+  - payment
+---
+# Server 409 `Unknown or disabled promo` must surface in checkout-error and
+# never reach the confirmation screen.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn:
+    id: "checkout-coupon"
+- inputText: "NOTAREALCODE"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+# Error renders after Bill details — below the fold; scroll to it.
+- scrollUntilVisible:
+    element:
+      id: "checkout-error"
+    direction: DOWN
+    timeout: 25000
+- assertVisible: "Unknown or disabled promo: NOTAREALCODE"
+- assertNotVisible:
+    id: "order-confirmation"
+- takeScreenshot: "payment-coupon-invalid"

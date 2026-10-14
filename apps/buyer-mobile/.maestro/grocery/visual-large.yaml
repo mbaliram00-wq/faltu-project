@@ -1,0 +1,38 @@
+appId: app.faltu.buyer
+name: "Grocery dark + large-font capture (font_scale 1.3, night mode)"
+tags:
+  - grocery
+  - screenshots
+---
+# Driven by run-visual.sh: sets font_scale 1.3 + `cmd uimode night yes`,
+# force-stops the app, then runs this flow. Wrapper restores both.
+# Asserts every grocery shelf still renders under the scaled type.
+- runFlow: _prelude.yaml
+
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000
+- takeScreenshot: "grocery-visual-large-top"
+
+# Category rail + chips must not clip at 1.3×
+- assertVisible: "See all, Shop by category"
+- scrollUntilVisible:
+    element:
+      id: "home-popular-rail"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible:
+    id: "home-popular-rail"
+- takeScreenshot: "grocery-visual-large-rails"
+
+# Product cards: price + pack caption readable at 1.3× (P1 identity guard)
+- scrollUntilVisible:
+    element:
+      id: "product-tile"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible:
+    id: "product-tile"
+- takeScreenshot: "grocery-visual-large-card"

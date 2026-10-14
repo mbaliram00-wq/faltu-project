@@ -1,0 +1,97 @@
+appId: app.faltu.buyer
+name: Grocery multi-product — two Dairy variants, distinct cart lines, name hydration
+tags:
+  - grocery
+---
+# Catalog has no variant picker (no variant model in schema); closest coverage:
+# two pack variants in one category (Butter 100g / Cheese 200g) → both added →
+# cart must show two named lines with correct per-line prices (the "Item <uuid>"
+# hydration-fallback regression).
+- runFlow: _prelude.yaml
+
+# --- category grid → Dairy listing -------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- assertVisible: "Categories"
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+
+# --- both variants present in the listing ------------------------------------
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- assertVisible:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- assertVisible:
+    id: "product-55550000-0000-4000-8000-000000000003-add"
+
+# --- cheese variant: detail → add → qty 2 -------------------------------------
+- tapOn:
+    text: "Amul Cheese 200g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+# PDP de-dups the pack: title "Amul Cheese" + pack caption "200 g".
+- assertVisible: "Amul Cheese"
+- assertVisible: "200 g"
+- assertVisible: "₹50"
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+
+# --- butter variant: quick-add from the listing row ---------------------------
+- assertVisible:
+    id: "product-55550000-0000-4000-8000-000000000003-qty"
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-33333333-3333-4333-8333-333333333333-qty"
+    timeout: 15000
+
+# --- cart: two named lines, correct line prices -------------------------------
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Cheese 200g"
+- assertVisible: "₹50 × 2"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+# Hydration fallback would render "Item 55550000" / "Item 33333333".
+- assertNotVisible: "Item 55550000|Item 33333333"
+- takeScreenshot: "grocery-multi-product-cart"

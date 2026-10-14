@@ -1,0 +1,23 @@
+appId: app.faltu.buyer
+name: "loc-probe"
+---
+- launchApp
+- runFlow:
+    file: "shared/auth.yaml"
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Addresses"
+    timeout: 15000
+- tapOn:
+    text: "Addresses"
+- extendedWaitUntil:
+    visible: "Add Address"
+    timeout: 15000
+- tapOn:
+    text: "Use current location"
+- extendedWaitUntil:
+    visible: "Addresses"
+    timeout: 25000
+- takeScreenshot: "loc-probe-after-gps"
+- back

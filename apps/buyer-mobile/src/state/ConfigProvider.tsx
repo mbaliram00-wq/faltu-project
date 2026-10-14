@@ -35,7 +35,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   flagsRef.current = flags;
 
   const fetchFlags = useCallback(async () => {
-    const { DEFAULT_FLAGS } = await import('@faltu/config');
+    // defaults.ts only — '@faltu/config' index pulls server routes (express) that Metro can't bundle
+    const { DEFAULT_FLAGS } = await import('@faltu/config/defaults');
     const next = new Map<string, FeatureFlag>();
     for (const f of DEFAULT_FLAGS) next.set(f.key, f);
     try {

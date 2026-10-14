@@ -31,11 +31,10 @@ const ROUTE_SOURCES = [
   'packages/modules/catalog/src/routes.ts',
   'packages/modules/cart/src/routes.ts',
   'packages/modules/cart/src/favorites-routes.ts',
-  'packages/modules/cart/src/address-routes.ts',
-  'packages/modules/payment/src/wallet-routes.ts',
   'packages/modules/config/src/routes.ts',
   'packages/modules/compliance/src/routes.ts',
   'packages/modules/returns/src/routes.ts',
+  'packages/modules/support/src/routes.ts',
   'packages/modules/webhooks/src/routes.ts',
   'packages/modules/moderation/src/routes.ts',
   'packages/modules/payout-settlement/src/routes.ts',
@@ -53,6 +52,11 @@ const MONOLITH_DIRECT = new Set([
   'GET /images/meta/{productId}',
   'POST /images/upload',
   'GET /images/{id}',
+  // ai-routes.ts factories — router vars are function args, so the
+  // `\w+Routes.post` marker regex cannot see them; mounted in server.ts.
+  'POST /ai/suggest',
+  'POST /ai/voice-intent',
+  'POST /assistant/plan',
 ]);
 
 /** Gated by ENABLE_PROTOTYPES or internal — not Stage 1 public contract. */
@@ -191,11 +195,10 @@ function collectRouteMarkers(sourcesText, serverText) {
       catalogRoutes: '',
       cartRoutes: mounts.get('cartRoutes') ?? '/cart',
       favoritesRoutes: mounts.get('favoritesRoutes') ?? '/favorites',
-      addressRoutes: mounts.get('addressRoutes') ?? '/addresses',
-      walletRoutes: mounts.get('walletRoutes') ?? '/wallet',
       configRoutes: mounts.get('configRoutes') ?? '/config',
       complianceRoutes: mounts.get('complianceRoutes') ?? '/compliance',
       returnsRoutes: mounts.get('returnsRoutes') ?? '/returns',
+      supportRoutes: mounts.get('supportRoutes') ?? '/support',
       webhooksRoutes: mounts.get('webhooksRoutes') ?? '/webhooks',
       moderationRoutes: mounts.get('moderationRoutes') ?? '/moderation',
       payoutSettlementRoutes: mounts.get('payoutSettlementRoutes') ?? '/payouts',

@@ -1,0 +1,26 @@
+appId: app.faltu.buyer
+name: Checkout back — returns to cart with line intact
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn: "Go back"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Bill details"
+- takeScreenshot: "cart-back"

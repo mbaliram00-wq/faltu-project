@@ -9,7 +9,7 @@ vi.mock('@faltu/modules/policy', () => ({
 
 describe('policyEnforcer', () => {
   it('allows every matrix role for order read/update', () => {
-    for (const role of ['buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin', 'support']) {
+    for (const role of ['buyer', 'rider', 'picker', 'packer', 'store', 'ops', 'manager', 'admin', 'support']) {
       expect(policyEnforcer({ role, sub: 'u' })('order', 'read')).toBe(true);
       expect(policyEnforcer({ role, sub: 'u' })('order', 'update')).toBe(true);
     }

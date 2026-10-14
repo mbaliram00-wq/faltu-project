@@ -1,8 +1,191 @@
 :root {
   line-height: 1.4;
+  /* Store-floor light shell. Yellow primary, paper bg. Dark mode keeps token defaults. */
+  --color-bg: #F6F3EA;
+  --color-bg-raised: #EFEADF;
+  --color-surface: #FDFCF8;
+  --color-text: #1A1A1A;
+  --color-text-muted: #6B6560;
+  --color-border: #E4DCC8;
+  --color-accent: #F8CB46;
+  --color-accent-strong: #E6B423;
+}
+button:not(.ghost):not(.danger):not(.linkish),
+.tab-btn.active {
+  color: #1A1A1A;
+}
+html.dark {
+  --color-accent: #F8CB46;
+}
+html.dark button:not(.ghost):not(.danger):not(.linkish),
+html.dark .tab-btn.active {
+  color: #1A1A1A;
 }
 
 h1 {
   margin: 0;
   font-size: 1.35rem;
+}
+
+/* ── Status tone badges (urgency is label + colour, never colour alone) ── */
+.badge.status-warning {
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  border: 1px solid currentColor;
+}
+.badge.status-success {
+  background: var(--color-status-success-surface);
+  color: var(--color-status-success);
+  border: 1px solid currentColor;
+}
+.badge.status-error {
+  background: var(--color-status-error-surface);
+  color: var(--color-status-error);
+  border: 1px solid currentColor;
+}
+.badge.status-info {
+  background: var(--color-status-info-surface);
+  color: var(--color-status-info);
+  border: 1px solid currentColor;
+}
+
+/* ── KPI strip ─────────────────────────────────────────────────────────── */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-sm, 12px);
+  margin-bottom: var(--space-sm, 12px);
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-sm, 12px) var(--space-md, 16px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-surface);
+}
+.kpi-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-label {
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--color-text-muted);
+}
+.card {
+  box-shadow: 0 1px 2px rgba(26, 26, 26, .05);
+  border-radius: 14px;
+}
+h1 {
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+.kpi-warn .kpi-value { color: var(--color-status-warning); }
+
+/* ── Toast (status line) ───────────────────────────────────────────────── */
+#status:not(.toast) {
+  display: none;
+}
+.status.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.2rem;
+  transform: translateX(-50%);
+  z-index: 50;
+  margin: 0;
+  padding: .55rem 1rem;
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-text);
+  color: var(--color-bg);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .25);
+  max-width: min(92vw, 34rem);
+  text-align: center;
+  animation: toast-in .18s ease-out;
+}
+
+/* ── Skeleton rows ─────────────────────────────────────────────────────── */
+.skeleton {
+  display: inline-block;
+  height: .85rem;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-skeleton-base);
+  animation: skeleton-pulse 1.1s ease-in-out infinite;
+}
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+
+/* ── Motion: toast only — card entrance fade dropped (innerHTML re-renders
+     replayed it every refresh = full-page flicker; P1 audit fix) ───────── */
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, .5rem); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+tbody tr {
+  transition: background-color .12s ease;
+}
+tbody tr:hover {
+  background: var(--color-bg-raised);
+}
+button {
+  transition: background-color .12s ease, color .12s ease, border-color .12s ease, transform .06s ease;
+}
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .status.toast,
+  .skeleton {
+    animation: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* ── Skip link (keyboard) ──────────────────────────────────────────────── */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: .5rem .9rem;
+  background: var(--color-text);
+  color: var(--color-bg);
+  border-radius: 0 0 var(--radius-md, 10px) 0;
+}
+.skip-link:focus {
+  left: 0;
+}
+
+/* ── Filter fields ─────────────────────────────────────────────────────── */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  font-size: .78rem;
+  color: var(--color-text-muted);
+}
+.field select,
+.field input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm, 6px);
+  padding: .35rem .5rem;
+}
+
+/* ── Tables: horizontal scroll instead of cell wrapping ────────────────── */
+.table-scroll {
+  overflow-x: auto;
+}
+.nowrap {
+  white-space: nowrap;
 }

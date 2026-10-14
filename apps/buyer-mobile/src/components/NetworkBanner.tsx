@@ -4,9 +4,10 @@
  * ponytail: ping-based only; real implementation would use NetInfo (@react-native-community/netinfo).
  */
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { apiBaseUrl } from '../config/apiBaseUrl';
 
 export type NetworkState = 'online' | 'slow' | 'offline';
 
@@ -17,12 +18,15 @@ export function useNetworkStatus(): NetworkState {
   useEffect(() => {
     let mounted = true;
     const check = async () => {
+      if (AppState.currentState !== 'active') return;
       startRef.current = Date.now();
       try {
-        const r = await fetch('https://www.google.com/generate_204', { method: 'HEAD' });
+        // ponytail: ping Faltu, not Google — emulator has API via adb reverse
+        // and no outbound 204; a Google HEAD made every launch look offline.
+        const r = await fetch(`${apiBaseUrl()}/health`);
         if (!mounted) return;
         const elapsed = Date.now() - startRef.current;
-        if (r.status === 204 || r.ok) {
+        if (r.ok) {
           setState(elapsed > 3000 ? 'slow' : 'online');
         } else {
           setState('offline');
@@ -44,33 +48,36 @@ interface NetworkBannerProps {
 }
 
 export function NetworkBanner({ state }: NetworkBannerProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const padTop = { paddingTop: 6 };
+  // networkSlow/networkOffline are bright in dark mode — dark text stays legible
+  const onNetwork = isDark ? colors.textOnWarning : colors.textOnAccent;
 
   if (state === 'online') return null;
 
   if (state === 'slow') {
     return (
       <View
-        style={[styles.banner, { backgroundColor: colors.networkSlow }]}
+        style={[styles.banner, padTop, { backgroundColor: colors.networkSlow }]}
         accessibilityRole="alert"
         accessibilityLabel="Slow network connection"
         accessibilityLiveRegion="polite"
       >
-        <Feather name="cloud-off" size={14} color={colors.textOnAccent} />
-        <Text style={[styles.text, { color: colors.textOnAccent }]}>Slow connection — data may be delayed</Text>
+        <Feather name="cloud-off" size={14} color={onNetwork} />
+        <Text style={[styles.text, { color: onNetwork }]}>Slow connection — data may be delayed</Text>
       </View>
     );
   }
 
   return (
     <View
-      style={[styles.banner, { backgroundColor: colors.networkOffline }]}
+      style={[styles.banner, padTop, { backgroundColor: colors.networkOffline }]}
       accessibilityRole="alert"
       accessibilityLabel="No internet connection"
       accessibilityLiveRegion="assertive"
     >
-      <Feather name="wifi-off" size={14} color={colors.textOnAccent} />
-      <Text style={[styles.text, { color: colors.textOnAccent }]}>No internet connection</Text>
+      <Feather name="wifi-off" size={14} color={onNetwork} />
+      <Text style={[styles.text, { color: onNetwork }]}>No internet connection</Text>
     </View>
   );
 }

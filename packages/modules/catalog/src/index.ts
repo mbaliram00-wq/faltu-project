@@ -7,15 +7,24 @@ export {
   getStore,
   listStoreProducts,
   searchProducts,
+  searchGlobal,
+  getProductById,
   parseProductSort,
   attachAvailableStock,
   reindexProductsToTypesense,
   isUuid,
 } from './service.js';
-export type { ProductQuery, CatalogServiceDeps } from './service.js';
+export type {
+  ProductQuery,
+  CatalogServiceDeps,
+  StoreCore,
+  GlobalSearchOpts,
+  GlobalSearchResult,
+} from './service.js';
 export { listRecommendations } from './recommendations.js';
 export type {
   Store,
+  StoreFulfillment,
   StoreProduct,
   StoreRating,
   ProductSearchResult,

@@ -13,6 +13,12 @@ model Store {
   location  String?
   state     String           @default("KARNATAKA")
   /**
+   * Food discovery (FOOD_HOME.md): null = grocery, set = restaurant cuisine.
+   */
+  cuisine   String?
+  /** Restaurant cover image path — `/images/{id}` serves an SVG placeholder. */
+  imageUrl  String?
+  /**
    * Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set.
    */
   lat       Float?
@@ -23,6 +29,16 @@ model Store {
    */
   partnerId String?
   partner   User?            @relation("StorePartner", fields: [partnerId], references: [id])
+  /**
+   * Partner manual availability switch: false forces `openNow=false` on every
+   * store payload regardless of city hours. City open/close windows stay the
+   * time-of-day layer.
+   */
+  isOpen    Boolean          @default(true)
+  /** Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip. */
+  intakeMode String          @default("OPEN")
+  /** SCHEDULED intake: accept no orders until this instant, then auto-open. */
+  intakeResumeAt DateTime?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   products  Product[]
@@ -40,6 +56,26 @@ model Product {
   pricePaisa  Int
   category    String?
   imageUrl    String?
+  /** Grocery identity (PRODUCT_DETAILS.md): brand, pack, unit — display + unit price. */
+  brand       String?
+  /** Pack size as catalogued ("500 g", "1 L", "6 pieces") — never inferred from an image. */
+  packSize    String?
+  /** Base unit of measure: "g" | "ml" | "pieces". null = no unit economics. */
+  unit        String?
+  /** MRP in paisa; null = no discount story. Only shown when > pricePaisa. */
+  mrpPaisa    Int?
+  /** Extra gallery images beyond imageUrl (front/back/nutrition…). Authoritative only. */
+  images      String[]    @default([])
+  /** Variant group: pack-size siblings are separate Product rows sharing this id. */
+  variantGroupId String?
+  /** Chip label for the variant selector ("500 g", "1 kg"). */
+  variantLabel   String?
+  /** Explicit vegetarian flag. null = unknown (clients fall back to keyword heuristic). */
+  veg            Boolean?
+  /** GS1 GTIN for scan confirm; null = no scan for this SKU. */
+  barcode        String?
+  /** Shelf location the picker walks to; null = location unknown. */
+  location       String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   store       Store       @relation(fields: [storeId], references: [id])
@@ -47,11 +83,13 @@ model Product {
 
   @@index([category])
   @@index([storeId, category])
+  @@index([variantGroupId])
 }
 
 model User {
   id                     String                  @id @default(uuid())
   role                   String                  @default("buyer")
+  name                   String?
   phone                  String?
   email                  String?
   accountAgeDays         Int                     @default(0)
@@ -92,11 +130,27 @@ model Order {
    * First time the order entered PICKING — server-authoritative prep timer.
    */
   prepStartedAt    DateTime?
+  /** First picker lock; second picker cannot advance this order. */
+  pickerId         String?
+  pickerLockedAt   DateTime?
   /**
    * Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1).
    */
   deviceId         String?
   deliveryAddress  String?
+  /**
+   * Payment method at checkout: PREPAID (PSP captured) or COD (cash on delivery).
+   */
+  paymentMethod    String              @default("PREPAID")
+  /** COD amount due in paisa (0 for prepaid). */
+  codDuePaisa      Int                 @default(0)
+  /** COD amount actually collected by the rider. */
+  codCollectedPaisa Int                @default(0)
+  /**
+   * COD lifecycle: NONE | UNPAID | PARTIAL | PAID | FAILED |
+   * PENDING | RECONCILIATION_REQUIRED.
+   */
+  codStatus        String              @default("NONE")
   buyer            User                @relation(fields: [buyerId], references: [id])
   store            Store               @relation(fields: [storeId], references: [id])
   items            OrderItem[]
@@ -105,6 +159,7 @@ model Order {
   offers           DispatchOffer[]
   picklist         Picklist?
   events           OrderEvent[]
+  deliveryProof    DeliveryProof?
 
   @@index([storeId])
   @@index([status])
@@ -204,6 +259,30 @@ model DispatchAssignment {
 }
 
 /**
+ * Proof of delivery (CONTEXT §6). One row per order — OTP / photo / signature.
+ * Created when the rider requests an OTP challenge, or on first proof submit.
+ */
+model DeliveryProof {
+  id         String    @id @default(uuid())
+  orderId    String    @unique
+  riderId    String
+  /** OTP | PHOTO | SIGNATURE */
+  type       String    @default("OTP")
+  /** PENDING | VERIFIED | FAILED */
+  status     String    @default("PENDING")
+  /** sha256(orderId + ':' + otp) — the OTP itself is never stored. */
+  otpHash    String?
+  photoUrl   String?
+  attempts   Int       @default(0)
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  order      Order     @relation(fields: [orderId], references: [id])
+
+  @@index([riderId])
+}
+
+/**
  * Rider acceptance for a delivery (CONTEXT §6 DispatchOffer).
  */
 model DispatchOffer {
@@ -291,6 +370,8 @@ model PicklistItem {
   picklistId String
   productId  String
   quantity   Int
+  /** How many have been confirmed picked server-side. 0 may mean not started. */
+  pickedQty  Int      @default(0)
   picked     Boolean  @default(false)
   picklist   Picklist @relation(fields: [picklistId], references: [id])
 
@@ -386,6 +467,38 @@ model ReturnRequest {
   @@index([status])
 }
 
+model SupportCase {
+  id         String   @id @default(uuid())
+  buyerId    String?
+  riderId    String?
+  orderId    String?
+  subject    String
+  status     String   @default("OPEN") // OPEN | RESOLVED | CLOSED
+  intent     String   @default("other") // TicketIntent routing hint
+  agentId    String? // last-touching support agent
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  resolvedAt DateTime?
+  messages   SupportCaseMessage[]
+
+  @@index([buyerId])
+  @@index([riderId])
+  @@index([status])
+  @@index([orderId])
+}
+
+model SupportCaseMessage {
+  id         String      @id @default(uuid())
+  caseId     String
+  case       SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorRole String // buyer | support | admin
+  body       String
+  createdAt  DateTime    @default(now())
+
+  @@index([caseId])
+}
+
 model FeatureFlag {
   key               String    @id
   description       String?
@@ -417,6 +530,19 @@ model PartnerWebhook {
   deliveries    WebhookDelivery[]
 
   @@index([storeId])
+}
+
+/// Per-line count correction audit from POST /inventory/:storeId/count.
+model InventoryAdjustment {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  fromQty   Int
+  toQty     Int
+  delta     Int
+  createdAt DateTime @default(now())
+
+  @@index([storeId, createdAt])
 }
 
 /// Outbox for outbound partner webhook deliveries — survives restarts.

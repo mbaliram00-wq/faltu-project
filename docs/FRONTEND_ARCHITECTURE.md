@@ -1,7 +1,7 @@
 # Web Frontend Architecture
 
 **Last Updated:** 2026-08-14
-**Status: Partial** — 9 Vite role UIs live (`apps/*-web`, :5173–:5181, thin but runnable, web-tokens palette); this doc remains the target-stack reference for planned depth (admin/manager/support/kitchen/ad-platform UI depth).
+**Status: Partial** — 9 Vite role UIs live (`apps/*-web`, :5173–:5181). **buyer-web** is a real React UI (vanilla `main.ts` = actions). Other role UIs remain thin. This doc is still the target-stack reference for planned depth.
 
 > **Related:** [apps/APP_ARCHITECTURE.md](./apps/APP_ARCHITECTURE.md) · [UI_UX_SYSTEM.md](./UI_UX_SYSTEM.md) · [AUTHENTICATION.md](./AUTHENTICATION.md) · [API.md](./API.md)
 

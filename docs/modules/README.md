@@ -1,6 +1,6 @@
 # Faltu Modules
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-04
 **Status: Implemented**
 
 > Stage 1 is a **modular monolith**. Domain packages live under `packages/modules/*` and are mounted on `@faltu/monolith`.
@@ -64,32 +64,30 @@ flowchart TB
 | `@faltu/db` | [db.md](./db.md) | Prisma client + schema |
 | `@faltu/types` | [types.md](./types.md) | `OrderStatus`, paisa helpers |
 
-## Prototype modules (ENABLE_PROTOTYPES-gated unless noted; docs are skeletal)
+## Non-spine live packages (mounted or library)
 
 | Module | Package | Mount | Doc |
 | --- | --- | --- | --- |
-| Supplier | `@faltu/modules/supplier` | `/supplier` | [supplier.md](./supplier.md) |
-| Kitchen | `@faltu/modules/kitchen` | `/kitchen` | [kitchen.md](./kitchen.md) |
-| Pharmacy | `@faltu/modules/pharmacy` | `/pharmacy` | [pharmacy.md](./pharmacy.md) |
-| Subscriptions | `@faltu/modules/subscriptions` | `/subscriptions` | [subscriptions.md](./subscriptions.md) |
-| Gourmet | `@faltu/modules/gourmet` | `/gourmet` | [gourmet.md](./gourmet.md) |
-| Private labels | `@faltu/modules/private-labels` | `/private-labels` | [private-labels.md](./private-labels.md) |
-| Retail media | `@faltu/modules/retail-media` | `/retail-media` | [retail-media.md](./retail-media.md) |
-| Shopping assistant | `@faltu/modules/shopping-assistant` | `/assistant` | [shopping-assistant.md](./shopping-assistant.md) |
-| SCIM | `@faltu/modules/scim` | `/scim/v2` (`SCIM_TOKEN`) | [scim.md](./scim.md) |
-| Pickpath | `@faltu/modules/pickpath` | `/pickpath` | [pickpath.md](./pickpath.md) |
-| Robotics | `@faltu/modules/pickpath` (robotics leg) | `/robotics` | [pickpath.md](./pickpath.md#robotics) — AMR fleet (AmrFleetService), tier planning, predictive maintenance |
 | Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
-| BNPL | `@faltu/modules/bnpl` | `/bnpl` | [bnpl.md](./bnpl.md) |
-| DR | `@faltu/modules/dr` | `/dr` | [dr.md](./dr.md) |
 | Dark store | `@faltu/modules/darkstore` | `/darkstore` | [darkstore.md](./darkstore.md) |
-| Experiments | `@faltu/modules/experiments` | `/experiments` | [experiments.md](./experiments.md) |
-| Passkey | `@faltu/modules/passkey` | `/auth/passkey` | [passkey.md](./passkey.md) |
+| Support | `@faltu/modules/support` | `/support` | [support.md](./support.md) |
 | ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
 | Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
 | Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
-| Trusted OTP | `@faltu/modules/trusted-otp` | library | [trusted-otp.md](./trusted-otp.md) |
-| Web tokens | `@faltu/web-tokens` | library | [web-tokens.md](./web-tokens.md) |
+| Web tokens | `@faltu/web-tokens` (`packages/modules/web-tokens`) | library | [web-tokens.md](./web-tokens.md) |
+
+## Removed prototype modules
+
+**2026-09 (commit 08c75df, zero consumers):** `supplier`, `kitchen`, `pharmacy`,
+`subscriptions`, `gourmet`, `shopping-assistant`, `pickpath`, `dr`, `experiments`,
+`passkey`, `scim`, `bnpl`, `policy`, `private-labels`, `retail-media`,
+`trusted-otp`, `session-manager` — plus earlier `ads`, `private-label`,
+`partners`, `search-rrf`, `mcp-gateway`, `feature-flags`.
+Policy: [../PROTOTYPES.md](../PROTOTYPES.md) (no new prototype modules; the
+`ENABLE_PROTOTYPES` flag and mount are gone).
+
+Buyer AI surfaces (`POST /assistant/plan`, `/ai/suggest`, `/ai/voice-intent`) are
+monolith routes (`apps/backend/monolith/src/ai-routes.ts`), not a module.
 
 ## End-to-end Stage 1 path
 

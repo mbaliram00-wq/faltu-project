@@ -1,0 +1,77 @@
+appId: app.faltu.buyer
+name: Cart add-from-detail — line shows name, qty, price, stepper
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+
+# --- home → Dairy listing → Amul Butter detail --------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+
+# --- add → detail stepper morphs to qty 1 -------------------------------------
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 10000
+
+# --- back out to home → cart tab ----------------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+
+# --- cart line: name + unit price × qty + line total + stepper ----------------
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- assertVisible: "₹45"
+- assertVisible:
+    id: "cart-item-qty"
+- assertVisible:
+    id: "cart-item-inc"
+- assertVisible:
+    id: "cart-item-dec"
+- assertVisible: "Bill details"
+- assertVisible:
+    id: "cart-checkout"
+- takeScreenshot: "cart-add-to-cart"

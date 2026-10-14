@@ -19,9 +19,13 @@ const SEED = {
 
 async function mintTokenFor(sub: string, role: string): Promise<string | null> {
   try {
-    process.env['JWT_SECRET'] ??= 'development-secret-not-for-production';
-    const { signToken } = await import('@faltu/utils/auth');
-    return signToken({ sub, role });
+    const res = await fetch(`${BASE}/auth/dev-login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: sub, role }),
+    });
+    if (!res.ok) return null;
+    return ((await res.json()) as { token: string }).token;
   } catch {
     return null;
   }
@@ -32,13 +36,7 @@ async function mintBuyerToken(): Promise<string | null> {
 }
 
 async function mintAdminToken(): Promise<string | null> {
-  try {
-    process.env['JWT_SECRET'] ??= 'development-secret-not-for-production';
-    const { signToken } = await import('@faltu/utils/auth');
-    return signToken({ sub: '00000000-0000-4000-8000-000000000000', role: 'admin' });
-  } catch {
-    return null;
-  }
+  return mintTokenFor('00000000-0000-4000-8000-000000000000', 'admin');
 }
 
 async function serverUp(): Promise<boolean> {

@@ -7,10 +7,11 @@
  * TRUTHFULNESS — what the backend actually gives us:
  *   ✓ the order's lines (productId, quantity, substituteOfProductId)
  *   ✓ per-product available stock
- *   ✗ NO per-line "picked" flag, so this module never claims "7 of 12 picked"
- *   ✗ NO barcode, aisle, shelf or bin, so there is no scan or walk guidance
+ *   ✓ Product.barcode (GTIN) + Product.location (shelf) on the catalogue read
+ *   ✓ server per-line pickedQty via GET /orders/:id/picklist
+ *   ✗ no weighted-goods precision, so quantity is whole units only
  *
- * Everything below is derived from those two real inputs. The one judgement it
+ * Everything below is derived from those real inputs. The one judgement it
  * makes — whether an order is safe to pack — is a *guard* for the operator, not
  * an order-state decision: the server stays authoritative, and an override is
  * always available with the shortfall named explicitly.
@@ -59,6 +60,13 @@ export function stageLabel(stage: PickerStage): string {
   }
 }
 
+/** Floor job. Packer shares this app; they only seal bags. */
+export type FloorJob = 'picker' | 'packer';
+
+export function floorJob(role: string | null | undefined): FloorJob {
+  return role === 'packer' ? 'packer' : 'picker';
+}
+
 /** The single forward action the picker owns for this status. */
 export type PickerAction = 'start' | 'pack';
 
@@ -76,6 +84,14 @@ export function pickerTransition(status: string): PickerTransition | null {
     default:
       return null;
   }
+}
+
+/** Same transitions, cut to the job. A packer never starts a pick. */
+export function floorTransition(status: string, job: FloorJob = 'picker'): PickerTransition | null {
+  const next = pickerTransition(status);
+  if (!next) return null;
+  if (job === 'packer' && next.action !== 'pack') return null;
+  return next;
 }
 
 // ── Line resolution ─────────────────────────────────────────────────────────
@@ -134,19 +150,59 @@ export interface PickSummary {
   shortfallUnits: number;
   substitutedLines: number;
   /**
+   * Lines the picker physically confirmed with FEWER units than ordered. The
+   * catalogue said the stock existed, so this is a shelf-vs-system mismatch,
+   * not a catalogue shortfall — and it must be resolved before the bag closes.
+   */
+  shortPickedLines: number;
+  /** Units missing because of those short picks. */
+  shortPickedUnits: number;
+  /**
    * Whether the order may be packed without an explicit override. False while
-   * any line cannot be fulfilled and has not been substituted.
+   * any line cannot be fulfilled and has not been substituted, or while the
+   * picker has recorded a short pick.
    */
   canPack: boolean;
   /** One-line explanation of why packing is blocked. */
   blockReason: string | null;
 }
 
-export function summarisePick(order: Pick<Order, 'items'>, availableOf: (productId: string) => number): PickSummary {
-  const lines = (order.items ?? []).map((it) => resolveLine(it, availableOf));
+export function summarisePick(
+  order: Pick<Order, 'items'>,
+  availableOf: (productId: string) => number,
+  /** Optional local pick record, keyed by lineKey(productId, itemIndex). */
+  progress?: ProgressMap,
+): PickSummary {
+  const items = order.items ?? [];
+  const lines = items.map((it) => resolveLine(it, availableOf));
   const blocked = lines.filter((l) => l.issue === 'OUT_OF_STOCK' || l.issue === 'SHORT');
   const totalUnits = lines.reduce((n, l) => n + l.quantity, 0);
   const fulfilableUnits = lines.reduce((n, l) => n + l.fulfilable, 0);
+
+  let shortPickedLines = 0;
+  let shortPickedUnits = 0;
+  lines.forEach((line, i) => {
+    const record = progress?.[lineKey(line.productId, i)];
+    if (!record) return;
+    const missing = line.quantity - record.pickedQty;
+    if (missing > 0) {
+      shortPickedLines += 1;
+      shortPickedUnits += missing;
+    }
+  });
+
+  const reasons: string[] = [];
+  if (blocked.length > 0) {
+    const units = totalUnits - fulfilableUnits;
+    reasons.push(
+      `${blocked.length} line${blocked.length === 1 ? '' : 's'} cannot be fulfilled (${units} unit${units === 1 ? '' : 's'} short)`,
+    );
+  }
+  if (shortPickedLines > 0) {
+    reasons.push(
+      `${shortPickedLines} line${shortPickedLines === 1 ? '' : 's'} picked short (${shortPickedUnits} unit${shortPickedUnits === 1 ? '' : 's'} missing from the shelf)`,
+    );
+  }
 
   return {
     lines,
@@ -156,12 +212,217 @@ export function summarisePick(order: Pick<Order, 'items'>, availableOf: (product
     blocked,
     shortfallUnits: totalUnits - fulfilableUnits,
     substitutedLines: lines.filter((l) => l.issue === 'SUBSTITUTED').length,
-    canPack: blocked.length === 0,
+    shortPickedLines,
+    shortPickedUnits,
+    canPack: blocked.length === 0 && shortPickedLines === 0,
     blockReason:
-      blocked.length === 0
-        ? null
-        : `${blocked.length} line${blocked.length === 1 ? '' : 's'} cannot be fulfilled (${totalUnits - fulfilableUnits} unit${totalUnits - fulfilableUnits === 1 ? '' : 's'} short). Substitute or override before packing.`,
+      reasons.length === 0 ? null : `${reasons.join('; ')}. Substitute or override before packing.`,
   };
+}
+
+// ── Pick progress ───────────────────────────────────────────────────────────
+//
+// TRUTHFULNESS (rewired): the server owns per-line progress. `GET
+// /orders/:id/picklist` returns `pickedQty` per line and `PATCH
+// /orders/:id/picklist/item` writes it as an ABSOLUTE value, which makes a retry
+// safe and a duplicate scan idempotent. This device keeps no authoritative
+// counter — it renders what the server said and survives crash/second device.
+
+/** Stable key for a line within an order. */
+export function lineKey(productId: string, index: number): string {
+  return `${productId}#${index}`;
+}
+
+export interface LineProgress {
+  /** Units the picker physically placed in the bag. */
+  pickedQty: number;
+}
+
+/**
+ * The server's per-line record. `picked` is redundant with `pickedQty > 0` but
+ * the API sends both, so both are read rather than derived.
+ */
+export interface ServerPickItem {
+  id?: string;
+  productId: string;
+  quantity: number;
+  pickedQty: number;
+  picked?: boolean;
+}
+
+/**
+ * Build the per-line progress map from the server picklist.
+ *
+ * `lineOrder` is the order's own item order — the picklist rows come back in
+ * whatever order Postgres returns, NOT the order's, so keying by the picklist
+ * index would attach a count to the wrong line. Each order line claims the
+ * first unconsumed picklist row with its productId, which also handles the same
+ * product appearing on two lines.
+ *
+ * A line with no matching row (added after the picklist was built) is left
+ * absent, so it reads as PENDING rather than as 0 picked with a stale row.
+ */
+export function progressFromPicklist(
+  lineOrder: { productId: string }[],
+  items: ServerPickItem[],
+): ProgressMap {
+  const remaining = [...items];
+  const out: ProgressMap = {};
+  lineOrder.forEach((line, i) => {
+    const at = remaining.findIndex((it) => String(it.productId) === String(line.productId));
+    if (at === -1) return;
+    const [row] = remaining.splice(at, 1);
+    out[lineKey(String(line.productId), i)] = {
+      pickedQty: Math.max(0, Math.floor(Number(row.pickedQty) || 0)),
+    };
+  });
+  return out;
+}
+
+/** Clamp a picker-entered quantity to [0, needed] for one line. */
+export function clampPickedQty(need: number, pickedQty: number): number {
+  const max = Math.max(0, Math.floor(need));
+  const n = Math.floor(Number(pickedQty));
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(max, Math.max(0, n));
+}
+
+export type ProgressMap = Record<string, LineProgress>;
+
+export type LineState = 'PENDING' | 'DONE' | 'SHORT' | 'EXCESS';
+
+/** Classify one line from what the picker recorded against what was ordered. */
+export function lineStateOf(need: number, progress: LineProgress | undefined): LineState {
+  if (!progress) return 'PENDING';
+  if (progress.pickedQty > need) return 'EXCESS';
+  if (progress.pickedQty < need) return 'SHORT';
+  return 'DONE';
+}
+
+export interface ProgressSummary {
+  totalLines: number;
+  /** Lines the picker has finished with (done or short). */
+  handledLines: number;
+  remainingLines: number;
+  /** Whole-number percent of lines handled. */
+  percent: number;
+  doneLines: number;
+  shortLines: number;
+  excessLines: number;
+  /** Units still to place in the bag across untouched lines. */
+  unitsRemaining: number;
+}
+
+/**
+ * Progress across the order's lines. A line counts as handled once the picker
+ * has recorded a quantity for it — including a short pick, because the picker
+ * has finished with that line either way.
+ */
+export function progressSummary(
+  lines: ResolvedLine[],
+  keys: string[],
+  progress: ProgressMap,
+): ProgressSummary {
+  const total = lines.length;
+  let done = 0;
+  let short = 0;
+  let excess = 0;
+  let unitsRemaining = 0;
+
+  lines.forEach((line, i) => {
+    const key = keys[i] ?? lineKey(line.productId, i);
+    const state = lineStateOf(line.quantity, progress[key]);
+    if (state === 'DONE') done += 1;
+    else if (state === 'SHORT') short += 1;
+    else if (state === 'EXCESS') excess += 1;
+    else unitsRemaining += line.quantity;
+  });
+
+  const handled = done + short + excess;
+  return {
+    totalLines: total,
+    handledLines: handled,
+    remainingLines: total - handled,
+    percent: total > 0 ? Math.round((handled / total) * 100) : 0,
+    doneLines: done,
+    shortLines: short,
+    excessLines: excess,
+    unitsRemaining,
+  };
+}
+
+/** Keys for an order's lines, in display order. */
+export function keysFor(lines: { productId: string }[]): string[] {
+  return lines.map((l, i) => lineKey(l.productId, i));
+}
+
+/**
+ * Group lines by catalogue category. The catalogue has no aisle or shelf, so
+ * this is the only real grouping available — and it is labelled as a category,
+ * never as a zone.
+ */
+export interface CategoryGroup<T> {
+  category: string;
+  lines: T[];
+}
+
+export function groupByCategory<T extends { productId: string }>(
+  lines: T[],
+  categoryOf: (productId: string) => string | null | undefined,
+): CategoryGroup<T>[] {
+  const groups = new Map<string, T[]>();
+  for (const line of lines) {
+    const cat = categoryOf(line.productId) || 'Other';
+    const bucket = groups.get(cat);
+    if (bucket) bucket.push(line);
+    else groups.set(cat, [line]);
+  }
+  return [...groups.entries()]
+    .map(([category, list]) => ({ category, lines: list }))
+    .sort((a, b) => b.lines.length - a.lines.length || a.category.localeCompare(b.category));
+}
+
+// ── Scan confirm ────────────────────────────────────────────────────────────
+
+/** Why a scan did or did not confirm the line the picker is on. */
+export type ScanVerdict =
+  /** The scanned code belongs to the expected product. */
+  | 'MATCH'
+  /** The code resolves to a different product in this store. */
+  | 'WRONG_PRODUCT'
+  /** The code resolves to nothing in this store's catalogue. */
+  | 'UNKNOWN'
+  /** The expected product has no barcode, so scanning cannot confirm it. */
+  | 'NO_BARCODE';
+
+/**
+ * Does a scanned code confirm this line?
+ *
+ * The picker may only mark a line picked when the code identifies the product
+ * they were told to pick. Two ways to get there:
+ *   - the code equals the expected product's own GTIN, or
+ *   - the code resolved to a catalogue product whose id is the expected id.
+ * Anything else is WRONG_PRODUCT so the picker is told, not silently charged.
+ */
+export function scanVerdict(
+  scanned: string,
+  expected: { productId: string; barcode?: string | null },
+  resolvedProductId?: string | null,
+): ScanVerdict {
+  if (!expected.barcode) return 'NO_BARCODE';
+  const code = scanned.trim();
+  if (!code) return 'UNKNOWN';
+  if (code === String(expected.barcode).trim()) return 'MATCH';
+  if (resolvedProductId && String(resolvedProductId) === String(expected.productId)) return 'MATCH';
+  return resolvedProductId ? 'WRONG_PRODUCT' : 'UNKNOWN';
+}
+
+/**
+ * Quantity a confirming scan should write for this line: everything requested.
+ * A short pick is a deliberate action afterwards, never a side effect of a scan.
+ */
+export function scannedQty(need: number): number {
+  return Math.max(0, Math.floor(need));
 }
 
 // ── Work queue ──────────────────────────────────────────────────────────────
@@ -177,9 +438,13 @@ export interface QueueLane<T> {
  * Queue order: work already in progress first, then work waiting to start, then
  * packed orders awaiting handoff. Oldest first within a lane.
  */
-export function groupQueue<T extends { status: string; createdAt?: string }>(orders: T[]): QueueLane<T>[] {
+export function groupQueue<T extends { status: string; createdAt?: string }>(
+  orders: T[],
+  job: FloorJob = 'picker',
+): QueueLane<T>[] {
+  const stages: PickerStage[] = job === 'packer' ? ['PICKING', 'PACKED'] : STAGE_ORDER;
   const lanes: QueueLane<T>[] = [];
-  for (const stage of STAGE_ORDER) {
+  for (const stage of stages) {
     const inLane = orders
       .filter((o) => stageOf(String(o.status)) === stage)
       .sort((a, b) => {
@@ -220,21 +485,30 @@ export interface Blocker {
 }
 
 /**
- * Orders that cannot be packed as they stand. Only orders already in PICKING
- * are substitutable — the server rejects substitution in any other status.
+ * Orders that cannot be packed as they stand: a catalogue shortfall, a
+ * picker-confirmed short pick, or both. Only orders already in PICKING are
+ * substitutable — the server rejects substitution in any other status.
+ *
+ * `progressOf` supplies the server pick record per order; without it a short
+ * pick is invisible here, which would under-report the work.
  */
-export function deriveBlockers(orders: Order[], availableOf: (productId: string) => number): Blocker[] {
+export function deriveBlockers(
+  orders: Order[],
+  availableOf: (productId: string) => number,
+  progressOf?: (orderId: string) => ProgressMap | undefined,
+): Blocker[] {
   const out: Blocker[] = [];
   for (const o of orders) {
     const stage = stageOf(String(o.status));
     if (stage !== 'PICKING' && stage !== 'TO_START') continue;
-    const s = summarisePick(o, availableOf);
-    if (s.blocked.length === 0) continue;
+    const s = summarisePick(o, availableOf, progressOf?.(String(o.id)));
+    const blockedLines = s.blocked.length + s.shortPickedLines;
+    if (blockedLines === 0) continue;
     out.push({
       orderId: String(o.id),
       orderRef: `#${String(o.id).slice(0, 6).toUpperCase()}`,
-      blockedLines: s.blocked.length,
-      shortfallUnits: s.shortfallUnits,
+      blockedLines,
+      shortfallUnits: s.shortfallUnits + s.shortPickedUnits,
       substitutable: stage === 'PICKING',
     });
   }

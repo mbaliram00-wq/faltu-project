@@ -1,6 +1,6 @@
 /**
  * Rider delivery UI — Stage 1.
- * JWT: pnpm mint-token rider
+ * Dev login: POST /auth/dev-login · or paste a JWT from `pnpm n rider`.
  */
 import {
   createApiClient,
@@ -14,11 +14,16 @@ import {
 import '../../../packages/modules/web-tokens/tokens.css';
 import '../../../packages/modules/web-tokens/components.css';
 import './style.css';
-import { urgencyBorder, thumbZoneCss } from '@faltu/delivery-app';
+import { urgencyBorder, thumbZoneCss, formatPaisa, type PayoutSummary } from '@faltu/delivery-app';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
-import { connectOpsSocket } from '@faltu/utils/ws';
+import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
+const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
+/** Seed rider + store ids (packages/db/prisma/seed-ids.ts) — dev-login only. */
+const SEED_RIDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const SEED_STORE_ID = '22222222-2222-4222-8222-222222222222';
+
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
@@ -32,6 +37,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'notifications', label: 'Notifications' },
 ];
 
+const VEHICLES = ['bike', 'ev-bike', 'scooter', 'ev-scooter', 'car', 'ev-car'];
+
 let token = (() => { try { return localStorage.getItem('faltu_rider_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
@@ -41,19 +48,32 @@ let offers: DispatchOffer[] = [];
 let vehicleType = '';
 let welfare: MyWelfare | null = null;
 let statusMsg = '';
+let statusTone: 'ok' | 'err' = 'ok';
 let activeTab: Tab = 'offers';
-let earnings: { currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number }; lastSettledWeek: { week: string; netPaisa: number } | null; pendingPayouts: number } | null = null;
+let earnings: PayoutSummary | null = null;
 let notifications: Notification[] = [];
 let loading = false;
+let showPaste = false;
+let ws: OpsSocket | null = null;
 
 function client() {
   return createApiClient({ baseUrl: API_BASE, getToken: () => token || null });
 }
 
+function setStatus(msg: string, tone: 'ok' | 'err' = 'ok') { statusMsg = msg; statusTone = tone; render(); }
+function errText(e: unknown) { return String(e).replace(/^Error:\s*/, ''); }
 
-
-function setStatus(msg: string) { statusMsg = msg; render(); }
-
+/** Order/dispatch status → badge tone class. */
+const TONES: Record<string, string> = {
+  DELIVERED: 'ok', RETURNED: 'ok', SETTLED: 'ok',
+  PACKED: 'warn', READY: 'warn', RE_ATTEMPT: 'warn',
+  ASSIGNED: 'info', PICKED_UP: 'info', IN_TRANSIT: 'info',
+  FAILED_DELIVERY: 'err', CANCELLED: 'err',
+};
+function badge(status: unknown): string {
+  const s = String(status);
+  return `<span class="badge badge-${TONES[s] ?? 'muted'}">${escapeHtml(s)}</span>`;
+}
 
 function assignmentFor(orderId: string): DispatchQueueItem | undefined { return dispatchQueue.find((q) => String(q.id) === String(orderId)); }
 
@@ -70,49 +90,120 @@ async function refresh() {
   render();
 }
 
-async function apiEarnings() {
+async function apiEarnings(): Promise<PayoutSummary> {
   const res = await fetch(`${API_BASE}/payouts/earnings/me`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json() as Promise<{ currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number }; lastSettledWeek: { week: string; netPaisa: number } | null; pendingPayouts: number }>;
+  return res.json() as Promise<PayoutSummary>;
+}
+
+async function devLogin(): Promise<void> {
+  loading = true; render();
+  try {
+    const res = await fetch(`${API_BASE}/auth/dev-login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: SEED_RIDER_ID, role: 'rider', storeId: SEED_STORE_ID }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+      throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+    }
+    token = ((await res.json()) as { token: string }).token;
+    try { localStorage.setItem('faltu_rider_token', token); } catch { /* noop */ }
+    await refresh();
+    connectSocket();
+    setStatus('Signed in');
+  } catch (e) {
+    setStatus(errText(e), 'err');
+  } finally {
+    loading = false; render();
+  }
+}
+
+async function logout(): Promise<void> {
+  try { await fetch(`${API_BASE}/auth/logout`, { method: 'POST' }); } catch { /* still clear local */ }
+  ws?.close(); ws = null;
+  token = '';
+  try { localStorage.removeItem('faltu_rider_token'); } catch { /* noop */ }
+  me = null; orders = []; dispatchQueue = []; myJobs = []; offers = [];
+  welfare = null; earnings = null; notifications = [];
+  setStatus('Signed out');
+}
+
+function tabCount(t: Tab): number {
+  if (t === 'offers') return offers.length;
+  if (t === 'jobs') return myJobs.length;
+  if (t === 'notifications') return notifications.filter((n) => !n.read).length;
+  return 0;
+}
+
+function renderSignIn(): void {
+  root!.innerHTML = `
+    <main class="wrap">
+      <section class="card signin">
+        <h1>Faltu Rider</h1>
+        <p class="muted">Delivery console · <code>${escapeHtml(API_BASE)}</code></p>
+        <button type="button" id="dev-login" ${loading ? 'disabled' : ''}>${loading ? 'Signing in…' : 'Dev sign in as rider'}</button>
+        <p class="muted tiny">Needs <code>AUTH_DEV_LOGIN=1</code> on the monolith (dev/local only).</p>
+        <button type="button" id="show-paste" class="link">${showPaste ? 'Hide JWT paste' : 'Use a JWT instead'}</button>
+        ${showPaste ? `
+          <label for="token">Rider JWT · <code>pnpm n rider</code></label>
+          <textarea id="token" rows="3" spellcheck="false">${escapeHtml(token)}</textarea>
+          <div class="row"><button type="button" id="save" ${loading ? 'disabled' : ''}>Save &amp; load</button></div>` : ''}
+        <p class="status ${statusTone}" role="status">${escapeHtml(statusMsg)}</p>
+      </section>
+    </main>`;
+
+  bindEvent(document.querySelector('#dev-login'), 'click', () => { void devLogin(); });
+  bindEvent(document.querySelector('#show-paste'), 'click', () => { showPaste = !showPaste; render(); });
+  bindEvent(document.querySelector('#save'), 'click', () => {
+    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
+    try { localStorage.setItem('faltu_rider_token', token); } catch { /* noop */ }
+    loading = true; render();
+    void refresh().then(() => { connectSocket(); setStatus('Loaded'); }).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
+  });
 }
 
 function render() {
-  root!.innerHTML = `
-    <main class="wrap">
-      <h1>Faltu Rider</h1>
-      <p class="muted">Delivery · ${escapeHtml(API_BASE)} · <code>pnpm mint-token rider</code></p>
+  if (!me) { renderSignIn(); return; }
 
-      <section class="card">
-        <label>Rider JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+  root!.innerHTML = `
+    <div class="topbar">
+      <div class="brand"><span class="logo">faltu</span><h1>Rider</h1></div>
+      <div class="topbar-actions">
+        <span class="chip" title="${escapeHtml(me.sub)}"><i class="dot"></i>${escapeHtml(me.role)}${me.storeId ? ` · ${escapeHtml(short(String(me.storeId)))}` : ''}</span>
+        <button type="button" id="toggle-theme" class="ghost" aria-label="Toggle dark mode">🌓</button>
+        <button type="button" id="signout" class="ghost" aria-label="Sign out">Sign out</button>
+      </div>
+    </div>
+    <main class="wrap">
+      <section class="card shift">
         <div class="row">
-          <button type="button" id="save" ${loading ? 'disabled' : ''}>Save & load</button>
-          <button type="button" id="reload" class="ghost" ${loading ? 'disabled' : ''}>Reload</button>
-          <select id="vt" style="flex:1">
+          <select id="vt" aria-label="Vehicle type">
             <option value="">Vehicle type</option>
-            <option value="bike" ${vehicleType === 'bike' ? 'selected' : ''}>Bike</option>
-            <option value="ev-bike" ${vehicleType === 'ev-bike' ? 'selected' : ''}>EV Bike</option>
-            <option value="scooter" ${vehicleType === 'scooter' ? 'selected' : ''}>Scooter</option>
-            <option value="ev-scooter" ${vehicleType === 'ev-scooter' ? 'selected' : ''}>EV Scooter</option>
-            <option value="car" ${vehicleType === 'car' ? 'selected' : ''}>Car</option>
-            <option value="ev-car" ${vehicleType === 'ev-car' ? 'selected' : ''}>EV Car</option>
+            ${VEHICLES.map((v) => `<option value="${v}" ${vehicleType === v ? 'selected' : ''}>${v}</option>`).join('')}
           </select>
           <button type="button" id="ping-loc" class="ghost" ${loading ? 'disabled' : ''}>Share location</button>
-          <button type="button" id="toggle-theme" class="ghost" title="Toggle dark mode">🌓</button>
         </div>
-        ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code> · my jobs <span class="badge">${myJobs.length}</span></p>` : ''}
+        <div class="stats">
+          <div class="stat"><span class="stat-num">${offers.length}</span><span class="stat-label">offers</span></div>
+          <div class="stat"><span class="stat-num">${myJobs.length}</span><span class="stat-label">active jobs</span></div>
+          <div class="stat"><span class="stat-num">${notifications.filter((n) => !n.read).length}</span><span class="stat-label">unread</span></div>
+        </div>
       </section>
 
-      <nav class="tabs" style="display:flex;gap:.25rem;margin-bottom:.75rem;flex-wrap:wrap">
-        ${TABS.map((t) => `<button type="button" data-tab="${t.id}" class="tab${activeTab === t.id ? ' active' : ''}" style="padding:.4rem .75rem;border:1px solid var(--border,#ccc);background:${activeTab === t.id ? 'var(--accent,#3b82f6)' : 'transparent'};color:${activeTab === t.id ? '#fff' : 'inherit'};border-radius:4px;cursor:pointer;font-size:.85rem">${t.label}</button>`).join('')}
+      <nav class="tabs" role="tablist">
+        ${TABS.map((t) => {
+          const n = tabCount(t.id);
+          return `<button type="button" data-tab="${t.id}" class="tab-btn${activeTab === t.id ? ' active' : ''}" role="tab" aria-selected="${activeTab === t.id}">${t.label}${n ? ` <span class="pill">${n}</span>` : ''}</button>`;
+        }).join('')}
       </nav>
 
       <div id="tab-content"></div>
 
-      <p class="muted" role="status">${escapeHtml(statusMsg)}</p>
-      <p class="muted" style="font-size:.75rem">Nav links: Order type has no lat/lng — Google Maps deep links need coordinates from store/customer profiles (not available yet).</p>
+      <p class="status ${statusTone}" role="status">${escapeHtml(statusMsg)}</p>
     </main>
   `;
 
@@ -124,41 +215,30 @@ function render() {
   else if (activeTab === 'welfare') renderWelfare(tc);
   else if (activeTab === 'notifications') renderNotifications(tc);
 
-  bindEvent(document.querySelector('#save'), 'click', () => {
-    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_rider_token', token);
-    loading = true; render();
-    void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
-  });
-  bindEvent(document.querySelector('#reload'), 'click', () => {
-    loading = true; render();
-    void refresh().then(() => setStatus('Reloaded')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+  bindEvent(document.querySelector('#signout'), 'click', () => { void logout(); });
+  bindEvent(document.querySelector('#toggle-theme'), 'click', () => {
+    const cur = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    const next = cur === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('faltu_rider_theme', next); } catch { /* noop */ }
+    document.documentElement.classList.toggle('dark', next === 'dark');
   });
   document.querySelector('#vt')?.addEventListener('change', (e) => {
     vehicleType = (e.target as HTMLSelectElement).value;
   });
   bindEvent(document.querySelector('#ping-loc'), 'click', () => {
-    if (!navigator.geolocation) { setStatus('Geolocation not supported'); return; }
+    if (!navigator.geolocation) { setStatus('Geolocation not supported', 'err'); return; }
     loading = true; render();
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const vt = (document.querySelector('#vt') as HTMLSelectElement).value || undefined;
         void client().updateDispatchLocation(pos.coords.latitude, pos.coords.longitude, vt)
           .then((loc) => setStatus(`Location ${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)}${loc.vehicleType ? ', ' + loc.vehicleType : ''}`))
-          .catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+          .catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
       },
-      (err) => { loading = false; render(); setStatus(`Location error: ${err.message}`); },
+      (err) => { loading = false; render(); setStatus(`Location error: ${err.message}`, 'err'); },
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   });
-
-  bindEvent(document.querySelector('#toggle-theme'), 'click', () => {
-    const cur = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-    const next = cur === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('faltu_rider_theme', next); } catch {}
-    document.documentElement.classList.toggle('dark', next === 'dark');
-  });
-
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     bindEvent(btn, 'click', () => { activeTab = (btn as HTMLElement).dataset['tab'] as Tab; render(); });
   });
@@ -167,16 +247,16 @@ function render() {
 function renderOffers(tc: HTMLElement) {
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Offers (${offers.length})</h2>
-      <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/my-offers</code> · accept within countdown · auto-expires 30s</p>
+      <h2>Offers (${offers.length})</h2>
+      <p class="muted">Accept before the countdown ends — offers auto-expire after 30s.</p>
       <table>
         <thead><tr><th>Order</th><th>Expires</th><th></th></tr></thead>
         <tbody>
           ${offers.length ? offers.map((of) => {
             const ms = Math.max(0, new Date(of.expiresAt).getTime() - Date.now());
-            const urg = urgencyBorder(ms / 60000) === 'none' ? '' : `u-${urgencyBorder(ms / 60000)}`;
-            return `<tr class="${urg}"><td><code>${short(of.orderId)}</code></td><td>${(ms / 1000).toFixed(0)}s</td><td><button type="button" data-accept-offer="${of.orderId}" ${loading ? 'disabled' : ''}>Accept</button> <button type="button" data-decline-offer="${of.orderId}" ${loading ? 'disabled' : ''}>Decline</button></td></tr>`;
-          }).join('') : '<tr><td colspan="3" class="muted">No open offers</td></tr>'}
+            const urg = urgencyBorder(ms / 60000);
+            return `<tr class="${urg === 'none' ? '' : `u-${urg}`}"><td><code>${short(of.orderId)}</code></td><td><span class="countdown" data-expires="${new Date(of.expiresAt).getTime()}">${(ms / 1000).toFixed(0)}s</span></td><td class="actions"><button type="button" data-accept-offer="${of.orderId}" ${loading ? 'disabled' : ''}>Accept</button> <button type="button" data-decline-offer="${of.orderId}" class="ghost" ${loading ? 'disabled' : ''}>Decline</button></td></tr>`;
+          }).join('') : '<tr><td colspan="3" class="empty">No open offers — new jobs arrive here live.</td></tr>'}
         </tbody>
       </table>
     </section>`;
@@ -185,14 +265,14 @@ function renderOffers(tc: HTMLElement) {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['acceptOffer']!;
       loading = true; render();
-      void client().acceptDispatchOffer(id).then(() => refresh()).then(() => setStatus(`Accepted offer for ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+      void client().acceptDispatchOffer(id).then(() => refresh()).then(() => setStatus(`Accepted offer for ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-decline-offer]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['declineOffer']!;
       loading = true; render();
-      void client().declineDispatchOffer(id).then(() => refresh()).then(() => setStatus(`Declined offer for ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
+      void client().declineDispatchOffer(id).then(() => refresh()).then(() => setStatus(`Declined offer for ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
     });
   });
 }
@@ -200,31 +280,31 @@ function renderOffers(tc: HTMLElement) {
 function renderJobs(tc: HTMLElement) {
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">My jobs (${myJobs.length})</h2>
-      <p class="muted" style="margin:0 0 .5rem"><code>GET /dispatch/my-assignments</code> · ASSIGNED / PICKED_UP / IN_TRANSIT</p>
+      <h2>My jobs (${myJobs.length})</h2>
+      <p class="muted">ASSIGNED / PICKED_UP / IN_TRANSIT</p>
       <table>
         <thead><tr><th>Order</th><th>Status</th><th>Total</th></tr></thead>
         <tbody>
           ${myJobs.length ? myJobs.map((j) => `
             <tr>
               <td><code>${short(String(j.id))}</code></td>
-              <td><span class="badge">${escapeHtml(String(j.status))}</span></td>
-              <td>${j.totalPaisa ?? '—'}</td>
-            </tr>`).join('') : '<tr><td colspan="3" class="muted">No active jobs</td></tr>'}
+              <td>${badge(j.status)}</td>
+              <td>${j.totalPaisa != null ? formatPaisa(Number(j.totalPaisa)) : '—'}</td>
+            </tr>`).join('') : '<tr><td colspan="3" class="empty">No active jobs — accept an offer to start.</td></tr>'}
         </tbody>
       </table>
     </section>
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Dispatch board (${dispatchQueue.length})</h2>
-      <p class="muted" style="margin:0 0 .5rem">PACKED / ASSIGNED from <code>/dispatch/queue</code></p>
+      <h2>Dispatch board (${dispatchQueue.length})</h2>
+      <p class="muted">PACKED / ASSIGNED in your store</p>
       <table>
         <thead><tr><th>Order</th><th>Status</th><th>Rider</th></tr></thead>
         <tbody>
           ${dispatchQueue.length ? dispatchQueue.map((q) => {
             const rid = q.assignment?.riderId ? short(String(q.assignment.riderId)) : '—';
             const mineRow = me?.sub && q.assignment?.riderId === me.sub;
-            return `<tr><td><code>${short(String(q.id))}</code>${mineRow ? ' <span class="badge">you</span>' : ''}</td><td><span class="badge">${escapeHtml(String(q.status))}</span></td><td class="muted">${escapeHtml(rid)}</td></tr>`;
-          }).join('') : '<tr><td colspan="3" class="muted">No packed/assigned jobs</td></tr>'}
+            return `<tr><td><code>${short(String(q.id))}</code>${mineRow ? ' <span class="badge badge-info">you</span>' : ''}</td><td>${badge(q.status)}</td><td class="muted">${escapeHtml(rid)}</td></tr>`;
+          }).join('') : '<tr><td colspan="3" class="empty">Nothing packed or assigned yet.</td></tr>'}
         </tbody>
       </table>
     </section>`;
@@ -237,14 +317,12 @@ function renderDeliver(tc: HTMLElement) {
   const myOrders = orders.filter((o) => mine.has(String(o.id)));
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">My deliveries (${myOrders.length})</h2>
+      <h2>My deliveries (${myOrders.length})</h2>
       <table>
-        <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Items</th><th>Asg</th><th>Note</th><th></th></tr></thead>
+        <thead><tr><th>Id</th><th>Status</th><th>Total</th><th>Items</th><th>Note</th><th></th></tr></thead>
         <tbody>
           ${myOrders.length ? myOrders.map((o) => {
             const st = String(o.status);
-            const asg = assignmentFor(String(o.id));
-            const asgLabel = asg?.assignment?.riderId ? short(String(asg.assignment.riderId)) : '—';
             const note = o.deliveryNote ? String(o.deliveryNote).slice(0, 32) : '—';
             const items = (o.items ?? []).map((it) => `${it.quantity}× ${short(String(it.productId))}${it.substituteOfProductId ? ' ⇄' : ''}`).join(' · ') || '—';
             let actions = '';
@@ -252,87 +330,97 @@ function renderDeliver(tc: HTMLElement) {
             else if (st === 'PICKED_UP') actions = `<button type="button" data-transit="${o.id}" ${loading ? 'disabled' : ''}>In transit</button>`;
             else if (st === 'IN_TRANSIT') actions = `<button type="button" data-deliver="${o.id}" ${loading ? 'disabled' : ''}>Delivered</button> <button type="button" class="danger" data-fail="${o.id}" ${loading ? 'disabled' : ''}>Failed</button>`;
             else if (st === 'FAILED_DELIVERY') actions = `<button type="button" data-return="${o.id}" ${loading ? 'disabled' : ''}>Returned</button> <button type="button" class="ghost" data-reattempt="${o.id}" ${loading ? 'disabled' : ''}>Re-attempt</button>`;
-            else if (st === 'DELIVERED' || st === 'RETURNED') actions = `<span class="badge">done</span>`;
-            return `<tr><td><code title="${o.id}">${short(String(o.id))}</code></td><td><span class="badge">${escapeHtml(st)}</span></td><td>${o.totalPaisa ?? '—'}</td><td class="muted">${escapeHtml(items)}</td><td class="muted">${escapeHtml(asgLabel)}</td><td>${escapeHtml(note)}</td><td class="row">${actions}</td></tr>`;
-          }).join('') : '<tr><td colspan="7" class="muted">No active deliveries assigned to you</td></tr>'}
+            else if (st === 'DELIVERED' || st === 'RETURNED') actions = `<span class="badge badge-ok">done</span>`;
+            return `<tr><td><code title="${escapeHtml(String(o.id))}">${short(String(o.id))}</code></td><td>${badge(st)}</td><td>${o.totalPaisa != null ? formatPaisa(Number(o.totalPaisa)) : '—'}</td><td class="muted">${escapeHtml(items)}</td><td class="muted">${escapeHtml(note)}</td><td class="actions">${actions}</td></tr>`;
+          }).join('') : '<tr><td colspan="6" class="empty">No active deliveries assigned to you.</td></tr>'}
         </tbody>
       </table>
+      <p class="muted tiny">Map deep links need store/customer coordinates — not exposed by the API yet.</p>
     </section>`;
 
   document.querySelectorAll('[data-pickup]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['pickup']!; loading = true; render(); void client().transitionOrderStatus(id, 'PICKED_UP').then(() => refresh()).then(() => setStatus(`Picked up ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['pickup']!; loading = true; render(); void client().transitionOrderStatus(id, 'PICKED_UP').then(() => refresh()).then(() => setStatus(`Picked up ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
   document.querySelectorAll('[data-transit]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['transit']!; loading = true; render(); void client().transitionOrderStatus(id, 'IN_TRANSIT').then(() => refresh()).then(() => setStatus(`In transit ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['transit']!; loading = true; render(); void client().transitionOrderStatus(id, 'IN_TRANSIT').then(() => refresh()).then(() => setStatus(`In transit ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
   document.querySelectorAll('[data-deliver]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['deliver']!; loading = true; render(); void client().transitionOrderStatus(id, 'DELIVERED').then(() => refresh()).then(() => setStatus(`Delivered ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['deliver']!; loading = true; render(); void client().transitionOrderStatus(id, 'DELIVERED').then(() => refresh()).then(() => setStatus(`Delivered ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
   document.querySelectorAll('[data-fail]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['fail']!; loading = true; render(); void client().transitionOrderStatus(id, 'FAILED_DELIVERY').then(() => refresh()).then(() => setStatus(`Failed delivery ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['fail']!; loading = true; render(); void client().transitionOrderStatus(id, 'FAILED_DELIVERY').then(() => refresh()).then(() => setStatus(`Failed delivery ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
   document.querySelectorAll('[data-return]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['return']!; loading = true; render(); void client().transitionOrderStatus(id, 'RETURNED').then(() => refresh()).then(() => setStatus(`Returned ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['return']!; loading = true; render(); void client().transitionOrderStatus(id, 'RETURNED').then(() => refresh()).then(() => setStatus(`Returned ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
   document.querySelectorAll('[data-reattempt]').forEach((btn) => {
-    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['reattempt']!; loading = true; render(); void client().transitionOrderStatus(id, 'RE_ATTEMPT').then(() => refresh()).then(() => setStatus(`Re-attempt ${short(id)}`)).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); }); });
+    bindEvent(btn, 'click', () => { const id = (btn as HTMLElement).dataset['reattempt']!; loading = true; render(); void client().transitionOrderStatus(id, 'RE_ATTEMPT').then(() => refresh()).then(() => setStatus(`Re-attempt ${short(id)}`)).catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); }); });
   });
 }
 
 function renderEarnings(tc: HTMLElement) {
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Earnings</h2>
+      <h2>Earnings</h2>
       ${earnings ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem;margin-bottom:.75rem">
-          <div class="card" style="padding:.5rem;text-align:center"><p class="muted" style="margin:0;font-size:.75rem">This week (gross)</p><p style="margin:.25rem 0 0;font-size:1.1rem;font-weight:600">₹${(earnings.currentWeek.grossPaisa / 100).toFixed(2)}</p></div>
-          <div class="card" style="padding:.5rem;text-align:center"><p class="muted" style="margin:0;font-size:.75rem">This week (net)</p><p style="margin:.25rem 0 0;font-size:1.1rem;font-weight:600">₹${(earnings.currentWeek.netPaisa / 100).toFixed(2)}</p></div>
-          <div class="card" style="padding:.5rem;text-align:center"><p class="muted" style="margin:0;font-size:.75rem">Orders</p><p style="margin:.25rem 0 0;font-size:1.1rem;font-weight:600">${earnings.currentWeek.orderCount}</p></div>
-          <div class="card" style="padding:.5rem;text-align:center"><p class="muted" style="margin:0;font-size:.75rem">Pending payout</p><p style="margin:.25rem 0 0;font-size:1.1rem;font-weight:600">₹${(earnings.pendingPayouts / 100).toFixed(2)}</p></div>
+        <div class="stats">
+          <div class="stat"><span class="stat-num">${formatPaisa(earnings.currentWeek.grossPaisa)}</span><span class="stat-label">gross this week</span></div>
+          <div class="stat"><span class="stat-num">${formatPaisa(earnings.currentWeek.netPaisa)}</span><span class="stat-label">net this week</span></div>
+          <div class="stat"><span class="stat-num">${earnings.currentWeek.orderCount}</span><span class="stat-label">deliveries</span></div>
+          <div class="stat"><span class="stat-num">${formatPaisa(earnings.pendingPayouts)}</span><span class="stat-label">pending payout</span></div>
         </div>
-        ${earnings.lastSettledWeek ? `<p class="muted" style="margin:0 0 .5rem">Last settled: <code>${escapeHtml(earnings.lastSettledWeek.week)}</code> · ₹${(earnings.lastSettledWeek.netPaisa / 100).toFixed(2)}</p>` : '<p class="muted" style="margin:0 0 .5rem">No settled weeks yet</p>'}
-      ` : '<p class="muted">Login to see earnings</p>'}
-    </section>
-    <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Request payout</h2>
-      <p class="muted" style="margin:0 0 .5rem">Admin-initiated via settlement cycle. No self-serve payout yet.</p>
+        <p class="muted">${earnings.lastSettledWeek ? `Last settled <code>${escapeHtml(earnings.lastSettledWeek.week)}</code> · ${formatPaisa(earnings.lastSettledWeek.netPaisa)}` : 'No settled weeks yet.'}</p>
+      ` : '<p class="empty">Nothing to show yet.</p>'}
+      <p class="muted tiny">Payouts run through the admin settlement cycle — no self-serve cash-out yet.</p>
     </section>`;
 }
 
 function renderWelfare(tc: HTMLElement) {
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Welfare fund (Karnataka act)</h2>
+      <h2>Welfare fund (Karnataka act)</h2>
       ${welfare ? `
-        <p class="muted" style="margin:0 0 .5rem">Accruals per ride: ₹0.50/2W · ₹0.75/3W · ₹1.00/4W.</p>
+        <p class="muted">Accruals per ride: ₹0.50/2W · ₹0.75/3W · ₹1.00/4W.</p>
         <table>
-          <thead><tr><th>Quarter</th><th>Rides</th><th>Fee (₹)</th></tr></thead>
+          <thead><tr><th>Quarter</th><th>Rides</th><th>Fee</th></tr></thead>
           <tbody>
-            ${welfare.quarters.length ? welfare.quarters.map((q) => `<tr><td><code>${escapeHtml(q.quarter)}</code></td><td>${q.rides}</td><td>${(q.feePaisa / 100).toFixed(2)}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">No accruals yet</td></tr>'}
+            ${welfare.quarters.length ? welfare.quarters.map((q) => `<tr><td><code>${escapeHtml(q.quarter)}</code></td><td>${q.rides}</td><td>${formatPaisa(q.feePaisa)}</td></tr>`).join('') : '<tr><td colspan="3" class="empty">No accruals yet.</td></tr>'}
           </tbody>
         </table>
-        <p class="muted" style="margin:.5rem 0 0">Total: <strong>${welfare.totalRides} rides</strong> · ₹${(welfare.totalPaisa / 100).toFixed(2)} accrued</p>
-        <p class="muted" style="margin:.75rem 0 .25rem">Latest rides</p>
+        <p class="muted">Total: <strong>${welfare.totalRides} rides</strong> · ${formatPaisa(welfare.totalPaisa)} accrued</p>
+        <p class="muted" style="margin-top:.75rem">Latest rides</p>
         <table>
-          <thead><tr><th>Order</th><th>Fee (₹)</th><th>State</th></tr></thead>
+          <thead><tr><th>Order</th><th>Fee</th><th>State</th></tr></thead>
           <tbody>
-            ${welfare.rows.length ? welfare.rows.slice(0, 8).map((r) => `<tr><td><code>${short(r.orderId)}</code></td><td>${(r.feePaisa / 100).toFixed(2)}</td><td class="muted">${escapeHtml(r.state)}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">No rides yet</td></tr>'}
+            ${welfare.rows.length ? welfare.rows.slice(0, 8).map((r) => `<tr><td><code>${short(r.orderId)}</code></td><td>${formatPaisa(r.feePaisa)}</td><td class="muted">${escapeHtml(r.state)}</td></tr>`).join('') : '<tr><td colspan="3" class="empty">No rides yet.</td></tr>'}
           </tbody>
-        </table>` : '<p class="muted">Login to see welfare accruals</p>'}
+        </table>` : '<p class="empty">Nothing to show yet.</p>'}
     </section>`;
 }
 
 function renderNotifications(tc: HTMLElement) {
   tc.innerHTML = `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Notifications (${notifications.length})</h2>
+      <h2>Notifications (${notifications.length})</h2>
       ${notifications.length ? `<table>
-        <thead><tr><th>Type</th><th>Title</th><th>Body</th><th>Read</th></tr></thead>
+        <thead><tr><th>Type</th><th>Title</th><th>Body</th><th></th></tr></thead>
         <tbody>
-          ${notifications.map((n) => `<tr><td><span class="badge">${escapeHtml(n.type)}</span></td><td>${escapeHtml(n.title)}</td><td class="muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(n.body)}</td><td>${n.read ? '✓' : '•'}</td></tr>`).join('')}
+          ${notifications.map((n) => `<tr class="${n.read ? '' : 'unread'}"><td>${badge(n.type)}</td><td>${escapeHtml(n.title)}</td><td class="muted ellipsis">${escapeHtml(n.body)}</td><td>${n.read ? '<span class="muted">read</span>' : '<span class="dot-badge" title="Unread"></span>'}</td></tr>`).join('')}
         </tbody>
-      </table>` : '<p class="muted">No notifications</p>'}
+      </table>` : '<p class="empty">No notifications yet.</p>'}
     </section>`;
+}
+
+function connectSocket(): void {
+  const sub = (() => { try { return (JSON.parse(atob(token.split('.')[1] ?? '')) as { sub?: string }).sub ?? null; } catch { return null; } })();
+  if (!sub) return;
+  ws?.close();
+  ws = connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token || null,
+    getChannel: () => `user:${sub}`,
+    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+  });
 }
 
 document.documentElement.classList.toggle('dark',
@@ -343,18 +431,19 @@ styleEl.textContent = thumbZoneCss();
 document.head.appendChild(styleEl);
 
 render();
-if (token) void refresh().catch((e) => setStatus(String(e)));
+if (token) void refresh().then(() => connectSocket()).catch((e) => setStatus(errText(e), 'err'));
 
-const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
-const riderSub = (): string | null => {
-  try { const payload = JSON.parse(atob(token.split('.')[1] ?? '')) as { sub?: string }; return payload.sub ?? null; } catch { return null; }
-};
-if (riderSub()) {
-  connectOpsSocket({
-    url: WS_URL,
-    getToken: () => token || null,
-    getChannel: () => { const sub = riderSub(); return sub ? `user:${sub}` : undefined; },
-    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+/** Live offer countdown — text + urgency only, no full re-render. */
+setInterval(() => {
+  document.querySelectorAll<HTMLElement>('[data-expires]').forEach((el) => {
+    const ms = Math.max(0, Number(el.dataset['expires']) - Date.now());
+    el.textContent = `${(ms / 1000).toFixed(0)}s`;
+    const row = el.closest('tr');
+    if (row) {
+      row.classList.remove('u-amber', 'u-red');
+      const urg = urgencyBorder(ms / 60000);
+      if (urg !== 'none') row.classList.add(`u-${urg}`);
+    }
   });
-}
+}, 1000);
 setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);

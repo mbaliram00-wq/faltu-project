@@ -1,0 +1,37 @@
+appId: app.faltu.buyer
+name: Payment COD — place order → confirmation (no real PSP)
+tags:
+  - payment
+---
+# Emulator has no biometrics → requireBiometric skips. COD is mocked server-side.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+# "Pay with" sits below the fold (address + instructions + tip fill the screen).
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- assertVisible: "Order placed"
+- assertVisible: "Track order"
+- assertVisible: "Continue shopping"
+- takeScreenshot: "payment-cod"

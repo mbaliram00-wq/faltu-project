@@ -28,7 +28,21 @@ export const linesBodySchema = z.object({
     .max(50),
 });
 
+/** Cycle-count submit — absolute AVAILABLE per submitted line; 0 = shelf empty. */
+export const countBodySchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        countedQty: z.number().int().min(0),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
 export type GetLevelParams = z.infer<typeof getLevelParamsSchema>;
 export type StoreIdParams = z.infer<typeof storeIdParamsSchema>;
 export type RestockBody = z.infer<typeof restockBodySchema>;
 export type LinesBody = z.infer<typeof linesBodySchema>;
+export type CountBody = z.infer<typeof countBodySchema>;

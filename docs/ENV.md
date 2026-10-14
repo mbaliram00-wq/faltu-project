@@ -36,25 +36,18 @@ value/fallback lives in the reading code — schema has no default for them:
 | `CDN_URL` | No* | `https://cdn.faltu.app` (code) | Image serving base — raw-read, schema-validated as optional |
 | `UPLOAD_DIR` | No* | `./uploads` (code) | Local disk dir for `POST /images/upload` blobs (id = UUID, path-traversal safe). `CDN_URL` is the serving base; sharp WebP (max 1024px, q80) applies when installed — raw-read, schema-validated as optional |
 | `OPENAPI_SPEC_DIR` | No* | unset (code: monorepo docs discovery) | Optional directory containing `openapi.json` / `openapi.yml` — raw-read, schema-validated as optional |
-| `RP_ID` | No* | `localhost` (code) | Passkey relying-party id — raw-read, schema-validated as optional |
-| `RP_NAME` | No* | `Faltu` (code) | Passkey relying-party name — raw-read, schema-validated as optional |
-| `ORIGIN` | No* | `http://localhost:3000` (code) | Passkey origin — raw-read, schema-validated as optional |
-| `SCIM_TOKEN` | No* | unset = disabled | Gates the SCIM route mount — raw-read, schema-validated as optional |
 | `PUSH_DEVICE_TOKEN` | No* | unset | Mock push device token (dev/test) — raw-read, schema-validated as optional |
 | `FCM_SERVICE_ACCOUNT` | No* | unset = console | FCM HTTP v1 service account (path to JSON or inline); console fallback — raw-read, schema-validated as optional |
 | `SMS_WEBHOOK_URL` | No* | unset = console | Generic SMS gateway webhook (POST JSON `{to,title,body,data}`) — raw-read, schema-validated as optional |
 | `EMAIL_WEBHOOK_URL` | No* | unset = console | Generic email provider webhook — raw-read, schema-validated as optional |
 | `TYPESENSE_URL` | No* | (unset) | Optional product search; omit → Postgres only — raw-read, schema-validated as optional |
 | `TYPESENSE_API_KEY` | No* | `xyz` (code) | Typesense API key when URL set — raw-read, schema-validated as optional |
-| `RISK_BAD_IPS` | No | `` | Comma-separated IPs seeded as known-bad into the risk engine (`ipReputation.knownBad` → hard `risky` verdict at order risk scoring) |
 | `RATE_LIMIT_MAX` | No | `200` | Max requests per 60s global window |
-| `WS_GATEWAY_URL` | No | `http://localhost:3001` | Documented peer URL |
-| `WS_ALLOWED_ORIGINS` | No | localhost dev ports | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008; clients without Origin (native) allowed. Unset = `http://localhost:5173–5181` + `127.0.0.1` |
+| `WS_ALLOWED_ORIGINS` | No | localhost dev ports + native loopback | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008. Unset = `http://localhost:5173–5181` + `127.0.0.1` variants, plus native loopback origins (`http://localhost`, `http://127.0.0.1`, `http://localhost:3001`, `http://127.0.0.1:3001`) — RN/okhttp sends the WS host as Origin |
 | `KAFKA_CONSUMER_GROUP_ID` | No | `faltu-ws-gateway` | ws-gateway Kafka mirror consumer group id (only when `KAFKA_BROKER` set) |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
 | `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**; production boot refuses the dev default — audit H2) |
-| `ENABLE_PROTOTYPES` | No | `false` | `true`/`1` mounts B2B/AI/DR/passkey routes; default **off** (spine only). Health reports `checks.prototypes` |
 | `AUTH_DEV_LOGIN` | No | `0` | `1` enables `POST /auth/dev-login` JWT mint (any userId; role allowlisted). Always dead in production; outside production it defaults **off** — explicit opt-in only (audit H1) |
 | `TRUST_PROXY` | No | `0` | `1` sets express `trust proxy 1` (one XFF hop). Set ONLY behind a verified reverse proxy, else clients spoof X-Forwarded-For and bypass per-IP rate limits (audit M2) |
 
@@ -95,6 +88,7 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_SOCKET_URL` | No | .env.example, apps/buyer-app/.env.example, apps/delivery-app/.env.example | `http://localhost:3000` |
 | `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `false` |
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
+| `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
 | `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
@@ -122,7 +116,6 @@ Runtime / Security, Service Ports & URLs
 | `REDIS_URL` | No | .env.example, apps/backend/logistics/.env.example, apps/backend/catalog/.env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |
 | `SCHEMA_REGISTRY_URL` | No (Stage 2) | .env.example | `http://schema-registry.faltu.internal:8081` |
-| `SCIM_TOKEN` | No | .env.example | unset = disabled |
 | `SCIM_RATE_LIMIT` | No | .env.example | `100` |
 | `SESSION_MANAGER_URL` | No | .env.example | `http://localhost:3028` |
 | `SKIP_ENV_VALIDATION` | No | .env.example | `true` |

@@ -1,0 +1,79 @@
+appId: app.faltu.buyer
+name: Food quantity — menu stepper inc/dec/remove-to-zero
+tags:
+  - food
+---
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Burger Block"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn: "Burger Block"
+- extendedWaitUntil:
+    visible:
+      id: "product-61000000-0000-4000-8000-000000000141-add"
+    timeout: 20000
+
+# --- add → 1 → 2 → 3 ---------------------------------------------------------
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-61000000-0000-4000-8000-000000000141-qty"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 10000
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-inc"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-inc"
+- extendedWaitUntil:
+    visible: "^3$"
+    timeout: 10000
+
+# --- 3 → 2 → 1 → remove ------------------------------------------------------
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-dec"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-dec"
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 10000
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-dec"
+- extendedWaitUntil:
+    visible:
+      id: "product-61000000-0000-4000-8000-000000000141-add"
+    timeout: 10000
+- assertNotVisible:
+    id: "product-61000000-0000-4000-8000-000000000141-inc"
+
+# Tab bar is hidden on restaurant (RootNavigator showTabBar). Back to food home.
+- tapOn:
+    id: "restaurant-back"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-card"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "food-quantity-empty-cart"

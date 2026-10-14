@@ -8,6 +8,7 @@ import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
 import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
 import { FilterBar } from './ui/FilterBar';
 import { imgSrc } from '../lib/media';
+import { categoryIcon } from '../main';
 
 interface FeedSection {
   id: string;
@@ -36,6 +37,14 @@ export function HomePage() {
   const offline = /connection|internet|lost/i.test(statusMsg);
 
   const last = orders[0];
+  const greeting = useMemo(() => {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 10) return { emoji: '🌅', text: 'Good morning!', sub: 'Breakfast favourites to start your day' };
+    if (h < 14) return { emoji: '🍽️', text: 'Lunchtime specials', sub: 'Quick bites & combo meals' };
+    if (h < 17) return { emoji: '☕', text: 'Evening snacks & chai', sub: 'Tea-time picks & light bites' };
+    if (h < 21) return { emoji: '🌙', text: 'Dinner time', sub: 'Delicious meals delivered hot' };
+    return { emoji: '🍔', text: 'Late night cravings?', sub: mode === 'grocery' ? 'Open stores near you' : 'Open restaurants near you' };
+  }, [mode]);
   const showHomeFilters = mode === 'restaurants' ? stores.length >= 8 : products.length >= 8;
   const feedSections = useMemo(() => {
     const seen = new Set<string>();
@@ -63,6 +72,12 @@ export function HomePage() {
   return (
     <PageContainer>
       <main id="main">
+        {hasCatalog && (
+          <div className="time-banner">
+            <span className="time-banner-emoji" aria-hidden="true">{greeting.emoji}</span>
+            <div><div className="time-banner-text">{greeting.text}</div><div className="time-banner-sub">{greeting.sub}</div></div>
+          </div>
+        )}
         {last && (
           <section className="card reorder-hero" aria-label="Reorder">
             <div className="row-header">
@@ -93,7 +108,11 @@ export function HomePage() {
                     navigate(`/search?cat=${encodeURIComponent(c.value)}`);
                   }}
                 >
-                  <div className="category-circle" aria-hidden="true" />
+                  <div
+                    className="category-circle"
+                    aria-hidden="true"
+                    dangerouslySetInnerHTML={{ __html: categoryIcon(c.value) }}
+                  />
                   <span className="category-label">{c.value}</span>
                 </button>
               ))}

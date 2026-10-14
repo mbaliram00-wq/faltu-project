@@ -1,7 +1,7 @@
 /**
- * TabBar — custom bottom navigation using Faltu tokens.
- * 5 tabs: Home · Search · Cart · Orders · Profile
- * Badge support for unread notifications and cart count.
+ * TabBar — Home · Discover · Cart · Orders · You
+ * Route keys stay home/search/cart/orders/profile. Service tint from SoT.
+ * ponytail: one server cart; "both" is reserved for a future dual-cart, never faked.
  */
 import React from 'react';
 import {
@@ -11,7 +11,33 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { elevation } from '../theme/elevation';
+import { type CartKind } from './cartKind';
+export type { CartKind } from './cartKind';
+
+function CartGlyph({ kind, color }: { kind: CartKind; color: string }) {
+  if (kind === 'both') {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Feather name="coffee" size={16} color={color} />
+        <Feather name="shopping-bag" size={16} color={color} />
+      </View>
+    );
+  }
+  const name = kind === 'food' ? 'coffee' : kind === 'grocery' ? 'shopping-bag' : 'shopping-cart';
+  return <Feather name={name} size={20} color={color} />;
+}
+
+function cartA11y(kind: CartKind, badge?: number): string {
+  const n = badge ? `, ${badge} items` : '';
+  if (kind === 'food') return `Food cart${n}`;
+  if (kind === 'grocery') return `Grocery cart${n}`;
+  if (kind === 'both') return `Food and grocery carts${n}. Checkouts are separate.`;
+  return `Cart${n}`;
+}
 
 interface Tab {
   key: string;
@@ -24,107 +50,122 @@ interface TabBarProps {
   tabs: Tab[];
   activeTab: string;
   onTabPress: (key: string) => void;
+  accent: string;
+  accentSoft?: string;
+  cartKind?: CartKind;
 }
 
 export const TAB_BAR_HEIGHT = 56;
+export const TAB_BAR_FLOAT_GAP = 10;
 
-export function TabBar({ tabs, activeTab, onTabPress }: TabBarProps) {
-  const { colors, space } = useTheme();
+export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKind = 'empty' }: TabBarProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const padBottom = Math.max(insets.bottom, 8);
+  // ponytail: app.json softwareKeyboardLayoutMode=resize lifts this dock
 
   return (
     <View
-      style={[
-        styles.tabBar,
-        {
-          borderTopColor: colors.border,
-          backgroundColor: colors.surface,
-          paddingBottom: 0,
-          height: TAB_BAR_HEIGHT,
-        },
-      ]}
-      accessibilityRole="tablist"
+      pointerEvents="box-none"
+      style={[styles.dock, { paddingBottom: padBottom }]}
     >
-      {tabs.map((tab) => {
-        const isActive = activeTab === tab.key;
-        const activeColor = colors.accent;
-        const inactiveColor = colors.textMuted;
+      <View
+        style={[
+          styles.tabBar,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+          elevation(colors.shadow, 'raised'),
+        ]}
+        accessibilityRole="tablist"
+      >
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.key;
+          const isCart = tab.key === 'cart';
+          const color = isActive ? accent : colors.textMuted;
+          const a11y = isCart ? cartA11y(cartKind, tab.badge) : `${tab.label}${tab.badge ? `, ${tab.badge} items` : ''}`;
 
-        return (
-          <TouchableOpacity
-            key={tab.key}
-            style={styles.tab}
-            activeOpacity={0.7}
-            onPress={() => onTabPress(tab.key)}
-            accessibilityRole="tab"
-            accessibilityLabel={`${tab.label}${tab.badge ? `, ${tab.badge} items` : ''}`}
-            accessibilityState={{ selected: isActive }}
-          >
-            <View style={styles.iconWrap}>
-              <Feather
-                name={tab.icon}
-                size={20}
-                color={isActive ? activeColor : inactiveColor}
-              />
-              {tab.badge != null && tab.badge > 0 ? (
-                <View
-                  style={[
-                    styles.badge,
-                    { backgroundColor: colors.danger, top: -2, right: -8 },
-                  ]}
-                >
-                  <Text style={[styles.badgeText, { color: colors.textOnAccent }]}>
-                    {tab.badge > 99 ? '99+' : tab.badge}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            <Text
-              style={[
-                styles.label,
-                { color: isActive ? activeColor : inactiveColor },
-              ]}
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              testID={`tab-${tab.key}`}
+              style={styles.tab}
+              activeOpacity={0.75}
+              onPress={() => onTabPress(tab.key)}
+              accessibilityRole="tab"
+              accessibilityLabel={a11y}
+              accessibilityState={{ selected: isActive }}
             >
-              {tab.label}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
+              <View
+                style={[
+                  styles.iconWrap,
+                  isActive && accentSoft ? { backgroundColor: accentSoft } : null,
+                ]}
+              >
+                {isCart ? <CartGlyph kind={cartKind} color={color} /> : <Feather name={tab.icon} size={20} color={color} />}
+                {tab.badge != null && tab.badge > 0 ? (
+                  <View style={[styles.badge, { backgroundColor: colors.danger }]}>
+                    <Text style={[styles.badgeText, { color: colors.textOnError }]}>
+                      {tab.badge > 99 ? '99+' : tab.badge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={[type.caption, styles.label, { color }, isActive && styles.labelActive]}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  dock: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 0,
+  },
   tabBar: {
     flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderRadius: 28,
+    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: TAB_BAR_HEIGHT,
   },
   tab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    minHeight: MIN_TAP_TARGET,
     gap: 2,
+    paddingVertical: 4,
   },
   iconWrap: {
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 48,
+    height: 32,
+    borderRadius: 16,
   },
-  label: {
-    fontSize: 10,
-    fontWeight: '500',
-  },
+  label: { fontWeight: '500' },
+  labelActive: { fontWeight: '700' },
   badge: {
     position: 'absolute',
+    top: -4,
+    right: 4,
     minWidth: 16,
     height: 16,
-    borderRadius: 8,
+    borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: '700',
-  },
+  badgeText: { fontSize: 10, fontWeight: '700' },
 });

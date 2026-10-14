@@ -67,7 +67,7 @@ export function CartPage() {
           <div className="cart-fee-summary">
             <div className="row u-row-between u-m0"><span className="muted">Items</span><span>{fmtPaisa(totals.subtotalPaisa)}</span></div>
             {totals.savingsPaisa > 0 && <div className="row u-row-between u-m0"><span className="muted">You save</span><span style={{ color: 'var(--color-status-success)', fontWeight: 600 }}>{fmtPaisa(totals.savingsPaisa)}</span></div>}
-            <div className="row u-row-between u-m0"><span className="muted">Delivery</span><span>{totals.feePaisa === 0 && totals.freeAbove > 0 ? <span style={{ color: 'var(--color-status-success)' }}>Free</span> : fmtPaisa(totals.feePaisa)}</span></div>
+            <div className="row u-row-between u-m0"><span className="muted">Delivery</span><span>{!totals.feeKnown ? <span className="muted">At checkout</span> : totals.feePaisa === 0 && totals.freeAbove > 0 ? <span style={{ color: 'var(--color-status-success)' }}>Free</span> : fmtPaisa(totals.feePaisa)}</span></div>
             <div className="row u-row-between u-m0" style={{ borderTop: '1px solid var(--color-border)', paddingTop: '.35rem', fontWeight: 600 }}>
               <span>To pay</span><span>{fmtPaisa(totals.totalPaisa)}</span>
             </div>

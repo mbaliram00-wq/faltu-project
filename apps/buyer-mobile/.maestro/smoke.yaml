@@ -1,0 +1,88 @@
+appId: app.faltu.buyer
+name: Buyer smoke — launch, tabs, service switch, search entry, cart, auth gate
+tags:
+  - smoke
+---
+# Golden-flow canary: launch → tab navigation → search entry → service switch
+# round-trip → cart → auth gate. Selectors are testIDs (stable); text only where
+# no semantic id exists. No arbitrary coordinates except the guarded LogBox banner.
+- launchApp
+# Metro dev notification ("Open debugger to view warnings.") may cover the dock.
+# Root cause = startup console warnings (filed for resilience workstream); this is
+# the only fallback handle LogBox exposes.
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- assertVisible:
+    id: "tab-home"
+
+# --- search entry (Discover tab → input → clear) ---------------------------
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- tapOn:
+    id: "search-input"
+- inputText: "butter"
+- extendedWaitUntil:
+    visible:
+      id: "search-clear"
+    timeout: 10000
+- tapOn:
+    id: "search-clear"
+- hideKeyboard
+
+# --- back to home (broken-back detector) -----------------------------------
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+
+# --- service switch round-trip (state-leak detector) -----------------------
+# Mode persists across flows — tolerate either start mode, then round-trip.
+- assertVisible: "Shop by category|Order again from your history"
+- tapOn:
+    id: "home-service-food"
+- extendedWaitUntil:
+    visible: "Order again from your history"
+    timeout: 20000
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
+
+# --- cart gate --------------------------------------------------------------
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty|Bill details"
+    timeout: 15000
+
+# --- auth gate + dev sign-in (guarded; seed buyer) -------------------------
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Orders"
+          timeout: 20000
+- takeScreenshot: "smoke-final"

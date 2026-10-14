@@ -28,6 +28,7 @@ export {
 export {
   classifyTicket,
   llmClassifyTicket,
+  topTicketIntent,
   type TicketClasses,
   type TicketClassification,
   type TicketIntent,

@@ -56,7 +56,7 @@ export function OrderTimeline({
         const tc = toneColors(v.tone, theme.colors);
         const last = idx === events.length - 1;
         return (
-          <View key={String(e.event.id ?? idx)} style={styles.item} accessibilityRole="listitem">
+          <View key={String(e.event.id ?? idx)} style={styles.item}>
             {/* Rail: dot + connector, so the sequence reads as a timeline. */}
             <View style={styles.rail}>
               <View style={[styles.dot, { backgroundColor: tc.fg }]} />

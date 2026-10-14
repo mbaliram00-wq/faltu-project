@@ -9,6 +9,7 @@ export type Lang = 'en';
 
 type Key =
   | 'appTitle'
+  | 'packerTitle'
   | 'connectHint'
   | 'connectAction'
   | 'refresh'
@@ -85,16 +86,51 @@ type Key =
   | 'disconnect'
   | 'actionFailed'
   | 'unknownOutcome'
-  | 'scanUnavailable'
-  | 'scanUnavailableSub'
-  | 'locationUnavailable'
-  | 'locationUnavailableSub'
+  | 'picked'
+  | 'left'
+  | 'pickedShort'
+  | 'pickedShortHint'
+  | 'pickAll'
+  | 'pickFromServer'
+  | 'shelf'
+  | 'locationUnknown'
+  | 'scanItem'
+  | 'scanTitle'
+  | 'expecting'
+  | 'noBarcodeLine'
+  | 'cameraDenied'
+  | 'allowCamera'
+  | 'pointAtBarcode'
+  | 'typeInstead'
+  | 'useCamera'
+  | 'checkBarcode'
+  | 'checkingBarcode'
+  | 'scanMatch'
+  | 'scanWrong'
+  | 'scanUnknown'
+  | 'pickNext'
+  | 'allPicked'
+  | 'allPickedSub'
+  | 'scannableItems'
+  | 'confirmRest'
+  | 'needAttentionVerb'
+  | 'order'
+  | 'orders'
+  | 'worstFirst'
+  | 'notFloorRole'
+  | 'useAnotherAccount'
   | 'cancel'
   | 'close'
-  | 'back';
+  | 'back'
+  | 'tokenTab'
+  | 'devTab'
+  | 'devLoginHint'
+  | 'devLoginAction'
+  | 'devSigningIn';
 
 const en: Record<Key, string> = {
   appTitle: 'Picker',
+  packerTitle: 'Packer',
   connectHint: 'Paste a store token (pnpm mint-token picker)',
   connectAction: 'Connect',
   refresh: 'Refresh',
@@ -171,13 +207,47 @@ const en: Record<Key, string> = {
   disconnect: 'Disconnect',
   actionFailed: 'Action failed',
   unknownOutcome: 'Request timed out. Current state is being verified.',
-  scanUnavailable: 'Scanning not available',
-  scanUnavailableSub: 'Products carry no barcode in this catalogue, so items are confirmed from the list.',
-  locationUnavailable: 'No shelf locations',
-  locationUnavailableSub: 'This store does not record aisle or shelf, so pick from the stock list.',
+  picked: 'Picked',
+  left: 'Left',
+  pickedShort: 'Short pick',
+  pickedShortHint: 'Fewer on the shelf than the system showed.',
+  pickAll: 'All',
+  pickFromServer: 'Saved on the store server',
+  shelf: 'Shelf',
+  locationUnknown: 'Location unknown',
+  scanItem: 'Scan',
+  scanTitle: 'Scan the item',
+  expecting: 'Expecting',
+  noBarcodeLine: 'This item has no barcode, so confirm it from the list.',
+  cameraDenied: 'Camera access is off. Type the number under the barcode instead.',
+  allowCamera: 'Allow camera',
+  pointAtBarcode: 'Point the camera at the barcode on the shelf',
+  typeInstead: 'Type the number instead',
+  useCamera: 'Use the camera',
+  checkBarcode: 'Check',
+  checkingBarcode: 'Checking',
+  scanMatch: 'Correct item',
+  scanWrong: 'Wrong item',
+  scanUnknown: 'Barcode not found in this store',
+  pickNext: 'Pick this next',
+  allPicked: 'Every item decided',
+  allPickedSub: 'All lines are counted. Review, then mark the order packed.',
+  scannableItems: 'Scannable items',
+  confirmRest: 'rest confirmed from the list',
+  needAttentionVerb: 'need attention',
+  order: 'order',
+  orders: 'orders',
+  worstFirst: 'Worst first:',
+  notFloorRole: 'This app is for store staff',
+  useAnotherAccount: 'Sign in with a picker account',
   cancel: 'Cancel',
   close: 'Close',
   back: 'Queue',
+  tokenTab: 'Token',
+  devTab: 'Dev',
+  devLoginHint: 'Mints a seed-picker token from the local monolith. Needs AUTH_DEV_LOGIN=1; always off in production.',
+  devLoginAction: 'Sign in as seed picker',
+  devSigningIn: 'Signing in…',
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en };

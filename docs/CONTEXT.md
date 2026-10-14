@@ -40,6 +40,7 @@ ADR-010.
 | `PAYMENT_CONFIRMED`  | Payment verified and captured                         | No       | SLA timer starts. Renamed from `CONFIRMED`          |
 | `STORE_ACCEPTED`     | Store/partner has accepted the order                  | No       |                                                     |
 | `PICKING`            | Picker is assembling items                            | No       |                                                     |
+| `PACKING`           | Picker packing items into bags                       | No       |                                                     |
 | `PACKED`             | All items packed, order on handoff shelf              | No       |                                                     |
 | `ASSIGNED`           | Rider assigned to the order                           | No       | Not `DRIVER_ASSIGNED`                               |
 | `PICKED_UP`          | Rider scanned and collected the order                 | No       |                                                     |
@@ -64,7 +65,8 @@ CREATED            → PENDING_PAYMENT | CANCELLED
 PENDING_PAYMENT    → PAYMENT_CONFIRMED | CANCELLED
 PAYMENT_CONFIRMED  → STORE_ACCEPTED | CANCELLED
 STORE_ACCEPTED     → PICKING | CANCELLED
-PICKING            → PACKED | CANCELLED
+PICKING            → PACKING | PACKED | CANCELLED
+PACKING            → PACKED | CANCELLED
 PACKED             → ASSIGNED | CANCELLED
 ASSIGNED           → PICKED_UP
 PICKED_UP          → IN_TRANSIT
@@ -141,10 +143,10 @@ facility kind:
 
 | Type              | Facility                      | App Surface            |
 | ----------------- | ----------------------------- | ---------------------- |
-| `restaurant`      | Restaurant Kitchen            | partner-app            |
-| `dark_store`      | Standard / Gourmet Dark Store | partner-app            |
-| `qcom_dark_store` | QCom Dark Store               | partner-app            |
-| `kirana`          | Kirana Node                   | partner-app            |
+| `restaurant`      | Restaurant Kitchen            | Faltu Grocery Store Partner |
+| `dark_store`      | Standard / Gourmet Dark Store | Faltu Grocery Store Partner |
+| `qcom_dark_store` | QCom Dark Store               | Faltu Grocery Store Partner |
+| `kirana`          | Kirana Node                   | Faltu Grocery Store Partner |
 
 _Deprecated aliases:_ `vendor`, `merchant`, `store partner`, `restaurant partner`
 
@@ -365,9 +367,10 @@ been `PAYMENT_CONFIRMED`. Handled via SAGA orchestration.
 
 ### IdempotencyKey
 
-API-level idempotency mechanism. Key is caller-supplied and deterministic (e.g. `userId + vendorId + totalAmount` for
-order creation). Protects against client retry. Order-creation keys: Redis-backed, 24 h TTL. Payment-checkout keys:
-stored on the `Payment` row (non-expiring) — never recycle a key across payment lifecycles.
+API-level idempotency mechanism. Key is caller-supplied **per logical mutation** (UUID), stored with a payload hash.
+Reusing the same key with a different body is `IDEMPOTENCY_MISMATCH`. Do **not** derive the key from
+`userId + vendorId + totalAmount` — identical legitimate checkouts collide. Order-creation keys: Redis-backed, 24 h
+TTL. Payment-checkout keys: stored on the `Payment` row (non-expiring) — never recycle a key across payment lifecycles.
 
 ### ProcessedWebhook
 
@@ -735,13 +738,14 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `rider-onboarding-app`     | Prospective Rider    | —                                            |
 | `picker-packer-app`        | Picker, Packer       | `dark-store-app` (former bundle — now split) |
 | `kitchen-app`              | Chef / Kitchen Staff | `KDS app`, `Kitchen Display System`          |
-| `partner-app`              | Partner              | `restaurant-partner-app` (alias kept for backward compat), `store partner app` |
+| `partner-mobile`           | Partner              | Product name **Faltu Grocery Store Partner**. Code: `apps/partner-mobile`, web twin `apps/partner-web`. Spec: `docs/grocery-store-partner/SPEC.md`. Deprecated: `partner-app`, `store partner-app`, `Faltu Partner` |
+| `restaurant-mobile`        | Restaurant Partner / Manager | Product name **Faltu Restaurant**. Code: `apps/restaurant-mobile` (Expo; no web twin yet). Partner role on a cuisine store. Separate from kitchen staff (`kitchen-app`) and grocery partner (`partner-mobile`). Formerly deprecated alias `restaurant-partner-app` — un-deprecated 2026-10 |
 | `manager-app`              | Manager              | —                                            |
 | `admin-app`                | Admin                | `ops dashboard`                              |
 | `support-agent-app`        | Support Agent        | `support app`, `agent app`                   |
 | `supplier-app`             | Supplier             | —                                            |
 | `dark-store-app`           | (archived)           | Split into picker-packer-app + kitchen-app   |
 
-_Surface suffixes (2026-08):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
-ports 5173–5181) and a `*-mobile` Expo app (9 total; **buyer, kitchen, admin, partner, picker and delivery mobile are real product UIs**). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
+_Surface suffixes (2026-09):_ each canonical actor also has a `*-web` Vite UI (`buyer-web` … `admin-web`, 9 total,
+ports 5173–5181) and a `*-mobile` Expo app (9 total; **buyer-mobile is a real product UI**, others remain shells). Suffix rule: `-app` = TS domain shell (only `buyer-app` and
 `delivery-app` remain; other shells + `ad-platform` removed 2026-08), `-web` = browser UI, `-mobile` = Expo.

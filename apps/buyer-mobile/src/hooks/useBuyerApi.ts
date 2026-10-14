@@ -14,6 +14,7 @@ import type {
   Notification,
   Cart,
   CatalogCategoryFacet,
+  CatalogGlobalSearchResult,
   CityConfig,
   OrderTimeline,
   FavoriteLine,
@@ -59,13 +60,17 @@ export function useBuyerApi() {
     getPaymentByOrder: (orderId: string) => api.getPaymentByOrder(orderId),
     listReturnRequests: (orderId: string) =>
       api.listReturnRequests({ limit: 50 }).then((r) => r.find((x) => x.orderId === orderId) ?? null),
-    requestReturn: (orderId: string, reasonCode: string) =>
-      api.createReturnRequest({ orderId, reasonCode }),
+    requestReturn: (orderId: string, reasonCode: string, opts?: { orderItemIds?: string[]; description?: string }) =>
+      api.createReturnRequest({
+        orderId,
+        reasonCode,
+        ...(opts?.description ? { description: opts.description } : {}),
+        ...(opts?.orderItemIds?.length ? { orderItemIds: opts.orderItemIds } : {}),
+      }),
     addOrderItems: (orderId: string, items: { productId: string; quantity: number }[]): Promise<Order> =>
       api.addOrderItems(orderId, items),
     getDispatchAssignment: (orderId: string) => api.getDispatchAssignment(orderId),
-    getDispatchLocation: (riderId: string): Promise<{ lat: number; lng: number }> =>
-      api.getDispatchLocation(riderId),
+    getDispatchLocation: (riderId: string) => api.getDispatchLocation(riderId),
     // catalog
     searchCatalog: async (
       storeId: string,
@@ -79,6 +84,18 @@ export function useBuyerApi() {
       });
       return { products: result.products, categories: result.categories, backend: (result as any).backend };
     },
+    searchGlobal: (opts?: {
+      q?: string;
+      mode?: 'food' | 'grocery';
+      category?: string;
+      brand?: string;
+      inStock?: boolean;
+      sort?: string;
+      minPricePaisa?: number;
+      maxPricePaisa?: number;
+      limit?: number;
+      offset?: number;
+    }): Promise<CatalogGlobalSearchResult> => api.searchGlobal(opts),
     // stores / cities
     listStores: (): Promise<Store[]> => api.listStores(),
     getStore: (storeId: string) => api.getStore(storeId),
@@ -96,8 +113,10 @@ export function useBuyerApi() {
     addDeliveryPin: (lat: number, lng: number, label: string) =>
       api.addDeliveryPin({ lat, lng, label }),
     removeDeliveryPin: (id: string): Promise<{ items: any[] }> => api.removeDeliveryPin(id),
+    useDeliveryPin: (id: string) => api.useDeliveryPin(id),
     // auth / profile
     me: (): Promise<AuthUser> => api.me(),
+    updateMe: (input: { name?: string; email?: string }): Promise<AuthUser> => api.updateMe(input),
     listCredentials: () => api.listCredentials(),
     deleteCredential: (credentialId: string): Promise<void> => api.deleteCredential(credentialId),
     listSessions: () => api.listSessions(),

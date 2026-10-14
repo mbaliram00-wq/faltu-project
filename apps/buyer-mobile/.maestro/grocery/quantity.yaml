@@ -1,0 +1,94 @@
+appId: app.faltu.buyer
+name: Grocery quantity — increase, decrease, remove-to-zero, empty cart
+tags:
+  - grocery
+---
+- runFlow: _prelude.yaml
+
+# --- to butter detail (fast path via grid) ----------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+
+# --- add → qty 1 → +1 → qty 2 → +1 → qty 3 ---------------------------------
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 10000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^3$"
+    timeout: 10000
+
+# --- decrease: 3 → 2 → 1 -----------------------------------------------------
+- tapOn:
+    id: "product-quantity-decrease"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-quantity-decrease"
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 10000
+
+# --- decrement at qty 1 = remove line → morphs back to Add ------------------
+- tapOn:
+    id: "product-quantity-decrease"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 10000
+- assertNotVisible:
+    id: "product-quantity-increase"
+
+# --- cart must be empty ------------------------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "grocery-quantity-empty-cart"

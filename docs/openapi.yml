@@ -52,6 +52,8 @@ tags:
   description: Gig worker welfare fee accrual + quarterly filing (Karnataka act)
 - name: Returns
   description: Post-delivery return requests with evidence + inspection + resolution
+- name: Support
+  description: Buyer support cases with message thread, routing intent, ops status
 security: []
 paths:
   /health:
@@ -275,7 +277,8 @@ paths:
       tags:
       - Health
       summary: Current JWT principal
-      description: Returns sub, role, optional storeId from verified Bearer token.
+      description: Returns sub, role, optional storeId from verified Bearer token,
+        plus best-effort profile fields (name, phone, email) from the user record.
       operationId: getMe
       security:
       - bearerAuth: []
@@ -293,8 +296,69 @@ paths:
                     type: string
                   storeId:
                     type: string
+                  name:
+                    type: string
+                  phone:
+                    type: string
+                  email:
+                    type: string
+                    format: email
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    patch:
+      tags:
+      - Auth
+      summary: Update own profile
+      description: 'Updates the caller''s display name (0–60 chars, empty clears)
+        and/or email (validated, empty clears). Phone is identity and not
+        updatable here. Rate-limited per IP.
+
+        '
+      operationId: updateMe
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                  maxLength: 60
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sub:
+                    type: string
+                  role:
+                    type: string
+                  name:
+                    type: string
+                  phone:
+                    type: string
+                  email:
+                    type: string
+                    format: email
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/register:
@@ -444,7 +508,8 @@ paths:
         status, order velocity (5-min rolling window over Order.createdAt —
         proxy for the order.created event stream; single sample, chart is
         client-side polling), fleet utilization (idle/pool + surge
-        multiplier) and the top 3 surge zones.
+        multiplier), the top 3 surge zones and the 5-minute error ring for
+        this process (5xx/total ratio, null below the sample floor).
 
         '
       operationId: getOpsMetrics
@@ -486,6 +551,35 @@ paths:
                     type: array
                     items:
                       type: object
+                  errors:
+                    nullable: true
+                    type: object
+                    description: 5-minute error ring for this process only.
+                    properties:
+                      windowMinutes:
+                        type: number
+                      total:
+                        type: integer
+                      serverErrors:
+                        type: integer
+                      ratio:
+                        nullable: true
+                        type: number
+                        description: serverErrors / total; null when total is
+                          below the sample floor (20).
+                      top:
+                        type: array
+                        description: Top routes by 5xx count, worst first.
+                        items:
+                          type: object
+                          properties:
+                            route:
+                              type: string
+                            count:
+                              type: integer
+                      sampledAt:
+                        type: string
+                        format: date-time
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2082,6 +2176,209 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /orders/{id}/delivery-proof/otp:
+    post:
+      tags:
+      - Orders
+      summary: Request a delivery OTP challenge (rider)
+      description: >-
+        Generates a delivery OTP, stores only its hash, and sends the code to
+        the buyer through the notifier. The rider never receives the OTP.
+      operationId: requestDeliveryOtp
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '201':
+          description: Challenge created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - proof
+                - delivered
+                properties:
+                  proof:
+                    $ref: '#/components/schemas/DeliveryProof'
+                  delivered:
+                    type: boolean
+                  devOtp:
+                    type: string
+                    description: Dev-only fallback when no buyer notifier is wired.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/delivery-proof:
+    post:
+      tags:
+      - Orders
+      summary: Submit proof of delivery (rider)
+      description: >-
+        OTP / photo / signature. A verified proof transitions the order to
+        DELIVERED.
+      operationId: submitDeliveryProof
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - type
+              properties:
+                type:
+                  type: string
+                  enum: [OTP, PHOTO, SIGNATURE]
+                otp:
+                  type: string
+                  pattern: '^\d{4,8}$'
+                photoUrl:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Proof verified, order delivered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [proof, orderStatus]
+                properties:
+                  proof:
+                    $ref: '#/components/schemas/DeliveryProof'
+                  orderStatus:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags:
+      - Orders
+      summary: Get the delivery proof for an order (rider/ops)
+      operationId: getDeliveryProof
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Proof
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryProof'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/cod:
+    get:
+      tags:
+      - Orders
+      summary: COD collection status (rider/ops)
+      operationId: getOrderCod
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: COD view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/cod/collect:
+    post:
+      tags:
+      - Orders
+      summary: Record a COD collection (rider)
+      description: Partial collections allowed; status becomes PAID when the full amount is in.
+      operationId: collectOrderCod
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountPaisa]
+              properties:
+                amountPaisa:
+                  type: integer
+                  minimum: 1
+                method:
+                  type: string
+                  enum: [CASH, UPI]
+      responses:
+        '200':
+          description: Updated COD view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /orders/{id}/cod/fail:
+    post:
+      tags:
+      - Orders
+      summary: Flag a COD collection as failed (rider)
+      operationId: failOrderCod
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Updated COD view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /orders/{id}/status:
     patch:
       tags:
@@ -3316,6 +3613,155 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /inventory/{storeId}/count:
+    post:
+      tags:
+      - Inventory
+      summary: Post cycle-count lines
+      description: 'Absolute AVAILABLE set for submitted lines only — uncounted lines unchanged, SOFT/HARD reserved untouched (countedQty is sellable shelf count). Auth: admin or partner/manager/supplier JWT with matching storeId claim. No count-session table; the draft is client-side.'
+      operationId: postInventoryCount
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - lines
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required:
+                    - productId
+                    - countedQty
+                    properties:
+                      productId:
+                        type: string
+                        format: uuid
+                      countedQty:
+                        type: integer
+                        minimum: 0
+            example:
+              lines:
+                - productId: 11111111-1111-1111-1111-111111111111
+                  countedQty: 7
+      responses:
+        '200':
+          description: Count posted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  counted:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not admin or partner for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: Count post failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /inventory/{storeId}/adjustments:
+    get:
+      tags:
+      - Inventory
+      summary: List count/adjustment audit entries
+      description: 'Recent InventoryAdjustment rows for the store (cycle counts, restocks)
+
+        — fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager
+
+        JWT with matching storeId claim.
+
+        '
+      operationId: listStoreAdjustments
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        description: Max entries (default 50, clamped 1–200)
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Adjustment audit entries, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adjustments:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - storeId
+                      - productId
+                      - fromQty
+                      - toQty
+                      - delta
+                      - createdAt
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        storeId:
+                          type: string
+                          format: uuid
+                        productId:
+                          type: string
+                          format: uuid
+                        fromQty:
+                          type: integer
+                        toQty:
+                          type: integer
+                        delta:
+                          type: integer
+                        createdAt:
+                          type: string
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
   /inventory/{storeId}/{productId}/restock:
     post:
       tags:
@@ -3677,6 +4123,412 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/open:
+    patch:
+      tags:
+      - Catalog
+      summary: Set store open
+      description: 'Partner manual intake switch (`Store.isOpen`). Not Busy or Paused.
+        Closed forces `openNow=false`. City hours still apply when open.
+        partner or manager for this store, or admin.'
+      operationId: setStoreOpen
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - isOpen
+              properties:
+                isOpen:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /stores/{storeId}/intake:
+    patch:
+      tags:
+      - Catalog
+      summary: Set store intake mode
+      description: 'OPEN accepts new orders. BUSY / PAUSED / CLOSED pause intake. partner or manager for this store, or admin.'
+      operationId: setStoreIntake
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - mode
+              properties:
+                mode:
+                  type: string
+                  enum:
+                  - OPEN
+                  - BUSY
+                  - PAUSED
+                  - CLOSED
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /stores/{storeId}/scan:
+    get:
+      tags:
+      - Catalog
+      summary: Find exact product by scanned barcode
+      description: 'GS1 scan confirm for the picker. Never a silent wrong-SKU hit.'
+      operationId: scanProductByBarcode
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: barcode
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /me/stores:
+    get:
+      tags:
+      - Auth
+      summary: List stores this partner operates
+      operationId: listMyStores
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: My stores
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stores:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/switch-store:
+    post:
+      tags:
+      - Auth
+      summary: Switch active store for this partner
+      operationId: switchStore
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - storeId
+              properties:
+                storeId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: New token scoped to that store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  storeId:
+                    type: string
+                  storeName:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /orders/{id}/picklist:
+    get:
+      tags:
+      - Orders
+      summary: Get pick list for an order
+      operationId: getOrderPicklist
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Pick list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Picklist'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /orders/{id}/picklist/item:
+    patch:
+      tags:
+      - Orders
+      summary: Set picked qty for one line
+      operationId: setPickItemPickedQty
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - productId
+              - pickedQty
+              properties:
+                productId:
+                  type: string
+                  format: uuid
+                pickedQty:
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          description: Updated pick list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Picklist'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /products/{productId}:
+    get:
+      tags:
+      - Catalog
+      summary: Get one product by id
+      description: 'Authoritative single product for the buyer PDP — deep link, cold
+
+        start, and revalidation. Returns the row with identity fields (brand,
+
+        packSize, unit, mrpPaisa, variantGroupId/variantLabel) and live `available`
+
+        stock. 404 when the id is unknown or deleted. Any authenticated JWT.
+
+        '
+      operationId: getProduct
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    patch:
+      tags:
+      - Catalog
+      summary: Update a store product
+      description: 'Partial update of product fields. Auth: admin or partner/manager JWT with
+
+        matching storeId claim. Money fields are integer paisa (ADR-005). 404 unknown
+
+        id, 403 wrong store, 400 empty body or bad scalar.
+
+        '
+      operationId: updateProduct
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                pricePaisa:
+                  type: integer
+                  minimum: 1
+                mrpPaisa:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                category:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                brand:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                packSize:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                unit:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                imageUrl:
+                  type: string
+                  maxLength: 300
+                  nullable: true
+                images:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 300
+                barcode:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                location:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                veg:
+                  type: boolean
+                  nullable: true
+            example:
+              pricePaisa: 1990
+              description: Fresh daily
+      responses:
+        '200':
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed to edit this product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /stores/{storeId}/products:
     get:
       tags:
@@ -3764,6 +4616,13 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: variantGroupId
+        in: query
+        required: false
+        description: Pack-size variant group — returns every sibling row (SKU stays Product.id)
+        schema:
+          type: string
+          maxLength: 64
       - name: categoryPrefix
         in: query
         required: false
@@ -3951,6 +4810,119 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Catalog
+      summary: Create a product in a store
+      description: 'Partner catalog write. Requires name + pricePaisa (integer paisa, ≥ 1).
+
+        Auth: admin or partner/manager JWT with matching storeId claim. Returns 201 with
+
+        the created row.
+
+        '
+      operationId: createStoreProduct
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - pricePaisa
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                pricePaisa:
+                  type: integer
+                  minimum: 1
+                description:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                mrpPaisa:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                category:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                brand:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                packSize:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                unit:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                imageUrl:
+                  type: string
+                  maxLength: 300
+                  nullable: true
+                images:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 300
+                barcode:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                location:
+                  type: string
+                  maxLength: 200
+                  nullable: true
+                veg:
+                  type: boolean
+                  nullable: true
+            example:
+              name: Amul Butter 500g
+              pricePaisa: 2750
+              mrpPaisa: 2800
+              category: Dairy
+              brand: Amul
+              packSize: 500 g
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed to add products for this store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /stores/{storeId}/recommendations:
     get:
       tags:
@@ -4392,6 +5364,13 @@ paths:
                   type: boolean
                   default: false
                   description: Stage 46 — auto-trim short stock before checkout
+                paymentMethod:
+                  type: string
+                  enum:
+                  - PREPAID
+                  - COD
+                  default: PREPAID
+                  description: COD = pay at delivery; order confirms without a PSP capture
       responses:
         '201':
           description: Order + empty cart + pricing meta
@@ -4414,6 +5393,11 @@ paths:
                         type: string
                       totalPaisa:
                         type: integer
+                      paymentMethod:
+                        type: string
+                        enum:
+                        - PREPAID
+                        - COD
                       deliveryNote:
                         type: string
                         nullable: true
@@ -5523,276 +6507,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
-  /addresses:
-    get:
-      tags:
-      - Addresses
-      summary: List user addresses
-      operationId: listUserAddresses
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: User addresses
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  addresses:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Address'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-    post:
-      tags:
-      - Addresses
-      summary: Create address
-      operationId: createAddress
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - address
-              - lat
-              - lng
-              properties:
-                label:
-                  type: string
-                address:
-                  type: string
-                city:
-                  type: string
-                state:
-                  type: string
-                pincode:
-                  type: string
-                lat:
-                  type: number
-                lng:
-                  type: number
-      responses:
-        '201':
-          description: Address created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Address'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /addresses/{addressId}:
-    patch:
-      tags:
-      - Addresses
-      summary: Update address
-      operationId: updateAddress
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: addressId
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                label:
-                  type: string
-                address:
-                  type: string
-                city:
-                  type: string
-                state:
-                  type: string
-                pincode:
-                  type: string
-                lat:
-                  type: number
-                lng:
-                  type: number
-      responses:
-        '200':
-          description: Updated address
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Address'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    delete:
-      tags:
-      - Addresses
-      summary: Delete address
-      operationId: deleteAddress
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: addressId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '204':
-          description: Address deleted
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /addresses/{addressId}/default:
-    put:
-      tags:
-      - Addresses
-      summary: Set default address
-      operationId: setDefaultAddress
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: addressId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Default set
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /wallet/balance:
-    get:
-      tags:
-      - Wallet
-      summary: Get wallet balance
-      operationId: getWalletBalance
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Wallet balance
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WalletBalance'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /wallet/topup:
-    post:
-      tags:
-      - Wallet
-      summary: Top up wallet
-      operationId: topUpWallet
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - amountPaisa
-              properties:
-                amountPaisa:
-                  type: integer
-                  minimum: 1
-      responses:
-        '200':
-          description: Wallet topped up
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  wallet:
-                    $ref: '#/components/schemas/WalletBalance'
-                  transaction:
-                    $ref: '#/components/schemas/WalletTransaction'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /wallet/transactions:
-    get:
-      tags:
-      - Wallet
-      summary: List wallet transactions
-      operationId: listWalletTransactions
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Transaction history
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  transactions:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/WalletTransaction'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /wallet/deduct:
-    post:
-      tags:
-      - Wallet
-      summary: Deduct from wallet
-      operationId: deductWallet
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - amountPaisa
-              properties:
-                amountPaisa:
-                  type: integer
-                  minimum: 1
-                description:
-                  type: string
-      responses:
-        '200':
-          description: Wallet deducted
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  wallet:
-                    $ref: '#/components/schemas/WalletBalance'
-                  transaction:
-                    $ref: '#/components/schemas/WalletTransaction'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /config/cities/{slug}:
     patch:
       tags:
@@ -7449,6 +8163,13 @@ paths:
           type: string
           maxLength: 64
         description: Stage 448
+      - name: brand
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+        description: Exact brand (case-insensitive)
       responses:
         '200':
           description: Search result
@@ -7470,6 +8191,148 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/StoreProduct'
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - value
+                      - count
+                      properties:
+                        value:
+                          type: string
+                        count:
+                          type: integer
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /catalog/search/global:
+    get:
+      tags:
+      - Catalog
+      summary: Cross-store search (products + matched stores)
+      description: >-
+        Buyer App global search. `mode` scopes the store pool (food = stores with
+        cuisine, grocery = cuisine null; omitted = all stores, cap 100).
+
+        Returns matching products across stores + stores whose name/location/
+        cuisine match `q` (cap 8, empty when `q` empty) + exact category facet
+        counts over the full match set.
+
+        Backend: Typesense typo-tolerant relevance when configured (skipped when
+        `inStock=true` — stock lives outside Typesense); else PostgreSQL relevance
+        rank (exact → prefix → token → contains → description → category, out-of-
+        stock demoted). Fail-open to Postgres. `total` is exact.
+      operationId: searchGlobalProducts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: mode
+        in: query
+        required: false
+        description: Store pool scope
+        schema:
+          type: string
+          enum:
+          - food
+          - grocery
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: brand
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+      - name: inStock
+        in: query
+        required: false
+        description: Only products with available > 0 (forces Postgres path)
+        schema:
+          type: boolean
+          default: false
+      - name: sort
+        in: query
+        required: false
+        description: relevance (default), name, price_asc, price_desc
+        schema:
+          type: string
+          enum:
+          - relevance
+          - name
+          - price_asc
+          - price_desc
+          default: relevance
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 200
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+      - name: minPricePaisa
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      - name: maxPricePaisa
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      responses:
+        '200':
+          description: Cross-store search result
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - backend
+                - total
+                - products
+                - stores
+                - categories
+                properties:
+                  backend:
+                    type: string
+                    enum:
+                    - postgres
+                    - typesense
+                  total:
+                    type: integer
+                  products:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StoreProduct'
+                  stores:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Store'
                   categories:
                     type: array
                     items:
@@ -8123,6 +8986,7 @@ paths:
       tags:
       - Dispatch
       summary: Get one rider location
+      description: Rider (self), ops, or a buyer whose order is assigned to this rider.
       operationId: getDispatchLocation
       security:
       - bearerAuth: []
@@ -8472,6 +9336,99 @@ paths:
           description: Order not PACKED
         '429':
           $ref: '#/components/responses/RateLimited'
+  /dispatch/availability:
+    get:
+      tags:
+      - Dispatch
+      summary: Rider availability (self)
+      description: >-
+        Online/offline gate for dispatch. Offline riders are excluded from new
+        offers. KV-backed with a heartbeat TTL, so a rider app that stops
+        refreshing drops offline automatically.
+      operationId: getRiderAvailability
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current availability
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiderAvailability'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+      - Dispatch
+      summary: Set rider availability (self)
+      operationId: setRiderAvailability
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - online
+              properties:
+                online:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated availability
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiderAvailability'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /dispatch/my-history:
+    get:
+      tags:
+      - Dispatch
+      summary: Rider delivery history (completed / failed / returned)
+      description: >-
+        Terminal deliveries assigned to the JWT rider. Active jobs live on
+        /dispatch/my-assignments.
+      operationId: listMyDispatchHistory
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Delivery history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DispatchHistoryItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /dispatch/my-offers:
     get:
       tags:
@@ -10603,6 +11560,184 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /support:
+    post:
+      tags:
+      - Support
+      summary: Open a support case
+      description: 'Buyer opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory).'
+      operationId: createSupportCase
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSupportCaseBody'
+      responses:
+        '201':
+          description: Created support case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    get:
+      tags:
+      - Support
+      summary: List support cases
+      description: 'Ops (admin/support): all cases. Buyer: own cases. Filters status/limit.'
+      operationId: listSupportCases
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [OPEN, RESOLVED, CLOSED]
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Support case rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /support/{id}:
+    get:
+      tags:
+      - Support
+      summary: Get support case with messages
+      description: Owner buyer or admin/support.
+      operationId: getSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Support case with message thread
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    patch:
+      tags:
+      - Support
+      summary: Update case status/intent (ops)
+      description: 'Admin/support only. Status OPEN↔RESOLVED; CLOSED is terminal. Intent overrides the routing hint.'
+      operationId: updateSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSupportCaseBody'
+      responses:
+        '200':
+          description: Updated support case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /support/{id}/replies:
+    post:
+      tags:
+      - Support
+      summary: Reply to a support case
+      description: 'Buyer (own, OPEN only) or admin/support. Agent replies stamp agentId.'
+      operationId: replySupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        '201':
+          description: Created message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCaseMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /payouts/weekly:
     post:
       tags:
@@ -10964,6 +12099,235 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /ai/suggest:
+    post:
+      tags:
+      - AI
+      summary: Smart search — products + summary line
+      description: 'Buyer search seam (api-client / useAI). Body `{ query, storeId?,
+        cartItemIds? }`. Store-scoped catalog hits (budget-filtered) plus a summary
+        line — LLM-refined when `LLM_ENABLED=1`, else deterministic intent summary.
+
+        '
+      operationId: aiSuggest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - query
+              properties:
+                query:
+                  type: string
+                  maxLength: 200
+                storeId:
+                  type: string
+                  format: uuid
+                cartItemIds:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Summary text and matching products
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - text
+                - products
+                properties:
+                  text:
+                    type: string
+                  products:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - name
+                      - pricePaisa
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        pricePaisa:
+                          type: integer
+                          minimum: 0
+                        imageUrl:
+                          type: string
+                          nullable: true
+                        category:
+                          type: string
+                          nullable: true
+                        available:
+                          type: integer
+                          nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ai/voice-intent:
+    post:
+      tags:
+      - AI
+      summary: Voice transcript → structured intent
+      description: 'Voice-search seam (buyer-mobile fire-and-forget). Deterministic
+        parse of the transcript; LLM-refined when `LLM_ENABLED=1` with fallback to
+        the local parse. Client keeps its local parse as source of truth.
+
+        '
+      operationId: aiVoiceIntent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - transcript
+              properties:
+                transcript:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Classified intent with params
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - intent
+                - params
+                properties:
+                  intent:
+                    type: string
+                    enum:
+                    - search
+                    - shopping-list
+                    - unsupported
+                  params:
+                    type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /assistant/plan:
+    post:
+      tags:
+      - AI
+      summary: Shopping-assistant plan
+      description: 'api-client `assistantPlan` (buyer-web "AI plan" button). Parses
+        the query, retrieves store candidates, LLM-plans a basket when `LLM_ENABLED=1`
+        (budget + vegOnly enforced), else deterministic greedy fill. Response always
+        carries `stages` and, on LLM failure, `abortedStage`.
+
+        '
+      operationId: assistantPlan
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - query
+              properties:
+                query:
+                  type: string
+                  maxLength: 200
+                priorQuery:
+                  type: string
+                  maxLength: 200
+                budgetPaisa:
+                  type: integer
+                  minimum: 0
+                vegOnly:
+                  type: boolean
+                storeId:
+                  type: string
+                  format: uuid
+                priorLines:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required:
+                    - productId
+                    - quantity
+                    properties:
+                      productId:
+                        type: string
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 99
+      responses:
+        '200':
+          description: Planned basket
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - lines
+                - totalPaisa
+                - stages
+                properties:
+                  lines:
+                    type: array
+                    maxItems: 12
+                    items:
+                      type: object
+                      required:
+                      - productId
+                      - quantity
+                      properties:
+                        productId:
+                          type: string
+                        quantity:
+                          type: integer
+                          minimum: 1
+                          maximum: 99
+                  totalPaisa:
+                    type: integer
+                    minimum: 0
+                  abortedStage:
+                    type: string
+                  stages:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - name
+                      - kind
+                      - ms
+                      properties:
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                          enum:
+                          - llm
+                          - deterministic
+                        ms:
+                          type: integer
+                        timedOut:
+                          type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /ai/costs:
     get:
       tags:
@@ -11126,6 +12490,16 @@ components:
           schema:
             type: object
             description: express-rate-limit default body
+    ServiceUnavailable:
+      description: Required backing store is not configured
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: UNAVAILABLE
+              message: Availability store not configured
   schemas:
     ErrorBody:
       type: object
@@ -11202,6 +12576,7 @@ components:
       - PAYMENT_CONFIRMED
       - STORE_ACCEPTED
       - PICKING
+      - PACKING
       - PACKED
       - ASSIGNED
       - PICKED_UP
@@ -11231,6 +12606,10 @@ components:
         productId:
           type: string
           format: uuid
+        name:
+          type: string
+          nullable: true
+          description: Product name hydrated at read time (clients fall back to catalog lookup when absent)
         quantity:
           type: integer
           minimum: 1
@@ -11301,6 +12680,53 @@ components:
           type: string
           format: date-time
           description: Return window expiry — DELIVERED orders only
+        pickerId:
+          type: string
+          description: First picker lock; second picker cannot advance this order.
+          nullable: true
+        pickerLockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        prepStartedAt:
+          type: string
+          format: date-time
+          description: First time the order entered PICKING.
+          nullable: true
+    PicklistItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        pickedQty:
+          type: integer
+          description: How many this line has had confirmed picked server-side.
+        picked:
+          type: boolean
+    Picklist:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PicklistItem'
     CreateOrderRequest:
       type: object
       required:
@@ -11508,6 +12934,8 @@ components:
       - events
       - actions
       - etaMinutes
+      - etaMin
+      - etaMax
       - phase
       - rating
       - deliveryNote
@@ -11604,6 +13032,14 @@ components:
           type: integer
           nullable: true
           description: Stage 13 heuristic remaining minutes (null when terminal)
+        etaMin:
+          type: integer
+          nullable: true
+          description: Stage 13 ETA window lower bound — the point estimate (null when terminal)
+        etaMax:
+          type: integer
+          nullable: true
+          description: Stage 13 ETA window upper bound — widens while the order is early (null when terminal)
         phase:
           type: string
           description: Stage 13 UI phase (preparing, out_for_delivery, delivered, …)
@@ -11671,15 +13107,39 @@ components:
       required:
       - id
       - name
+      - etaMinutes
+      - openNow
+      - openLocal
+      - closeLocal
+      - timezone
+      - deliveryFeePaisa
+      - freeDeliveryAbovePaisa
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        isOpen:
+          type: boolean
+          description: Partner manual intake. false forces openNow false.
+        intakeMode:
+          type: string
+          description: Operator intake OPEN / BUSY / PAUSED / CLOSED. BUSY and PAUSED block creation like closed, but kept distinct for display.
+          nullable: false
+          default: 'OPEN'
         location:
           type: string
           nullable: true
+        cuisine:
+          type: string
+          nullable: true
+          description: Food discovery — restaurant cuisine (e.g. Biryani); null = grocery store
+          example: Biryani
+        imageUrl:
+          type: string
+          nullable: true
+          description: Restaurant cover image (`/images/{storeId}` serves an SVG placeholder)
         lat:
           type: number
           nullable: true
@@ -11712,6 +13172,44 @@ components:
             count:
               type: integer
               minimum: 0
+        etaMinutes:
+          type: integer
+          nullable: true
+          description: >-
+            Delivery ETA in minutes from the store's city anchor
+            (`CityConfig.slaMinutes`). null = store has no city anchor —
+            clients must show no promise rather than invent one.
+          example: 10
+        openNow:
+          type: boolean
+          nullable: true
+          description: >-
+            Server-clock open state (city openLocal/closeLocal/timezone, same
+            hours checkout enforces). null = unknown (no city anchor).
+        openLocal:
+          type: string
+          nullable: true
+          description: Opening time HH:MM in the store city timezone
+          example: '07:00'
+        closeLocal:
+          type: string
+          nullable: true
+          description: Closing time HH:MM in the store city timezone
+          example: '23:30'
+        timezone:
+          type: string
+          nullable: true
+          example: Asia/Kolkata
+        deliveryFeePaisa:
+          type: integer
+          nullable: true
+          description: City delivery fee in paisa (ADR-005 integers); null unknown
+          example: 2900
+        freeDeliveryAbovePaisa:
+          type: integer
+          nullable: true
+          description: Free delivery threshold in paisa; null/0 = no threshold
+          example: 19900
     FeedStore:
       type: object
       required:
@@ -11846,6 +13344,55 @@ components:
           nullable: true
           minimum: 0
           description: Stage 24 AVAILABLE stock units (null when stock hook unwired)
+        imageUrl:
+          type: string
+          nullable: true
+          description: Primary product image path (`/images/{productId}`)
+        brand:
+          type: string
+          nullable: true
+          description: Catalogued brand — never inferred from the image
+        packSize:
+          type: string
+          nullable: true
+          description: Pack size display ('500 g', '1 L') — input to unit price
+        unit:
+          type: string
+          nullable: true
+          enum:
+          - g
+          - ml
+          - pieces
+          description: Base unit of measure (null = no unit economics)
+        mrpPaisa:
+          type: integer
+          nullable: true
+          description: MRP in paisa — discount shown only when > pricePaisa
+        images:
+          type: array
+          description: Gallery beyond imageUrl
+          items:
+            type: string
+        variantGroupId:
+          type: string
+          nullable: true
+          description: Pack-size siblings share a group; SKU stays id (ADR-005)
+        variantLabel:
+          type: string
+          nullable: true
+          description: Variant chip label ('500 g', '1 kg')
+        veg:
+          type: boolean
+          nullable: true
+          description: Explicit vegetarian flag (null = unknown; clients fall back to keyword heuristic)
+        barcode:
+          type: string
+          nullable: true
+          description: GS1 GTIN for scan confirm; null = no scan for this SKU.
+        location:
+          type: string
+          nullable: true
+          description: Shelf location the picker walks to; null = unknown.
     Notification:
       type: object
       required:
@@ -12117,6 +13664,113 @@ components:
         createdAt:
           type: string
           format: date-time
+    RiderAvailability:
+      type: object
+      required:
+      - riderId
+      - online
+      properties:
+        riderId:
+          type: string
+          format: uuid
+        online:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    DeliveryProof:
+      type: object
+      required:
+      - id
+      - orderId
+      - riderId
+      - type
+      - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        riderId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [OTP, PHOTO, SIGNATURE]
+        status:
+          type: string
+          enum: [PENDING, VERIFIED, FAILED]
+        attempts:
+          type: integer
+        photoUrl:
+          type: string
+          nullable: true
+        verifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    DispatchHistoryItem:
+      type: object
+      required:
+      - id
+      - orderId
+      - status
+      - storeId
+      - totalPaisa
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          example: DELIVERED
+        storeId:
+          type: string
+          format: uuid
+        totalPaisa:
+          type: integer
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+    CodView:
+      type: object
+      required:
+      - orderId
+      - paymentMethod
+      - duePaisa
+      - collectedPaisa
+      - outstandingPaisa
+      - status
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          enum: [PREPAID, COD]
+        duePaisa:
+          type: integer
+        collectedPaisa:
+          type: integer
+        outstandingPaisa:
+          type: integer
+        status:
+          type: string
+          enum: [NONE, UNPAID, PARTIAL, PAID, FAILED, PENDING, RECONCILIATION_REQUIRED]
     RiderLocation:
       type: object
       required:
@@ -12755,6 +14409,105 @@ components:
           type: string
           format: date-time
           nullable: true
+    SupportCase:
+      type: object
+      required:
+      - id
+      - buyerId
+      - subject
+      - status
+      - intent
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        buyerId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+          nullable: true
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, RESOLVED, CLOSED]
+        intent:
+          type: string
+          enum: [refund, order_status, delivery, payment, account, product, other]
+        agentId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportCaseMessage'
+    SupportCaseMessage:
+      type: object
+      required:
+      - id
+      - caseId
+      - authorId
+      - authorRole
+      - body
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        caseId:
+          type: string
+          format: uuid
+        authorId:
+          type: string
+        authorRole:
+          type: string
+          enum: [buyer, support, admin]
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CreateSupportCaseBody:
+      type: object
+      required:
+      - subject
+      - message
+      properties:
+        subject:
+          type: string
+          minLength: 3
+          maxLength: 120
+        message:
+          type: string
+          minLength: 3
+          maxLength: 2000
+        orderId:
+          type: string
+          format: uuid
+    UpdateSupportCaseBody:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [OPEN, RESOLVED, CLOSED]
+        intent:
+          type: string
+          enum: [refund, order_status, delivery, payment, account, product, other]
     Address:
       type: object
       description: Full delivery address

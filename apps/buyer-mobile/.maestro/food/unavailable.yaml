@@ -1,0 +1,53 @@
+appId: app.faltu.buyer
+name: Food unavailable — out-of-stock menu item cannot be added
+tags:
+  - food
+---
+# REQUIRES the stock fixture: run via run-unavailable.sh (Cheese Burger available=0).
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Burger Block"
+    direction: DOWN
+    timeout: 20000
+    # Without centering the card can rest under the floating tab bar (y1711-1856)
+    # and the tap lands on the pill — dead tap.
+    centerElement: true
+- tapOn: "Burger Block"
+- extendedWaitUntil:
+    visible:
+      id: "menu-item-61000000-0000-4000-8000-000000000141"
+    timeout: 20000
+- assertVisible: "Cheese Burger"
+- assertVisible: "Out of stock"
+- assertVisible:
+    id: "product-61000000-0000-4000-8000-000000000141-add"
+
+# Disabled Add — tap must be a no-op (no stepper morph).
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-add"
+- extendedWaitUntil:
+    visible: "Out of stock"
+    timeout: 5000
+- assertNotVisible:
+    id: "product-61000000-0000-4000-8000-000000000141-inc"
+
+- tapOn:
+    id: "restaurant-back"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-card"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "food-unavailable"

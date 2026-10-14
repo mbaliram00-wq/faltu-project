@@ -9,7 +9,7 @@
  * beyond PICKING / PACKED — the server owns all of that.
  *
  * Run: pnpm --filter @faltu/picker-mobile start
- * Token: pnpm mint-token picker
+ * Token: pnpm mint-token picker — or the Dev tab (POST /auth/dev-login)
  */
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
@@ -18,6 +18,8 @@ import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import { useFaltuTheme } from '@faltu/web-tokens/rn';
 import { usePicker, type Surface } from './src/hooks/usePicker';
+import { floorJob } from './src/lib/picking';
+import { devLogin } from './src/lib/dev-login';
 import { t } from './src/lib/strings';
 import { ConfirmSheet } from './src/components/ConfirmSheet';
 import { FreshnessBar } from './src/components/ui';
@@ -30,8 +32,13 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
 
-/** Beyond this the console widens its content column (tablet / handheld). */
+/**
+ * Beyond this the console caps and centres its column (tablet / handheld). A
+ * picker scans while walking — a line stretched across a 900px screen is worse
+ * to read, not better, so the cap stays phone-legible rather than filling width.
+ */
 const WIDE_AT = 768;
+const MAX_COLUMN = 560;
 
 const TABS: { key: Surface; icon: React.ComponentProps<typeof Feather>['name']; label: string }[] = [
   { key: 'queue', icon: 'layers', label: t('queue') },
@@ -57,6 +64,9 @@ function PickerApp() {
   const { state, actions } = usePicker();
   const [tab, setTab] = useState<Surface>('queue');
   const [jwt, setJwt] = useState('');
+  const [connectTab, setConnectTab] = useState<'token' | 'dev'>('token');
+  const [devBusy, setDevBusy] = useState(false);
+  const [devError, setDevError] = useState<string | null>(null);
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
 
   const wide = width >= WIDE_AT;
@@ -68,7 +78,7 @@ function PickerApp() {
 
   const s = StyleSheet.create({
     root: { flex: 1, backgroundColor: theme.colors.bg },
-    frame: { width: '100%', maxWidth: wide ? 900 : undefined, alignSelf: 'center' },
+    frame: { width: '100%', maxWidth: wide ? MAX_COLUMN : undefined, alignSelf: 'center' },
     header: {
       paddingHorizontal: theme.space.md,
       paddingTop: insets.top + theme.space.xs,
@@ -93,6 +103,9 @@ function PickerApp() {
     },
     tab: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 2 },
     tabLabel: { fontSize: 11, fontWeight: '700' },
+    // WCAG 1.4.1: selection must not be signalled by colour alone, so the
+    // active tab also carries a weight change and a solid top marker.
+    tabIndicator: { position: 'absolute', top: 0, left: '18%', right: '18%', height: 2, borderRadius: 1 },
     badge: {
       position: 'absolute',
       top: 8,
@@ -117,6 +130,24 @@ function PickerApp() {
     },
     connectTitle: { fontSize: 26, fontWeight: '800', color: theme.colors.text },
     connectHint: { fontSize: 14, color: theme.colors.textMuted, lineHeight: 20 },
+    connectTabs: { flexDirection: 'row', gap: 8, marginTop: theme.space.xs },
+    connectTab: {
+      flex: 1,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: theme.radius.md,
+      // The inactive tab keeps a real border: with a transparent one it read as
+      // disabled rather than unselected, and the Dev tab looked dead.
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
+    },
+    connectTabActive: {
+      borderColor: theme.colors.borderStrong,
+      backgroundColor: theme.colors.surface,
+    },
+    connectTabText: { fontSize: 14, fontWeight: '700' },
+    error: { fontSize: 13, color: theme.colors.danger, lineHeight: 18 },
     input: {
       borderWidth: 1,
       borderColor: theme.colors.borderStrong,
@@ -146,36 +177,99 @@ function PickerApp() {
     );
   }
 
+  /** Dev sign-in: mint a seed-picker JWT, then reuse the normal connect path. */
+  const devSignIn = () => {
+    setDevBusy(true);
+    setDevError(null);
+    devLogin(API_BASE)
+      .then(actions.connect)
+      .catch((e) => setDevError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setDevBusy(false));
+  };
+
   if (!state.connected) {
+    const tabs: { key: 'token' | 'dev'; label: string }[] = [
+      { key: 'token', label: t('tokenTab') },
+      { key: 'dev', label: t('devTab') },
+    ];
     return (
       <View style={s.root}>
         <StatusBar style="light" />
         <View style={[s.connectWrap, { paddingTop: insets.top }]}>
           <Feather name="box" size={38} color={theme.colors.accent} />
           <Text style={s.connectTitle}>{t('appTitle')}</Text>
-          <Text style={s.connectHint}>{t('connectHint')}</Text>
-          <TextInput
-            style={s.input}
-            multiline
-            value={jwt}
-            onChangeText={setJwt}
-            placeholder="eyJ…"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholderTextColor={theme.colors.textMuted}
-            accessibilityLabel={t('connectHint')}
-          />
-          <TouchableOpacity
-            style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
-            activeOpacity={0.8}
-            disabled={!jwt.trim()}
-            onPress={() => actions.connect(jwt)}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !jwt.trim() }}
-            accessibilityLabel={t('connectAction')}
-          >
-            <Text style={s.primaryBtnText}>{t('connectAction')}</Text>
-          </TouchableOpacity>
+
+          <View style={s.connectTabs} accessibilityRole="tablist">
+            {tabs.map((tb) => {
+              const active = connectTab === tb.key;
+              return (
+                <TouchableOpacity
+                  key={tb.key}
+                  style={[s.connectTab, active ? s.connectTabActive : null]}
+                  activeOpacity={0.7}
+                  onPress={() => setConnectTab(tb.key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={tb.label}
+                >
+                  <Text style={[s.connectTabText, { color: active ? theme.colors.text : theme.colors.textMuted }]}>
+                    {tb.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {connectTab === 'token' ? (
+            <>
+              <Text style={s.connectHint}>{t('connectHint')}</Text>
+              <TextInput
+                style={s.input}
+                multiline
+                value={jwt}
+                onChangeText={setJwt}
+                placeholder="eyJ…"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel={t('connectHint')}
+              />
+              <TouchableOpacity
+                style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
+                activeOpacity={0.8}
+                disabled={!jwt.trim()}
+                onPress={() => actions.connect(jwt)}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !jwt.trim() }}
+                accessibilityLabel={t('connectAction')}
+              >
+                <Text style={s.primaryBtnText}>{t('connectAction')}</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <Text style={s.connectHint}>{t('devLoginHint')}</Text>
+              <TouchableOpacity
+                style={[s.primaryBtn, { opacity: devBusy ? 0.5 : 1 }]}
+                activeOpacity={0.8}
+                disabled={devBusy}
+                onPress={devSignIn}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: devBusy, busy: devBusy }}
+                accessibilityLabel={t('devLoginAction')}
+              >
+                <Text style={s.primaryBtnText}>
+                  {devBusy ? t('devSigningIn') : t('devLoginAction')}
+                </Text>
+              </TouchableOpacity>
+              {devError ? (
+                <Text style={s.error} accessibilityLiveRegion="polite">
+                  {devError}
+                </Text>
+              ) : null}
+            </>
+          )}
+
           <Text style={s.muted}>{API_BASE}</Text>
         </View>
       </View>
@@ -184,6 +278,30 @@ function PickerApp() {
 
   // An open order takes over the screen — the picker is inside one task.
   const openOrder = openOrderId ? state.orders.find((o) => String(o.id) === openOrderId) ?? null : null;
+
+  // A valid-but-wrong-role token must not sit behind a half-empty queue.
+  const roleRefusal = state.me == null && state.connected && state.errors.queue != null && state.nothingLoaded === false;
+  if (roleRefusal) {
+    return (
+      <View style={s.root}>
+        <StatusBar style="light" />
+        <View style={[s.connectWrap, { paddingTop: insets.top }]}>
+          <Feather name="alert-triangle" size={32} color={theme.colors.statusWarning} />
+          <Text style={s.connectTitle}>{t('notFloorRole')}</Text>
+          <Text style={s.connectHint}>{state.errors.queue}</Text>
+          <TouchableOpacity
+            style={s.primaryBtn}
+            activeOpacity={0.8}
+            onPress={actions.disconnect}
+            accessibilityRole="button"
+            accessibilityLabel={t('disconnect')}
+          >
+            <Text style={s.primaryBtnText}>{t('useAnotherAccount')}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   const toStart = state.orders.filter((o) => String(o.status) === 'STORE_ACCEPTED').length;
   const picking = state.orders.filter((o) => String(o.status) === 'PICKING').length;
@@ -197,10 +315,14 @@ function PickerApp() {
         <View style={s.headerTop}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.storeName} numberOfLines={1}>
+              {floorJob(state.me?.role) === 'packer' ? t('packerTitle') : t('appTitle')}
+              {' · '}
               {state.store?.name ?? t('storeLabel')}
             </Text>
             <Text style={s.sub} numberOfLines={1}>
-              {t('toStart')} {toStart} · {t('picking')} {picking}
+              {floorJob(state.me?.role) === 'packer'
+                ? `${t('picking')} ${picking}`
+                : `${t('toStart')} ${toStart} · ${t('picking')} ${picking}`}
             </Text>
           </View>
           <View style={s.headerRight}>
@@ -210,9 +332,13 @@ function PickerApp() {
               disabled={state.refreshing}
               accessibilityRole="button"
               accessibilityLabel={t('refresh')}
-              accessibilityState={{ busy: state.refreshing }}
+              accessibilityState={{ disabled: state.refreshing, busy: state.refreshing }}
             >
-              <Feather name="refresh-cw" size={18} color={theme.colors.textMuted} />
+              <Feather
+                name="refresh-cw"
+                size={18}
+                color={state.refreshing ? theme.colors.textMuted : theme.colors.textSecondary}
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={s.iconBtn}
@@ -265,8 +391,9 @@ function PickerApp() {
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`${tb.label}${badge > 0 ? `, ${badge} needing work` : ''}`}
               >
+                {active ? <View style={[s.tabIndicator, { backgroundColor: theme.colors.accent }]} /> : null}
                 <Feather name={tb.icon} size={20} color={color} />
-                <Text style={[s.tabLabel, { color }]} numberOfLines={1}>
+                <Text style={[s.tabLabel, { color, fontWeight: active ? '800' : '600' }]} numberOfLines={1}>
                   {tb.label}
                 </Text>
                 {badge > 0 ? (

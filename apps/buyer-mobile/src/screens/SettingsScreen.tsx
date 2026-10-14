@@ -1,275 +1,333 @@
 /**
- * SettingsScreen — Phase 8.
- * Security surfaces: credentials (passkeys), sessions, login history.
- * Moved from ProfileScreen per audit decision.
+ * SettingsScreen — control center, not a dump of every toggle.
+ *
+ * IA: account summary → preferences → delivery & payments → privacy & security
+ * → support → account actions. Each row shows its current value and only the
+ * affordance that matches the interaction (chevron for navigation, radio for
+ * selection, danger styling for destructive, nothing for static).
+ *
+ * Only settings the product actually backs are exposed: notification channels
+ * and quiet hours (server), passkeys/sessions/history (server), addresses,
+ * wallet, help, appearance (device-local). No dead rows.
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import {
-  Alert,
-  Button,
-  FlatList,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
-import { useTheme } from '../theme/ThemeProvider';
-import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useTheme, type AppearanceMode } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useBuyerApi } from '../hooks/useBuyerApi';
 import { useAuth } from '../hooks/useAuth';
+import { useSecureAuth } from '../state/SecureAuthProvider';
 import { getApiClient } from '../infrastructure/apiClient';
-import { SkeletonView } from '../components/SkeletonView';
-import type { SkeletonBlock } from '../components/SkeletonView';
+import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { DialogModal } from '../components/DialogModal';
 import { toast } from '../components/ToastContainer';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { maxContentWidth } from '../theme/adaptive';
+import { useLocale } from '../i18n/LocaleProvider';
 
-const SECURITY_SKELETON_BLOCKS: SkeletonBlock[] = [
-  { kind: 'heading', widthRatio: 0.5, heightPx: 24 },
-  { kind: 'text', widthRatio: 0.8, heightPx: 16 },
-  { kind: 'divider', widthRatio: 1, heightPx: 1 },
-  { kind: 'text', widthRatio: 0.6, heightPx: 16 },
-  { kind: 'button', widthRatio: 0.4, heightPx: 44 },
+const APPEARANCE_OPTIONS: { mode: AppearanceMode; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { mode: 'system', label: 'System', icon: 'smartphone' },
+  { mode: 'light', label: 'Light', icon: 'sun' },
+  { mode: 'dark', label: 'Dark', icon: 'moon' },
 ];
 
 export function SettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, appearance, setAppearance } = useTheme();
+  const { t, locale, setLocale } = useLocale();
+  const navigation = useNavigation();
   const { token, setToken } = useAuth();
-  const [credentials, setCredentials] = useState<any[]>([]);
-  const [sessions, setSessions] = useState<any[]>([]);
-  const [loginEvents, setLoginEvents] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-  const [prefs, setPrefs] = useState<{ push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null } | null>(null);
-  const [prefsLoading, setPrefsLoading] = useState(false);
-
+  const { clearToken } = useSecureAuth();
   const api = useBuyerApi();
 
-  // Load notification preferences on mount
-  useEffect(() => {
-    setPrefsLoading(true);
-    getApiClient().getNotificationPreferences()
-      .then(setPrefs)
-      .catch(() => {})
-      .finally(() => setPrefsLoading(false));
+  const [me, setMe] = useState<any>(null);
+  const [pinLabel, setPinLabel] = useState<string | null>(null);
+  const [pushOn, setPushOn] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [locationPerm, setLocationPerm] = useState<string | null>(null);
+
+  // Rows must show the truth, so every open re-reads. Failures degrade per row
+  // instead of blanking the whole screen.
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      void Promise.allSettled([
+        api.me(),
+        api.listDeliveryPins().catch(() => ({ items: [] })),
+        getApiClient().getNotificationPreferences(),
+      ]).then(([meR, pinsR, notifR]) => {
+        if (!alive) return;
+        if (meR.status === 'fulfilled') setMe(meR.value);
+        if (pinsR.status === 'fulfilled') setPinLabel(pinsR.value.items?.[0]?.label ?? null);
+        if (notifR.status === 'fulfilled') setPushOn(notifR.value.push);
+        void Location.getForegroundPermissionsAsync().then((p) => setLocationPerm(p.status));
+        setLoading(false);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [api]),
+  );
+
+  const handleLogout = useCallback(async () => {
+    setLogoutOpen(false);
+    await clearToken();
+  }, [clearToken]);
+
+  const onReportIssue = useCallback(() => {
+    const subject = encodeURIComponent('Faltu app issue');
+    void Linking.openURL(`mailto:help@faltu.app?subject=${subject}`);
   }, []);
 
-  const loadSecurity = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [creds, sess, events] = await Promise.all([
-        api.listCredentials().catch(() => []),
-        api.listSessions().catch(() => []),
-        api.loginHistory().catch(() => []),
-      ]);
-      setCredentials(creds);
-      setSessions(sess);
-      setLoginEvents(events);
-    } catch (e) {
-      setStatus(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [api]);
-
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    void loadSecurity().finally(() => setRefreshing(false));
-  }, [loadSecurity]);
-
-  const revokeSession = useCallback(
-    async (sessionId: string) => {
-      try {
-        await api.revokeSession(sessionId);
-        setSessions((prev) => prev.map((x) => x.sessionId === sessionId ? { ...x, revoked: true } : x));
-        toast('info', 'Session revoked');
-      } catch (e) {
-        toast('error', 'Failed to revoke session');
-        setStatus(errorMessage(e));
-      }
-    },
-    [api],
-  );
-
-  const deleteCredential = useCallback(
-    async (credentialId: string) => {
-      Alert.alert('Delete passkey?', 'This cannot be undone.', [
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await api.deleteCredential(credentialId);
-              setCredentials((prev) => prev.filter((x) => x.credentialId !== credentialId));
-              toast('info', 'Passkey deleted');
-            } catch (e) {
-              toast('error', 'Failed to delete passkey');
-            }
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-    },
-    [api],
-  );
-
   const styles = useMemo(() => makeStyles(colors), [colors]);
-
-  const togglePref = useCallback(
-    async (channel: 'push' | 'sms' | 'email') => {
-      if (!prefs) return;
-      const updated = { ...prefs, channels: { ...prefs, [channel]: !prefs[channel] } };
-      setPrefs(updated);
-      try {
-        await getApiClient().updateNotificationPreferences({ channels: { [channel]: !prefs[channel] } });
-      } catch (e) {
-        setPrefs(prefs); // revert
-        toast('error', 'Failed to update preference');
-      }
-    },
-    [prefs],
-  );
+  const bottomPad = useBottomChrome(false);
+  const profileName = me?.name?.trim() || 'Add your name';
 
   return (
-    <ScrollView
-      style={styles.root}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
-    >
-      <Text style={styles.title}>Settings</Text>
-      <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
+    <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 24 }]}>
+      <ScreenHeader title={t('settings.title')} onBack={() => navigation.goBack()} />
 
-      <Text style={styles.section}>Developer</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 60 }]}
-        multiline
-        value={token}
-        onChangeText={setToken}
-        placeholder="JWT from pnpm mint-token…"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="JWT authentication token"
-      />
+      <SettingsGroup>
+        <SettingsRow
+          icon="user"
+          title={t('settings.profile')}
+          description={loading && !me ? undefined : profileName}
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('editProfile')}
+          hint="Opens edit profile"
+          testID="settings-identity"
+        />
+      </SettingsGroup>
 
-      {/* Notification Preferences */}
-      <Text style={styles.section}>Notifications</Text>
-      {prefsLoading ? (
-        <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
-      ) : prefs ? (
-        <View style={styles.card}>
-          <View style={{ flex: 1, gap: 10 }}>
-            {(['push', 'sms', 'email'] as const).map((ch) => (
-              <View key={ch} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={styles.mono}>{ch.toUpperCase()}</Text>
-                <TouchableOpacity
-                  onPress={() => void togglePref(ch)}
-                  style={[styles.toggle, prefs[ch] && styles.toggleOn]}
-                  accessibilityLabel={`${ch} notifications`}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: prefs[ch] }}
-                >
-                  <Feather name={prefs[ch] ? 'check' : 'x'} size={14} color={prefs[ch] ? colors.textOnAccent : colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-            ))}
-            {prefs.quietStart && prefs.quietEnd && (
-              <Text style={styles.muted}>Quiet hours: {prefs.quietStart} – {prefs.quietEnd}</Text>
-            )}
-          </View>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.preferences')}</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="bell"
+          title={t('settings.notifications')}
+          description="Channels and quiet hours"
+          value={pushOn === null ? undefined : pushOn ? 'App push on' : 'App push off'}
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('notificationSettings')}
+          hint="Opens notification settings"
+          testID="settings-notifications"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">{t('settings.appearance')}</Text>
+      <SettingsGroup>
+        {APPEARANCE_OPTIONS.map((opt) => (
+          <AppearanceRow
+            key={opt.mode}
+            label={opt.label}
+            icon={opt.icon}
+            selected={appearance === opt.mode}
+            onPress={() => setAppearance(opt.mode)}
+          />
+        ))}
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">{t('settings.language')}</Text>
+      <SettingsGroup>
+        {(['en', 'hi', 'bho'] as const).map((id) => (
+          <AppearanceRow
+            key={id}
+            label={id === 'en' ? 'English' : id === 'hi' ? 'हिन्दी' : 'भोजपुरी'}
+            icon="type"
+            selected={locale === id}
+            onPress={() => setLocale(id)}
+          />
+        ))}
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">{t('settings.delivery')}</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="map-pin"
+          title={t('settings.addresses')}
+          description="Delivery pins"
+          value={pinLabel ?? 'Add a delivery pin'}
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('addressPicker')}
+          hint="Opens address management"
+          testID="settings-addresses"
+        />
+        <SettingsRow
+          icon="credit-card"
+          title={t('settings.wallet')}
+          description={t('settings.coins')}
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('wallet')}
+          hint="Opens your wallet"
+          testID="settings-wallet"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">{t('settings.privacy')}</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="navigation"
+          title={t('settings.location')}
+          description={
+            locationPerm === 'granted'
+              ? 'Faltu can find your delivery location'
+              : locationPerm === 'denied'
+                ? 'Blocked — delivery pin must be picked on the map'
+                : 'Not asked yet'
+          }
+          value={
+            locationPerm === 'granted' ? 'Allowed' : locationPerm === 'denied' ? 'Blocked' : locationPerm ? 'Ask' : undefined
+          }
+          interaction="action"
+          onPress={() => {
+            if (locationPerm === 'granted' || locationPerm === 'denied') void Linking.openSettings();
+            else void Location.requestForegroundPermissionsAsync().then((p) => setLocationPerm(p.status));
+          }}
+          hint="Opens Android location settings, or asks for permission"
+          testID="settings-location-permission"
+        />
+        <SettingsRow
+          icon="shield"
+          title={t('settings.privacyRow')}
+          description="Sessions and passkeys"
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('privacy')}
+          hint="Opens privacy and security"
+          testID="settings-privacy"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">Support</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="help-circle"
+          title="Help center"
+          description="Answers about orders, returns and delivery"
+          interaction="navigation"
+          onPress={() => (navigation as any).navigate('help')}
+          hint="Opens the help center"
+          testID="settings-help"
+        />
+        <SettingsRow
+          icon="message-circle"
+          title="Report an issue"
+          description="Email the team — help@faltu.app"
+          interaction="action"
+          onPress={onReportIssue}
+          hint="Opens your email app"
+          testID="settings-report"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">Account</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="log-out"
+          title={t('settings.logout')}
+          description="Signs out this device only"
+          interaction="action"
+          destructive
+          onPress={() => setLogoutOpen(true)}
+          hint="Asks for confirmation before signing out"
+          testID="settings-logout"
+        />
+      </SettingsGroup>
+
+      {__DEV__ ? (
+        <View>
+          <Text style={styles.section} accessibilityRole="header">Developer</Text>
+          <TextInput
+            style={styles.input}
+            multiline
+            value={token}
+            onChangeText={setToken}
+            placeholder="JWT from pnpm mint-token…"
+            autoCapitalize="none"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="JWT authentication token"
+          />
         </View>
-      ) : (
-        <Text style={styles.muted}>Sign in to manage notification preferences</Text>
-      )}
-
-      {!loading && credentials.length === 0 && sessions.length === 0 && loginEvents.length === 0 ? (
-        <Button title="Load security data" onPress={() => void loadSecurity()} />
-      ) : loading && credentials.length === 0 ? (
-        <SkeletonView blocks={SECURITY_SKELETON_BLOCKS} />
       ) : null}
 
-      {/* Passkeys */}
-      {credentials.length > 0 && (
-        <>
-          <Text style={styles.section}>Passkeys ({credentials.length})</Text>
-          {credentials.map((c) => (
-            <View key={c.credentialId} style={styles.card}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.mono}>{c.credentialId.slice(0, 12)}…</Text>
-                <Text style={styles.muted}>{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : 'Unknown'}</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => void deleteCredential(c.credentialId)}
-                accessibilityLabel="Delete passkey"
-                accessibilityRole="button"
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                style={{ padding: 8 }}
-              >
-                <Feather name="trash-2" size={16} color={colors.danger} />
-              </TouchableOpacity>
-            </View>
-          ))}
-        </>
-      )}
-
-      {/* Sessions */}
-      {sessions.filter((s) => !s.revoked).length > 0 && (
-        <>
-          <Text style={styles.section}>Active Sessions ({sessions.filter((s) => !s.revoked).length})</Text>
-          {sessions.map((s) => (
-            <View key={s.sessionId} style={styles.card}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.mono}>{String(s.sessionId).slice(0, 16)}…</Text>
-                <Text style={styles.muted}>
-                  {s.createdAt ? new Date(s.createdAt).toLocaleString() : 'Unknown'}
-                  {s.userAgent ? ` · ${String(s.userAgent).slice(0, 40)}` : ''}
-                </Text>
-              </View>
-              {!s.revoked && (
-                <Button
-                  title="Revoke"
-                  color={colors.danger}
-                  onPress={() => void revokeSession(String(s.sessionId))}
-                />
-              )}
-            </View>
-          ))}
-        </>
-      )}
-
-      {/* Login history */}
-      {loginEvents.length > 0 && (
-        <>
-          <Text style={styles.section}>Login History</Text>
-          {loginEvents.map((ev, i) => (
-            <View key={i} style={styles.card}>
-              <Text style={styles.mono}>{ev.event ?? 'LOGIN'}</Text>
-              <Text style={styles.muted}>
-                {ev.createdAt ? new Date(ev.createdAt).toLocaleString() : 'Unknown'}
-                {ev.ip ? ` · ${ev.ip}` : ''}
-              </Text>
-            </View>
-          ))}
-        </>
-      )}
+      <DialogModal
+        visible={logoutOpen}
+        title={t('settings.logoutTitle')}
+        body={t('settings.logoutBody')}
+        onClose={() => setLogoutOpen(false)}
+        actions={[
+          { label: 'Stay signed in', kind: 'secondary', onPress: () => {} },
+          { label: 'Log out', kind: 'destructive', onPress: () => void handleLogout() },
+        ]}
+      />
     </ScrollView>
   );
 }
 
+function AppearanceRow({
+  label,
+  icon,
+  selected,
+  onPress,
+}: {
+  label: string;
+  icon: React.ComponentProps<typeof Feather>['name'];
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ selected, checked: selected }}
+      accessibilityHint={`${selected ? 'Currently selected' : 'Selects'} ${label.toLowerCase()} appearance`}
+      testID={`settings-appearance-${label.toLowerCase()}`}
+      style={rowStyles.row}
+    >
+      <View style={[rowStyles.icon, { backgroundColor: colors.accentPale }]}>
+        <Feather name={icon} size={16} color={colors.accentDeep} />
+      </View>
+      <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{label}</Text>
+      <Feather
+        name={selected ? 'check-circle' : 'circle'}
+        size={20}
+        color={selected ? colors.accent : colors.border}
+        importantForAccessibility="no"
+      />
+    </TouchableOpacity>
+  );
+}
+
+const rowStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    minHeight: MIN_TAP_TARGET + 8,
+  },
+  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+});
+
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
-    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
-    label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
-    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, fontSize: 13, color: colors.text, backgroundColor: colors.surface },
-    card: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-    mono: { fontWeight: '600', color: colors.text, fontSize: 13 },
-    muted: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
-    status: { color: colors.statusSuccess, fontSize: 12, marginBottom: 8 },
-    toggle: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-    toggleOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-    empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
+    root: { flex: 1, backgroundColor: colors.bgRaised },
+    content: { padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    section: { ...type.caption, color: colors.textMuted, fontWeight: '700', marginTop: 20, marginBottom: 4 },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 8,
+      padding: 8,
+      fontSize: 13,
+      color: colors.text,
+      backgroundColor: colors.surface,
+      minHeight: 60,
+    },
   });
 }

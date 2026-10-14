@@ -1,7 +1,9 @@
 # Buyer App
 
-**Last Updated:** 2026-07-24
-**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/buyer-web`; Expo shell in `apps/buyer-mobile`.
+**Last Updated:** 2026-09-18
+**Status: Partial** — `apps/buyer-app` = TS domain (`parseSearchIntent`, cart helpers). **Live UI:** `apps/buyer-web` (React routes; vanilla actions) and `apps/buyer-mobile` (real Expo app, not a shell).
+
+> **Live (2026-09), code wins:** Food \| Grocery switch. Guest browse Home/Search/Cart; checkout/orders/profile need JWT (`AUTH_DEV_LOGIN=1` locally). Search intent is regex, not an LLM. Paisa integers. Voice search (Mode A → query) is live — [buyer-voice.md](buyer-voice.md). Chatbot, Live Activities, TanStack Query, Firebase Auth, voice cart/checkout remain **target**, not shipped.
 
 > App product/architecture spec. Stage 1 backend is the modular monolith — [../API.md](../API.md).
 
@@ -515,6 +517,8 @@ Dedicated vertical for imported, artisanal, and high-margin products (Blinkit Go
   Reduces cart-building time.
 - **Shared / Group Lists** — Roommates and family members collaboratively add items to a single cart in real time.
 - **Voice Ordering** *(Phase 2.5 — accelerated)* — Two surfaces:
+  - **Status 2026-10:** in-app voice **→ search** (Mode A) is live ([buyer-voice.md](buyer-voice.md)) with a
+    fire-and-forget server seam `POST /ai/voice-intent`; the cart/checkout intents below remain target.
   - **Surface 1 (in-app mic):** Floating mic button on home + search bar. "Add 500g onions, a dozen eggs, 1L milk" → on-device Whisper STT → AI Gateway intent classification → Cart Service batch add. Supports Hinglish and code-switched utterances.
   - **Surface 2 (phone call):** Call Faltu number → "reorder my usual" or "I want milk and eggs" → AI identifies user by phone number → confirms → places order. Payment via UPI Reserve Pay (SMS link). No app or internet required.
   - Reuses the same AI Gateway + on-device Whisper + Plivo stack being built for the voice commerce foundation (`ai-integration-plan.md` §A.4).

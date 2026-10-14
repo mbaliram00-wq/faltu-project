@@ -7,11 +7,11 @@ beforeAll(() => {
 });
 
 describe('partner-web boot', () => {
-  it('renders the Faltu Partner shell', async () => {
+  it('renders the Faltu Grocery Store Partner shell', async () => {
     await import('./main');
     await new Promise((r) => setTimeout(r, 50));
     const html = document.querySelector('#app')?.innerHTML ?? '';
-    expect(html).toContain('Faltu Partner');
+    expect(html).toContain('Faltu Grocery Store Partner');
     expect(html.length).toBeGreaterThan(100);
   });
 });

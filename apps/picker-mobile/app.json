@@ -12,6 +12,14 @@
     },
     "android": {
       "package": "app.faltu.picker"
-    }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Faltu Picker uses the camera to confirm the item you were asked to pick."
+        }
+      ]
+    ]
   }
 }

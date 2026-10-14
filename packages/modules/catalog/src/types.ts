@@ -4,14 +4,53 @@ export interface StoreRating {
   count: number;
 }
 
+/**
+ * Fulfillment promise for a store, derived from its city anchor
+ * (`CityConfig.defaultStoreId === store.id`). Injected at the composition
+ * root so catalog stays free of the config module.
+ *
+ * All fields null = store has no city anchor → the UI must show no promise
+ * rather than invent one (STORE_DETAILS.md D3).
+ */
+export interface StoreFulfillment {
+  /** Delivery ETA in minutes (city `slaMinutes`). */
+  etaMinutes: number | null;
+  /** Server-clock open state — same hours source checkout enforces. */
+  openNow: boolean | null;
+  openLocal: string | null;
+  closeLocal: string | null;
+  timezone: string | null;
+  deliveryFeePaisa: number | null;
+  freeDeliveryAbovePaisa: number | null;
+}
+
 export interface Store {
   id: string;
   name: string;
   location: string | null;
+  /** Food discovery (FOOD_HOME.md): null = grocery, set = restaurant cuisine. */
+  cuisine: string | null;
+  /** Restaurant cover — `/images/{id}` serves an SVG placeholder. */
+  imageUrl: string | null;
   createdAt: string;
   updatedAt: string;
   /** Stage 18: null when no ratings yet. */
   rating: StoreRating | null;
+  /** Partner manual availability switch; absent = unset (treated as open). */
+  isOpen?: boolean;
+  /** Partner intake switch OPEN/BUSY/PAUSED/CLOSED/SCHEDULED; absent = unset (treated as open). */
+  intakeMode?: string;
+  /** When intakeMode is SCHEDULED: auto-open instant. null = none. */
+  intakeResumeAt?: string | null;
+  /** Delivery ETA (city anchor); null = no promise. */
+  etaMinutes: number | null;
+  /** Server-clock hours; null = unknown (no city anchor). */
+  openNow: boolean | null;
+  openLocal: string | null;
+  closeLocal: string | null;
+  timezone: string | null;
+  deliveryFeePaisa: number | null;
+  freeDeliveryAbovePaisa: number | null;
 }
 
 export interface StoreProduct {
@@ -28,6 +67,22 @@ export interface StoreProduct {
    * `null` when stock hook not wired; `0` when no AVAILABLE slots.
    */
   available: number | null;
+  /** Grocery identity (PRODUCT_DETAILS.md) — catalogued, never inferred. */
+  brand?: string | null;
+  /** Pack size display ("500 g", "1 L") — input to unit price. */
+  packSize?: string | null;
+  /** Base unit "g" | "ml" | "pieces". null = no unit economics. */
+  unit?: string | null;
+  /** MRP paisa — shown only when > pricePaisa; null = no discount story. */
+  mrpPaisa?: number | null;
+  /** Gallery beyond imageUrl. */
+  images?: string[];
+  /** Pack-size siblings share a group; SKU stays id (ADR-005). */
+  variantGroupId?: string | null;
+  /** Variant chip label ("500 g", "1 kg"). */
+  variantLabel?: string | null;
+  /** Explicit vegetarian flag; null = unknown (keyword heuristic fallback). */
+  veg?: boolean | null;
 }
 
 export interface CategoryFacet {

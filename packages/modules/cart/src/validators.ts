@@ -79,6 +79,8 @@ export const checkoutBodySchema = z
       .optional(),
     /** Stage 46: auto-trim stock shortfalls before checkout */
     trimStock: z.boolean().optional(),
+    /** COD = pay at delivery (order advances without a PSP capture). */
+    paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
   })
   .refine(
     (b) =>

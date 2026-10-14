@@ -1,0 +1,56 @@
+appId: app.faltu.buyer
+name: "Voice 02 MOCK lane: low-confidence parks for explicit confirm"
+tags:
+  - voice
+---
+# Spec: low-confidence final never auto-submits. UI must show what it heard
+# plus Search anyway / Try again / Edit; only explicit confirm commits.
+# The emulator's real ASR errors out fast on silence and can beat the seam
+# tap — an error-retry guard restarts the session first (voice-retry exists
+# only on the error panel, so it fires exactly when the error won the race).
+# Once parked, the reducer ignores late native errors (unit-tested), so the
+# heard-text panel survives the trailing no-speech event.
+- launchApp:
+    permissions:
+      microphone: allow
+- runFlow:
+    file: "../search/setup.yaml"
+- tapOn:
+    id: "voice-mic"
+- runFlow:
+    when:
+      visible:
+        id: "voice-error"
+    commands:
+      - tapOn:
+          id: "voice-retry"
+- extendedWaitUntil:
+    visible:
+      id: "voice-test-seam"
+    timeout: 10000
+- tapOn:
+    id: "voice-test-final-low"
+- extendedWaitUntil:
+    visible:
+      id: "voice-low-confidence"
+    timeout: 5000
+- assertVisible: "Heard “blurr” — not sure I got it."
+- assertVisible:
+    id: "voice-confirm"
+- assertVisible:
+    id: "voice-retry"
+- assertVisible:
+    id: "voice-edit"
+# Input untouched: empty field shows its placeholder (recents chips persist
+# across flows, so string assertions against them would be unstable).
+- assertVisible: "Search products, brands & essentials…"
+- assertVisible:
+    id: "search-input"
+- tapOn:
+    id: "voice-confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "voice-panel"
+    timeout: 5000
+- assertVisible: "blurr"
+- takeScreenshot: "voice-03-confirmed"

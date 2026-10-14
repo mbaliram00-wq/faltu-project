@@ -1,0 +1,38 @@
+appId: app.faltu.delivery
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- tapOn: "Sign in as seed rider"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "PROFILE"
+    timeout: 8000
+- takeScreenshot: "p2-profile-en"
+- scrollUntilVisible:
+    element:
+      text: "Sign out"
+    direction: DOWN
+    timeout: 8000
+- takeScreenshot: "p2-profile-en-bottom"
+- scrollUntilVisible:
+    element:
+      text: "हिन्दी"
+    direction: UP
+    timeout: 8000
+- tapOn: "हिन्दी"
+- extendedWaitUntil:
+    visible: "प्रोफ़ाइल"
+    timeout: 5000
+- takeScreenshot: "p2-profile-hi"
+- scrollUntilVisible:
+    element:
+      text: "साइन आउट"
+    direction: DOWN
+    timeout: 8000
+- takeScreenshot: "p2-profile-hi-bottom"

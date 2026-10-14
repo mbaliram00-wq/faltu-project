@@ -245,7 +245,9 @@ export function FreshnessBar({
       onPress={onRefresh}
       disabled={refreshing}
       accessibilityRole="button"
-      accessibilityLiveRegion="polite"
+      // No live region: this strip re-renders every second while stale, and a
+      // live region here would re-announce the age on every tick as the picker
+      // walks. State changes are loud enough via the queue's own updates.
       accessibilityLabel={`${t(key)}${showAge ? `, ${t('updatedAgo')} ${relativeAge(age)}` : ''}. ${t('refresh')}`}
     >
       <Feather name={icon} size={12} color={tc.fg} />
@@ -356,8 +358,10 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    // Refresh is a real control, so it carries the 44pt floor even though the
+    // strip is visually compact.
+    minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
     alignSelf: 'flex-start',
   },

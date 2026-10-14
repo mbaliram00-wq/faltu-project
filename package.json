@@ -10,7 +10,6 @@
   "packageManager": "pnpm@10.33.0",
   "type": "module",
   "scripts": {
-    "eco": "node scripts/eco.js",
     "mint-token": "node scripts/mint-token.mjs",
     "demo:e2e": "node scripts/demo-e2e.mjs",
     "ws:smoke": "node scripts/ws-smoke.mjs",
@@ -20,7 +19,7 @@
     "test:integration": "vitest run --config vitest.integration.ts",
     "lint": "eslint .",
     "build": "pnpm -r build",
-    "build:packages": "pnpm -r --filter \"./packages/**\" build",
+    "build:packages": "pnpm -r --filter \"./packages/**\" --filter \"./apps/buyer-app\" --filter \"./apps/delivery-app\" build",
     "check:api-contract": "node docs/scripts/check-api-contract.mjs",
     "check:app-coverage": "node docs/scripts/check-app-coverage.mjs",
     "check:env-docs": "node docs/scripts/check-env-docs.mjs",
@@ -30,7 +29,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
+    "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:api-contract && pnpm check:docs",
     "prepare": "husky",
     "lint-staged": "lint-staged"
   },
@@ -47,7 +46,22 @@
       "@prisma/engines"
     ],
     "overrides": {
-      "shell-quote": ">=1.9.0"
+      "shell-quote": ">=1.9.0",
+      "react": "18.3.1",
+      "react-dom": "18.3.1",
+      "@faltu/delivery-mobile>react": "19.1.0",
+      "@faltu/delivery-mobile>react-dom": "19.1.0",
+      "@faltu/buyer-mobile>react": "19.1.0",
+      "@faltu/buyer-mobile>react-dom": "19.1.0",
+      "@faltu/buyer-mobile>metro": "0.81.5",
+      "@faltu/partner-mobile>react": "19.1.0",
+      "@faltu/partner-mobile>react-dom": "19.1.0",
+      "@faltu/kitchen-mobile>react": "19.1.0",
+      "@faltu/kitchen-mobile>react-dom": "19.1.0",
+      "@faltu/restaurant-mobile>react": "19.1.0",
+      "@faltu/restaurant-mobile>react-dom": "19.1.0",
+      "@faltu/admin-mobile>react": "19.1.0",
+      "@faltu/admin-mobile>react-dom": "19.1.0"
     }
   },
   "devDependencies": {
@@ -66,8 +80,5 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.65.0",
     "vitest": "^4.1.10"
-  },
-  "dependencies": {
-    "kafkajs": "^2.2.4"
   }
 }

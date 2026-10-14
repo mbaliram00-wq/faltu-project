@@ -1,0 +1,82 @@
+appId: app.faltu.buyer
+name: Grocery stock change (after) — server stock drop reaches listing + detail
+tags:
+  - grocery
+---
+# Second half of the stock-change scenario. run-stock-change.sh shrinks butter
+# to 2 between this flow's baseline run and this one (cold start via prelude),
+# so the listing/detail must reflect the NEW stock: badge "Only 2 left" and a
+# cap at 2 on the stepper.
+- runFlow: _prelude.yaml
+
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+# Butter badge carries the changed value (wrapper guarantees available = 2).
+- assertVisible:
+    id: "product-stock-33333333-3333-4333-8333-333333333333"
+- assertVisible: "Only 2 left"
+
+# --- detail: badge + cap follows the changed stock ----------------------------
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- assertVisible:
+    id: "product-detail-stock"
+- assertVisible: "Only 2 left"
+- assertNotVisible: "In stock"
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 15000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "Only 2 left"
+    timeout: 5000
+- assertNotVisible: "^3$"
+
+# --- cart reflects the capped quantity ---------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 2"
+- takeScreenshot: "grocery-stock-change-after"

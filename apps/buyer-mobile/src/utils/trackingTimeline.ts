@@ -49,3 +49,15 @@ export function trackingTimeline(currentStatus: string, etaLabel: string): Track
   if (mapped === 'DELIVERED') return { steps, currentIndex: idx, statusText: 'Delivered' };
   return { steps, currentIndex: idx, statusText: `${LABELS[mapped]} — ETA ${etaLabel}` };
 }
+
+/** First event timestamp per timeline step (normalizes ASSIGNED/IN_TRANSIT/... → step ids). */
+export function stepTimesFromEvents(
+  events: { toStatus: string; createdAt: string }[] | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of events ?? []) {
+    const mapped = STATUS_MAP[e.toStatus] ?? e.toStatus;
+    if ((ORDER as readonly string[]).includes(mapped) && !out[mapped]) out[mapped] = e.createdAt;
+  }
+  return out;
+}

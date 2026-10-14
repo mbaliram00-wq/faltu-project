@@ -1,7 +1,7 @@
 # Real-Time Ops Dashboard — I3
 
 **Last Updated:** 2026-07-25
-**Status: Partial** — WebSocket bridge leg live: ws-gateway mirrors `location.ping`/`location.matched` onto the `ops:fleet` channel (internal roles) and `ops:orders` order transitions; six ops consoles consume live push. Aggregation endpoints + dashboard card live: `GET /ops/metrics` / `GET /ops/alerts` (admin) rendered by admin-web's Ops card. Map view, error-rate/incidents/PagerDuty, service-health rows not built.
+**Status: Partial** — WebSocket bridge leg live: ws-gateway mirrors `location.ping`/`location.matched` onto the `ops:fleet` channel (internal roles) and `ops:orders` order transitions; six ops consoles consume live push. Aggregation endpoints + dashboard card live: `GET /ops/metrics` / `GET /ops/alerts` (admin) rendered by admin-web's Ops card. Map view, service-health rows built; 5-minute error ring live on `/ops/metrics` (`errors`) with incident titles derived in `@faltu/utils/ops-incidents`. PagerDuty alerting not built.
 
 > Priority: MEDIUM. Target: admin dashboard + WebSocket bridge for live orders/fleet/SLA.
 > Stage 1 has no admin app package; use API + logs for visibility ([OBSERVABILITY.md](./OBSERVABILITY.md)).

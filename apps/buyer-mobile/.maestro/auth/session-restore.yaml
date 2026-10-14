@@ -1,0 +1,54 @@
+appId: app.faltu.buyer
+name: Auth — session survives process death (SecureStore restore)
+tags:
+  - auth
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- sign in ---------------------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-dev-login"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+
+# --- process death, then cold start (no state cleared) ---------------------
+- killApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- signed in again without touching the sign-in button -------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+- assertNotVisible: "Sign in to Faltu"
+- assertNotVisible:
+    id: "auth-dev-login"
+- takeScreenshot: "auth-session-restore"

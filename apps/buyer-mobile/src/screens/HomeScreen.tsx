@@ -1,274 +1,1101 @@
 /**
- * HomeScreen — Phase 2.
- * Now a thin render layer consuming HomeContext (P2-01).
+ * HomeScreen — thin render layer consuming HomeContext (P2-01).
+ * Grocery: location + ETA → labeled service switch → search → categories
+ * → buy-again → stores → compact hero → popular grid → value shelf → products.
+ * Food: same chrome with store shelves instead.
  */
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
-  Button,
   FlatList,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useHome } from '../state/HomeContext';
+import { useSecureAuth } from '../state/SecureAuthProvider';
+import { useService } from '../state/ServiceContext';
+import { useLocation } from '../state/LocationContext';
 import { useCatalog } from '../state/CatalogContext';
+import { useFavorites } from '../state/FavoritesContext';
 import { loadRecentSearches } from '../state/recentSearches';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
-import { maxContentWidth } from '../theme/adaptive';
-import { ProductCard } from '../components/ProductCard';
+import { LocationBar } from '../components/LocationBar';
+import { HeroBanner, type HeroSlide } from '../components/HeroBanner';
+import { CategoryRail } from '../components/CategoryRail';
+import { SectionHeader } from '../components/SectionHeader';
+import { maxContentWidth, productGridColumns } from '../theme/adaptive';
+import { ProductTile } from '../components/ProductTile';
+import { RestaurantCard } from '../components/RestaurantCard';
+import { applyFoodFilters, DEFAULT_FOOD_FILTERS, FOOD_SORT_LABELS, type FoodFilters, type FoodSortKey } from '../utils/foodFilters';
 import { StickyCartBar } from '../components/StickyCartBar';
-import { BottomSheet } from '../components/BottomSheet';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
-import { apiBaseUrl } from '../config/apiBaseUrl';
+import { EmptyStateView } from '../components/EmptyStateView';
+import { DialogModal } from '../components/DialogModal';
+import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
+import { useCartConflict } from '../hooks/useCartConflict';
+import { useInbox } from '../state/InboxProvider';
+import { useCityDelivery } from '../hooks/useCityDelivery';
+import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
+import { formatPaisa } from '../components/PriceText';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
+import { statusLabel } from '../utils/statusLabel';
+import { pricedSubtotalPaisa } from '../utils/cartPricing';
+import { logEvent } from '../observability/logger';
+import { contextualChips } from '@faltu/buyer-app';
 
-const HOME_SKELETON_BLOCKS: SkeletonBlock[] = [
-  { kind: 'heading', widthRatio: 0.5, heightPx: 28 },
-  { kind: 'text', widthRatio: 0.7, heightPx: 16 },
-  { kind: 'image', widthRatio: 1, heightPx: 120 },
+/**
+ * Layout-matched skeletons — one screenful of the shelf each mode is about to
+ * render (search row → chips → category strip → hero → product rows), instead
+ * of generic bars that reflow when the real content lands.
+ */
+const GROCERY_SKELETON_BLOCKS: SkeletonBlock[] = [
+  { kind: 'button', widthRatio: 1, heightPx: 52 },
+  { kind: 'text', widthRatio: 0.3, heightPx: 32 },
+  { kind: 'heading', widthRatio: 0.45, heightPx: 24 },
+  { kind: 'image', widthRatio: 1, heightPx: 64 },
+  { kind: 'heading', widthRatio: 0.5, heightPx: 24 },
+  { kind: 'image', widthRatio: 1, heightPx: 150 },
   { kind: 'text', widthRatio: 0.9, heightPx: 16 },
-  { kind: 'text', widthRatio: 0.5, heightPx: 16 },
+  { kind: 'text', widthRatio: 0.6, heightPx: 16 },
 ];
+
+const FOOD_SKELETON_BLOCKS: SkeletonBlock[] = [
+  { kind: 'button', widthRatio: 1, heightPx: 52 },
+  { kind: 'text', widthRatio: 0.3, heightPx: 32 },
+  { kind: 'image', widthRatio: 1, heightPx: 148 },
+  { kind: 'heading', widthRatio: 0.4, heightPx: 24 },
+  { kind: 'text', widthRatio: 0.9, heightPx: 16 },
+  { kind: 'text', widthRatio: 0.7, heightPx: 16 },
+];
+
+/**
+ * Scroll offset (dp) past which the inline Food/Grocery switcher has fully
+ * left the viewport and the floating compact twin may take over. 28dp stacked
+ * both switchers. 168 clears location + ETA + the labeled inline row.
+ */
+const COMPACT_SWITCH_OFFSET = 168;
+
+/**
+ * Trending queries per mode — shown only when the shopper has no recent
+ * searches of their own, so the chip row under search is never empty
+ * (Blinkit/Zepto always answer "what can I search for?").
+ */
+const TRENDING: Record<'grocery' | 'food', string[]> = {
+  grocery: ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta'],
+  food: ['Biryani', 'Pizza', 'Burger', 'Dosa', 'Thali', 'Chinese'],
+};
 
 export function HomeScreen() {
   const navigation = useNavigation();
   const {
-    serviceMode, setServiceMode, status, loading, refreshing, query, setQuery,
-    category, setCategory, storeId, setStoreId, citySlug, setCitySlug,
-    cities, favorites, feed,
-    selectedProduct, setSelectedProduct, selectedStore, setSelectedStore,
-    cart, cartCount, cartItems, api, colors, isDark, setLoading, setStatus,
-    onRefresh, handleAddToCart, handleSetQty, toggleFavorite, load,
+    serviceMode, setServiceMode, loading, refreshing,
+    category, setCategory, storeId, feed, recentOrders,
+    popularIds, promos,
+    cart, cartCount, cartItems, colors, setLoading, setStatus, status,
+    onRefresh, handleSetQty, loadFailed, addOrderItems, handleReorder,
   } = useHome();
-  const { products, categories, searchBackend, loadProducts } = useCatalog();
+  const { favorites: favIds, toggleFavorite: toggleFav } = useFavorites();
+  const { products, categories, stores, loadProducts } = useCatalog();
+  const { handleAddToCart: addWithConflict, dialog: conflictDialog } = useCartConflict(storeId);
 
+  // Status is a transient action report ("Category Dairy"); leaving it across a
+  // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
+  const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
+  useEffect(() => {
+    setStatus('');
+    // A Food/Grocery switch replaces the entire feed below. Preserving the old
+    // offset opens the new mode mid-shelf with the location bar and search
+    // hidden — top is where the new mode actually begins.
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceMode]);
+
+  const { space, radius } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(cartCount > 0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  // Recents win; trending fills the row for a first-run shopper.
+  const searchChips = recentSearches.length > 0 ? recentSearches : TRENDING[serviceMode];
+  // Coupon chips under search — promos exist in the feed but used to surface
+  // only as a hero slide; leaders put the offer in the shopper's face.
+  const promoChips = promos
+    .filter((p) => p.enabled !== false && p.code)
+    .map((p) => ({ code: p.code, title: promoHeroCopy(p)?.title ?? p.code }))
+  // Reorder replaces the cart — the same confirm CartScreen asks for.
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const [compactSwitch, setCompactSwitch] = useState(false);
+  const { config } = useService();
+  const { token, loading: authLoading } = useSecureAuth();
+  const { serviceable, serviceModes, loading: locLoading, delivery, serviceError } = useLocation();
+  const { unreadCount } = useInbox();
+  const { city: feeCity } = useCityDelivery();
+  const fee = cityFee(feeCity);
+  const network = useNetworkStatus();
+  const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
+  // Value shelf only when it narrows the catalog (see utils/groceryHome).
+  const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
+  // Repeat-buy rail: prior orders whose lines still exist in the live catalog.
+  const buyAgain = serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [];
+  // Store popularity (units sold server-side), minus anything Buy Again shows.
+  const popular = serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [];
+  // Food discovery = real restaurants (cuisine set); grocery dark stores are
+  // not food content. ponytail: ETA/openNow are city-level, no per-store fee.
+  const foodStores = useMemo(
+    () => (serviceMode === 'food' ? stores.filter((s: any) => s.cuisine) : stores),
+    [stores, serviceMode],
+  );
+  // Grocery shelf = dark stores (no cuisine) — entry into the full store page.
+  const groceryStores = useMemo(
+    () => (serviceMode === 'grocery' ? stores.filter((s: any) => !s.cuisine) : []),
+    [stores, serviceMode],
+  );
+  const cuisines = useMemo(
+    () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
+    [foodStores],
+  );
+  // Zomato quick filters: rating floor, delivery speed, fee — client-side over
+  // the loaded list (server sends no restaurant filter vocabulary).
+  const [foodFilters, setFoodFilters] = useState<FoodFilters>(DEFAULT_FOOD_FILTERS);
+  const visibleFoodStores = useMemo(
+    () => (serviceMode === 'food' ? applyFoodFilters(foodStores, foodFilters) : foodStores),
+    [foodStores, foodFilters, serviceMode],
+  );
 
   useEffect(() => {
     loadRecentSearches().then(setRecentSearches);
   }, []);
 
+  // `source` is the conversion signal `screen.view` can't carry — it knows
+  // Search opened, not that the hero CTA or a recent-query chip opened it.
+  const searchLabel = serviceMode === 'grocery' ? 'What do you need today?' : config.searchPlaceholder;
+  const popularCols = productGridColumns();
+  const popularTileW = Math.floor((maxContentWidth() - 32 - 8 * (popularCols - 1)) / popularCols);
+
+  const openSearch = (q?: string, source = 'home_search_row') => {
+    logEvent('search.opened', { source, q: q?.trim() || null, mode: serviceMode });
+    // q is handed to the Search screen as a route param only — Home's catalog
+    // shelf must never inherit it (it used to, with no visible way back).
+    (navigation as any).navigate('search', { screen: 'searchMain', params: { focus: true, ...(q ? { q } : {}) } });
+  };
+
+  // Spec Surface 1: mic on home + search bar. Nonce param — SearchScreen's
+  // auto-start effect keys off it, so every tap starts (re-fires while mounted).
+  const openVoiceSearch = () => {
+    logEvent('search.opened', { source: 'home_voice', q: null, mode: serviceMode });
+    (navigation as any).navigate('search', { screen: 'searchMain', params: { voice: Date.now() } });
+  };
+
+  const heroSlides: HeroSlide[] = useMemo(() => {
+    const slides: HeroSlide[] = [];
+    const topStore = foodStores.find((s: any) => s.rating?.average) ?? foodStores[0];
+    // Store slide is a restaurant surface (tap → restaurant menu); keep it food-only
+    // like the Nearby shelf, otherwise grocery mode offers a dead-end navigation.
+    if (topStore && serviceMode === 'food') {
+      const eta = delivery?.etaMinutes ?? topStore.slaMinutes;
+      slides.push({
+        id: `store-${topStore.id}`,
+        eyebrow: 'Delivering now',
+        title: String(topStore.name),
+        subtitle: [topStore.cuisine, eta ? `${eta} min` : null]
+          .filter(Boolean)
+          .join(' · ') || 'Fresh picks, delivered fast',
+        cta: 'Order now',
+        icon: 'shopping-bag',
+      });
+    }
+    slides.push({
+      id: 'promo-grocery',
+      eyebrow: serviceMode === 'grocery' ? 'Grocery' : 'Food',
+      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Hot meals, delivered fast',
+      subtitle: serviceMode === 'grocery' ? 'Fresh stock from stores near you.' : 'Fresh stock, honest prices, no hidden fees.',
+      cta: 'Browse now',
+      icon: serviceMode === 'grocery' ? 'shopping-cart' : 'coffee',
+    });
+    // Codes exist and are listed on the Offers screen, but they apply at
+    // checkout — so the slide quotes the real record when one is live and
+    // keeps the honest static copy when it isn't. Same id either way: every
+    // deep link and E2E anchor that targets promo-savings still lands.
+    const livePromo = promoHeroCopy(promos.find((p) => p.enabled !== false));
+    slides.push({
+      id: 'promo-savings',
+      eyebrow: 'Offers',
+      title: livePromo?.title ?? 'Offers & promo codes',
+      subtitle: livePromo?.subtitle ?? 'Apply a code at checkout.',
+      cta: 'See offers',
+      icon: 'tag',
+    });
+    return slides.slice(0, 3);
+  }, [foodStores, serviceMode, delivery, promos]);
+
+  // Address sits outside every delivery zone (or it's past closing) → the shelf
+  // behind this message could not be ordered anyway. Applies to both modes.
+  // serviceable === null means "not checked yet" (E2E / cold start) — keep the
+  // normal shelf so an unknown answer never blanks the screen.
+  const notServiceable = serviceable === false;
+
+  // authLoading: SecureStore hydration hasn't finished — signed-in users would
+  // otherwise flash the empty/sign-in state for a beat on cold start.
+  const showEmpty =
+    !loading && !refreshing && !authLoading && status === '' && !notServiceable &&
+    (serviceMode === 'food' ? foodStores.length === 0 : products.length === 0);
+
+  // Cart lines are thin (id + qty); price them from the catalog so the sticky
+  // bar never shows "3 items ₹0".
+  const stickySubtotal = pricedSubtotalPaisa(cart?.items, products);
+  const homeFeePaisa = effectiveDeliveryFeePaisa(0, fee);
+  const cartGap = freeDeliveryGapPaisa(stickySubtotal, fee);
+  const stickyNudge =
+    cartGap > 0 ? `${formatPaisa(cartGap)} more for free delivery` : homeFeePaisa === 0 ? 'Free delivery' : undefined;
+  const fulfillmentLine = delivery
+    ? [
+        `Delivering in ${delivery.cityName}`,
+        delivery.openNow === false
+          ? delivery.openLocal
+            ? `Opens ${delivery.openLocal}`
+            : 'Closed'
+          : delivery.etaMinutes != null
+            ? `${delivery.etaMinutes} min`
+            : null,
+        homeFeePaisa === 0 ? 'Free delivery' : homeFeePaisa != null && homeFeePaisa > 0 ? `${formatPaisa(homeFeePaisa)} delivery` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
+  const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
+  const LIVE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']);
+  const liveOrder = recentOrders.find((o: { status?: string }) => LIVE.has(String(o.status)));
+  const packingOrder = recentOrders.find(
+    (o: { status?: string; addItemsWindowMsRemaining?: number }) =>
+      String(o.status) === 'PAYMENT_CONFIRMED' && (o.addItemsWindowMsRemaining ?? 0) > 0,
+  );
+  const addProps = (item: any, source: string) => ({
+    product: item,
+    etaLabel,
+    cartQty: cartItems[String(item.id)] ?? 0,
+    isFavorite: favIds.has(String(item.id)),
+    onAdd: () => {
+      if (packingOrder) {
+        logEvent('order.add_item', { productId: String(item.id), orderId: String((packingOrder as { id: string }).id), source });
+        void addOrderItems(String(item.id));
+        return;
+      }
+      logEvent('cart.quick_add', { productId: String(item.id), source, mode: serviceMode });
+      void addWithConflict(String(item.id));
+    },
+    onDec: () => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1)),
+    onInc: () => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1),
+    onToggleFavorite: () => void toggleFav(String(item.storeId ?? storeId), String(item.id)),
+    onPress: () => {
+      if (source === 'buy_again') {
+        logEvent('buy_again_opened', { source: 'tile', productId: String(item.id) });
+      }
+      (navigation as any).navigate('productDetail', {
+        productId: String(item.id),
+        product: item,
+        storeId: String(item.storeId ?? ''),
+      });
+    },
+  });
+
+  // Hero is ~470dp of marketing; over the offline/empty/guest state it pushes
+  // the state CTA under the floating TabBar (occluded tap → Cart tab), so it
+  // disappears when there's no shelf to sell. Grocery renders it *below* the
+  // shelves it used to bury: a shopper's first screenful must answer "what can
+  // I buy", not carry a banner (food keeps it above its rails, unchanged).
+  const hero = showEmpty || notServiceable ? null : (
+    <HeroBanner
+      slides={heroSlides}
+      onPress={(slide) => {
+        if (slide.id === 'promo-savings') {
+          logEvent('promo.opened', { source: 'home_hero', slideId: slide.id, mode: serviceMode });
+          (navigation as any).navigate('offers');
+        } else if (slide.id.startsWith('store-')) {
+          (navigation as any).navigate('restaurant', { storeId: slide.id.replace('store-', '') });
+        } else if (serviceMode === 'food') {
+          (navigation as any).navigate('search', { screen: 'searchMain' });
+        } else {
+          openSearch(undefined, 'home_hero');
+        }
+      }}
+    />
+  );
+
   return (
-    <ScrollView
-      style={styles.root}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
-    >
-      <Text style={styles.title}>Faltu Buyer</Text>
-      <Text style={styles.muted}>Stage 1 Expo · {apiBaseUrl()}</Text>
-
-      <ServiceSwitcher active={serviceMode} onChange={setServiceMode} />
-
-      <Text style={styles.label}>Search products</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 40 }]}
-        value={query}
-        onChangeText={setQuery}
-        placeholder="name…"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Search products by name"
-        accessibilityRole="search"
-      />
-      {recentSearches.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-          {recentSearches.slice(0, 5).map((q) => (
-            <TouchableOpacity
-              key={q}
-              style={[styles.chip, { backgroundColor: colors.surfaceLow, borderColor: colors.border }]}
-              onPress={() => setQuery(q)}
-              accessibilityLabel={`Search for ${q}`}
-            >
-              <Text style={[styles.chipText, { color: colors.text }]}>{q}</Text>
-            </TouchableOpacity>
-          ))}
+    <View style={styles.screen}>
+      {/* Full-bleed, pinned: cached shelf content stays visible offline, but
+          the banner makes the freshness explicit instead of implying live
+          stock/prices. Same component PDP uses — one offline vocabulary. */}
+      <NetworkBanner state={network} />
+      <ScrollView
+        ref={scrollRef}
+        style={styles.root}
+        refreshControl={
+          // The RefreshControl container stays mounted (full-bleed) whenever Home
+          // is rendered, so a constant id can't distinguish "spinner engaged"
+          // from "idle" in E2E — flip the id with the state: idle =
+          // home-refresh-spinner, refreshing = home-refresh-spinner-active.
+          <RefreshControl
+            testID={refreshing ? 'home-refresh-spinner-active' : 'home-refresh-spinner'}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
+        }
+        contentContainerStyle={{ paddingBottom: bottomPad }}
+        scrollEventThrottle={16}
+        onScroll={(e: { nativeEvent: { contentOffset: { y: number } } }) => {
+          const next = e.nativeEvent.contentOffset.y > COMPACT_SWITCH_OFFSET;
+          setCompactSwitch((prev) => (prev === next ? prev : next));
+        }}
+      >
+        <View style={styles.headerRow}>
+          <View style={styles.headerLoc}>
+            <LocationBar />
+          </View>
+          <TouchableOpacity
+            onPress={() => (navigation as any).navigate('notifications')}
+            testID="home-inbox"
+            accessibilityRole="button"
+            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            style={styles.inboxBtn}
+          >
+            <Feather name="bell" size={20} color={colors.text} accessible={false} />
+            {unreadCount > 0 ? <View style={[styles.inboxDot, { backgroundColor: colors.danger }]} /> : null}
+          </TouchableOpacity>
         </View>
-      )}
-      <View style={styles.row}>
-        <Button
-          title="Search"
-          onPress={() => { setLoading(true); void load().finally(() => setLoading(false)); }}
-        />
-      </View>
+        {delivery && !notServiceable && !serviceError && etaLabel ? (
+          <View testID="home-delivery-context" style={styles.etaRow} accessibilityLiveRegion="polite">
+            <View style={[styles.etaChip, { backgroundColor: colors.accentPale }]}>
+              <Feather name="clock" size={12} color={colors.accent} accessible={false} />
+              <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{etaLabel}</Text>
+            </View>
+            <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]} numberOfLines={1}>
+              {fulfillmentLine}
+            </Text>
+          </View>
+        ) : delivery && !notServiceable && !serviceError ? (
+          <Text
+            testID="home-delivery-context"
+            style={[type.caption, styles.eta, { color: colors.textSecondary }]}
+            accessibilityLiveRegion="polite"
+          >
+            {fulfillmentLine}
+          </Text>
+        ) : null}
 
-      {loading && products.length === 0 ? <SkeletonView blocks={HOME_SKELETON_BLOCKS} count={4} /> : null}
-      <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
-
-      {cities.length ? (
-        <>
-          <Text style={styles.section} accessibilityRole="header">City ({citySlug})</Text>
-          <View style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}>
-            {cities.map((c) => (
-              <Button
-                key={c.slug}
-                title={`${c.name} · ${c.deliveryFeePaisa}p`}
-                color={citySlug === c.slug ? undefined : colors.textMuted}
+        <View style={[styles.searchRow, { borderColor: colors.border, backgroundColor: colors.surfaceLow }]}>
+          <TouchableOpacity
+            style={styles.searchRowMain}
+            onPress={() => openSearch()}
+            testID="home-search-entry"
+            accessibilityLabel={searchLabel}
+            accessibilityHint="Opens search"
+            accessibilityRole="button"
+          >
+            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false} />
+            <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{searchLabel}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.rowVoiceBtn}
+            onPress={openVoiceSearch}
+            testID="home-voice"
+            accessibilityLabel="Voice search"
+            accessibilityRole="button"
+          >
+            <Feather name="mic" size={20} color={config.tint} accessible={false} />
+          </TouchableOpacity>
+        </View>
+        {promoChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginTop: space.xs }}
+            contentContainerStyle={{ gap: space.xs, paddingRight: space.md }}
+          >
+            {promoChips.map((p) => (
+              <TouchableOpacity
+                key={p.code}
+                testID={`home-offer-${p.code}`}
+                style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 onPress={() => {
-                  setCitySlug(c.slug);
-                  const sid = c.defaultStoreId ? String(c.defaultStoreId) : storeId;
-                  setStoreId(sid);
-                  setLoading(true);
-                  void loadProducts(sid, query, category)
-                    .then((r) => setStatus(`${c.name}: fee ${c.deliveryFeePaisa}p · SLA ${c.slaMinutes}m · free above ${c.freeDeliveryAbovePaisa}${r.backend ? ` · ${r.backend}` : ''}`))
-                    .catch((e) => setStatus(String(e)))
-                    .finally(() => setLoading(false));
+                  logEvent('promo.opened', { source: 'home_chip', code: p.code, mode: serviceMode });
+                  (navigation as any).navigate('offers');
                 }}
-              />
+                accessibilityRole="button"
+                accessibilityLabel={`Offer: ${p.title}`}
+              >
+                <Feather name="tag" size={12} color={colors.offer} />
+                <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{p.title}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : null}
+        {serviceMode === 'grocery' ? (
+          <View style={[styles.chipRow, { gap: space.xs, marginTop: space.xs }]}>
+            {contextualChips(new Date().getHours(), new Date().getDay()).map((c) => (
+              <TouchableOpacity
+                key={c.id}
+                testID={`home-context-${c.id}`}
+                style={[styles.chip, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
+                onPress={() => openSearch(c.label, 'home_contextual')}
+                accessibilityRole="button"
+                accessibilityLabel={`Shop ${c.label}`}
+              >
+                <Feather name="clock" size={12} color={colors.accent} accessible={false} />
+                <Text style={[type.caption, { color: colors.accent }]}>{c.label}</Text>
+              </TouchableOpacity>
             ))}
           </View>
-        </>
-      ) : null}
+        ) : null}
+        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
 
-      <Text style={styles.section} accessibilityRole="header">
-        Products {storeId ? `(store ${storeId.slice(0, 8)}…)` : ''}
-        {searchBackend ? ` · ${searchBackend}` : ''}
-        {cartCount > 0 ? ` · cart ${cartCount}` : ''}
-      </Text>
+        {liveOrder ? (
+          <TouchableOpacity
+            testID="home-live-order"
+            onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String((liveOrder as { id: string }).id) } })}
+            accessibilityRole="button"
+            accessibilityLabel="Track live order"
+            style={[styles.liveOrder, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
+          >
+            <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
+            <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
+              {packingOrder
+                ? `Forgot something? ${Math.ceil(((packingOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining ?? 0) / 1000)}s`
+                : String((liveOrder as { status: string }).status) === 'PAYMENT_CONFIRMED'
+                  // The store hasn't accepted yet — don't promise arrival.
+                  ? 'Confirmed · Waiting for store'
+                  : `Arriving · ${statusLabel(String((liveOrder as { status: string }).status))}`}
+            </Text>
+            <Text style={[type.caption, { color: colors.accent }]}>Track</Text>
+          </TouchableOpacity>
+        ) : null}
 
-      {categories.length ? (
-        <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginBottom: 8 }]}>
-          <Button
-            title="All"
-            color={category ? colors.textMuted : undefined}
-            onPress={() => {
-              setCategory('');
-              if (storeId) { setLoading(true); void loadProducts(storeId, query, '').then(() => setStatus('All categories')).catch((e) => setStatus(String(e))).finally(() => setLoading(false)); }
-            }}
+        {searchChips.length > 0 ? (
+          <View style={[styles.chipRow, { gap: space.xs }]}>
+            {searchChips.slice(0, 5).map((q) => (
+              <TouchableOpacity
+                key={q}
+                style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                onPress={() => openSearch(q, recentSearches.length > 0 ? 'home_recent' : 'home_trending')}
+                accessibilityRole="button"
+                accessibilityLabel={`Search for ${q}`}
+              >
+                <Feather name="clock" size={12} color={colors.textMuted} />
+                <Text style={[type.caption, { color: colors.text }]}>{q}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
+        {loading && products.length === 0 && stores.length === 0 ? (
+          <SkeletonView
+            blocks={serviceMode === 'grocery' ? GROCERY_SKELETON_BLOCKS : FOOD_SKELETON_BLOCKS}
+            count={1}
           />
-          {categories.map((c) => (
-            <Button
-              key={c.value}
-              title={`${c.value} (${c.count})`}
-              color={category === c.value ? undefined : colors.textMuted}
-              onPress={() => {
-                setCategory(c.value);
-                if (storeId) { setLoading(true); void loadProducts(storeId, query, c.value).then(() => setStatus(`Category ${c.value}`)).catch((e) => setStatus(String(e))).finally(() => setLoading(false)); }
+        ) : null}
+
+        {status ? (
+          <Text style={[type.caption, styles.status, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
+            {status}
+          </Text>
+        ) : null}
+
+        {serviceMode === 'grocery' ? null : hero}
+
+        {notServiceable ? (
+          <EmptyStateView
+            kind="serviceable"
+            onCTA={() => (navigation as any).navigate('addressPicker')}
+          />
+        ) : serviceMode === 'food' ? (
+          <>
+            {/* Cuisines → Search (store names/categories match the query). */}
+            {cuisines.length > 1 ? (
+              <View testID="home-cuisine-rail">
+                <SectionHeader title="Cuisines" />
+                <View style={[styles.chipRow, { gap: space.xs }]}>
+                  {cuisines.map((c) => (
+                    <TouchableOpacity
+                      key={c}
+                      testID={`home-cuisine-${c.replace(/\s+/g, '-')}`}
+                      style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                      onPress={() => openSearch(c, 'home_cuisine')}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Search ${c}`}
+                    >
+                      <View style={[styles.cuisineAvatar, { backgroundColor: config.tintSoft }]}>
+                        <Text style={[type.caption, styles.cuisineAvatarText, { color: config.tint }]}>{c.charAt(0).toUpperCase()}</Text>
+                      </View>
+                      <Text style={[type.caption, { color: colors.text }]}>{c}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            {recentOrders.length > 0 ? (
+              <>
+                <View style={[styles.searchRow, { marginTop: space.sm }]}>
+                  <TouchableOpacity
+                    style={styles.searchRowMain}
+                    onPress={() => (navigation as any).navigate('orders')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Order again"
+                  >
+                    <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[type.body, { color: colors.text }]}>Order again from your history</Text>
+                      <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
+                        {(() => {
+                          const last = recentOrders[0];
+                          const n = last?.items?.length ?? 0;
+                          const who = last?.store?.name ? `${last.store.name} · ` : '';
+                          return `${who}${n} ${n === 1 ? 'item' : 'items'} · ${formatPaisa(last?.totalPaisa ?? 0)}`;
+                        })()}
+                      </Text>
+                    </View>
+                    <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="home-reorder"
+                    onPress={() => {
+                      logEvent('cart.reorder', { source: 'home_order_again', cartCount });
+                      // Reorder overwrites the cart — same guard CartScreen uses.
+                      if (cartCount > 0) setReorderOpen(true);
+                      else void handleReorder();
+                    }}
+                    style={[styles.reorderBtn, { backgroundColor: colors.accent }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reorder last order"
+                    hitSlop={8}
+                  >
+                    <Text style={[type.label, { color: colors.textOnAccent }]}>Reorder</Text>
+                  </TouchableOpacity>
+                </View>
+                <DialogModal
+                  visible={reorderOpen}
+                  title="Replace cart?"
+                  body="This replaces your current cart with the previous order."
+                  onClose={() => setReorderOpen(false)}
+                  actions={[
+                    { label: 'Cancel', kind: 'secondary', onPress: () => {} },
+                    { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+                  ]}
+                />
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {categories.length > 0 ? (
+              <>
+                <SectionHeader
+                  title="Shop by category"
+                  actionLabel="See all"
+                  onAction={() => (navigation as any).navigate('categories', { storeId })}
+                />
+                <CategoryRail
+                  categories={categories}
+                  active={category}
+                  onPress={(value) => {
+                    // Tapping the active category clears the filter — otherwise
+                    // the rail has no "back to everything" affordance.
+                    const next = category === value ? '' : value;
+                    setCategory(next);
+                    logEvent('home.category', { category: next || 'all', mode: serviceMode });
+                    if (storeId) {
+                      setLoading(true);
+                      void loadProducts(storeId, '', next)
+                        .then(() => setStatus(next ? `Category ${next}` : ''))
+                        .catch((e) => setStatus(String(e)))
+                        .finally(() => setLoading(false));
+                    }
+                  }}
+                />
+              </>
+            ) : null}
+
+            {/* Repeat-buy rail — only order lines that still exist in the live
+                catalog can be re-added. When nothing is reorderable, fall back
+                to the plain history link rather than an empty rail. */}
+            {buyAgain.length > 0 ? (
+              <>
+                <SectionHeader
+                  title={config.homeSections.primary}
+                  subtitle={`${buyAgain.length} from your orders`}
+                  actionLabel="Add all"
+                  onAction={() => {
+                    logEvent('cart.add_all', { count: buyAgain.length, source: 'usuals' });
+                    for (const item of buyAgain) {
+                      const id = String(item.id);
+                      if ((cartItems[id] ?? 0) > 0) continue;
+                      void addWithConflict(id);
+                    }
+                  }}
+                />
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={buyAgain}
+                  keyExtractor={(item: any) => `ba-${item.id}`}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  renderItem={({ item }: { item: any }) => <ProductTile {...addProps(item, 'buy_again')} />}
+                />
+              </>
+            ) : recentOrders.length > 0 ? (
+              <TouchableOpacity
+                style={[styles.searchRow, { marginTop: space.sm }]}
+                onPress={() => {
+                  logEvent('buy_again_opened', { source: 'cta' });
+                  (navigation as any).navigate('orders');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Buy again"
+              >
+                <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>Buy again from your history</Text>
+                <Feather name="chevron-right" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+
+            {/* Store shelf — tap-through to the full store page (search,
+                offers, hours). ETA/fee/closed come from each store's own
+                city-anchor fulfillment fields, never a city-wide guess.
+                Sits under Buy Again: the first screenful must answer "what can
+                I buy", not lead with a 200dp navigational rail. */}
+            {groceryStores.length >= 1 ? (
+              <>
+                <SectionHeader
+                  title="Stores delivering to you"
+                  subtitle={`${groceryStores.length} ${groceryStores.length === 1 ? 'store' : 'stores'}`}
+                />
+                <View accessibilityRole="list" accessibilityLabel="Stores delivering to you" style={{ gap: space.sm }}>
+                  {groceryStores.map((item: any) => (
+                    <RestaurantCard
+                      key={`gs-${item.id}`}
+                      store={item}
+                      imageUrl={item.imageUrl}
+                      testID="store-card"
+                      onPress={() =>
+                        (navigation as any).navigate('storeDetail', { storeId: String(item.id), store: item })
+                      }
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            {/* Promotions sit under the shoppable shelves, not over them. */}
+            {hero}
+
+            {/* Curated discovery before the value rail and the full list, so a
+                shopper meets three *different* shelves: what you reorder, what
+                this store sells most, then everything. Own fetch, own failure:
+                an empty popularIds hides this rail and nothing else. */}
+            {popular.length >= 2 ? (
+              <View testID="home-popular-rail">
+                <SectionHeader
+                  title="Popular in your store"
+                  subtitle="Most bought here"
+                  actionLabel="See all"
+                  onAction={() => openSearch(undefined, 'home_see_all')}
+                />
+                <View
+                  accessibilityRole="list"
+                  accessibilityLabel="Popular in your store"
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+                >
+                  {popular.map((item: any) => (
+                    <ProductTile key={`pop-${item.id}`} width={popularTileW} {...addProps(item, 'popular')} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {under300.length >= 3 ? (
+              <>
+                <SectionHeader
+                  title="Under ₹300"
+                  subtitle="Everyday value picks"
+                  actionLabel="See all"
+                  onAction={() => openSearch('under 300', 'home_see_all')}
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {under300.slice(0, 12).map((item: any) => (
+                    <ProductTile key={`u300-${item.id}`} width={popularTileW} {...addProps(item, 'under300')} />
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            {products.length > 0 ? (
+              <>
+                <SectionHeader
+                  title={category || 'In your store'}
+                  subtitle={`${products.length} items`}
+                  actionLabel="See all"
+                  onAction={() => openSearch(undefined, 'home_see_all')}
+                />
+                <View
+                  accessibilityRole="list"
+                  accessibilityLabel={category || 'In your store'}
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+                >
+                  {products.slice(0, 10).map((item: any) => (
+                    <ProductTile key={String(item.id)} width={popularTileW} {...addProps(item, 'products')} />
+                  ))}
+                </View>
+                {products.length > 10 ? (
+                  <TouchableOpacity
+                    style={[styles.seeAllRow, { borderColor: colors.border }]}
+                    onPress={() => openSearch(undefined, 'home_see_all')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`See all ${products.length} products`}
+                  >
+                    <Text style={[type.label, { color: colors.accent }]}>See all {products.length} products</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        )}
+
+        {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
+          <View testID="home-feed">
+            <SectionHeader title="For you" subtitle="Picked from your activity" />
+            {(() => {
+              const seen = new Set<string>();
+              const shown = new Set<string>();
+              return feed.sections
+                // Only restaurant items belong on the food home (cuisine set).
+                .filter((s: any) => s.items?.some((i: any) => i.cuisine))
+                .filter((section: any) => {
+                  const ids = (section.items as { id: string }[])
+                    .filter((i: { id: string }) => (i as any).cuisine)
+                    .map((i) => i.id);
+                  if (!ids.length) return false;
+                  // Same store set in any order = the same rail.
+                  const key = [...ids].sort().join(',');
+                  if (seen.has(key)) return false;
+                  seen.add(key);
+                  // A rail made only of stores an earlier rail already showed is
+                  // repetition, not discovery — drop it (6 seeded stores produce
+                  // four near-identical rails otherwise).
+                  if (!ids.some((id) => !shown.has(id))) return false;
+                  ids.forEach((id) => shown.add(id));
+                  return true;
+                });
+            })().map((section: any) => (
+              <View key={section.id} style={{ marginBottom: 12 }}>
+                <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{section.title}</Text>
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={section.items.filter((i: any) => i.cuisine)}
+                  keyExtractor={(item: any) => String(item.id)}
+                  accessibilityRole="list"
+                  accessibilityLabel={section.title}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  renderItem={({ item: item2 }: any) => {
+                    // Feed items are stores (no pricePaisa) — a ProductTile here
+                    // rendered ₹0 + ADD posting the store id as productId.
+                    const feedStore = {
+                      id: item2.id,
+                      name: item2.name,
+                      imageUrl: item2.imageUrl ?? undefined,
+                      cuisine: item2.cuisine,
+                      slaMinutes: item2.etaMinutes,
+                      rating: item2.rating > 0 ? { average: item2.rating, count: item2.ratingCount } : null,
+                    } as any;
+                    return (
+                      <View style={{ width: 160 }}>
+                        <RestaurantCard
+                          store={feedStore}
+                          imageUrl={item2.imageUrl}
+                          onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item2.id) })}
+                        />
+                      </View>
+                    );
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {/* Nearby last: discovery rails above, exhaustive list below. */}
+        {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
+          <>
+            <SectionHeader
+              title="Nearby"
+              subtitle={
+                visibleFoodStores.length === foodStores.length
+                  ? `${foodStores.length} ${foodStores.length === 1 ? 'store' : 'stores'} delivering`
+                  : `${visibleFoodStores.length} of ${foodStores.length} match filters`
+              }
+              actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
+              onAction={() => {
+                const order: FoodSortKey[] = ['relevance', 'rating', 'eta'];
+                const next = order[(order.indexOf(foodFilters.sort) + 1) % order.length];
+                setFoodFilters((f) => ({ ...f, sort: next }));
+                logEvent('home.food_sorted', { sort: next, mode: serviceMode });
               }}
             />
-          ))}
-        </View>
-      ) : null}
-
-      <FlatList
-        data={products}
-        scrollEnabled={false}
-        keyExtractor={(item: any) => String(item.id)}
-        renderItem={({ item }: { item: any }) => (
-          <ProductCard
-            product={item}
-            cartQty={cartItems[String(item.id)] ?? 0}
-            isFavorite={favorites.some((f: any) => f.productId === item.id)}
-            onAdd={() => void handleAddToCart(String(item.id))}
-            onDec={() => void handleSetQty(String(item.id), Math.max(0, (cartItems[String(item.id)] ?? 0) - 1))}
-            onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-            onToggleFavorite={() => void toggleFavorite(String(item.id))}
-          />
-        )}
-      />
-
-      {feed && feed.sections.length > 0 ? (
-        <>
-          <Text style={styles.section} accessibilityRole="header">For you</Text>
-          {feed.sections.map((section: any) => (
-            <View key={section.id} style={{ marginBottom: 12 }}>
-              <Text style={styles.muted}>{section.emoji} {section.title}</Text>
+            <View style={[styles.chipRow, { gap: space.xs, marginBottom: space.sm }]}>
+              {(
+                [
+                  ['rating4', 'Rating 4.0+', 'minRating4'],
+                  ['fast', 'Fast delivery', 'fastDelivery'],
+                  ['free', 'Free delivery', 'freeDelivery'],
+                ] as const
+              ).map(([key, label, field]) => (
+                <TouchableOpacity
+                  key={key}
+                  testID={`home-filter-${key}`}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: foodFilters[field] ? colors.accent : colors.surface,
+                      borderColor: foodFilters[field] ? colors.accent : colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setFoodFilters((f) => ({ ...f, [field]: !f[field] }));
+                    logEvent('home.food_filtered', { filter: field, on: !foodFilters[field], mode: serviceMode });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: foodFilters[field] }}
+                  accessibilityLabel={label}
+                >
+                  <Text style={[type.caption, { color: foodFilters[field] ? colors.textOnAccent : colors.text }]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {visibleFoodStores.length === 0 ? (
+              <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
+                No restaurants match these filters yet.
+              </Text>
+            ) : (
               <FlatList
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                data={section.items}
-                keyExtractor={(item: any) => String(item.id)}
-                accessibilityRole="list"
-                accessibilityLabel={section.title}
-                renderItem={({ item: item2 }: any) => (
-                  <TouchableOpacity
-                    style={{ width: 120, marginRight: 8, padding: 8, borderRadius: 8, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}
-                    activeOpacity={0.7}
-                  >
-                    {item2.imageUrl ? <Image source={{ uri: apiBaseUrl() + item2.imageUrl }} style={{ width: 104, height: 64, borderRadius: 4, marginBottom: 4 }} /> : null}
-                    <Text style={[styles.productName, { fontSize: 12 }]} numberOfLines={1}>{item2.name}</Text>
-                    {item2.rating != null ? <Text style={styles.muted}>{item2.rating.toFixed(1)}★</Text> : null}
-                  </TouchableOpacity>
+                data={visibleFoodStores}
+                scrollEnabled={false}
+                keyExtractor={(s: any) => String(s.id)}
+                ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+                renderItem={({ item }: { item: any }) => (
+                  <RestaurantCard
+                    layout="row"
+                    store={{
+                      ...item,
+                      // Address-zone ETA/openNow beats a store's own stale SLA.
+                      slaMinutes: delivery?.etaMinutes ?? item.slaMinutes,
+                      openNow: delivery?.openNow ?? item.openNow,
+                    }}
+                    imageUrl={item.imageUrl}
+                    onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
+                  />
                 )}
               />
-            </View>
-          ))}
-        </>
-      ) : null}
+            )}
+          </>
+        ) : null}
 
+        {showEmpty ? (
+          !token ? (
+            // Signed out: the search-empty copy ("Nothing matched that") was a
+            // lie — nothing was searched. Send the guest to the auth screen via
+            // the orders tab (AuthScreen when signed out), same as shared/auth.
+            <View testID="home-signin" style={styles.signin}>
+              <View style={[styles.signinHalo, { borderColor: colors.borderSubtle }]}>
+                <View style={[styles.signinIcon, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <Feather name="log-in" size={30} color={colors.accent} />
+                </View>
+              </View>
+              <Text style={[type.section, styles.signinTitle, { color: colors.text }]}>Sign in to Faltu</Text>
+              <Text style={[type.body, styles.signinBody, { color: colors.textMuted }]}>
+                Sign in to see your orders, saved items and offers.
+              </Text>
+              <TouchableOpacity
+                style={[styles.signinCta, { backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: space.lg }]}
+                activeOpacity={0.7}
+                onPress={() => (navigation as any).navigate('orders')}
+                accessibilityRole="button"
+                accessibilityLabel="Sign in"
+              >
+                <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>Sign in</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            // Grocery's empty shelf is not "nothing matched": nothing was
+            // searched. Say what happened (this address has no stock to show)
+            // and offer the one action that can change it.
+            <EmptyStateView
+              kind={loadFailed ? 'offline' : serviceMode === 'grocery' ? 'catalog' : 'search'}
+              onCTA={onRefresh}
+            />
+          )
+        ) : null}
+      </ScrollView>
+
+      {compactSwitch ? (
+        <View
+          pointerEvents="box-none"
+          testID="home-compact-switch"
+          style={styles.floatSwitch}
+        >
+          <View style={styles.floatRow} pointerEvents="box-none">
+            <ServiceSwitcher compact bare available={switcherAvailable} loading={locLoading} />
+            <TouchableOpacity
+              onPress={() => openSearch(undefined, 'home_compact_search')}
+              testID="home-search-recover"
+              accessibilityRole="button"
+              accessibilityLabel="Search"
+              style={styles.floatSearch}
+            >
+              <Feather name="search" size={18} color={config.tint} accessible={false} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
       <StickyCartBar
         cartCount={cartCount}
-        subtotalPaisa={cart?.items?.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * i.quantity, 0) ?? 0}
-        onPress={() => { navigation.navigate('cart' as never); }}
+        subtotalPaisa={stickySubtotal}
+        nudge={stickyNudge}
+        onPress={() => {
+          logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, subtotalPaisa: stickySubtotal });
+          navigation.navigate('cart' as never);
+        }}
       />
-
-      <BottomSheet visible={selectedProduct != null} onClose={() => setSelectedProduct(null)} title={selectedProduct?.name}>
-        {selectedProduct ? (
-          <View style={{ gap: 12 }}>
-            <ProductCard
-              product={selectedProduct}
-              cartQty={cartItems[String(selectedProduct.id)] ?? 0}
-              isFavorite={favorites.some((f: any) => f.productId === selectedProduct.id)}
-              onAdd={() => void handleAddToCart(String(selectedProduct.id))}
-              onDec={() => void handleSetQty(String(selectedProduct.id), Math.max(0, (cartItems[String(selectedProduct.id)] ?? 0) - 1))}
-              onInc={() => void handleSetQty(String(selectedProduct.id), (cartItems[String(selectedProduct.id)] ?? 0) + 1)}
-              onToggleFavorite={() => void toggleFavorite(String(selectedProduct.id))}
-            />
-            {selectedProduct.description ? <Text style={{ color: colors.textTertiary, fontSize: 14 }}>{selectedProduct.description}</Text> : null}
-          </View>
-        ) : null}
-      </BottomSheet>
-
-      <BottomSheet visible={selectedStore != null} onClose={() => setSelectedStore(null)} title={selectedStore?.name}>
-        {selectedStore ? (
-          <View style={{ gap: 12 }}>
-            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-              {selectedStore.cuisine ? `${selectedStore.cuisine} · ` : ''}
-              {selectedStore.rating?.average != null ? `★ ${selectedStore.rating.average.toFixed(1)} ` : ''}
-              {selectedStore.prepMinutes ? `· ${selectedStore.prepMinutes} min` : ''}
-            </Text>
-            {selectedStore.minOrderPaisa != null ? <Text style={{ color: colors.text, fontSize: 14 }}>Min order: ₹{(selectedStore.minOrderPaisa / 100).toFixed(0)}</Text> : null}
-            {selectedStore.deliveryFeePaisa != null ? <Text style={{ color: colors.text, fontSize: 14 }}>Delivery: ₹{(selectedStore.deliveryFeePaisa / 100).toFixed(0)}</Text> : null}
-            {selectedStore.freeDeliveryAbovePaisa != null ? <Text style={{ color: colors.textMuted, fontSize: 13 }}>Free delivery above ₹{(selectedStore.freeDeliveryAbovePaisa / 100).toFixed(0)}</Text> : null}
-            <Button
-              title={`Browse ${selectedStore.name}`}
-              onPress={() => {
-                setStoreId(String(selectedStore.id));
-                setLoading(true);
-                setSelectedStore(null);
-                void loadProducts(String(selectedStore.id), query, category)
-                  .then(() => setStatus(`Store: ${selectedStore.name}`))
-                  .catch((e) => setStatus(String(e)))
-                  .finally(() => setLoading(false));
-              }}
-            />
-          </View>
-        ) : null}
-      </BottomSheet>
-    </ScrollView>
+      {conflictDialog}
+    </View>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center' },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text },
-    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
-    label: { marginTop: 12, fontWeight: '600', color: colors.textSecondary },
-    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 64, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12 },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-    status: { marginTop: 8, color: colors.statusInfo, minHeight: 20 },
-    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
-    productName: { fontWeight: '600', color: colors.text },
-    chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, borderWidth: 1 },
-    chipText: { fontSize: 12 },
+    screen: { flex: 1 },
+    root: { flex: 1, padding: 16, backgroundColor: colors.bg, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    status: { marginTop: 8, marginBottom: 4 },
+    eta: { marginTop: 0, marginBottom: 2 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    headerLoc: { flex: 1 },
+    inboxBtn: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    inboxDot: {
+      position: 'absolute',
+      top: 10,
+      right: 10,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    // guest sign-in prompt — mirrors EmptyStateView's shape (not owned there)
+    signin: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 24, gap: 8 },
+    signinHalo: { width: 96, height: 96, borderRadius: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+    signinIcon: { width: 68, height: 68, borderRadius: 34, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    signinTitle: { textAlign: 'center' },
+    signinBody: { textAlign: 'center' },
+    signinCta: { marginTop: 8, minHeight: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
+    // 44dp minimum: the 36dp pill was a sub-target for touch (and for TalkBack's
+    // double-tap, which lands on the nearest ~44dp box).
+    chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, minHeight: MIN_TAP_TARGET, borderRadius: 22, borderWidth: 1 },
+    cuisineAvatar: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cuisineAvatarText: {
+      fontWeight: '700',
+    },
+    etaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
+    etaChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      minHeight: 28,
+      borderRadius: 14,
+    },
+    liveOrder: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 10,
+      minHeight: MIN_TAP_TARGET,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 14,
+      minHeight: 56,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      borderRadius: 14,
+      marginTop: 12,
+      shadowColor: colors.shadow,
+      shadowOpacity: 0.05,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 1,
+    },
+    searchRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+    // 44dp mic target inside the row (hitSlop alone would be 36dp).
+    rowVoiceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, marginLeft: 4 },
+    searchPlaceholder: { flex: 1 },
+    // Floating compact header: ONE content-width capsule holding the bare
+    // switcher and the search button. A full-bleed bar covered every section
+    // it floated over; hugging content keeps the rail underneath readable.
+    floatSwitch: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: 8,
+      alignItems: 'center',
+      zIndex: 20,
+    },
+    floatRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      paddingVertical: 4,
+      paddingHorizontal: 4,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      borderRadius: 999,
+      shadowColor: colors.shadow,
+      shadowOpacity: 0.1,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    },
+    floatSearch: {
+      width: MIN_TAP_TARGET,
+      height: MIN_TAP_TARGET,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+    reorderBtn: { minHeight: 32, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   });
 }

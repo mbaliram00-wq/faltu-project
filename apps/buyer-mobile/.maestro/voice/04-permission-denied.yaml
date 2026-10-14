@@ -1,0 +1,63 @@
+appId: app.faltu.buyer
+name: "Voice 04 permission denied surfaces recovery copy, not a dead end"
+tags:
+  - voice
+---
+# SELF-CONTAINED (no search/setup.yaml): Maestro's bare `launchApp` re-grants
+# revoked permissions, so this flow does its own minimal preamble with the
+# deny launch as the only launch. `permissions: microphone: deny` maps to pm
+# revoke — Android raises its runtime dialog on the first request. The dialog
+# button id varies with prior denial state (`permission_deny_button` vs
+# `permission_deny_and_dont_ask_again_button`), so both are guarded; the guard
+# must win because Maestro's own dialog automation answers GRANT during flow
+# polling. When already permanently denied no dialog appears, the guards
+# no-op, and the adapter resolves granted=false straight to the denied panel.
+- launchApp:
+    permissions:
+      microphone: deny
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- tapOn:
+    id: "voice-mic"
+- runFlow:
+    when:
+      visible:
+        id: "com.android.permissioncontroller:id/permission_deny_button"
+    commands:
+      - tapOn:
+          id: "com.android.permissioncontroller:id/permission_deny_button"
+- runFlow:
+    when:
+      visible:
+        id: "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"
+    commands:
+      - tapOn:
+          id: "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"
+- extendedWaitUntil:
+    visible:
+      id: "voice-denied"
+    timeout: 15000
+- assertVisible: "Microphone access is needed for voice search. Enable it in Settings."
+- tapOn:
+    id: "voice-dismiss"
+- extendedWaitUntil:
+    notVisible:
+      id: "voice-panel"
+    timeout: 5000
+- assertVisible:
+    id: "search-input"
+- takeScreenshot: "voice-05-denied"

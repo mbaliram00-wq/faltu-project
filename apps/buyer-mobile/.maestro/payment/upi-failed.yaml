@@ -1,0 +1,16 @@
+appId: app.faltu.buyer
+name: Payment UPI failure — order cancelled, UI shows CANCELLED
+tags:
+  - payment
+---
+# Wrapper (run-upi-failed.sh) checks out PREPAID, leaves the payment PENDING,
+# then sends a payment.failed webhook. This flow verifies the buyer's Orders
+# screen reflects the cancelled order.
+- runFlow: ../cart/_prelude.yaml
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "CANCELLED · ₹[0-9]+"
+    timeout: 15000
+- assertVisible: "CANCELLED · ₹[0-9]+"
+- takeScreenshot: "payment-upi-failed"

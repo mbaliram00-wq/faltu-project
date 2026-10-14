@@ -1,28 +1,191 @@
 /**
- * ProductDetail — full product view with hero image, details, quantity selector.
- * Product data passed via nav params (no separate API — catalog search provides it).
+ * ProductDetail — grocery PDP.
+ *
+ * Single source of truth: `selectedId → product` object. Route params seed
+ * the screen instantly; `GET /products/:productId` revalidates on mount,
+ * on AppState foreground, and on variant change. CTA truth lives in the
+ * pure pdpState machine (loading/error/offline/unserviceable/price_unknown/
+ * oos/stepper/add) — this file only feeds it inputs and renders outcomes.
+ *
+ * Never faked (backend has no such data): nutrition, ingredients, allergens,
+ * specs, shelf-life, product-level offers, FBT, substitution, store switch,
+ * multi-image photography. Images render only when `images[]` (or the
+ * legacy imageUrl fallback) actually provides them.
  */
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useCart } from '../state/CartProvider';
+import { useCatalog } from '../state/CatalogContext';
+import { useFavorites } from '../state/FavoritesContext';
+import { useLocation } from '../state/LocationContext';
+import { useCartConflict } from '../hooks/useCartConflict';
 import { CartStepper } from '../components/CartStepper';
 import { StockBadge } from '../components/StockBadge';
+import { VegMark } from '../components/VegMark';
+import { EmptyStateView } from '../components/EmptyStateView';
+import { SkeletonView } from '../components/SkeletonView';
+import { NetworkBanner, useNetworkStatus } from '../components/NetworkBanner';
+import { SectionHeader } from '../components/SectionHeader';
+import { ProductTile } from '../components/ProductTile';
+import { ProductGallery, productImageUri } from '../components/ProductGallery';
 import { formatPaisa } from '../components/PriceText';
-import { perUnitPrice } from '../utils/perUnitPrice';
-import { apiBaseUrl } from '../config/apiBaseUrl';
-import type { StoreProduct } from '@faltu/api-client';
+import { toast } from '../components/ToastContainer';
+import { perUnitPrice } from '@faltu/buyer-app';
+import { pdpCtaState, pdpDiscount, splitProductName } from '../utils/pdpState';
+import { vegMark } from '../utils/veg';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
+import { maxContentWidth } from '../theme/adaptive';
+import { getApiClient } from '../infrastructure/apiClient';
+import { logEvent, logError } from '../observability/logger';
+import type { Store, StoreProduct } from '@faltu/api-client';
 
 export function ProductDetailScreen() {
-  const { colors } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
-  const product: StoreProduct | null = route.params?.product ?? null;
-  const storeId: string = route.params?.storeId ?? product?.storeId ?? '';
-  const { cart, addToCart, setQty } = useCart();
+  const insets = useSafeAreaInsets();
+  const network = useNetworkStatus();
+
+  const productId: string = String(route.params?.productId ?? '');
+  const routeProduct = (route.params?.product ?? null) as StoreProduct | null;
+  const routeStoreId: string = String(route.params?.storeId ?? '');
+
+  const { products } = useCatalog();
+  const catalogRef = useRef(products);
+  catalogRef.current = products;
+
+  const { cart, setQty } = useCart();
+  const { favorites, toggleFavorite } = useFavorites();
+  const { serviceable, delivery } = useLocation();
+
+  const [product, setProduct] = useState<StoreProduct | null>(routeProduct);
+  const [fetching, setFetching] = useState(true);
+  const [fetchFailed, setFetchFailed] = useState(false);
+  const [siblings, setSiblings] = useState<StoreProduct[]>([]);
+  const [related, setRelated] = useState<StoreProduct[]>([]);
+  const [imageFailed, setImageFailed] = useState(false);
+  const openedRef = useRef<string | null>(null);
+
+  // Cross-store adds must go through the conflict dialog — direct addToCart
+  // silently wipes the other store's cart server-side. storeId comes from the
+  // product itself (source of truth), never the route alone.
+  const storeId: string = product?.storeId ?? routeStoreId ?? '';
+  const { handleAddToCart, dialog } = useCartConflict(storeId);
+
+  /** Authoritative fetch: mount, foreground, variant change (via productId). */
+  const refresh = useCallback(async () => {
+    if (!productId) return;
+    setFetching(true);
+    try {
+      const p = await getApiClient().getProduct(productId);
+      setProduct(p);
+      setFetchFailed(false);
+      if (openedRef.current !== productId) {
+        openedRef.current = productId;
+        logEvent('pdp.open', {
+          productId,
+          storeId: p.storeId,
+          pricePaisa: p.pricePaisa,
+          available: p.available ?? null,
+          variant: Boolean(p.variantGroupId),
+        });
+      }
+    } catch (e) {
+      setFetchFailed(true);
+      logError('pdp.fetch_fail', e, { productId });
+    } finally {
+      setFetching(false);
+    }
+  }, [productId]);
+
+  // Seed from params/catalog for instant paint, then revalidate.
+  useEffect(() => {
+    const seed =
+      routeProduct && String(routeProduct.id) === productId
+        ? routeProduct
+        : (catalogRef.current.find((p: any) => String(p.id) === productId) ?? null);
+    setProduct(seed);
+    setImageFailed(false);
+    setSiblings([]);
+    setRelated([]);
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- productId+refresh cover param swaps (variant select)
+  }, [productId, refresh]);
+
+  // Revalidate when app returns to foreground (prices/stock drift).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
+
+  const variantGroupId = product?.variantGroupId ?? null;
+  useEffect(() => {
+    if (!variantGroupId || !storeId) {
+      setSiblings([]);
+      return;
+    }
+    let cancelled = false;
+    getApiClient()
+      .listStoreProducts(storeId, { variantGroupId, limit: 20 })
+      .then((rows) => {
+        if (!cancelled) setSiblings(rows);
+      })
+      .catch(() => {
+        /* chips degrade to single-pack display */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [variantGroupId, storeId]);
+
+  const currentId = product ? String(product.id) : '';
+  useEffect(() => {
+    if (!currentId || !storeId) {
+      setRelated([]);
+      return;
+    }
+    let cancelled = false;
+    getApiClient()
+      .listStoreRecommendations(storeId, { productId: currentId, limit: 8 })
+      .then((rows) => {
+        if (!cancelled) setRelated(rows.filter((r) => String(r.id) !== currentId));
+      })
+      .catch(() => {
+        /* best-effort rail */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentId, storeId]);
+
+  // Store name for the same-store rail header (best-effort; header degrades).
+  const [store, setStore] = useState<Store | null>(null);
+  useEffect(() => {
+    if (!storeId) {
+      setStore(null);
+      return;
+    }
+    let cancelled = false;
+    getApiClient()
+      .getStore(storeId)
+      .then((s) => {
+        if (!cancelled) setStore(s);
+      })
+      .catch(() => {
+        /* header falls back to "this store" */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId]);
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -30,104 +193,394 @@ export function ProductDetailScreen() {
     return map;
   }, [cart]);
 
-  const unit = product ? perUnitPrice(product.pricePaisa, product.weight ?? null, 1) : null;
-  const savings = product?.savingsPaisa && product.savingsPaisa > 0;
-  const cartQty = product ? cartItems[String(product.id)] ?? 0 : 0;
+  const cartQty = currentId ? cartItems[currentId] ?? 0 : 0;
 
-  const handleAdd = async () => {
-    if (!product || !storeId) return;
-    await addToCart(storeId, String(product.id));
+  const cta = pdpCtaState({
+    hasProduct: Boolean(product),
+    refreshing: fetching,
+    fetchFailed,
+    online: network !== 'offline',
+    serviceable,
+    pricePaisa: product?.pricePaisa ?? null,
+    available: product?.available ?? null,
+    cartQty,
+  });
+
+  const disc = product ? pdpDiscount(product.pricePaisa, product.mrpPaisa ?? null, product.savingsPaisa ?? null) : null;
+  const split = product
+    ? splitProductName(product.name, product.packSize ?? product.weight ?? product.variantLabel ?? null)
+    : { title: '', pack: null as string | null };
+  const unit = product ? perUnitPrice(product.pricePaisa, product.packSize ?? product.weight ?? null, 1) : null;
+
+  const images: string[] = (product
+    ? (product.images?.length
+        ? product.images
+        : product.imageUrl
+          ? [product.imageUrl]
+          : [])
+    : []
+  )
+    // Placeholder URLs are the generated SVG, which expo-image letterboxes —
+    // drop them so the hero falls back to the tinted tile (mediaTint.ts).
+    .filter((u) => !isPlaceholderImage(u));
+
+  const isFav = currentId ? favorites.has(currentId) : false;
+
+  const handleAdd = () => {
+    if (!product || !cta.enabled) return;
+    void handleAddToCart(String(product.id), (ok) => {
+      if (!ok) logEvent('pdp.add_fail', { productId: String(product.id), reason: 'api' });
+    });
   };
+
   const handleDec = async () => {
     if (!product) return;
-    await setQty(String(product.id), Math.max(0, cartQty - 1));
+    const next = Math.max(0, cartQty - 1);
+    try {
+      await setQty(String(product.id), next);
+      logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
+    } catch {
+      logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
+      toast('error', 'Could not update quantity');
+    }
   };
+
   const handleInc = async () => {
     if (!product) return;
-    await setQty(String(product.id), cartQty + 1);
+    const next = cartQty + 1;
+    try {
+      await setQty(String(product.id), next);
+      logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
+    } catch {
+      logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
+      toast('error', 'Could not update quantity');
+    }
+  };
+
+  const selectVariant = (sibling: StoreProduct) => {
+    if (String(sibling.id) === productId) return;
+    logEvent('pdp.variant_select', { from: productId, to: String(sibling.id) });
+    setImageFailed(false);
+    (navigation as any).setParams({ productId: String(sibling.id), product: sibling });
   };
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const backBtn = (
+    <TouchableOpacity
+      onPress={() => navigation.goBack()}
+      style={styles.backBtn}
+      testID="product-detail-back"
+      accessibilityRole="button"
+      accessibilityLabel="Go back"
+    >
+      <Feather name="arrow-left" size={20} color={colors.text} />
+    </TouchableOpacity>
+  );
+
+  const favBtn = product ? (
+    <TouchableOpacity
+      onPress={() => void toggleFavorite(String(product.storeId), String(product.id))}
+      style={styles.backBtn}
+      testID="product-favorite"
+      accessibilityRole="button"
+      accessibilityLabel={isFav ? `Unsave ${product.name}` : `Save ${product.name}`}
+      accessibilityState={{ selected: isFav }}
+    >
+      <Feather name="heart" size={18} color={isFav ? colors.danger : colors.text} />
+    </TouchableOpacity>
+  ) : null;
+
+  const header = (
+    <View style={[styles.header, { flexDirection: 'row', alignItems: 'center' }]}>
+      {backBtn}
+      <View style={{ flex: 1 }} />
+      {favBtn}
+    </View>
+  );
+
   if (!product) {
+    if (fetching) {
+      return (
+        <View style={styles.root}>
+          {header}
+          <View style={{ padding: space.md }}>
+            <SkeletonView
+              blocks={[
+                { kind: 'image', widthRatio: 1, heightPx: 240 },
+                { kind: 'heading', widthRatio: 0.7, heightPx: 24 },
+                { kind: 'text', widthRatio: 0.5, heightPx: 16 },
+                { kind: 'button', widthRatio: 0.9, heightPx: 48 },
+              ]}
+            />
+          </View>
+        </View>
+      );
+    }
     return (
       <View style={styles.root}>
-        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
-          <Feather name="arrow-left" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.muted, styles.mutedTop]}>Product not found</Text>
+        {header}
+        <EmptyStateView
+          kind={network === 'offline' ? 'offline' : 'browse'}
+          onCTA={() => void refresh()}
+          ctaLabel="Retry"
+        />
       </View>
     );
   }
 
+  const a11yTitle = `${split.title}${split.pack ? `, ${split.pack}` : ''}`;
+
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.scrollContent}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
-          <Feather name="arrow-left" size={20} color={colors.text} />
-        </TouchableOpacity>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.bgRaised }}>
+      <NetworkBanner state={network} />
+      <ScrollView style={styles.root} contentContainerStyle={[styles.scrollContent, { paddingBottom: 120 }]}>
+        {header}
 
-      {product.imageUrl ? (
-        <Image
-          source={{ uri: apiBaseUrl() + product.imageUrl }}
-          style={[styles.hero, { backgroundColor: colors.skeletonBase }]}
-          contentFit="cover"
-          accessibilityLabel={product.name}
-        />
-      ) : (
-        <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase }]}>
-          <Feather name="image" size={48} color={colors.textMuted} />
-        </View>
-      )}
-
-      <View style={styles.info}>
-        <Text style={styles.name} accessibilityLabel={product.name}>{product.name}</Text>
-        {product.brand ? <Text style={styles.brand}>{product.brand}</Text> : null}
-        {product.weight ? <Text style={styles.weight}>{product.weight}</Text> : null}
-
-        <View style={styles.priceRow}>
-          <Text style={styles.price} accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}>{formatPaisa(product.pricePaisa)}</Text>
-          {unit ? <Text style={styles.unit}>{unit.label}</Text> : null}
-          {savings ? <Text style={styles.savings}>Save {formatPaisa(product.savingsPaisa!)}</Text> : null}
-        </View>
-
-        {product.available != null ? <StockBadge stock={product.available} /> : null}
-
-        {product.description ? <Text style={styles.desc}>{product.description}</Text> : null}
-
-        <View style={styles.stepperRow}>
-          <CartStepper
-            cartQty={cartQty}
-            available={product.available}
-            onAdd={handleAdd}
-            onDec={handleDec}
-            onInc={handleInc}
+        {images.length > 1 ? (
+          <ProductGallery images={images} title={product.name} />
+        ) : images.length === 1 && !imageFailed ? (
+          <Image
+            source={{ uri: productImageUri(images[0]) }}
+            style={[styles.hero, { backgroundColor: colors.skeletonBase, borderRadius: radius.lg }]}
+            contentFit="cover"
+            onError={() => setImageFailed(true)}
+            accessibilityLabel={product.name}
           />
+        ) : (
+          <View
+            style={[
+              styles.hero,
+              styles.heroPlaceholder,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.lg },
+            ]}
+          >
+            <Text style={[styles.heroMonogram, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
+          </View>
+        )}
+
+        <View style={[styles.info, { padding: space.md, gap: space.xs }]}>
+          <Text style={[type.title, { color: colors.text }]} accessibilityLabel={a11yTitle} accessibilityRole="header">
+            {split.title}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
+            <VegMark veg={vegMark(product)} />
+            {product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
+            {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
+            {product.rating != null && product.rating > 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Feather name="star" size={11} color={colors.rating} />
+                <Text style={[type.caption, { color: colors.textSecondary }]}>{product.rating.toFixed(1)}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.priceRow}>
+            <Text
+              style={[type.display, { color: colors.price }]}
+              accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}
+            >
+              {formatPaisa(product.pricePaisa)}
+            </Text>
+            {disc ? (
+              <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>
+                MRP {formatPaisa(disc.mrpPaisa)}
+              </Text>
+            ) : null}
+            {disc ? (
+              <Text style={[type.caption, { color: colors.priceSavings }]}>
+                Save {formatPaisa(disc.savePaisa)} ({disc.pct}% off)
+              </Text>
+            ) : null}
+          </View>
+          {unit ? <Text style={[type.caption, { color: colors.textMuted }]}>{unit.label}</Text> : null}
+
+          {product.available != null ? <StockBadge stock={product.available} testID="product-detail-stock" /> : null}
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+            {serviceable === false ? (
+              <>
+                <Feather name="truck" size={12} color={colors.statusWarning} />
+                <Text style={[type.caption, { color: colors.statusWarning }]}>Not deliverable to your address</Text>
+              </>
+            ) : delivery?.etaMinutes != null ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accentPale, paddingHorizontal: 8, minHeight: 28, borderRadius: 14 }}>
+                <Feather name="clock" size={12} color={colors.accent} />
+                <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} min</Text>
+              </View>
+            ) : (
+              <>
+                <Feather name="truck" size={12} color={colors.textMuted} />
+                <Text style={[type.caption, { color: colors.textMuted }]}>Delivery time shown at checkout</Text>
+              </>
+            )}
+          </View>
+
+          {siblings.length > 1 ? (
+            <View style={{ marginTop: space.sm }}>
+              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>Pack size</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+                {siblings.map((s) => {
+                  const sSplit = splitProductName(s.name, s.packSize ?? s.weight ?? s.variantLabel ?? null);
+                  const label = s.variantLabel ?? sSplit.pack ?? s.name;
+                  const selected = String(s.id) === productId;
+                  return (
+                    <TouchableOpacity
+                      key={String(s.id)}
+                      onPress={() => selectVariant(s)}
+                      testID={`product-variant-${String(s.id)}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Pack ${label}${s.available === 0 ? ', out of stock' : ''}`}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? colors.accent : colors.border,
+                          backgroundColor: selected ? colors.surfaceLow : colors.surface,
+                          borderRadius: radius.lg,
+                          opacity: s.available === 0 ? 0.55 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[type.label, { color: selected ? colors.accent : colors.text }]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {product.description ? (
+            <Text style={[type.body, { color: colors.textSecondary, marginTop: space.xs }]}>{product.description}</Text>
+          ) : null}
         </View>
+
+        {related.length > 0 ? (
+          <View>
+            <SectionHeader
+              title={store?.name ? `More from ${store.name}` : 'More from this store'}
+              actionLabel="View store"
+              onAction={() =>
+                (navigation as any).navigate('storeDetail', { storeId, store })
+              }
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.md }}>
+              {related.map((r) => {
+                const rid = String(r.id);
+                return (
+                  <ProductTile
+                    key={rid}
+                    product={r}
+                    cartQty={cartItems[rid] ?? 0}
+                    isFavorite={favorites.has(rid)}
+                    onAdd={() =>
+                      void handleAddToCart(rid, (ok) => {
+                        if (!ok) logEvent('pdp.add_fail', { productId: rid, reason: 'api' });
+                      })
+                    }
+                    onDec={async () => {
+                      try {
+                        await setQty(rid, Math.max(0, (cartItems[rid] ?? 0) - 1));
+                        logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
+                      } catch {
+                        toast('error', 'Could not update quantity');
+                      }
+                    }}
+                    onInc={async () => {
+                      try {
+                        await setQty(rid, (cartItems[rid] ?? 0) + 1);
+                        logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
+                      } catch {
+                        toast('error', 'Could not update quantity');
+                      }
+                    }}
+                    onToggleFavorite={() => void toggleFavorite(String(r.storeId), rid)}
+                    onPress={() =>
+                      (navigation as any).push('productDetail', {
+                        productId: rid,
+                        product: r,
+                        storeId: String(r.storeId),
+                      })
+                    }
+                  />
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.stickyBar,
+          {
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+            paddingBottom: Math.max(insets.bottom, 8),
+            maxWidth: maxContentWidth(),
+          },
+        ]}
+      >
+        <View style={{ flex: 1 }}>
+          <Text
+            style={[type.section, { color: colors.price }]}
+            accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}
+          >
+            {formatPaisa(product.pricePaisa)}
+          </Text>
+          {cta.hint ? (
+            <Text
+              style={[type.caption, { color: colors.statusWarning }]}
+              accessibilityLiveRegion="polite"
+              testID="product-cta-hint"
+            >
+              {cta.hint}
+            </Text>
+          ) : null}
+        </View>
+        <CartStepper
+          cartQty={cartQty}
+          available={product.available}
+          onAdd={handleAdd}
+          onDec={() => void handleDec()}
+          onInc={() => void handleInc()}
+          disabled={!cta.enabled}
+          productLabel={`${a11yTitle}, ${formatPaisa(product.pricePaisa)}`}
+          testIds={{
+            add: 'product-add-to-cart',
+            inc: 'product-quantity-increase',
+            dec: 'product-quantity-decrease',
+            qty: 'product-quantity-value',
+          }}
+        />
       </View>
-    </ScrollView>
+      {dialog}
+    </View>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised },
-    header: { padding: 16 },
+    root: { flex: 1, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    header: { paddingHorizontal: 4 },
+    backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     hero: { width: '100%', height: 240 },
-    info: { padding: 16, gap: 8 },
-    name: { fontSize: 20, fontWeight: '700', color: colors.text },
-    brand: { fontSize: 14, color: colors.textMuted },
-    weight: { fontSize: 13, color: colors.textMuted },
-    priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-    price: { fontSize: 22, fontWeight: '700', color: colors.text },
-    unit: { fontSize: 13, color: colors.textMuted },
-    savings: { fontSize: 13, fontWeight: '600', color: colors.statusSuccess },
-    desc: { fontSize: 14, color: colors.textSecondary, lineHeight: 20, marginTop: 8 },
-    stepperRow: { marginTop: 12 },
-    muted: { color: colors.textMuted, fontSize: 14 },
-    mutedTop: { marginTop: 16 },
-    scrollContent: { paddingBottom: 40 },
+    info: {},
+    priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' },
+    strike: { textDecorationLine: 'line-through' },
+    scrollContent: {},
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+    heroMonogram: { fontSize: 72, fontWeight: '800' },
+    chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
+    stickyBar: {
+      alignSelf: 'center',
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      borderTopWidth: 1,
+    },
   });
 }

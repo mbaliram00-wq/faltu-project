@@ -17,7 +17,7 @@ Help L1/L2 support engineers diagnose order and payment issues against Stage 1 s
 | --- | --- |
 | Read order/payment by id | Support with admin JWT **or** eng |
 | Force status transition | Policy-gated; prefer eng for illegal edges |
-| Refund | Planned PSP tools; Stage 1 may be manual DB+PSP console |
+| Refund | **Automatic** — cancelling a paid order refunds the Payment row in-process; returns refund on approve (inspectReturnRequest). No manual PSP console step in Stage 1 |
 | Export user data | Privacy process |
 
 Never share raw JWT secrets or dumps with PII over chat.
@@ -30,7 +30,9 @@ Never share raw JWT secrets or dumps with PII over chat.
 | Stuck status | OrderEvent history | Legal transition via PATCH; else eng |
 | Double charged | Payment rows + gatewayTxId | Idempotent confirm; reconcile with PSP |
 | Payment pending | Checkout without confirm | Guide client confirm or cancel policy |
-| Wrong items/price | OrderItems paisa | Document; refund policy |
+| Wrong items/price | OrderItems paisa | Document; approve return (auto-refund) or reject |
+| "Where is my order" | Order page status + ETA; Payment column in Returns | Point buyer to in-app order tracking; no eng escalation |
+| Return rejected complaint | ReturnRequest.verified + reason | Support can re-inspect; explain rejection evidence |
 
 ## 4. Ticket severity
 

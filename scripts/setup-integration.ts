@@ -26,7 +26,12 @@ const composeFile = join(ROOT, 'docker-compose.yml');
 const SERVER_PORT = 3000;
 
 function rootEnv(name: string): string | undefined {
-  return process.env[name] ?? readFileSync(join(ROOT, '.env'), 'utf8').match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1];
+  if (process.env[name]) return process.env[name];
+  try {
+    return readFileSync(join(ROOT, '.env'), 'utf8').match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1];
+  } catch {
+    return undefined; // CI has no .env — env vars come from the workflow
+  }
 }
 
 function reachable(url: string | undefined, portFallback: number): Promise<boolean> {

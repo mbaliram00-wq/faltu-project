@@ -1,5 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
+import {
+  incCounter,
+  observeDuration,
+  renderMetrics,
+  setGauge,
+  recordHttpRequest,
+  httpErrorSnapshot,
+  resetHttpErrorRing,
+  ERROR_SAMPLE_FLOOR,
+  ERROR_TOP_CAP,
+} from './metrics.js';
 
 beforeEach(() => {
   // no public reset — render assertions just use unique metric names
@@ -40,5 +50,76 @@ describe('metrics registry', () => {
     incCounter('weird_metric', { route: 'a"b' });
     const out = renderMetrics();
     expect(out).toContain('weird_metric{route="a\\"b"} 1');
+  });
+});
+
+describe('httpErrorSnapshot', () => {
+  const T0 = 1_000_000_000_000; // fixed wall-clock base
+  beforeEach(resetHttpErrorRing);
+
+  it('returns zero ratios below the sample floor', () => {
+    recordHttpRequest('/orders', 500, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.total).toBe(1);
+    expect(s.serverErrors).toBe(1);
+    expect(s.ratio).toBeNull(); // 1/1 would be 100 % — floor blocks it
+  });
+
+  it('computes ratio once the sample floor is met', () => {
+    for (let i = 0; i < ERROR_SAMPLE_FLOOR - 1; i++) recordHttpRequest('/health', 200, T0);
+    recordHttpRequest('/orders', 500, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.total).toBe(ERROR_SAMPLE_FLOOR);
+    expect(s.serverErrors).toBe(1);
+    expect(s.ratio).toBeCloseTo(1 / ERROR_SAMPLE_FLOOR, 3);
+  });
+
+  it('expires buckets older than the window', () => {
+    // 10 errors at T0, then advance 6 minutes (past 5-minute window).
+    for (let i = 0; i < 30; i++) recordHttpRequest('/orders', 500, T0);
+    const late = T0 + 6 * 60 * 1000;
+    const s = httpErrorSnapshot(late);
+    expect(s.total).toBe(0);
+    expect(s.ratio).toBeNull();
+  });
+
+  it('keeps buckets inside the window', () => {
+    for (let i = 0; i < ERROR_SAMPLE_FLOOR; i++) recordHttpRequest('/orders', 200, T0);
+    const s = httpErrorSnapshot(T0 + 4 * 60 * 1000); // 4 min later — still inside 5 min
+    expect(s.total).toBe(ERROR_SAMPLE_FLOOR);
+  });
+
+  it('caps top routes at ERROR_TOP_CAP', () => {
+    // Six distinct routes, each with 1 error, plus enough 2xx to meet the floor.
+    const routes = ['/a', '/b', '/c', '/d', '/e', '/f'];
+    for (const r of routes) recordHttpRequest(r, 500, T0);
+    for (let i = 0; i < ERROR_SAMPLE_FLOOR; i++) recordHttpRequest('/ok', 200, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.top.length).toBeLessThanOrEqual(ERROR_TOP_CAP);
+  });
+
+  it('sorts top routes worst-first', () => {
+    recordHttpRequest('/orders', 500, T0);
+    recordHttpRequest('/orders', 500, T0);
+    recordHttpRequest('/payments', 500, T0);
+    for (let i = 0; i < ERROR_SAMPLE_FLOOR; i++) recordHttpRequest('/ok', 200, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.top[0]).toEqual({ route: '/orders', count: 2 });
+    expect(s.top[1]).toEqual({ route: '/payments', count: 1 });
+  });
+
+  it('collapses empty routes into unmatched', () => {
+    recordHttpRequest('', 500, T0);
+    for (let i = 0; i < ERROR_SAMPLE_FLOOR; i++) recordHttpRequest('/ok', 200, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.top.some((t) => t.route === 'unmatched')).toBe(true);
+  });
+
+  it('does not record 2xx/3xx/4xx as server errors', () => {
+    recordHttpRequest('/orders', 200, T0);
+    recordHttpRequest('/orders', 404, T0);
+    recordHttpRequest('/orders', 301, T0);
+    const s = httpErrorSnapshot(T0);
+    expect(s.serverErrors).toBe(0);
   });
 });

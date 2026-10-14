@@ -2,14 +2,26 @@ import { describe, expect, it } from 'vitest';
 import type { Order } from '@faltu/api-client';
 import {
   deriveBlockers,
+  groupByCategory,
   groupQueue,
+  keysFor,
+  lineKey,
+  lineStateOf,
+  floorJob,
+  floorTransition,
   pickerTransition,
+  progressSummary,
+  progressFromPicklist,
+  clampPickedQty,
   resolveLine,
+  scanVerdict,
+  scannedQty,
   stageLabel,
   stageOf,
   summarisePick,
   workSnapshot,
   type PickableItem,
+  type ProgressMap,
 } from './picking';
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -60,6 +72,14 @@ describe('pickerTransition', () => {
   it('offers start and pack, and nothing else', () => {
     expect(pickerTransition('STORE_ACCEPTED')).toEqual({ action: 'start', to: 'PICKING' });
     expect(pickerTransition('PICKING')).toEqual({ action: 'pack', to: 'PACKED' });
+  });
+
+  it('packer only seals a picking order', () => {
+    expect(floorJob('packer')).toBe('packer');
+    expect(floorJob('picker')).toBe('picker');
+    expect(floorTransition('STORE_ACCEPTED', 'packer')).toBeNull();
+    expect(floorTransition('PICKING', 'packer')).toEqual({ action: 'pack', to: 'PACKED' });
+    expect(floorTransition('STORE_ACCEPTED', 'picker')?.action).toBe('start');
   });
 
   it('offers no action for statuses the picker does not own', () => {
@@ -161,12 +181,13 @@ describe('summarisePick', () => {
 
 describe('groupQueue', () => {
   it('orders lanes PICKING → TO_START → PACKED and drops empty lanes', () => {
-    const lanes = groupQueue([
+    const rows = [
       order({ id: 'p', status: 'PACKED' }),
       order({ id: 's', status: 'STORE_ACCEPTED' }),
       order({ id: 'k', status: 'PICKING' }),
-    ]);
-    expect(lanes.map((l) => l.stage)).toEqual(['PICKING', 'TO_START', 'PACKED']);
+    ];
+    expect(groupQueue(rows).map((l) => l.stage)).toEqual(['PICKING', 'TO_START', 'PACKED']);
+    expect(groupQueue(rows, 'packer').map((l) => l.stage)).toEqual(['PICKING', 'PACKED']);
   });
 
   it('puts the oldest order first within a lane', () => {
@@ -227,5 +248,256 @@ describe('deriveBlockers', () => {
 
   it('ignores orders whose lines are all fulfillable', () => {
     expect(deriveBlockers([order({ status: 'PICKING' })], stock({ [A]: 50 }))).toEqual([]);
+  });
+});
+
+describe('lineKey / keysFor', () => {
+  it('keys a line by product and position so duplicates stay distinct', () => {
+    expect(lineKey(A, 0)).toBe(`${A}#0`);
+    expect(keysFor([item({ productId: A }), item({ productId: A }), item({ productId: B })])).toEqual([
+      `${A}#0`,
+      `${A}#1`,
+      `${B}#2`,
+    ]);
+  });
+});
+
+describe('lineStateOf', () => {
+  it('classifies from what the picker recorded', () => {
+    expect(lineStateOf(3, undefined)).toBe('PENDING');
+    expect(lineStateOf(3, { pickedQty: 3 })).toBe('DONE');
+    expect(lineStateOf(3, { pickedQty: 2 })).toBe('SHORT');
+    expect(lineStateOf(3, { pickedQty: 4 })).toBe('EXCESS');
+    expect(lineStateOf(0, { pickedQty: 0 })).toBe('DONE');
+  });
+});
+
+describe('progressSummary', () => {
+  const source = order({
+    items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 }), item({ productId: C, quantity: 1 })],
+  });
+  const lines = summarisePick(source, stock({ [A]: 9, [B]: 9, [C]: 9 })).lines;
+  const keys = keysFor(lines);
+
+  it('reports nothing handled before the picker starts', () => {
+    expect(progressSummary(lines, keys, {})).toMatchObject({
+      totalLines: 3,
+      handledLines: 0,
+      remainingLines: 3,
+      percent: 0,
+      unitsRemaining: 6,
+    });
+  });
+
+  it('counts a short pick as handled and drops its units from the remainder', () => {
+    const s = progressSummary(lines, keys, {
+      [keys[0]!]: { pickedQty: 2 },
+      [keys[1]!]: { pickedQty: 1 },
+    });
+    expect(s).toMatchObject({
+      handledLines: 2,
+      remainingLines: 1,
+      percent: 67,
+      doneLines: 1,
+      shortLines: 1,
+      unitsRemaining: 1,
+    });
+  });
+
+  it('reports 100 percent only when every line is handled', () => {
+    const full = Object.fromEntries(keys.map((k): [string, { pickedQty: number }] => [k, { pickedQty: 1 }]));
+    expect(progressSummary(lines, keys, full).percent).toBe(100);
+  });
+
+  it('handles an order with no lines without dividing by zero', () => {
+    expect(progressSummary([], [], {}).percent).toBe(0);
+  });
+});
+
+describe('summarisePick with a local pick record', () => {
+  it('stays packable when every line is picked in full', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
+      [lineKey(A, 0)]: { pickedQty: 2 },
+    });
+    expect(s.canPack).toBe(true);
+    expect(s.shortPickedLines).toBe(0);
+  });
+
+  it('blocks packing on a short pick even though the catalogue had stock', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {
+      [lineKey(A, 0)]: { pickedQty: 1 },
+    });
+    expect(s.canPack).toBe(false);
+    expect(s.shortPickedLines).toBe(1);
+    expect(s.shortPickedUnits).toBe(1);
+    expect(s.blockReason).toContain('picked short');
+  });
+
+  it('does not block on an untouched line - that is just unfinished work', () => {
+    const s = summarisePick(order({ items: [item({ quantity: 2 })] }), stock({ [A]: 10 }), {});
+    expect(s.canPack).toBe(true);
+    expect(s.shortPickedLines).toBe(0);
+  });
+
+  it('reports a catalogue shortfall and a short pick together', () => {
+    const s = summarisePick(
+      order({ items: [item({ productId: A, quantity: 2 }), item({ productId: B, quantity: 3 })] }),
+      stock({ [A]: 10, [B]: 1 }),
+      { [lineKey(A, 0)]: { pickedQty: 1 } },
+    );
+    expect(s.canPack).toBe(false);
+    expect(s.blockReason).toContain('cannot be fulfilled');
+    expect(s.blockReason).toContain('picked short');
+  });
+});
+
+describe('scanVerdict', () => {
+  const expected = { productId: A, barcode: '8901030500015' };
+
+  it('confirms when the scanned code is the expected product GTIN', () => {
+    expect(scanVerdict('8901030500015', expected)).toBe('MATCH');
+  });
+
+  it('confirms when the code resolves to the expected product', () => {
+    expect(scanVerdict('9900000000009', expected, A)).toBe('MATCH');
+  });
+
+  it('refuses a different product', () => {
+    expect(scanVerdict('9900000000009', expected, B)).toBe('WRONG_PRODUCT');
+  });
+
+  it('reports unknown when nothing resolves', () => {
+    expect(scanVerdict('0000000000000', expected, null)).toBe('UNKNOWN');
+  });
+
+  it('never confirms a line whose product has no barcode', () => {
+    expect(scanVerdict('8901030500015', { productId: A, barcode: null })).toBe('NO_BARCODE');
+    expect(scanVerdict('8901030500015', { productId: A, barcode: null }, A)).toBe('NO_BARCODE');
+  });
+
+  it('refuses an empty scan', () => {
+    expect(scanVerdict('   ', expected)).toBe('UNKNOWN');
+  });
+
+  it('tolerates surrounding whitespace on either side', () => {
+    expect(scanVerdict(' 8901030500015 ', expected)).toBe('MATCH');
+  });
+});
+
+describe('scannedQty', () => {
+  it('confirms everything requested, never a partial by accident', () => {
+    expect(scannedQty(3)).toBe(3);
+    expect(scannedQty(0)).toBe(0);
+  });
+});
+
+describe('clampPickedQty', () => {
+  it('keeps a valid quantity', () => {
+    expect(clampPickedQty(3, 2)).toBe(2);
+  });
+
+  it('refuses negatives', () => {
+    expect(clampPickedQty(3, -1)).toBe(0);
+  });
+
+  it('refuses more than the order needs', () => {
+    expect(clampPickedQty(3, 9)).toBe(3);
+  });
+
+  it('refuses junk', () => {
+    expect(clampPickedQty(3, Number.NaN)).toBe(0);
+    expect(clampPickedQty(3, 2.7)).toBe(2);
+  });
+});
+
+describe('progressFromPicklist', () => {
+  const lines = (...ids: string[]) => ids.map((productId) => ({ productId }));
+  const row = (productId: string, pickedQty: number) => ({ productId, quantity: 1, pickedQty });
+
+  it('keys the server record by the same line key the UI uses', () => {
+    const map = progressFromPicklist(lines(A, B), [row(A, 2), row(B, 0)]);
+    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 2 });
+    expect(map[lineKey(B, 1)]).toEqual({ pickedQty: 0 });
+  });
+
+  it('matches by product when the picklist arrives in a different order', () => {
+    // Real: Postgres returns picklist rows unordered; the order's items are not.
+    const map = progressFromPicklist(lines(A, B), [row(B, 1), row(A, 2)]);
+    expect(map[lineKey(A, 0)].pickedQty).toBe(2);
+    expect(map[lineKey(B, 1)].pickedQty).toBe(1);
+  });
+
+  it('consumes rows in order when a product repeats on two lines', () => {
+    const map = progressFromPicklist(lines(A, A), [row(A, 1), row(A, 3)]);
+    expect(map[lineKey(A, 0)].pickedQty).toBe(1);
+    expect(map[lineKey(A, 1)].pickedQty).toBe(3);
+  });
+
+  it('leaves a line absent when the picklist has no row for it', () => {
+    const map = progressFromPicklist(lines(A, C), [row(A, 1)]);
+    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 1 });
+    expect(map[lineKey(C, 1)]).toBeUndefined();
+  });
+
+  it('drops a negative server value to zero rather than trusting it', () => {
+    const map = progressFromPicklist(lines(A), [row(A, -5)]);
+    expect(map[lineKey(A, 0)].pickedQty).toBe(0);
+  });
+
+  it('is empty for an empty picklist', () => {
+    expect(progressFromPicklist(lines(A, B), [])).toEqual({});
+  });
+});
+
+describe('deriveBlockers', () => {
+  const pick = (id: string, map?: ProgressMap) => (orderId: string) => (orderId === id ? map : undefined);
+
+  it('reports a catalogue shortfall', () => {
+    const out = deriveBlockers([order({ status: 'PICKING', items: [item({ productId: A, quantity: 3 })] })], stock({ [A]: 1 }));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ blockedLines: 1, shortfallUnits: 2, substitutable: true });
+  });
+
+  it('reports a picker-confirmed short pick, which no stock figure reveals', () => {
+    const o = order({ status: 'PICKING', items: [item({ productId: A, quantity: 2 })] });
+    const out = deriveBlockers([o], stock({ [A]: 10 }), pick('o1', { [lineKey(A, 0)]: { pickedQty: 1 } }));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ blockedLines: 1, shortfallUnits: 1 });
+  });
+
+  it('adds both kinds when an order has both', () => {
+    const o = order({
+      status: 'PICKING',
+      items: [item({ productId: A, quantity: 3 }), item({ productId: B, quantity: 2 })],
+    });
+    const out = deriveBlockers([o], stock({ [A]: 1, [B]: 10 }), pick('o1', { [lineKey(B, 1)]: { pickedQty: 1 } }));
+    expect(out[0]).toMatchObject({ blockedLines: 2, shortfallUnits: 3 });
+  });
+
+  it('ignores a clean order', () => {
+    const o = order({ status: 'PICKING', items: [item({ productId: A, quantity: 2 })] });
+    expect(deriveBlockers([o], stock({ [A]: 10 }), pick('o1', { [lineKey(A, 0)]: { pickedQty: 2 } }))).toEqual([]);
+  });
+
+  it('is not substitutable before picking starts', () => {
+    const o = order({ status: 'STORE_ACCEPTED', items: [item({ productId: A, quantity: 3 })] });
+    expect(deriveBlockers([o], stock({ [A]: 1 }))[0].substitutable).toBe(false);
+  });
+});
+
+describe('groupByCategory', () => {
+  const cat = (id: string) => (({ [A]: 'Dairy', [B]: 'Dairy', [C]: 'Snacks' }) as Record<string, string>)[id] ?? null;
+
+  it('groups by category, largest group first', () => {
+    const lines = [item({ productId: A }), item({ productId: B }), item({ productId: C })];
+    expect(groupByCategory(lines, cat).map((g) => g.category)).toEqual(['Dairy', 'Snacks']);
+  });
+
+  it('falls back to Other when the catalogue has no category', () => {
+    expect(groupByCategory([item({ productId: C })], () => null)[0]).toMatchObject({ category: 'Other' });
+  });
+
+  it('returns nothing for no lines', () => {
+    expect(groupByCategory([], cat)).toEqual([]);
   });
 });

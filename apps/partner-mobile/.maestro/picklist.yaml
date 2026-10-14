@@ -1,0 +1,25 @@
+appId: app.faltu.partner
+tags:
+  - picklist
+---
+# Open a PICKING order via the Home live chip, bump the pick stepper.
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- tapOn:
+    id: live-PICKING
+- tapOn:
+    id: "order-card-.*"
+- extendedWaitUntil:
+    visible: "← Back to orders"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Picked [0-9].*"
+    timeout: 15000
+- tapOn:
+    text: "+"
+    index: 0
+- extendedWaitUntil:
+    visible: "Picked 1/.*"
+    timeout: 15000

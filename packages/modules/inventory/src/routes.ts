@@ -4,7 +4,7 @@ import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, forbidden, conflict, badRequest } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
 import * as service from './service.js';
-import { getLevelParamsSchema, storeIdParamsSchema, restockBodySchema, linesBodySchema } from './validators.js';
+import { getLevelParamsSchema, storeIdParamsSchema, restockBodySchema, linesBodySchema, countBodySchema } from './validators.js';
 
 export const inventoryRoutes: ReturnType<typeof Router> = Router();
 
@@ -35,6 +35,34 @@ inventoryRoutes.post(
     if (!ok) throw conflict('Restock failed', { code: 'RESTOCK_FAILED', storeId, productId });
     const level = await service.getLevel(storeId, productId);
     res.json(level);
+  }),
+);
+
+inventoryRoutes.post(
+  '/:storeId/count',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  validate(countBodySchema),
+  asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore(user, storeId)) throw forbidden('Not allowed to count this store');
+    const { lines } = req.body as { lines: { productId: string; countedQty: number }[] };
+    const ok = await service.countLines(storeId, lines);
+    if (!ok) throw conflict('Count post failed', { code: 'COUNT_FAILED', storeId });
+    res.json({ counted: lines.length });
+  }),
+);
+
+inventoryRoutes.get(
+  '/:storeId/adjustments',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const storeId = req.params['storeId'] as string;
+    if (!canManageStore((req as unknown as Record<string, unknown>).user as AuthPayload, storeId)) throw forbidden('Not allowed for this store');
+    const limit = Number(req.query['limit'] ?? 50);
+    res.json({ adjustments: await service.listAdjustments(storeId, Number.isFinite(limit) ? limit : 50) });
   }),
 );
 

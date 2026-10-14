@@ -52,8 +52,17 @@ export interface WsGatewayOptions {
 }
 
 const DEFAULT_ALLOWED_ORIGINS = [
-  5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181,
-].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]);
+  // Native clients on loopback (adb reverse): okhttp emits the WS host as
+  // Origin, e.g. `http://localhost:3001` (and bare `http://localhost` for
+  // default ports), so allow the gateway port itself.
+  'http://localhost',
+  'http://127.0.0.1',
+  'http://localhost:3001',
+  'http://127.0.0.1:3001',
+  ...[
+    5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181,
+  ].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
+];
 
 /** Default: ping every 30s; terminate sockets that miss 2 pongs. */
 const DEFAULT_HEARTBEAT_MS = 30_000;
@@ -231,7 +240,9 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     // is allowed through.
     const origin = req.headers['origin'];
     if (origin && !allowedOrigins.has(origin)) {
-      ws.close(1008, 'origin not allowed');
+      // Echo the rejected origin — it lands in client close logs and makes
+      // native-client allowlisting self-diagnosing.
+      ws.close(1008, `origin not allowed: ${origin}`.slice(0, 120));
       return;
     }
 

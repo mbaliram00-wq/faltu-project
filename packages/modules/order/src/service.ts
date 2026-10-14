@@ -244,6 +244,14 @@ export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined
   return deps.noteKv ?? deps.ratingKv;
 }
 
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const normalized = String(mode).toUpperCase();
+  if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
+    throw badRequest('intake mode must be OPEN, BUSY, PAUSED, CLOSED, or SCHEDULED');
+  }
+  return repo.setStoreIntake(storeId, normalized, resumeAt);
+}
+
 export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
@@ -271,6 +279,27 @@ export async function createOrder(
       return { ...item, unitPricePaisa: price };
     }),
   );
+  const storeIntake = await repo.getStoreIntake(input.storeId);
+  if (!storeIntake) throw badRequest(`Store not found: ${input.storeId}`);
+  const intakeMode = storeIntake.intakeMode ?? 'OPEN';
+  if (intakeMode === 'SCHEDULED') {
+    const resumeT = storeIntake.intakeResumeAt ? Date.parse(String(storeIntake.intakeResumeAt)) : NaN;
+    if (Number.isFinite(resumeT) && resumeT <= Date.now()) {
+      await repo.setStoreIntake(input.storeId, 'OPEN');
+    } else {
+      throw conflict(
+        `Store is scheduled to reopen at ${storeIntake.intakeResumeAt ?? 'unknown'}`,
+        { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+      );
+    }
+  } else if (!storeIntake.isOpen || intakeMode !== 'OPEN') {
+    throw conflict(
+      intakeMode === 'OPEN'
+        ? 'Store is closed'
+        : `Store is ${intakeMode.toLowerCase()} — new orders paused`,
+      { code: 'STORE_NOT_ACCEPTING', storeId: input.storeId, intakeMode },
+    );
+  }
 
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
@@ -347,8 +376,15 @@ export async function createOrder(
         /* order still created */
       }
     }
+    // COD: no PSP capture happens later — confirm at creation, otherwise the
+    // order is stuck at CREATED and the store can never accept it
+    // (state machine allows STORE_ACCEPTED only from PAYMENT_CONFIRMED).
+    const confirmed =
+      input.paymentMethod === 'COD'
+        ? (await advanceToPaymentConfirmed(order.id, input.buyerId, deps)) ?? order
+        : order;
     return {
-      ...order,
+      ...confirmed,
       subtotalPaisa: priced.subtotalPaisa,
       appliedDeliveryFeePaisa: priced.appliedDeliveryFeePaisa,
       tipPaisa,
@@ -973,6 +1009,10 @@ export interface OrderTimeline {
    * Heuristic from city SLA + status — not live GPS ETA.
    */
   etaMinutes: number | null;
+  /** Stage 13: ETA window bounds — same heuristic, honest range (S1.1). */
+  etaMin: number | null;
+  /** Stage 13: ETA window upper bound; null when terminal. */
+  etaMax: number | null;
   /** Human phase label for UI chips. */
   phase: string;
   /** Stage 17: existing rating if any. */
@@ -998,6 +1038,28 @@ export interface OrderTimeline {
 const DEFAULT_SLA_MINUTES = 10;
 
 /** Pure Stage 13 ETA heuristic (exported for unit tests). */
+/**
+ * ETA window for the UI (S1.1): the same status/SLA heuristic as the point
+ * estimate, expressed as [etaMin, etaMax]. The min is today's point guess;
+ * the max widens while the order is early (an early promise must not harden
+ * into "10 minutes" the moment it is shown).
+ */
+export function estimateEtaWindowMinutes(
+  status: string,
+  slaMinutes: number = DEFAULT_SLA_MINUTES,
+): { etaMin: number; etaMax: number } | null {
+  const point = estimateEtaMinutes(status, slaMinutes);
+  if (point == null) return null;
+  const sla = Math.max(1, Math.floor(slaMinutes));
+  // Early statuses carry the widest uncertainty; in-transit is GPS-truthful.
+  const pad = ['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED'].includes(status)
+    ? Math.max(2, Math.round(sla / 2))
+    : ['PICKED_UP', 'IN_TRANSIT'].includes(status)
+      ? 1
+      : Math.max(1, Math.round(sla / 4));
+  return { etaMin: point, etaMax: point + pad };
+}
+
 export function estimateEtaMinutes(
   status: string,
   slaMinutes: number = DEFAULT_SLA_MINUTES,
@@ -1153,6 +1215,8 @@ export async function getOrderTimeline(
       canDeleteTip,
     },
     etaMinutes: estimateEtaMinutes(order.status, sla),
+    etaMin: estimateEtaWindowMinutes(order.status, sla)?.etaMin ?? null,
+    etaMax: estimateEtaWindowMinutes(order.status, sla)?.etaMax ?? null,
     phase: orderPhase(order.status),
     rating,
     deliveryNote: formatDeliveryNote(noteMeta),
@@ -1490,8 +1554,19 @@ export async function transitionOrder(
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
 
+  // Lock is claimed inside the status CAS (repository). Packer seals after the picker.
+  if (status === 'PACKED' && current.pickerId && actorId !== current.pickerId) {
+    const role = await repo.getUserRole(actorId);
+    if (!role || !['admin', 'partner', 'manager', 'packer'].includes(role)) {
+      throw conflict('Order locked by another picker', { code: 'ORDER_LOCKED', pickerId: current.pickerId });
+    }
+  }
+
   const updated = await repo.updateOrderStatus(id, status, actorId, opts.note ? { note: opts.note } : {});
   if (!updated) return null;
+  if (status === 'STORE_ACCEPTED') {
+    await repo.createPicklistIfMissing(id, current.storeId, current.items.map((i) => ({ productId: i.productId, quantity: i.quantity })));
+  }
 
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).

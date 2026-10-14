@@ -1,0 +1,39 @@
+appId: app.faltu.buyer
+name: Food duplicate add — double add converges to a single cart line
+tags:
+  - food
+---
+# Second tap while still "Add" (in-flight) or already morphed. Cart must have
+# ONE item line at qty 1–2. Wrapper hammers API concurrent POSTs after.
+- runFlow: _prelude.yaml
+
+- scrollUntilVisible:
+    element:
+      text: "Burger Block"
+    direction: DOWN
+    timeout: 20000
+    # Without centering the card can rest under the floating tab bar (y1711-1856)
+    # and the tap lands on the pill — dead tap.
+    centerElement: true
+- tapOn: "Burger Block"
+- extendedWaitUntil:
+    visible:
+      id: "product-61000000-0000-4000-8000-000000000141-add"
+    timeout: 20000
+- tapOn:
+    id: "product-61000000-0000-4000-8000-000000000141-add"
+- runFlow:
+    when:
+      visible:
+        id: "product-61000000-0000-4000-8000-000000000141-add"
+    commands:
+      - tapOn:
+          id: "product-61000000-0000-4000-8000-000000000141-add"
+
+- tapOn: "View Cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Cheese Burger"
+- assertVisible: "₹159 × [12]"
+- takeScreenshot: "food-duplicate-add-cart"

@@ -1,0 +1,97 @@
+/**
+ * Error copy contract: WHAT happened + WHAT remains safe + WHAT to do next.
+ * Never a bare "Something went wrong."
+ */
+export interface ErrorCopy {
+  title: string;
+  safe: string;
+  next: string;
+}
+
+const COPY: Record<string, ErrorCopy> = {
+  OFFER_EXPIRED: {
+    title: 'Offer expired',
+    safe: 'You were not penalised for this one.',
+    next: 'Wait for the next offer.',
+  },
+  OFFER_NOT_OPEN: {
+    title: 'Offer already taken',
+    safe: 'Your queue is unchanged.',
+    next: 'Return to offers.',
+  },
+  OFFER_TAKEN: {
+    title: 'Another rider took it',
+    safe: 'You were not penalised — the offer is gone, not declined by you.',
+    next: 'Wait for the next offer.',
+  },
+  OFFER_DECLINED: {
+    title: 'Offer declined',
+    safe: 'Your queue is unchanged.',
+    next: 'New offers appear automatically.',
+  },
+  ORDER_TRANSITION_FAILED: {
+    title: 'Update not confirmed',
+    safe: 'Your last confirmed step is still saved.',
+    next: 'Retry the action.',
+  },
+  RATE_LIMITED: {
+    title: 'Too many updates',
+    safe: 'Nothing was lost.',
+    next: 'Wait a few seconds, then retry.',
+  },
+  UNAUTHORIZED: {
+    title: 'Session expired',
+    safe: 'Your delivery is still assigned to you.',
+    next: 'Sign in again.',
+  },
+  FORBIDDEN: {
+    title: 'Not allowed',
+    safe: 'The order was not changed.',
+    next: 'Contact support if this is wrong.',
+  },
+  NOT_FOUND: {
+    title: 'Not found',
+    safe: 'Nothing was changed.',
+    next: 'Refresh and try again.',
+  },
+  VALIDATION_ERROR: {
+    title: 'Check your input',
+    safe: 'Nothing was changed.',
+    next: 'Fix the highlighted field.',
+  },
+  NETWORK: {
+    title: 'No connection',
+    safe: 'Your current delivery is still on this device.',
+    next: 'Retry when back online.',
+  },
+  LOCATION_PERMISSION: {
+    title: 'Location permission needed',
+    safe: 'You are still offline — dispatch cannot see you.',
+    next: 'Allow location access, then try again.',
+  },
+  GPS_DISABLED: {
+    title: 'Turn on GPS',
+    safe: 'You are still offline — dispatch cannot see you.',
+    next: 'Enable device location, then try again.',
+  },
+};
+
+const GENERIC: ErrorCopy = {
+  title: 'Something went wrong',
+  safe: 'Nothing was lost.',
+  next: 'Retry, or contact support.',
+};
+
+const RETRYABLE = new Set(['ORDER_TRANSITION_FAILED', 'RATE_LIMITED', 'NETWORK']);
+
+export function errorCopy(code: string | undefined, message?: string): ErrorCopy {
+  const key = (code ?? '').toUpperCase();
+  const found = COPY[key];
+  if (found) return found;
+  if (message) return { ...GENERIC, title: message };
+  return GENERIC;
+}
+
+export function isRetryable(code: string | undefined): boolean {
+  return RETRYABLE.has((code ?? '').toUpperCase());
+}

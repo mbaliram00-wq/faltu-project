@@ -1,13 +1,16 @@
 /**
  * CartStepper — add-to-cart button that morphs into a −qty+ stepper
  * once the product has a cart line. Uses stepperState() from @faltu/buyer-app.
+ * Haptic feedback on add/increment/decrement.
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { stepperState } from '../utils/stepperState';
+import * as Haptics from 'expo-haptics';
+import { stepperState } from '@faltu/buyer-app';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 
 interface CartStepperProps {
   cartQty: number;
@@ -16,6 +19,23 @@ interface CartStepperProps {
   onDec: () => void;
   onInc: () => void;
   disabled?: boolean;
+  /**
+   * Product identity for the screen-reader label ("Amul Taaza Milk, ₹65,
+   * Add to cart"). Without it the button announces a bare "Add to cart",
+   * which is meaningless when a screen lists twenty of them.
+   */
+  productLabel?: string;
+  testIds?: { add?: string; inc?: string; dec?: string; qty?: string };
+}
+
+/** E2E ids for a product-scoped stepper (`product-<uuid>-add` etc.). */
+export function productStepTestIds(productId: string) {
+  return {
+    add: `product-${productId}-add`,
+    inc: `product-${productId}-inc`,
+    dec: `product-${productId}-dec`,
+    qty: `product-${productId}-qty`,
+  };
 }
 
 export const CartStepper = React.memo(function CartStepper({
@@ -25,22 +45,42 @@ export const CartStepper = React.memo(function CartStepper({
   onDec,
   onInc,
   disabled,
+  productLabel,
+  testIds,
 }: CartStepperProps) {
-  const { colors } = useTheme();
+  const { colors, radius, space } = useTheme();
   const state = stepperState({ available }, cartQty);
 
+  const handleAdd = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onAdd();
+  };
+
+  const handleInc = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onInc();
+  };
+
+  const handleDec = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onDec();
+  };
+
   if (state.mode === 'add') {
+    const fg = disabled ? colors.textMuted : colors.textOnAccent;
     return (
       <TouchableOpacity
-        style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent }]}
+        style={[styles.addBtn, { backgroundColor: disabled ? colors.bgRaised : colors.accent, borderRadius: radius.sm, paddingHorizontal: space.sm }]}
         activeOpacity={0.7}
-        onPress={onAdd}
+        onPress={handleAdd}
         disabled={disabled}
-        accessibilityLabel="Add to cart"
+        testID={testIds?.add}
+        accessibilityRole="button"
+        accessibilityLabel={productLabel ? `${productLabel}, Add to cart` : 'Add to cart'}
         accessibilityState={{ disabled }}
       >
-        <Feather name="plus" size={14} color={colors.textOnAccent} />
-        <Text style={[styles.addBtnText, { color: colors.textOnAccent }]}>Add</Text>
+        <Feather name="plus" size={14} color={fg} />
+        <Text style={[type.label, { color: fg }]}>Add</Text>
       </TouchableOpacity>
     );
   }
@@ -48,28 +88,39 @@ export const CartStepper = React.memo(function CartStepper({
   return (
     <View style={[styles.stepper, disabled && { opacity: DISABLED_OPACITY }]}>
       <TouchableOpacity
-        style={[styles.stepBtn, { borderColor: colors.border }]}
+        style={[styles.stepBtn, { borderColor: colors.accent, borderRadius: radius.sm }]}
         activeOpacity={0.7}
-        onPress={onDec}
-        accessibilityLabel="Decrease quantity"
+        onPress={handleDec}
+        testID={testIds?.dec}
+        accessibilityRole="button"
+        accessibilityLabel={cartQty === 1 ? 'Remove from cart' : 'Decrease quantity'}
       >
         <Feather
           name={cartQty === 1 ? 'trash-2' : 'minus'}
           size={14}
-          color={cartQty === 1 ? colors.danger : colors.text}
+          color={cartQty === 1 ? colors.danger : colors.accent}
         />
       </TouchableOpacity>
 
-      <Text style={[styles.qty, { color: colors.text }]}>{state.qty}</Text>
+      <Text
+        style={[type.bodyStrong, styles.qty, { color: colors.accent }]}
+        testID={testIds?.qty}
+        accessibilityLabel={`Quantity ${state.qty}`}
+        accessibilityLiveRegion="polite"
+      >
+        {state.qty}
+      </Text>
 
       <TouchableOpacity
         style={[
           styles.stepBtn,
-          { borderColor: state.canInc ? colors.accent : colors.border },
+          { borderColor: state.canInc ? colors.accent : colors.border, borderRadius: radius.sm },
         ]}
         activeOpacity={0.7}
-        onPress={onInc}
+        onPress={handleInc}
         disabled={!state.canInc}
+        testID={testIds?.inc}
+        accessibilityRole="button"
         accessibilityLabel="Increase quantity"
         accessibilityState={{ disabled: !state.canInc }}
       >
@@ -81,7 +132,7 @@ export const CartStepper = React.memo(function CartStepper({
       </TouchableOpacity>
 
       {state.caption ? (
-        <Text style={[styles.caption, { color: colors.statusWarning }]}>
+        <Text style={[type.caption, styles.caption, { color: colors.statusWarning }]}>
           {state.caption}
         </Text>
       ) : null}
@@ -94,14 +145,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 8,
     minHeight: 44,
-  },
-  addBtnText: {
-    fontWeight: '600',
-    fontSize: 13,
   },
   stepper: {
     flexDirection: 'row',
@@ -113,17 +158,13 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
     borderWidth: 1,
   },
   qty: {
-    fontWeight: '600',
-    fontSize: 14,
     minWidth: 24,
     textAlign: 'center',
   },
   caption: {
-    fontSize: 10,
     marginLeft: 4,
   },
 });

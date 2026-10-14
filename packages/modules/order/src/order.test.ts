@@ -14,10 +14,12 @@ vi.mock('@faltu/db', () => {
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn(), findMany: vi.fn() };
+  const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const tx = { order, orderEvent, orderItem };
   return {
     prisma: {
       product,
+      store,
       order,
       orderEvent,
       orderItem,
@@ -106,6 +108,16 @@ describe('updateStatusSchema', () => {
     const result = updateStatusSchema.safeParse({ status: 'INVALID' });
     expect(result.success).toBe(false);
   });
+
+  it('accepts an optional reason (failed-delivery code)', () => {
+    const result = updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: 'CUSTOMER_UNAVAILABLE' });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an empty or oversized reason', () => {
+    expect(updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: '   ' }).success).toBe(false);
+    expect(updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: 'x'.repeat(201) }).success).toBe(false);
+  });
 });
 
 describe('applyDeliveryFee', () => {
@@ -142,7 +154,17 @@ describe('createOrder (service)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' } as never);
     clearMemoryNotes();
+  });
+
+  it('rejects a closed store instead of queueing an order it will not accept', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ isOpen: false } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    await expect(
+      createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] }),
+    ).rejects.toThrow('Store is closed');
+    expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
   it('persists fraud fingerprints and forwards them to recordFraudScore', async () => {
@@ -184,6 +206,90 @@ describe('createOrder (service)', () => {
       createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] }),
     ).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' } satisfies Partial<AppError>);
     expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('COD: advances to PAYMENT_CONFIRMED at creation (store can accept without PSP)', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const id = crypto.randomUUID();
+    let status = 'CREATED';
+    const row = () => ({
+      id,
+      buyerId,
+      storeId,
+      status,
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    });
+    vi.mocked(prisma.order.create).mockImplementation((async () => row()) as never);
+    vi.mocked(prisma.order.findUnique).mockImplementation((async () => row()) as never);
+    vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
+    // stateful CAS: findUnique must see the status each transition just wrote
+    vi.mocked(prisma.order.updateMany).mockImplementation(
+      (async (args: { data: { status: string } }) => {
+        status = args.data.status;
+        return { count: 1 };
+      }) as never,
+    );
+    vi.mocked(prisma.order.update).mockImplementation(
+      (async (args: { data: { status: string } }) => {
+        status = args.data.status;
+        return row();
+      }) as never,
+    );
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: 'COD',
+    });
+    expect(order.status).toBe('PAYMENT_CONFIRMED');
+    expect(prisma.order.updateMany).toHaveBeenCalled();
+  });
+
+  it('prepaid: stays CREATED until payment hook confirms', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: 'PREPAID',
+    });
+    expect(order.status).toBe('CREATED');
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('hydrates item product name at read; missing relation degrades to null', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const base = { buyerId, storeId, status: 'CREATED', totalPaisa: 4500, createdAt: new Date(), updatedAt: new Date() };
+    vi.mocked(prisma.order.create).mockResolvedValueOnce({
+      ...base,
+      id: crypto.randomUUID(),
+      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g' } }],
+    } as never);
+    const withName = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
+    expect(withName.items[0]?.name).toBe('Amul Butter 100g');
+
+    vi.mocked(prisma.order.create).mockResolvedValueOnce({
+      ...base,
+      id: crypto.randomUUID(),
+      items: [{ id: 'li2', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    const legacy = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
+    expect(legacy.items[0]?.name).toBeNull();
   });
 
   it('prices from Product.pricePaisa for product in store', async () => {
@@ -1488,6 +1594,8 @@ describe('getOrderTimeline', () => {
     );
     expect(tl.phase).toBe('out_for_delivery');
     expect(tl.etaMinutes).toBe(6);
+    expect(tl.etaMin).toBe(6);
+    expect(tl.etaMax).toBe(7); // in-transit: point + 1min pad
   });
 
   it('partner can complete return when RETURN_REQUESTED', async () => {

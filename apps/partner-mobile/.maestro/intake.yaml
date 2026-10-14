@@ -1,0 +1,27 @@
+appId: app.faltu.partner
+tags:
+  - intake
+---
+# Store status control cycles intake: Open → Busy → Open (state restored
+# so later flows / buyer checkout are not left blocked).
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- scrollUntilVisible:
+    element: "Manage intake"
+    direction: DOWN
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Manage intake"
+    timeout: 10000
+- tapOn: "Manage intake"
+- tapOn: "Busy"
+- extendedWaitUntil:
+    visible: "Busy — new orders are paused"
+    timeout: 10000
+- tapOn: "Manage intake"
+- tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Accepting grocery orders"
+    timeout: 10000

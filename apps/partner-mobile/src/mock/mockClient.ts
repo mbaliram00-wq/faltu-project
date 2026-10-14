@@ -1,0 +1,250 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Mock repository implementing the FaltuApiClient surface App.tsx uses.
+ * Deterministic: builds once per scenario from mockData; mutations persist
+ * in-memory for the session. NO real backend calls.
+ */
+import type {
+  AuthUser,
+  DispatchQueueItem,
+  FaltuApiClient,
+  InventoryLevel,
+  Notification,
+  Order,
+  OrderTimeline,
+  RiderLoad,
+  Store,
+  StoreProduct,
+} from '@faltu/api-client';
+import { buildMockDay, scenarioData, type MockDay, type ScenarioKey } from './mockData';
+
+const STORE_ID = '22222222-2222-4222-8222-222222222222';
+
+function toOrder(o: any): Order {
+  return {
+    id: o.id,
+    userId: o.userId,
+    storeId: o.storeId,
+    status: o.status as any,
+    totalPaisa: o.totalPaisa,
+    items: o.items.map((it: any) => ({
+      productId: it.productId,
+      quantity: it.quantity,
+      unitPricePaisa: it.unitPricePaisa,
+      name: it.name,
+      substituteOfProductId: it.substituteOfProductId ?? null,
+    })),
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+    customerName: o.customerName,
+    paymentStatus: o.payment,
+  };
+}
+
+export function makeMockClient(scenario: ScenarioKey) {
+  const base = buildMockDay();
+  const day = scenarioData(base, scenario);
+  // ponytail: offline/error share one failure path — load() throws, Home shows degraded banner.
+  const failing = scenario === 'offline' || scenario === 'error';
+  const state = {
+    store: { ...day.store } as any,
+    products: day.products.map((p) => ({ ...p })),
+    inventory: day.inventory.map((i) => ({ ...i })),
+    orders: day.orders.map((o) => ({ ...o, items: o.items.map((it) => ({ ...it })) })),
+    notifications: day.notifications.map((n) => ({ ...n })),
+    adjustments: day.adjustments.map((a) => ({ ...a })),
+    me: { sub: 'mock-partner-1', role: 'partner', storeId: STORE_ID, name: 'Demo Partner', email: 'demo@faltu.app' } as { sub: string; role: string; storeId: string; name?: string; email?: string },
+    notifPrefs: { push: true, sms: true, email: true, quietStart: null as string | null, quietEnd: null as string | null },
+  };
+
+  const adjustOrder = (id: string, fn: (o: any) => void) => {
+    const o = state.orders.find((x) => x.id === id);
+    if (o) {
+      fn(o);
+      o.updatedAt = new Date().toISOString();
+    }
+    return o ? toOrder(o) : null;
+  };
+  const refreshStore = () => ({ ...state.store });
+
+  const client = {
+    async me() {
+      // AuthUser is flat ({ sub, role, storeId }) — not wrapped in { user }.
+      return { ...state.me } satisfies AuthUser;
+    },
+    async updateMe(input: { name?: string; email?: string }) {
+      if (input.name !== undefined) state.me.name = input.name.trim() || undefined;
+      if (input.email !== undefined) state.me.email = input.email.trim().toLowerCase() || undefined;
+      return { ...state.me };
+    },
+    async getNotificationPreferences() {
+      return { ...state.notifPrefs };
+    },
+    async updateNotificationPreferences(prefs: { channels?: { push?: boolean; sms?: boolean; email?: boolean }; quietStart?: string | null; quietEnd?: string | null }) {
+      if (prefs.channels) Object.assign(state.notifPrefs, prefs.channels);
+      if (prefs.quietStart !== undefined) state.notifPrefs.quietStart = prefs.quietStart;
+      if (prefs.quietEnd !== undefined) state.notifPrefs.quietEnd = prefs.quietEnd;
+      return { ...state.notifPrefs };
+    },
+    async listMyStores() {
+      return { stores: [{ id: STORE_ID, name: state.store.name }] };
+    },
+    async getStore() {
+      return refreshStore() as any;
+    },
+    async setStoreOpen(_storeId: string, isOpen: boolean) {
+      state.store = { ...state.store, isOpen };
+      return refreshStore() as any;
+    },
+    async setStoreIntake(_storeId: string, mode: string, resumeAt?: string | null) {
+      state.store = { ...state.store, intakeMode: mode, intakeResumeAt: resumeAt ?? null, isOpen: mode === 'OPEN' };
+      return refreshStore() as any;
+    },
+    async listOrders() {
+      return state.orders.map(toOrder);
+    },
+    async getOrderTimeline(id: string): Promise<OrderTimeline> {
+      const o = state.orders.find((x) => x.id === id);
+      if (!o) throw new Error('not found');
+      return {
+        orderId: o.id,
+        status: o.status,
+        storeId: o.storeId,
+        buyerId: o.userId,
+        totalPaisa: o.totalPaisa,
+        updatedAt: o.updatedAt ?? o.createdAt,
+        events: [{ id: 'e1', fromStatus: 'CREATED', toStatus: o.status, actorId: 'mock', createdAt: o.createdAt }],
+        actions: { canCancel: true, canReturn: false, canCompleteReturn: false, canSettle: false, canRate: false, canDeleteRating: false, canEditRating: false, canEditNote: false, canAddTip: false },
+      } as any;
+    },
+    async getOrderPicklist(orderId: string) {
+      const o = state.orders.find((x) => x.id === orderId);
+      return {
+        orderId,
+        storeId: STORE_ID,
+        status: o?.status ?? 'PACKING',
+        items: (o?.items ?? []).map((it, i) => ({ id: `pl-${i}`, productId: it.productId, quantity: it.quantity, pickedQty: (it as any).pickedQty ?? 0, picked: ((it as any).pickedQty ?? 0) > 0 })),
+      } as any;
+    },
+    async setPickItemPickedQty(orderId: string, productId: string, pickedQty: number) {
+      const it = state.orders.find((x) => x.id === orderId)?.items.find((x) => x.productId === productId) as any;
+      if (it) it.pickedQty = pickedQty;
+      return { ok: true } as any;
+    },
+    async transitionOrderStatus(id: string, status: string) {
+      const updated = adjustOrder(id, (o) => {
+        o.status = status as any;
+      });
+      if (!updated) throw new Error('order not found');
+      return updated;
+    },
+    async suggestSubstituteCandidates(_orderId: string, productId: string) {
+      const p = state.products.find((x) => x.id === productId);
+      return (state.products.filter((x) => x.id !== productId && x.category === p?.category).slice(0, 3).map((x) => ({ productId: x.id, name: x.name, pricePaisa: x.pricePaisa, score: 0.9 })));
+    },
+    async substituteOrderItem(orderId: string, body: any) {
+      adjustOrder(orderId, (o) => {
+        const it = o.items.find((x: any) => x.productId === body.productId);
+        if (it) {
+          it.substituteOfProductId = body.substituteProductId;
+          const sub = state.products.find((x) => x.id === body.substituteProductId);
+          if (sub) {
+            it.name = sub.name;
+            it.unitPricePaisa = sub.pricePaisa;
+          }
+        }
+        o.totalPaisa = o.items.reduce((s: number, x: any) => s + x.quantity * (x.unitPricePaisa ?? 0), 0);
+      });
+      return toOrder(state.orders.find((x) => x.id === orderId));
+    },
+    async completeOrderReturn(orderId: string) {
+      return { ok: true } as any;
+    },
+    async cancelOrder(orderId: string, _opts?: any) {
+      return toOrder(adjustOrder(orderId, (o) => { o.status = 'CANCELLED'; }));
+    },
+    async listStoreInventory(_storeId: string, _opts?: any): Promise<InventoryLevel[]> {
+      return state.inventory.map((i) => ({ ...i }));
+    },
+    async restockInventory(_storeId: string, productId: string, quantity: number) {
+      const inv = state.inventory.find((i) => i.productId === productId);
+      if (inv) {
+        inv.available += quantity;
+        const p = state.products.find((x) => x.id === productId);
+        if (p) p.available = inv.available;
+      }
+      return (inv ? { ...inv } : null) as any;
+    },
+    async postInventoryCount(_storeId: string, lines: { productId: string; countedQty: number }[]) {
+      for (const ln of lines) {
+        const inv = state.inventory.find((i) => i.productId === ln.productId);
+        if (inv) {
+          const prev = inv.available;
+          inv.available = ln.countedQty;
+          state.adjustments.unshift({ id: `adj-${Date.now()}`, storeId: STORE_ID, productId: ln.productId, fromQty: prev, toQty: ln.countedQty, delta: ln.countedQty - prev, createdAt: new Date().toISOString() });
+          const p = state.products.find((x) => x.id === ln.productId);
+          if (p) p.available = inv.available;
+        }
+      }
+      return { counted: lines.length } as any;
+    },
+    async listStoreProducts(_storeId: string, opts?: { q?: string; limit?: number }) {
+      const q = (opts?.q ?? '').trim().toLowerCase();
+      let rows = state.products.filter(
+        (p) => !q || String(p.name).toLowerCase().includes(q) || String(p.barcode ?? '').includes(q) || String(p.brand ?? '').toLowerCase().includes(q),
+      );
+      if (opts?.limit) rows = rows.slice(0, opts.limit);
+      return rows.map((p) => ({ ...p }));
+    },
+    async scanStoreBarcode(_storeId: string, barcode: string) {
+      return state.products.find((p) => p.barcode === barcode) ?? null;
+    },
+    async listNotifications(_opts?: any) {
+      return state.notifications.map((n) => ({ ...n })) as any as Notification[];
+    },
+    async markNotificationRead(id: string) {
+      const n = state.notifications.find((x) => x.id === id);
+      if (n) n.read = true;
+      return n as any;
+    },
+    async markAllNotificationsRead() {
+      state.notifications.forEach((n) => { n.read = true; });
+      return { updated: state.notifications.length };
+    },
+    async listSupplyOrders() {
+      return [] as any[];
+    },
+    async listSupplierStatements() {
+      return [] as any[];
+    },
+    async listDispatchQueue() {
+      return [] as DispatchQueueItem[];
+    },
+    async listDispatchLoads() {
+      return [] as RiderLoad[];
+    },
+    async autoAssignDispatch() {
+      return { assigned: 0 } as any;
+    },
+    async assignDispatch(_orderId: string, _riderId?: string) {
+      return { ok: true } as any;
+    },
+    async createDispatchOffers(_orderId: string, _riderId?: string) {
+      return { count: 0 } as any;
+    },
+    async switchStore(_storeId: string) {
+      return { token: 'mock', storeId: STORE_ID, storeName: state.store.name };
+    },
+  } as unknown as FaltuApiClient;
+
+  if (failing) {
+    const fail = async () => {
+      throw new Error('Network request failed');
+    };
+    for (const k of Object.keys(client)) (client as unknown as Record<string, unknown>)[k] = fail;
+  }
+
+  return { client, day, state };
+}
+
+export type { MockDay, ScenarioKey };

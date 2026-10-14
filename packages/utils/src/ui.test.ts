@@ -63,6 +63,12 @@ describe('paisa', () => {
   it('formats single paise', () => {
     expect(paisa(1)).toBe('₹0.01');
   });
+
+  it('groups large amounts Indian-style', () => {
+    expect(paisa(1505500)).toBe('₹15,055');
+    expect(paisa(123456789)).toBe('₹12,34,567.89');
+    expect(paisa(10000000)).toBe('₹1,00,000');
+  });
 });
 
 describe('paisaShort', () => {
@@ -76,5 +82,10 @@ describe('paisaShort', () => {
 
   it('formats zero', () => {
     expect(paisaShort(0)).toBe('₹0');
+  });
+
+  it('groups large amounts Indian-style', () => {
+    expect(paisaShort(1505500)).toBe('₹15,055');
+    expect(paisaShort(10000000)).toBe('₹1,00,000');
   });
 });

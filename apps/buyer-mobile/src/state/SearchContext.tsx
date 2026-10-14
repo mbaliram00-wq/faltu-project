@@ -1,12 +1,18 @@
 /**
- * SearchContext — search state + catalog queries.
+ * SearchContext — cross-store search state (Buyer global search).
  * AD-06: extracted from SearchScreen.
  * AD-19: onEndReached pagination via offset/limit.
  *
+ * Global search: one query spans every store in the mode's pool
+ * (GET /catalog/search/global), so there is no store resolution anymore —
+ * each result carries its own storeId for cart/favorites. Filters
+ * (sort/inStock/maxPrice/brand) are sent server-side for exact ordering
+ * and counts; `filters` lives here so the screen and sheet share it.
+ *
  * Concurrency:
- * - loadProducts: stale-response guard via reqIdRef
+ * - runSearch: stale-response guard via reqIdRef
  * - loadMore: in-flight guard via loadMoreRef
- * - setCategory: cancels pending debounce to prevent stale category+query race
+ * - setCategory/setFilters: cancel pending debounce to prevent stale races
  * - debounceRef: cleared on unmount
  *
  * Recent searches: in-memory only (see recentSearches.ts).
@@ -15,6 +21,10 @@ import React, { createContext, useContext, useState, useCallback, useRef, useEff
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
 import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
+import { parseSearchIntent } from '@faltu/buyer-app';
+import { correctQuery } from '@faltu/utils/search';
+import { useService } from './ServiceContext';
+import { type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
@@ -24,7 +34,8 @@ export interface SearchContextValue {
   setQuery: (q: string) => void;
   category: string;
   setCategory: (c: string) => void;
-  storeId: string;
+  filters: Filters;
+  setFilters: (f: Filters) => void;
   products: any[];
   categories: any[];
   stores: any[];
@@ -33,11 +44,16 @@ export interface SearchContextValue {
   hasMore: boolean;
   loadingMore: boolean;
   status: string;
+  /** Autocorrected query actually searched, when different from input. */
+  corrected: string | null;
   recentSearches: string[];
-  loadProducts: (sid: string, q: string, cat: string) => Promise<void>;
-  loadStores: () => Promise<string | void>;
+  loadProducts: (q: string, cat?: string, append?: boolean) => Promise<void>;
   refresh: () => void;
   clear: () => void;
+  clearQuery: () => void;
+  commitRecent: (term?: string) => void;
+  /** Drop saved recent queries without touching the open query/filters. */
+  clearRecents: () => void;
   loadMore: () => void;
 }
 
@@ -45,10 +61,11 @@ const SearchCtx = createContext<SearchContextValue | null>(null);
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
+  const { mode } = useService();
 
   const [query, setQueryState] = useState('');
   const [category, setCategoryState] = useState('');
-  const [storeId, setStoreId] = useState('');
+  const [filters, setFiltersState] = useState<Filters>(DEFAULT_FILTERS);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [stores, setStores] = useState<any[]>([]);
@@ -57,6 +74,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [status, setStatus] = useState('');
+  const [corrected, setCorrected] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(getRecentSearches());
 
   // Hydrate recent searches from AsyncStorage on mount
@@ -74,133 +92,251 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setHasMore(true);
   }, []);
 
-  // PG-03: stale-response guard — concurrent calls resolved via reqId
-  // PG-28: skip if storeId empty — avoid wasted API call
-  const loadProducts = useCallback(
-    async (sid: string, q: string, cat: string, append = false) => {
-      if (!sid) return;
+  // Query torn down (clear button / backspace to empty / unmount-ish resets).
+  // The reqId bump is load-bearing: without it a response that was already on
+  // the wire repopulates the list after the box was cleared (stale results).
+  const invalidateResults = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
+    reqIdRef.current += 1;
+    setProducts([]);
+    setCategories([]);
+    setStores([]);
+    setCorrected(null);
+    // The chip row is torn down with the results, so leaving `category` set
+    // would keep an invisible filter on the next search.
+    setCategoryState('');
+    setStatus('');
+    setLoading(false);
+    resetPagination();
+  }, [resetPagination]);
+
+  // PG-03: stale-response guard — concurrent calls resolved via reqId.
+  // One search spans the mode's whole store pool (no per-store resolution).
+  const runSearch = useCallback(
+    async (text: string, cat: string, filt: Filters, append = false) => {
       const reqId = ++reqIdRef.current;
-      const result = await api.searchCatalog(sid, {
-        ...(q.trim() ? { q: q.trim() } : {}),
-        ...(cat ? { category: cat } : {}),
-        limit: PAGE_SIZE,
-        offset: append ? offsetRef.current : 0,
-      });
-      if (reqId !== reqIdRef.current) return; // stale — ignore
-      setProducts((prev) => (append ? [...prev, ...result.products] : result.products));
-      setCategories(result.categories ?? []);
-      const received = result.products.length;
-      if (append) offsetRef.current += received;
-      setHasMore(received === PAGE_SIZE);
+      if (!append) setLoading(true);
+      try {
+        const intent = parseSearchIntent(text);
+        const raw = intent.text.trim() || text.trim();
+        const q = correctQuery(raw);
+        // Typed budget (e.g. "under 300") and an explicit price filter both
+        // apply — take the stricter of the two.
+        const caps = [intent.budgetPaisa, filt.maxPricePaisa].filter(
+          (n): n is number => typeof n === 'number',
+        );
+        const maxPricePaisa = caps.length ? Math.min(...caps) : undefined;
+        const result = await api.searchGlobal({
+          ...(q ? { q } : {}),
+          mode: mode === 'food' ? 'food' : 'grocery',
+          ...(cat ? { category: cat } : {}),
+          ...(filt.brands[0] ? { brand: filt.brands[0] } : {}),
+          ...(filt.inStockOnly ? { inStock: true } : {}),
+          sort: filt.sort,
+          ...(maxPricePaisa != null ? { maxPricePaisa } : {}),
+          limit: PAGE_SIZE,
+          offset: append ? offsetRef.current : 0,
+        });
+        if (reqId !== reqIdRef.current) return; // stale — ignore
+        const received = result.products?.length ?? 0;
+        setProducts((prev) => (append ? [...prev, ...result.products] : result.products ?? []));
+        setCategories(result.categories ?? []);
+        setStores(result.stores ?? []);
+        setCorrected(raw && q !== raw ? q : null);
+        setStatus(''); // a successful fetch supersedes any prior error line
+        if (append) offsetRef.current += received;
+        else offsetRef.current = received;
+        // `total` is exact after filters; mocks/legacy fallback = page heuristic.
+        const total = typeof result.total === 'number' ? result.total : null;
+        setHasMore(total != null ? offsetRef.current < total : received === PAGE_SIZE);
+        if (!append) {
+          logEvent('search.query', {
+            q: text.trim() || null,
+            category: cat || null,
+            resultCount: received,
+          });
+          if (received === 0) {
+            logEvent('search.no_results', { q: text.trim() || null, category: cat || null });
+          }
+        }
+      } catch (e: any) {
+        if (reqId !== reqIdRef.current) return;
+        setStatus(errorMessage(e));
+        // A failed page fetch means "no more right now": without this,
+        // onEndReached re-fires in a tight loop (the footer spinner mounting
+        // re-triggers it), hammering the endpoint and stealing reqId from the
+        // in-flight setQuery — whose error status then gets swallowed and a
+        // failed search renders as "Nothing matched that".
+        if (append) setHasMore(false);
+        logEvent('search.error', { q: text.trim() || null, error: e?.message ?? String(e) });
+      } finally {
+        // runSearch supersedes any in-flight search (it bumps reqId), so it
+        // must also release the loading flag the superseded one was holding.
+        if (reqId === reqIdRef.current) setLoading(false);
+      }
     },
-    [api],
+    [api, mode],
   );
 
-  const loadStores = useCallback(async () => {
-    const s = await api.listStores();
-    setStores(s);
-    if (s[0] && !storeId) {
-      setStoreId(String(s[0].id));
-      return String(s[0].id);
-    }
-    return storeId;
-  }, [api, storeId]);
+  const loadProducts = useCallback(
+    (q: string, cat: string = category, append = false) => runSearch(q, cat, filters, append),
+    [runSearch, category, filters],
+  );
 
   // PG-14: cancel pending debounce when category changes
   const setCategory = useCallback(
     (c: string) => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = null;
       setCategoryState(c);
       resetPagination();
-      if (storeId) void loadProducts(storeId, query, c);
+      if (query.trim()) void runSearch(query, c, filters, false);
     },
-    [storeId, query, loadProducts, resetPagination],
+    [query, filters, runSearch, resetPagination],
+  );
+
+  // Filters are applied immediately (sheet Apply closes on confirm) so counts
+  // and ordering come back from the server with the new parameters.
+  const setFilters = useCallback(
+    (f: Filters) => {
+      setFiltersState(f);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+      resetPagination();
+      if (query.trim()) void runSearch(query, category, f, false);
+    },
+    [query, category, runSearch, resetPagination],
   );
 
   const refresh = useCallback(() => {
+    // Cancel a pending debounce: refresh already re-runs the same query, so the
+    // debounced fire would be a duplicate request for identical parameters.
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
     setRefreshing(true);
     resetPagination();
-    void loadStores().then((sid) => {
-      if (sid) void loadProducts(sid, query, category);
-    }).finally(() => setRefreshing(false));
-  }, [loadStores, loadProducts, query, category, resetPagination]);
+    if (query.trim()) {
+      void runSearch(query, category, filters, false).finally(() => setRefreshing(false));
+    } else {
+      setRefreshing(false);
+    }
+  }, [query, category, filters, runSearch, resetPagination]);
 
   const setQuery = useCallback(
     (text: string) => {
       setQueryState(text);
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (!text.trim()) { setProducts([]); setCategories([]); resetPagination(); return; }
-      const reqId = ++reqIdRef.current;
-      debounceRef.current = setTimeout(async () => {
-        if (!storeId) return;
+      debounceRef.current = null;
+      if (!text.trim()) {
+        invalidateResults();
+        return;
+      }
+      // Invalidate in-flight responses NOW, before the debounce fires: a reply
+      // from the previous query must not paint while the user is still typing.
+      reqIdRef.current += 1;
+      debounceRef.current = setTimeout(() => {
+        debounceRef.current = null; // fired — loadMore may resume once loading settles
         resetPagination();
-        setLoading(true);
-        try {
-          const result = await api.searchCatalog(storeId, {
-            ...(text.trim() ? { q: text.trim() } : {}),
-            ...(category ? { category } : {}),
-            limit: PAGE_SIZE,
-            offset: 0,
-          });
-          if (reqId !== reqIdRef.current) return;
-          setProducts(result.products);
-          setCategories(result.categories ?? []);
-          offsetRef.current = result.products.length;
-          setHasMore(result.products.length === PAGE_SIZE);
-          if (text.trim()) {
-            const updated = await addRecentSearch(text.trim());
-            setRecentSearches(updated);
-          }
-          logEvent('search.query', { q: text.trim() || null, category: category ?? null, resultCount: result.products.length });
-          if (result.products.length === 0) logEvent('search.no_results', { q: text.trim() || null, category: category ?? null });
-        } catch (e: any) {
-          setStatus(errorMessage(e));
-          logEvent('search.error', { q: text.trim() || null, error: e?.message ?? String(e) });
-        } finally {
-          setLoading(false);
-        }
+        void runSearch(text, category, filters, false);
       }, SEARCH_DEBOUNCE_MS);
     },
-    [storeId, category, api, resetPagination],
+    [category, filters, invalidateResults, resetPagination, runSearch],
   );
 
   // PG-11: loadMore in-flight guard
   const loadMore = useCallback(() => {
-    if (loadMoreRef.current || !hasMore || !storeId) return;
+    if (loadMoreRef.current || !hasMore) return;
+    // Never race the primary search: runSearch bumps reqId, so a concurrent
+    // page fetch steals setQuery's error/success handling (failed search then
+    // renders as "Nothing matched that" with no status and no loading).
+    if (loading || refreshing || debounceRef.current) return;
+    // Idle Discover has no query. VirtualizedList fires onEndReached once when
+    // the content is shorter than the viewport, which used to page in the whole
+    // catalog before the user typed anything.
+    if (!query.trim()) return;
     loadMoreRef.current = true;
     setLoadingMore(true);
-    void loadProducts(storeId, query, category, true).finally(() => {
+    void runSearch(query, category, filters, true).finally(() => {
       loadMoreRef.current = false;
       setLoadingMore(false);
     });
-  }, [hasMore, storeId, query, category, loadProducts]);
+  }, [hasMore, query, category, filters, loading, refreshing, runSearch]);
+
+  const clearQuery = useCallback(() => {
+    setQueryState('');
+    invalidateResults();
+  }, [invalidateResults]);
+
+  const commitRecent = useCallback(
+    (term?: string) => {
+      // Optional term: voice commits a transcript that isn't in `query`
+      // state yet (setState is async; the closure would be stale).
+      const q = (term ?? query).trim();
+      if (!q) return;
+      void addRecentSearch(q).then(setRecentSearches);
+    },
+    [query],
+  );
 
   const clear = useCallback(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    setQueryState('');
+    clearQuery();
     setCategoryState('');
-    setProducts([]);
-    setCategories([]);
-    setStatus('');
     void clearRecentSearches();
     setRecentSearches([]);
-    resetPagination();
-  }, [resetPagination]);
+  }, [clearQuery]);
+
+  const clearRecents = useCallback(() => {
+    void clearRecentSearches();
+    setRecentSearches([]);
+  }, []);
 
   // PG-01/PG-15: cancel pending debounce on unmount
   useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = null;
     };
   }, []);
 
   useEffect(() => {
-    void loadStores();
+    // A mode flip changes the store pool (food = cuisine stores, grocery =
+    // the rest) — re-run the open query against the new pool.
+    if (!query.trim()) return;
+    resetPagination();
+    void runSearch(query, category, filters, false);
+    // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mode]);
 
   return (
-    <SearchCtx.Provider value={{ query, setQuery, category, setCategory, storeId, products, categories, stores, loading, refreshing, hasMore, loadingMore, status, recentSearches, loadProducts, loadStores, refresh, clear, loadMore }}>
+    <SearchCtx.Provider
+      value={{
+        query,
+        setQuery,
+        category,
+        setCategory,
+        filters,
+        setFilters,
+        products,
+        categories,
+        stores,
+        loading,
+        refreshing,
+        hasMore,
+        loadingMore,
+        status,
+        corrected,
+        recentSearches,
+        loadProducts,
+        refresh,
+        clear,
+        clearQuery,
+        commitRecent,
+        clearRecents,
+        loadMore,
+      }}
+    >
       {children}
     </SearchCtx.Provider>
   );

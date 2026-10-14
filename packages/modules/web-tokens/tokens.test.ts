@@ -110,10 +110,11 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     }
   });
 
-  it('muted text meets WCAG AA (#64748b, not #94a3b8)', () => {
+  it('muted text meets WCAG AA (#64748b, not #94a3b8) in the light palette', () => {
     const css = readFileSync(tokensCss, 'utf8');
-    expect(css).toMatch(/--color-text-muted:\s*#64748b/);
-    expect(css).not.toMatch(/--color-text-muted:\s*#94a3b8/);
+    const lightBlock = css.slice(0, css.indexOf('html.dark'));
+    expect(lightBlock).toMatch(/--color-text-muted:\s*#64748b/);
+    expect(lightBlock).not.toMatch(/--color-text-muted:\s*#94a3b8/);
   });
 
   it('tokens.css ships a global :focus-visible rule', () => {
@@ -167,13 +168,13 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     const css = cssOf();
     expect(css).toMatch(/--color-status-success:\s*#047857/);
     expect(css).toMatch(/--color-status-warning:\s*#b45309/);
-    expect(css).toMatch(/--color-status-error:\s*#dc2626/);
-    expect(css).toMatch(/--color-status-info:\s*#475569/);
+    expect(css).toMatch(/--color-status-error:\s*#b91c1c/);
+    expect(css).toMatch(/--color-status-info:\s*#2563eb/);
     const pairs: Array<[string, string]> = [
       ['#047857', '#f8fafc'],
       ['#b45309', '#f8fafc'],
-      ['#dc2626', '#f8fafc'],
-      ['#475569', '#f8fafc'],
+      ['#b91c1c', '#f8fafc'],
+      ['#2563eb', '#f8fafc'],
     ];
     for (const [fg, bg] of pairs) {
       expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
@@ -186,8 +187,8 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     expect(css).toMatch(/--color-status-success:\s*#34d399/);
     expect(css).toMatch(/--color-status-warning:\s*#fbbf24/);
     expect(css).toMatch(/--color-status-error:\s*#f87171/);
-    expect(css).toMatch(/--color-status-info:\s*#94a3b8/);
-    for (const fg of ['#34d399', '#fbbf24', '#f87171', '#94a3b8']) {
+    expect(css).toMatch(/--color-status-info:\s*#60a5fa/);
+    for (const fg of ['#34d399', '#fbbf24', '#f87171', '#60a5fa']) {
       expect(contrast(fg, '#0f172a')).toBeGreaterThanOrEqual(4.5);
     }
   });
@@ -197,11 +198,11 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     expect(css).toMatch(/--color-status-success-surface:\s*#ecfdf5/);
     expect(css).toMatch(/--color-status-warning-surface:\s*#fffbeb/);
     expect(css).toMatch(/--color-status-error-surface:\s*#fef2f2/);
-    expect(css).toMatch(/--color-status-info-surface:\s*#f1f5f9/);
+    expect(css).toMatch(/--color-status-info-surface:\s*#eff6ff/);
     expect(css).toMatch(/--color-status-success-surface:\s*#022c22/);
     expect(css).toMatch(/--color-status-warning-surface:\s*#451a03/);
     expect(css).toMatch(/--color-status-error-surface:\s*#450a0a/);
-    expect(css).toMatch(/--color-status-info-surface:\s*#1e293b/);
+    expect(css).toMatch(/--color-status-info-surface:\s*#172554/);
   });
 
   it('skeleton tokens ship (shimmer fill + glow, both modes)', () => {
@@ -379,7 +380,9 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     expect(css).toMatch(/html\.dark\s+body/);
     expect(css).toMatch(/html\.dark\s+\.wrap/);
     expect(css).toMatch(/html\.dark\s+\.card/);
-    expect(css).toMatch(/html\.dark\s+\.badge/);
+    // badge: single unified rule — no html.dark .badge override (it out-specified
+    // .badge.status-* tone rules in dark; P1 audit fix)
+    expect(css).not.toMatch(/html\.dark\s+\.badge/);
   });
 
   it('components.css: dark danger keeps danger bg (html.dark button must not shadow it)', () => {
@@ -389,11 +392,15 @@ describe('web design tokens (@faltu/web-tokens)', () => {
     expect(css.indexOf('button.danger')).toBeLessThan(css.indexOf('html.dark button.danger'));
   });
 
-  it('components.css: dark badge bg+text are distinct tokens (no 1:1 contrast)', () => {
+  it('components.css: badge is one pill, sentence-case rule (no theme drift)', () => {
     const css = readFileSync(componentsCss, 'utf8');
-    const block = css.slice(css.indexOf('html.dark .badge'));
+    const start = css.indexOf('.badge {');
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start, css.indexOf('}', start));
+    expect(block).toMatch(/border-radius:\s*var\(--radius-full\)/);
     expect(block).toMatch(/background:\s*var\(--color-border\)/);
-    expect(block).toMatch(/color:\s*var\(--color-text\)/);
+    expect(block).toMatch(/color:\s*var\(--color-text-secondary\)/);
+    expect(block).not.toMatch(/text-transform:\s*uppercase/);
   });
 
   /* ===== LIQUID GLASS TOKEN TESTS ===== */

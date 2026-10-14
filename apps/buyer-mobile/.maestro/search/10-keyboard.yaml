@@ -1,0 +1,77 @@
+appId: app.faltu.buyer
+name: "Search keyboard: results reachable with the IME up, taps survive, back restores"
+tags:
+  - search
+---
+# Keyboard audit: softwareKeyboardLayoutMode=resize, so the header controls and
+# the first result row must stay on screen while the IME is open, and taps in
+# the list must work without dismissing it first (keyboardShouldPersistTaps).
+- runFlow:
+    file: "setup.yaml"
+
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+# deliberately NO hideKeyboard: results must appear under the open IME
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- assertVisible:
+    id: "search-filter"
+- assertVisible:
+    id: "search-clear"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Dairy \\(5\\)"
+- takeScreenshot: "search-10-keyboard-open"
+
+# --- tapping a result with the keyboard still up ----------------------------
+- tapOn:
+    id: "search-result-product"
+    index: "0"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- takeScreenshot: "search-10-detail-from-keyboard"
+
+# --- back returns to an intact search (query + results), not a reset --------
+- back
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 15000
+# the list comes back scrolled (IME resize shifts the offset) — reveal header
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible:
+    id: "search-clear"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Amul Cheese 200g"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-10-back-restored"
+
+# --- dismissing the IME by scrolling the list must not navigate away --------
+# (keyboardDismissMode="on-drag"; avoids Maestro hideKeyboard, which degrades
+# to a back event when the IME is already gone and would pop the tab)
+# With 5 seeded results the header scrolls with the list, so assert tab +
+# results first (the non-navigation proof), then scroll back to the header.
+- swipe:
+    direction: UP
+- assertVisible:
+    id: "tab-search"
+- assertVisible:
+    id: "search-result-product"
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 10000
+- assertVisible:
+    id: "search-clear"

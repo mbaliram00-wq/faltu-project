@@ -23,6 +23,18 @@ declare module 'expo-status-bar' {
   import type { ComponentType } from 'react';
   export const StatusBar: ComponentType<{ style?: string }>;
 }
+declare module '@expo/vector-icons' {
+  import type { ComponentType } from 'react';
+  export const Feather: ComponentType<{
+    name: string;
+    size?: number;
+    color?: string;
+  }>;
+}
+declare module 'react-native-safe-area-context' {
+  import type { ComponentType, ReactNode } from 'react';
+  export const SafeAreaView: ComponentType<{ children?: ReactNode }>;
+}
 declare module 'expo' {
   export function registerRootComponent(c: unknown): void;
 }

@@ -1,34 +1,49 @@
 /**
  * RestaurantDetail — full-screen restaurant/menu browser.
- * Shows store header, category tabs, menu items with add-to-cart.
+ * Shows store header, honest status (open/closed, ETA, fee — composed
+ * client-side from city config, no API change), sectioned menu with a
+ * sticky synced category rail, fast ADD flow, About section and Share.
  * Food flow is broken without this (HomeScreen only shows a BottomSheet preview).
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
-  FlatList,
   RefreshControl,
   ScrollView,
+  SectionList,
+  Share,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  ActivityIndicator,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useBuyerApi } from '../hooks/useBuyerApi';
+import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useCart } from '../state/CartProvider';
+import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { ProductCard } from '../components/ProductCard';
+import { VegMark } from '../components/VegMark';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { formatPaisa } from '../components/PriceText';
+import { StickyCartBar } from '../components/StickyCartBar';
 import { toast } from '../components/ToastContainer';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { maxContentWidth } from '../theme/adaptive';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { useLocation } from '../state/LocationContext';
+import { isVegItem } from '../utils/veg';
+import { useCityDelivery } from '../hooks/useCityDelivery';
+import { restaurantStatus } from '../utils/restaurantStatus';
+import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
+import { pricedSubtotalPaisa } from '../utils/cartPricing';
+import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { Store, StoreProduct } from '@faltu/api-client';
 
 const STORE_SKELETON: SkeletonBlock[] = [
@@ -38,16 +53,23 @@ const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'divider', widthRatio: 1, heightPx: 1 },
 ];
 
-const MENU_ITEM_HEIGHT = 88;
+/** Scroll offset (px) past which the category rail appears. */
+const RAIL_AFTER_Y = 140;
+
+/** Stable identity required by SectionList — recreated config/ callbacks crash it. */
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function RestaurantDetailScreen() {
-  const { colors } = useTheme();
+  const { colors, radius, space, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty } = useCart();
-  const { handleAddToCart } = useCartConflict(storeId);
+  const { favorites, toggleFavorite } = useFavorites();
+  const { handleAddToCart, dialog } = useCartConflict(storeId);
+  const cartCount = cart?.items?.reduce((n, i) => n + (i.quantity ?? 0), 0) ?? 0;
+  const bottomPad = useBottomChrome(cartCount > 0);
 
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -56,30 +78,40 @@ export function RestaurantDetailScreen() {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  // Split errors: Promise.all raced one shared setError between store+menu loads.
+  const [storeError, setStoreError] = useState('');
+  const [menuError, setMenuError] = useState('');
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [railVisible, setRailVisible] = useState(false);
+  const [vegOnly, setVegOnly] = useState(false);
 
   const loadStore = useCallback(async () => {
     if (!storeId) return;
     try {
       const s = await api.getStore(storeId);
       setStore(s);
-    } catch { /* ignore */ }
+      setStoreError('');
+    } catch (e) {
+      setStoreError(errorMessage(e));
+    }
   }, [api, storeId]);
 
-  const loadMenu = useCallback(async (cat?: string) => {
+  const loadMenu = useCallback(async (q?: string) => {
     if (!storeId) return;
     try {
-      const r = await api.searchCatalog(storeId, { q: query || undefined, category: cat || activeCategory || undefined });
+      const r = await api.searchCatalog(storeId, { q: q?.trim() || undefined });
       setProducts(r.products ?? []);
       setCategories(r.categories ?? []);
+      setMenuError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load menu');
+      setMenuError(errorMessage(e));
     }
-  }, [api, storeId, query, activeCategory]);
+  }, [api, storeId]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setStoreError('');
+    setMenuError('');
     await Promise.all([loadStore(), loadMenu()]);
     setLoading(false);
   }, [loadStore, loadMenu]);
@@ -100,11 +132,75 @@ export function RestaurantDetailScreen() {
     }
   }, [setQty]);
 
+  const handleToggleFavorite = useCallback(async (productId: string) => {
+    if (!storeId) return;
+    await toggleFavorite(storeId, productId);
+  }, [storeId, toggleFavorite]);
+
+  const { delivery, serviceable } = useLocation();
+  const { city: cityConfig } = useCityDelivery();
+
+  const status = useMemo(() => restaurantStatus({
+    deliveryInfo: delivery
+      ? { openNow: delivery.openNow, etaMinutes: delivery.etaMinutes, openLocal: delivery.openLocal, closeLocal: delivery.closeLocal }
+      : null,
+    cityConfig: cityConfig
+      ? { deliveryFeePaisa: cityConfig.deliveryFeePaisa, freeDeliveryAbovePaisa: cityConfig.freeDeliveryAbovePaisa }
+      : null,
+    serviceable,
+  }), [delivery, cityConfig, serviceable]);
+
+  // Only trust "closed" when we positively know — unknown city data must not
+  // block ADD while serviceability is still loading.
+  const closed = (delivery != null && !delivery.openNow) || store?.openNow === false;
+
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
     return map;
   }, [cart]);
+
+  const { sections, originalCount } = useMemo(
+    () => buildMenuSections(vegOnly ? products.filter(isVegItem) : products, categories, query),
+    [products, categories, query, vegOnly],
+  );
+  // Shown next to the veg toggle: reflects query AND the toggle, so the count
+  // always equals what the list is about to render.
+  const visibleCount = sections.reduce((n, s) => n + s.data.length, 0);
+  const hasVeg = useMemo(() => products.some(isVegItem), [products]);
+
+  const listRef = useRef<{
+    scrollToLocation: (opts: Record<string, unknown>) => void;
+    scrollTo: (opts: { y: number; animated?: boolean }) => void;
+  } | null>(null);
+
+  // Rail sync: first viewable item's section → active chip.
+  // Callback identity must be stable for SectionList (RN requirement).
+  const onViewRef = useRef((info: { viewableItems: Array<{ section?: { key: string } }> }) => {
+    const key = info.viewableItems?.[0]?.section?.key;
+    if (key) setActiveCategory(key);
+  });
+
+  const jumpToSection = useCallback((key: string) => {
+    setActiveCategory(key);
+    const sectionIndex = sections.findIndex((s) => s.key === key);
+    if (sectionIndex < 0) return;
+    try {
+      listRef.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: true });
+    } catch {
+      // empty/filtered section — harmless
+    }
+  }, [sections]);
+
+  const onShare = useCallback(async () => {
+    try {
+      await Share.share({
+        message: `${store?.name ?? 'Restaurant'} on Faltu — https://faltu.com/restaurant/${storeId}`,
+      });
+    } catch {
+      // share sheet dismissed / unavailable — silent
+    }
+  }, [store?.name, storeId]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -116,148 +212,331 @@ export function RestaurantDetailScreen() {
     );
   }
 
-  if (error && !store) {
+  if (storeError && !store) {
     return (
       <View style={styles.root}>
-        <EmptyStateView kind="search" />
-        <TouchableOpacity style={[styles.retryBtn, { backgroundColor: colors.accent }]} onPress={() => void load()}>
-          <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        <EmptyStateView kind="offline" onCTA={() => void load()} />
       </View>
     );
   }
 
+  if (serviceable === false) {
+    return (
+      <View style={styles.root}>
+        <EmptyStateView
+          kind="serviceable"
+          onCTA={() => (navigation as any).navigate('addressPicker')}
+        />
+      </View>
+    );
+  }
+
+  const header = (
+    <>
+      {/* Header */}
+      <View
+        style={[
+          styles.hero,
+          styles.heroPlaceholder,
+          { backgroundColor: mediaTint(`${store?.name ?? ''}${store?.cuisine ?? ''}`, isDark), borderRadius: radius.lg },
+        ]}
+      >
+        {store && !isPlaceholderImage(store.imageUrl) ? (
+          <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
+        ) : (
+          <Text style={[styles.heroMonogram, { color: colors.textMuted }]}>
+            {(store?.name ?? 'R').charAt(0).toUpperCase()}
+          </Text>
+        )}
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={[styles.backBtn, { backgroundColor: colors.cardOverlay }]}
+          testID="restaurant-back"
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => void onShare()}
+          style={[styles.backBtn, styles.shareBtn, { backgroundColor: colors.cardOverlay }]}
+          testID="restaurant-share"
+          accessibilityRole="button"
+          accessibilityLabel="Share restaurant"
+        >
+          <Feather name="share-2" size={18} color={colors.textOnAccent} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.headerInfo}>
+        <Text style={[type.title, { color: colors.text }]}>{store?.name ?? 'Restaurant'}</Text>
+        {store?.cuisine ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{store.cuisine}</Text> : null}
+        <View style={styles.metaRow}>
+          {store?.rating?.average != null ? (
+            <View style={styles.rating}>
+              <Feather name="star" size={14} color={colors.rating} />
+              <Text style={[type.label, { color: colors.text }]}>{store.rating.average.toFixed(1)}</Text>
+              {store.rating?.count != null ? <Text style={[type.caption, { color: colors.textMuted }]}>({store.rating.count})</Text> : null}
+            </View>
+          ) : null}
+          {status.etaLabel ? (
+            <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-eta">· {status.etaLabel}</Text>
+          ) : null}
+          {status.feeLabel ? (
+            <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-fee">· {status.feeLabel}</Text>
+          ) : null}
+        </View>
+        {status.freeAboveLabel && status.deliveryFeePaisa ? (
+          <Text style={[type.caption, { color: colors.accent, marginTop: 2 }]} testID="restaurant-free-above">{status.freeAboveLabel}</Text>
+        ) : null}
+        <View
+          style={[styles.statusPill, { backgroundColor: closed ? colors.danger : colors.accent }]}
+          testID="restaurant-status"
+        >
+          <Text style={[type.label, { color: colors.textOnAccent }]}>
+            {closed
+              ? `Closed${status.opensAt ? ` · Opens ${status.opensAt}` : ''}`
+              : 'Open now'}
+          </Text>
+        </View>
+      </View>
+
+      {/* Search */}
+      <View style={[styles.searchRow, { borderColor: colors.borderStrong, backgroundColor: colors.surface, borderRadius: radius.md }]}>
+        <Feather name="search" size={16} color={colors.textMuted} />
+        <TextInput
+          style={[styles.searchInput, { color: colors.text }]}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search menu…"
+          placeholderTextColor={colors.textMuted}
+          // Local filter is instant; server q only when the menu hit the 200 cap.
+          onSubmitEditing={() => { if (products.length >= 200) void loadMenu(query); }}
+          returnKeyType="search"
+          testID="restaurant-menu-search"
+          accessibilityRole="search"
+          accessibilityLabel="Search this menu"
+        />
+        {query ? (
+          <TouchableOpacity
+            onPress={() => { setQuery(''); void loadMenu(''); }}
+            accessibilityRole="button"
+            accessibilityLabel="Clear menu search"
+            testID="restaurant-menu-clear"
+            style={styles.clearBtn}
+          >
+            <Feather name="x" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {/* Veg toggle sits in the header (not the sticky rail): it must be
+          reachable before any scrolling, and it changes what the rail can jump
+          to. Hidden when the menu has no vegetarian items at all. */}
+      {hasVeg ? (
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            testID="restaurant-veg-only"
+            style={[
+              styles.vegChip,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+              vegOnly && { borderColor: colors.statusSuccess, backgroundColor: colors.statusSuccessSurface },
+            ]}
+            onPress={() => setVegOnly((v) => !v)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: vegOnly }}
+            accessibilityLabel="Show vegetarian items only"
+          >
+            <VegMark veg />
+            <Text style={[type.label, { color: vegOnly ? colors.statusSuccess : colors.text }]}>Veg</Text>
+          </TouchableOpacity>
+          <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-item-count">
+            {visibleCount} {visibleCount === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+
+  const about = (
+    <View style={styles.aboutWrap}>
+      <TouchableOpacity
+        onPress={() => setAboutOpen((v) => !v)}
+        style={styles.aboutRow}
+        testID="restaurant-about"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: aboutOpen }}
+        accessibilityLabel="About this restaurant"
+      >
+        <Text style={[type.section, { color: colors.text }]}>About</Text>
+        <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+      </TouchableOpacity>
+      {aboutOpen ? (
+        <View style={styles.aboutBody}>
+          {store?.location ? (
+            <Text style={[type.body, { color: colors.textSecondary }]}>{store.location}</Text>
+          ) : null}
+          <Text style={[type.body, { color: colors.textSecondary }]}>
+            {status.opensAt && status.closesAt
+              ? `Hours: ${status.opensAt} – ${status.closesAt}`
+              : 'Hours vary by day'}
+          </Text>
+          {status.etaLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>Delivery in {status.etaLabel}</Text> : null}
+          {status.feeLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.feeLabel}</Text> : null}
+          {status.freeAboveLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.freeAboveLabel}</Text> : null}
+          {store?.rating?.average != null ? (
+            <Text style={[type.body, { color: colors.textSecondary }]}>
+              Rated {store.rating.average.toFixed(1)}{store.rating?.count != null ? ` (${store.rating.count} ratings)` : ''}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const footer = (
+    <>
+      {originalCount >= 200 ? (
+        <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center', paddingVertical: 8 }]}>
+          Showing first 200 items — search to see the rest.
+        </Text>
+      ) : null}
+      {about}
+    </>
+  );
+
   return (
     <View style={styles.root}>
-      <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Header */}
-        {store?.imageUrl ? (
-          <View style={[styles.hero, { backgroundColor: colors.skeletonBase }]}>
-            <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
-              <Feather name="arrow-left" size={20} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={[styles.hero, styles.heroPlaceholder, { backgroundColor: colors.skeletonBase }]}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
-              <Feather name="arrow-left" size={20} color={colors.text} />
-            </TouchableOpacity>
-            <Feather name="map-pin" size={40} color={colors.textMuted} />
-          </View>
-        )}
-
-        <View style={styles.headerInfo}>
-          <Text style={styles.storeName}>{store?.name ?? 'Restaurant'}</Text>
-          {store?.cuisine ? <Text style={styles.cuisine}>{store.cuisine}</Text> : null}
-          <View style={styles.metaRow}>
-            {store?.rating?.average != null ? (
-              <View style={styles.rating}>
-                <Feather name="star" size={14} color={colors.rating} />
-                <Text style={styles.ratingText}>{store.rating.average.toFixed(1)}</Text>
-                {store.rating?.count != null ? <Text style={styles.ratingCount}>({store.rating.count})</Text> : null}
-              </View>
-            ) : null}
-            {store?.slaMinutes ? <Text style={styles.meta}>· {store.slaMinutes} min</Text> : null}
-            {store?.deliveryFeePaisa != null ? <Text style={styles.meta}>· {formatPaisa(store.deliveryFeePaisa)} delivery</Text> : null}
-          </View>
-        </View>
-
-        {/* Search */}
-        <View style={styles.searchRow}>
-          <Feather name="search" size={16} color={colors.textMuted} />
-          <TextInput
-            style={styles.searchInput}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search menu…"
-            placeholderTextColor={colors.textMuted}
-            onSubmitEditing={() => void loadMenu()}
-            returnKeyType="search"
-            accessibilityRole="search"
-          />
-        </View>
-
-        {/* Category tabs */}
-        {categories.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll} contentContainerStyle={styles.catContent}>
+      {/* Sticky category rail — appears once the hero scrolls away */}
+      {railVisible && categories.length > 0 ? (
+        <View style={[styles.railWrap, { backgroundColor: colors.bgRaised, borderColor: colors.border }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.catContent, { gap: space.xs }]}>
             <TouchableOpacity
-              style={[styles.catTab, !activeCategory && { backgroundColor: colors.accent }]}
-              onPress={() => { setActiveCategory(''); void loadMenu(''); }}
+              style={[styles.catTab, { backgroundColor: !activeCategory ? colors.accent : colors.surface, borderColor: colors.border }]}
+              onPress={() => { setActiveCategory(''); listRef.current?.scrollTo({ y: 0, animated: true }); }}
+              testID="restaurant-category-all"
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[styles.catText, !activeCategory && { color: colors.textOnAccent }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccent : colors.text }]}>All</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity
                 key={c.value}
-                style={[styles.catTab, activeCategory === c.value && { backgroundColor: colors.accent }]}
-                onPress={() => { setActiveCategory(c.value); void loadMenu(c.value); }}
+                style={[styles.catTab, { backgroundColor: activeCategory === c.value ? colors.accent : colors.surface, borderColor: colors.border }]}
+                onPress={() => jumpToSection(c.value)}
+                testID={`restaurant-category-${c.value}`}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeCategory === c.value }}
               >
-                <Text style={[styles.catText, activeCategory === c.value && { color: colors.textOnAccent }]}>{c.value} ({c.count})</Text>
+                <Text style={[type.label, { color: activeCategory === c.value ? colors.textOnAccent : colors.text }]}>{c.value}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
-        ) : null}
+        </View>
+      ) : null}
 
-        {/* Menu items */}
-        {loading && products.length === 0 ? (
-          <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.9, heightPx: 16 }, { kind: 'text', widthRatio: 0.6, heightPx: 16 }]} count={4} />
-        ) : products.length === 0 ? (
-          <EmptyStateView kind="search" />
-        ) : (
-          <FlatList
-            data={products}
-            scrollEnabled={false}
-            keyExtractor={(p: StoreProduct) => String(p.id)}
-            getItemLayout={(_: any, index: number) => ({ length: MENU_ITEM_HEIGHT, offset: MENU_ITEM_HEIGHT * index, index })}
-            renderItem={({ item }: { item: StoreProduct }) => (
-              <ProductCard
-                product={item}
-                cartQty={cartItems[String(item.id)] ?? 0}
-                isFavorite={false}
-                onAdd={() => void handleAddToCart(String(item.id))}
-                onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
-                onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
-                onToggleFavorite={() => {}}
-              />
-            )}
-          />
+      <SectionList
+        ref={listRef}
+        sections={sections}
+        keyExtractor={(p: StoreProduct) => String(p.id)}
+        ListHeaderComponent={header}
+        ListFooterComponent={footer}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentContainerStyle={{ paddingBottom: bottomPad }}
+        renderSectionHeader={({ section }: { section: MenuSection }) => (
+          <View style={[styles.sectionHeader, { backgroundColor: colors.bgRaised }]}>
+            <Text style={[type.section, { color: colors.text }]}>{section.title}</Text>
+          </View>
         )}
-      </ScrollView>
+        renderItem={({ item }: { item: StoreProduct }) => (
+          <View testID={`menu-item-${String(item.id)}`}>
+            <ProductCard
+              product={item}
+              cartQty={cartItems[String(item.id)] ?? 0}
+              isFavorite={favorites.has(String(item.id))}
+              orderable={!closed}
+              showHealthyStock={false}
+              onAdd={() => void handleAddToCart(String(item.id))}
+              onDec={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) - 1)}
+              onInc={() => void handleSetQty(String(item.id), (cartItems[String(item.id)] ?? 0) + 1)}
+              onToggleFavorite={() => void handleToggleFavorite(String(item.id))}
+              onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.id), storeId, product: item })}
+            />
+          </View>
+        )}
+        onViewableItemsChanged={onViewRef.current}
+        viewabilityConfig={VIEWABILITY_CONFIG}
+        onScroll={(e: { nativeEvent: { contentOffset: { y: number } } }) => {
+          const show = e.nativeEvent.contentOffset.y > RAIL_AFTER_Y;
+          if (show !== railVisible) setRailVisible(show);
+        }}
+        scrollEventThrottle={120}
+        onScrollToIndexFailed={() => { /* section jump beyond loaded range — sticky headers cover it */ }}
+        ListEmptyComponent={
+          menuError ? (
+            <EmptyStateView kind="offline" onCTA={() => void loadMenu()} />
+          ) : (
+            // vegOnly can empty the list on its own — the CTA has to clear the
+            // toggle too, or "Nothing matched that" is unactionable.
+            <EmptyStateView
+              kind="search"
+              onCTA={() => { setQuery(''); setVegOnly(false); void loadMenu(''); }}
+            />
+          )
+        }
+      />
+      <StickyCartBar
+        cartCount={cartCount}
+        subtotalPaisa={pricedSubtotalPaisa(cart?.items, products)}
+        onPress={() => navigation.navigate('cart' as never)}
+        aboveTab={false}
+      />
+      {dialog}
     </View>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16 },
-    hero: { height: 160, borderRadius: 12, marginBottom: 12, overflow: 'hidden' },
+    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
+    hero: { height: 160, marginBottom: 12, overflow: 'hidden' },
     heroImage: { width: '100%', height: '100%' },
-    backBtn: { position: 'absolute', top: 12, left: 12, zIndex: 1 },
+    backBtn: { position: 'absolute', top: 12, left: 12, zIndex: 1, width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    shareBtn: { left: undefined, right: 12 },
     headerInfo: { marginBottom: 12 },
-    storeName: { fontSize: 20, fontWeight: '700', color: colors.text },
-    cuisine: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap' },
     rating: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-    ratingText: { fontWeight: '600', fontSize: 13, color: colors.text },
-    ratingCount: { fontSize: 12, color: colors.textMuted },
-    meta: { fontSize: 13, color: colors.textMuted },
-    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, marginBottom: 8, backgroundColor: colors.surface },
-    searchInput: { flex: 1, fontSize: 14, color: colors.text },
-    catScroll: { marginBottom: 8 },
-    catContent: { gap: 6 },
-    catTab: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.bgRaised },
-    catText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
-    retryBtn: { marginTop: 12, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
-    retryText: { color: colors.textOnAccent, fontWeight: '600' },
-    scrollContent: { paddingBottom: 80 },
+    statusPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, marginTop: 8 },
+    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
+    searchInput: { flex: 1, fontSize: 15 },
+    filterRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+    vegChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      minHeight: MIN_TAP_TARGET,
+      borderRadius: 22,
+    },
+    clearBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
+    railWrap: {
+      position: 'absolute',
+      left: 16,
+      right: 16,
+      top: 0,
+      zIndex: 2,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      paddingVertical: 8,
+    },
+    catContent: { alignItems: 'center' },
+    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+    sectionHeader: { paddingVertical: 8, paddingHorizontal: 2 },
+    aboutWrap: { marginTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
+    aboutRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: MIN_TAP_TARGET },
+    aboutBody: { gap: 6, paddingBottom: 12 },
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+    heroMonogram: { fontSize: 64, fontWeight: '800' },
   });
 }

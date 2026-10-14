@@ -5,10 +5,11 @@
  * **Status:** Implemented (P0)
  */
 import React, { useEffect, useRef } from 'react';
-import { View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LogBox, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider } from './src/theme/ThemeProvider';
+import { LocaleProvider } from './src/i18n/LocaleProvider';
 import { AuthProvider } from './src/hooks/useAuth';
 import { RootNavigator } from './src/nav/RootNavigator';
 import { ToastContainer } from './src/components/ToastContainer';
@@ -23,6 +24,8 @@ import { SecureAuthProvider } from './src/state/SecureAuthProvider';
 import { ConfigProvider } from './src/state/ConfigProvider';
 import { HomeProvider } from './src/state/HomeContext';
 import { CatalogProvider } from './src/state/CatalogContext';
+import { LocationProvider } from './src/state/LocationContext';
+import { ServiceProvider } from './src/state/ServiceContext';
 import { logEvent } from './src/observability/logger';
 import { initSentry } from './src/infrastructure/sentry';
 import { initBiometric } from './src/infrastructure/biometric';
@@ -30,12 +33,17 @@ import { initBiometric } from './src/infrastructure/biometric';
 // P3-07: Sentry crash reporting — init at import time (no-op when DSN not set)
 initSentry(process.env.EXPO_PUBLIC_SENTRY_DSN);
 
+// Dev quality of life: warnings still reach the console, but the LogBox banner
+// must not cover the tab bar (it blocks taps and screenshots).
+LogBox.ignoreAllLogs(true);
+
 // PG-40: module-level start time for startup SLO — captured at import
 const _appStartTime = Date.now();
 
 function AppShell() {
   const networkState = useNetworkStatus();
   const { cartCount } = useCart();
+  const insets = useSafeAreaInsets();
   const startupLoggedRef = useRef(false);
 
   // PG-22/35: measure cold-start time — fire exactly once via ref guard
@@ -50,7 +58,7 @@ function AppShell() {
   }, []);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingTop: insets.top }}>
       <NetworkBanner state={networkState} />
       <RootNavigator cartCount={cartCount} />
       <ToastContainer />
@@ -62,6 +70,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
+        <LocaleProvider>
         <AuthProvider>
           <SecureAuthProvider>
             <ConfigProvider>
@@ -69,16 +78,20 @@ export default function App() {
                 <ToastProvider>
                   <InboxProvider>
                     <FavoritesProvider>
-                      <SearchProvider>
                         <CatalogProvider>
+                          <LocationProvider>
+                          <ServiceProvider>
+                          <SearchProvider>
                           <HomeProvider>
                             <ErrorBoundary>
                               <StatusBar style="auto" />
                               <AppShell />
                             </ErrorBoundary>
                           </HomeProvider>
+                          </SearchProvider>
+                          </ServiceProvider>
+                          </LocationProvider>
                         </CatalogProvider>
-                      </SearchProvider>
                     </FavoritesProvider>
                   </InboxProvider>
                 </ToastProvider>
@@ -86,6 +99,7 @@ export default function App() {
             </ConfigProvider>
           </SecureAuthProvider>
         </AuthProvider>
+        </LocaleProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

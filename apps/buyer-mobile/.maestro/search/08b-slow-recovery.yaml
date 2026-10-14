@@ -1,0 +1,41 @@
+appId: app.faltu.buyer
+name: "Search slow network: stale held response ignored, fresh query recovers"
+tags:
+  - search-network
+---
+# Phase 3 of bin/backend-break.sh hold: the held /catalog/search request was
+# reset when the fake backend was killed for the restore. Its late error (and
+# any late payload) belongs to a query the user already cleared — it must not
+# paint status or results over the idle screen. Then a fresh query must work
+# against the restored backend. No launchApp (state persists across phases).
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+
+# box still empty from 08a's clear — stale response must have been dropped
+- assertNotVisible:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-result-product"
+- assertNotVisible:
+    id: "search-loading"
+- takeScreenshot: "search-08-stale-ignored"
+
+# --- fresh query against the restored backend -------------------------------
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Amul Cheese 200g"
+- assertNotVisible: "You're offline"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-loading"
+- takeScreenshot: "search-08-recovered"

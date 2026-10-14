@@ -41,7 +41,7 @@ After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promo
 ## Live vs prototype
 
 - Stage 1 spine (✅): order, payment, inventory, notification, dispatch, catalog, cart, config, returns, compliance, payout-settlement → mounted under `/orders` `/payments` etc.
-- Prototypes (🧪): mounted only with `ENABLE_PROTOTYPES=true`; in-memory `mem*Kv` stores; heuristic "AI". Do not treat as product. Policy: docs/PROTOTYPES.md.
+- Prototype packages (🧪) were deleted 2026-09 (zero consumers); the old `ENABLE_PROTOTYPES` mount flag is gone. Remaining AI/analytics/risk seams are in-process, not route mounts. Policy: docs/PROTOTYPES.md.
 - Not built (❌): production HTTPS, real PSP payouts, push (FCM/APNs live as best-effort seams), multi-region, Temporal, ScyllaDB.
 
 ## Repo map (actual, 2026-08)
@@ -49,10 +49,10 @@ After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promo
 ```text
 apps/backend/monolith/    # Express HTTP edge :3000 — all mounts in src/server.ts
 apps/backend/ws-gateway/  # WebSocket fan-out :3001
-apps/*-web/               # 9 Vite UIs :5173–:5181
-apps/*-mobile/            # 9 Expo shells
+apps/*-web/               # 9 Vite UIs :5173–:5181 (buyer-web: React UI, vanilla actions)
+apps/*-mobile/            # Expo; buyer-mobile is a real app, others shells
 apps/buyer-app, delivery-app/  # TS domain shells (only 2 remain)
-packages/modules/         # 40 domain packages (7 spine + prototypes)
+packages/modules/         # 20 domain packages (spine + in-process seams)
 packages/{db,types,utils,api-client,ai-gateway,session-manager}
 docs/                     # engineering knowledge base (~100 docs)
 ```

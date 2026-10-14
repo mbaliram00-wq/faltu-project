@@ -1,294 +1,362 @@
 /**
- * Faltu Rider — the delivery work tool.
+ * Faltu Rider — operational shell.
  *
- * See → understand → act → confirm. The active delivery owns the screen; every
- * primary action is pinned in thumb reach; nothing claims a server state the
- * server has not confirmed.
- *
- * Role boundary: this app records the delivery transitions the rider role owns
- * (PICKED_UP, IN_TRANSIT, DELIVERED, FAILED_DELIVERY, RETURNED, RE_ATTEMPT). It
- * does not price orders, assign riders, collect COD, capture proof of delivery
- * or compute payouts.
- *
- * Run: pnpm --filter @faltu/delivery-mobile start
- * Token: pnpm mint-token rider
+ * Four tabs, not six: Home (the cockpit), Offers, Earnings, Profile. The two
+ * contextual surfaces live outside the tab bar because they are empty most of
+ * the day — the active delivery opens from the Home hero, the inbox from the
+ * header bell. A tab that is empty 70% of a shift is dead weight.
  */
-import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, BackHandler, LogBox, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Feather } from '@expo/vector-icons';
-import { useFaltuTheme } from '@faltu/web-tokens/rn';
-import { useRider, type Surface } from './src/hooks/useRider';
-import { isActiveDelivery } from './src/lib/delivery';
-import { locationRecovery } from './src/lib/location';
-import { t } from './src/lib/strings';
-import { ConfirmSheet } from './src/components/ConfirmSheet';
-import { FreshnessBar, LocationBar } from './src/components/ui';
-import { HomeScreen } from './src/screens/HomeScreen';
-import { OffersScreen } from './src/screens/OffersScreen';
-import { HistoryScreen } from './src/screens/HistoryScreen';
-import { AlertsScreen } from './src/screens/AlertsScreen';
-import { ProfileScreen } from './src/screens/ProfileScreen';
+import { chromeCollapsed, type NotificationRoute } from '@faltu/delivery-app';
+import { AMBIENT, GLASS, MOTION, TAB_BAR_HEIGHT, TYPE, useAppTheme } from './src/theme';
+import { useRiderData } from './src/useRiderData';
+import { ChromeScrollContext, Glass, Sheet, Spinner, useGlassA11y } from './src/ui';
 
-const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) || 'http://localhost:3000';
+/**
+ * Ambient backdrop for the glass to refract. Two soft color fields over a
+ * near-black gradient — barely visible alone, but they give every glass
+ * surface something to pick up.
+ */
+function AmbientBackground() {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <LinearGradient
+        colors={[AMBIENT.top, AMBIENT.mid, AMBIENT.bottom]}
+        style={StyleSheet.absoluteFill}
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+      />
+      {/* Colour fields are baked into the base gradient's stops — overlay
+          gradients kept showing their bounding box on Android. Teal first:
+          it is the accent identity, and the glass must pick it up. */}
+      <LinearGradient
+        colors={[AMBIENT.top, AMBIENT.glowA, AMBIENT.mid, AMBIENT.glowB, AMBIENT.mid, AMBIENT.glowC, AMBIENT.bottom]}
+        locations={[0, 0.16, 0.38, 0.55, 0.72, 0.88, 1]}
+        style={StyleSheet.absoluteFill}
+        start={{ x: 0.15, y: 0 }}
+        end={{ x: 0.85, y: 1 }}
+      />
+    </View>
+  );
+}
+import {
+  ActiveDeliveryScreen,
+  AuthGate,
+  EarningsScreen,
+  HomeScreen,
+  InboxScreen,
+  OffersScreen,
+  ProfileScreen,
+  SupportScreen,
+} from './src/screens';
 
-/** Beyond this the console widens its content column (tablet / car mount). */
-const WIDE_AT = 768;
+// Legacy architecture is a deliberate SDK 54 choice (the new arch crashed on a
+// core TurboModule). The deprecation toast otherwise parks over the tab bar.
+LogBox.ignoreLogs(['The app is running using the Legacy Architecture']);
 
-const TABS: { key: Surface; icon: React.ComponentProps<typeof Feather>['name']; label: string }[] = [
-  { key: 'home', icon: 'navigation', label: t('delivery') },
-  { key: 'offers', icon: 'bell', label: t('offers') },
-  { key: 'history', icon: 'clipboard', label: t('history') },
-  { key: 'alerts', icon: 'inbox', label: t('alerts') },
-  { key: 'profile', icon: 'user', label: t('profile') },
+type Tab = 'home' | 'offers' | 'earnings' | 'profile';
+/** Contextual full-screen surfaces pushed over the tabs. */
+type Overlay = 'deliver' | 'inbox' | 'support' | null;
+
+const TABS: { key: Tab; labelKey: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { key: 'home', labelKey: 'tab.home', icon: 'home' },
+  { key: 'offers', labelKey: 'tab.offers', icon: 'zap' },
+  { key: 'earnings', labelKey: 'tab.earnings', icon: 'dollar-sign' },
+  { key: 'profile', labelKey: 'tab.profile', icon: 'user' },
 ];
 
 export default function App() {
-  // Insets are read via useSafeAreaInsets throughout — the provider must wrap
-  // the whole tree or every screen throws on mount.
-  return (
-    <SafeAreaProvider>
-      <RiderApp />
-    </SafeAreaProvider>
-  );
-}
+  const t = useAppTheme();
+  const data = useRiderData();
+  const { reduceMotion } = useGlassA11y();
+  const [tab, setTab] = useState<Tab>('home');
+  const [overlay, setOverlay] = useState<Overlay>(null);
 
-function RiderApp() {
-  const theme = useFaltuTheme({ dark: true });
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const { state, actions } = useRider();
-  const [tab, setTab] = useState<Surface>('home');
-  const [jwt, setJwt] = useState('');
-
-  const wide = width >= WIDE_AT;
-
+  // Scroll-driven chrome: the tab bar compresses as the rider scrolls down and
+  // restores on the first upward flick (Apple's tab-bar behavior).
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const collapse = useRef(new Animated.Value(0)).current;
+  const [collapsed, setCollapsed] = useState(false);
+  const lastScrollY = useRef(0);
   useEffect(() => {
-    if (tab !== 'home') actions.loadSurface(tab);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, state.connected]);
+    if (reduceMotion) {
+      // Never leave the bar compressed when motion is off — RM resolves async,
+      // so a scroll during the first tick could have collapsed it already.
+      setCollapsed(false);
+      return;
+    }
+    const id = scrollY.addListener(({ value }) => {
+      setCollapsed((was) => chromeCollapsed(value, lastScrollY.current, was));
+      lastScrollY.current = value;
+    });
+    return () => scrollY.removeListener(id);
+  }, [scrollY, reduceMotion]);
 
-  const s = StyleSheet.create({
-    root: { flex: 1, backgroundColor: theme.colors.bg },
-    frame: { width: '100%', maxWidth: wide ? 720 : undefined, alignSelf: 'center' },
-    header: {
-      paddingHorizontal: theme.space.md,
-      paddingTop: insets.top + theme.space.xs,
-      paddingBottom: theme.space.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.border,
-      backgroundColor: theme.colors.bgRaised,
-      gap: theme.space.xs,
-    },
-    headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-    title: { fontSize: 17, fontWeight: '800', color: theme.colors.text },
-    sub: { fontSize: 11, color: theme.colors.textMuted, marginTop: 2 },
-    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    iconBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-    content: { flex: 1, paddingHorizontal: theme.space.md, paddingTop: theme.space.xs },
-    tabBar: {
-      flexDirection: 'row',
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-      paddingBottom: insets.bottom,
-    },
-    tab: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 2 },
-    tabLabel: { fontSize: 11, fontWeight: '700' },
-    badge: {
-      position: 'absolute',
-      top: 8,
-      right: '18%',
-      minWidth: 18,
-      height: 18,
-      borderRadius: 9,
-      backgroundColor: theme.colors.danger,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 4,
-    },
-    badgeText: { color: '#ffffff', fontSize: 10, fontWeight: '800' },
-    connectWrap: { flex: 1, justifyContent: 'center', padding: theme.space.lg, gap: theme.space.sm, maxWidth: 560, width: '100%', alignSelf: 'center' },
-    connectTitle: { fontSize: 26, fontWeight: '800', color: theme.colors.text },
-    connectHint: { fontSize: 14, color: theme.colors.textMuted, lineHeight: 20 },
-    input: {
-      borderWidth: 1,
-      borderColor: theme.colors.borderStrong,
-      borderRadius: theme.radius.md,
-      padding: theme.space.sm,
-      minHeight: 88,
-      backgroundColor: theme.colors.surface,
-      color: theme.colors.text,
-      fontSize: 13,
-    },
-    primaryBtn: { minHeight: 56, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.accent, borderRadius: theme.radius.md },
-    primaryBtnText: { color: theme.colors.textOnAccent, fontSize: 16, fontWeight: '800' },
-    muted: { fontSize: 12, color: theme.colors.textMuted },
+  // A new tab renders at offset 0; the shared scroll value must follow, or the
+  // bar stays collapsed and the top edge fade stays lit until the first scroll.
+  useEffect(() => {
+    scrollY.setValue(0);
+    lastScrollY.current = 0;
+    setCollapsed(false);
+  }, [tab, overlay, scrollY]);
+  useEffect(() => {
+    Animated.timing(collapse, {
+      toValue: collapsed ? 1 : 0,
+      duration: MOTION.chrome,
+      useNativeDriver: false,
+    }).start();
+  }, [collapse, collapsed]);
+  const barHeight = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [TAB_BAR_HEIGHT, TAB_BAR_HEIGHT - 10],
   });
+  const barLabelOpacity = collapse.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
 
-  if (!state.hydrated) {
-    return (
-      <View style={s.root}>
-        <StatusBar style="light" />
-      </View>
-    );
-  }
+  // Hooks must run on every render — keep both effects ABOVE the auth early
+  // returns or the sign-in screen renders fewer hooks than the shell.
+  //
+  // Accepting an offer (or a notification deep-link) selects the order — take
+  // the rider straight to the delivery instead of making them hunt for it.
+  useEffect(() => {
+    if (data.selectedOrderId && data.activeOrder) setOverlay('deliver');
+    // Depends on the order *id*, not the object: reloads rebuild activeOrder
+    // with the same identity and would re-open a sheet the rider dismissed.
+  }, [data.selectedOrderId, data.activeOrder?.id]);
 
-  if (!state.connected) {
+  // Android hardware back closes the pushed surface first, then falls through.
+  useEffect(() => {
+    if (!overlay) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOverlay(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [overlay]);
+
+  // Load support cases when the support overlay opens.
+  useEffect(() => {
+    if (overlay === 'support') void data.refreshSupportCases();
+  }, [overlay, data.refreshSupportCases]);
+
+  if (!data.authed) {
+    // A stored token is being validated — show that instead of flashing the
+    // sign-in form at a rider who is already signed in.
+    if (data.booting && data.token) {
+      return (
+        <SafeAreaProvider>
+          <View style={{ flex: 1, backgroundColor: AMBIENT.top }}>
+            <StatusBar style="light" />
+            <AmbientBackground />
+            <SafeAreaView style={{ flex: 1 }}>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+                <Spinner />
+                <Text style={{ color: t.colors.textMuted, fontSize: 13 }}>{data.t('app.loading')}</Text>
+              </View>
+            </SafeAreaView>
+          </View>
+        </SafeAreaProvider>
+      );
+    }
     return (
-      <View style={s.root}>
-        <StatusBar style="light" />
-        <View style={[s.connectWrap, { paddingTop: insets.top }]}>
-          <Feather name="truck" size={38} color={theme.colors.accent} />
-          <Text style={s.connectTitle}>{t('appTitle')}</Text>
-          <Text style={s.connectHint}>{t('connectHint')}</Text>
-          <TextInput
-            style={s.input}
-            multiline
-            value={jwt}
-            onChangeText={setJwt}
-            placeholder="eyJ…"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholderTextColor={theme.colors.textMuted}
-            accessibilityLabel={t('connectHint')}
-          />
-          <TouchableOpacity
-            style={[s.primaryBtn, { opacity: jwt.trim() ? 1 : 0.5 }]}
-            activeOpacity={0.8}
-            disabled={!jwt.trim()}
-            onPress={() => actions.connect(jwt)}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !jwt.trim() }}
-            accessibilityLabel={t('connectAction')}
-          >
-            <Text style={s.primaryBtnText}>{t('connectAction')}</Text>
-          </TouchableOpacity>
-          <Text style={s.muted}>{API_BASE}</Text>
+      <SafeAreaProvider>
+        <View style={{ flex: 1, backgroundColor: AMBIENT.top }}>
+          <StatusBar style="light" />
+          <AmbientBackground />
+          <SafeAreaView style={{ flex: 1 }}>
+            <AuthGate data={data} />
+          </SafeAreaView>
         </View>
-      </View>
+      </SafeAreaProvider>
     );
   }
 
-  const active = state.myOrders.find((o) => isActiveDelivery(String(o.status))) ?? null;
-  const openOffers = state.offers.length;
-  const unread = state.notifications.filter((n) => !n.read).length;
-  const recovery = locationRecovery(state.location.state);
+  const onRoute = (route: NotificationRoute) => {
+    if (route.orderId) data.selectOrder(route.orderId);
+    if (route.screen === 'ActiveDelivery') setOverlay('deliver');
+    else if (route.screen === 'Offers') setTab('offers');
+    else if (route.screen === 'Earnings') setTab('earnings');
+    else if (route.screen === 'Inbox') setOverlay('inbox');
+    else setTab('home');
+  };
 
-  /**
-   * One-tap external navigation. The delivery carries no coordinates, so this
-   * opens a map search for the address rather than pretending to route.
-   */
-  const openMaps = (query: string) => {
-    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
-    void Linking.openURL(url).catch(() => undefined);
+  const content = () => {
+    switch (tab) {
+      case 'offers':
+        return <OffersScreen data={data} />;
+      case 'earnings':
+        return <EarningsScreen data={data} />;
+      case 'profile':
+        return (
+          <ProfileScreen
+            data={data}
+            onOpenSupport={() => setOverlay('support')}
+            onNavigate={setTab}
+          />
+        );
+      case 'home':
+      default:
+        return (
+          <HomeScreen
+            data={data}
+            onNavigate={setTab}
+            onOpenDelivery={() => setOverlay('deliver')}
+            onOpenInbox={() => setOverlay('inbox')}
+          />
+        );
+    }
+  };
+
+  const badgeFor = (key: Tab): number | undefined => {
+    if (key === 'offers' && data.offers.length > 0) return data.offers.length;
+    return undefined;
   };
 
   return (
-    <View style={s.root}>
-      <StatusBar style="light" />
-
-      <View style={[s.header, s.frame]}>
-        <View style={s.headerTop}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.title}>{t('appTitle')}</Text>
-            <Text style={s.sub} numberOfLines={1}>
-              {active
-                ? `${t('activeDelivery')} · ${String(active.id).slice(0, 6).toUpperCase()}`
-                : state.availability === 'online'
-                  ? t('acceptingDeliveries')
-                  : t('notAccepting')}
-            </Text>
-          </View>
-          <View style={s.headerRight}>
-            <TouchableOpacity
-              style={s.iconBtn}
-              onPress={actions.refresh}
-              disabled={state.refreshing}
-              accessibilityRole="button"
-              accessibilityLabel={t('refresh')}
-              accessibilityState={{ busy: state.refreshing }}
-            >
-              <Feather name="refresh-cw" size={18} color={theme.colors.textMuted} />
-            </TouchableOpacity>
-          </View>
+    <SafeAreaProvider>
+      <View style={{ flex: 1, backgroundColor: AMBIENT.top }}>
+        <StatusBar style="light" />
+        <AmbientBackground />
+        <SafeAreaView style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+          {overlay === 'deliver' ? (
+            <Sheet key="deliver">
+              <ActiveDeliveryScreen
+                data={data}
+                onNavigate={(next) => {
+                  setOverlay(null);
+                  setTab(next);
+                }}
+                onBack={() => setOverlay(null)}
+              />
+            </Sheet>
+          ) : overlay === 'inbox' ? (
+            <Sheet key="inbox">
+              <InboxScreen data={data} onRoute={onRoute} onBack={() => setOverlay(null)} />
+            </Sheet>
+          ) : overlay === 'support' ? (
+            <Sheet key="support">
+              <SupportScreen data={data} onBack={() => setOverlay(null)} />
+            </Sheet>
+          ) : (
+            <>
+              <ChromeScrollContext.Provider value={scrollY}>
+                <View style={{ flex: 1 }}>{content()}</View>
+              </ChromeScrollContext.Provider>
+              {/* Floating glass tab bar — the chrome refracts, the content
+                  scrolls underneath it. Height follows the scroll direction. */}
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  left: 12,
+                  right: 12,
+                  bottom: 10,
+                  height: barHeight,
+                }}
+              >
+              <Glass
+                radius={TAB_BAR_HEIGHT / 2}
+                intensity={GLASS.chromeIntensity}
+                shadow
+                style={{ flex: 1 }}
+              >
+              {/* The bar's height lives on the row: it is what the blurred
+                  surface sizes to, and it animates with the collapse. */}
+              <Animated.View
+                accessibilityRole="tablist"
+                style={{
+                  flexDirection: 'row',
+                  height: barHeight,
+                }}
+              >
+                {TABS.map((item) => {
+                  const selected = tab === item.key;
+                  const badge = badgeFor(item.key);
+                  const label = data.t(item.labelKey);
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      onPress={() => {
+                        setOverlay(null);
+                        setTab(item.key);
+                      }}
+                      activeOpacity={0.85}
+                      accessibilityRole="tab"
+                      accessibilityLabel={label}
+                      accessibilityState={{ selected }}
+                      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 }}
+                    >
+                      <View>
+                        {/* Selection pill — Liquid Glass marks the active tab
+                            with a tinted capsule, not just a colour swap. */}
+                        {selected ? (
+                          <View
+                            pointerEvents="none"
+                            style={{
+                              position: 'absolute',
+                              top: -5,
+                              left: -14,
+                              right: -14,
+                              bottom: -3,
+                              borderRadius: 16,
+                              backgroundColor: 'rgba(45, 212, 191, 0.16)',
+                              borderWidth: StyleSheet.hairlineWidth,
+                              borderColor: 'rgba(94, 234, 212, 0.28)',
+                            }}
+                          />
+                        ) : null}
+                        <Feather
+                          name={item.icon}
+                          size={22}
+                          color={selected ? t.colors.accent : t.colors.textMuted}
+                        />
+                        {badge ? (
+                          <View
+                            style={{
+                              position: 'absolute',
+                              top: -6,
+                              right: -10,
+                              minWidth: 16,
+                              height: 16,
+                              borderRadius: 8,
+                              paddingHorizontal: 4,
+                              backgroundColor: t.colors.danger,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {/* bg-on-danger keeps 4.5:1; white on #f87171 does not. */}
+                            <Text style={{ color: t.colors.bg, fontSize: 9, fontWeight: '800' }}>{badge}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {/* Label fades out as the bar compresses. */}
+                      <Animated.View style={{ opacity: barLabelOpacity }}>
+                        <Text
+                          style={{
+                            fontSize: TYPE.tab,
+                            fontWeight: selected ? '800' : '600',
+                            color: selected ? t.colors.accent : t.colors.textMuted,
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </Animated.View>
+                     </TouchableOpacity>
+                   );
+                 })}
+               </Animated.View>
+               </Glass>
+              </Animated.View>
+            </>
+          )}
         </View>
-
-        <FreshnessBar
-          state={state.freshness}
-          lastLoadedAt={state.lastLoadedAt}
-          theme={theme}
-          onRefresh={actions.refresh}
-          refreshing={state.refreshing}
-        />
-
-        <LocationBar
-          state={state.location.state}
-          fix={state.location.fix}
-          lastPingAt={state.location.lastPingAt}
-          theme={theme}
-          recovery={recovery}
-          onRecover={recovery === 'enable' ? actions.enableLocation : actions.refreshFix}
-        />
+        </SafeAreaView>
       </View>
-
-      <View style={[s.content, s.frame]}>
-        {tab === 'home' ? (
-          <HomeScreen state={state} actions={actions} theme={theme} onOpenMaps={openMaps} />
-        ) : tab === 'offers' ? (
-          <OffersScreen state={state} actions={actions} theme={theme} />
-        ) : tab === 'history' ? (
-          <HistoryScreen state={state} theme={theme} />
-        ) : tab === 'alerts' ? (
-          <AlertsScreen state={state} theme={theme} />
-        ) : (
-          <ProfileScreen state={state} actions={actions} theme={theme} />
-        )}
-      </View>
-
-      <View style={[s.tabBar, s.frame]} accessibilityRole="tablist">
-        {TABS.map((tb) => {
-          const activeTab = tab === tb.key;
-          const color = activeTab ? theme.colors.accent : theme.colors.textMuted;
-          const badge =
-            tb.key === 'offers' ? openOffers : tb.key === 'alerts' ? unread : tb.key === 'home' && active ? 1 : 0;
-          return (
-            <TouchableOpacity
-              key={tb.key}
-              style={s.tab}
-              activeOpacity={0.7}
-              onPress={() => setTab(tb.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab }}
-              accessibilityLabel={`${tb.label}${badge > 0 ? `, ${badge} waiting` : ''}`}
-            >
-              <Feather name={tb.icon} size={20} color={color} />
-              <Text style={[s.tabLabel, { color }]} numberOfLines={1}>
-                {tb.label}
-              </Text>
-              {badge > 0 ? (
-                <View style={s.badge}>
-                  <Text style={s.badgeText}>{badge > 99 ? '99+' : badge}</Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Root-level confirmation: no screen can mutate without passing here. */}
-      <ConfirmSheet
-        visible={state.confirmation != null}
-        impact={state.confirmation?.impact ?? null}
-        target={state.confirmation?.target ?? null}
-        busy={state.confirmBusy}
-        outcome={state.confirmOutcome}
-        theme={theme}
-        onConfirm={actions.confirm}
-        onClose={actions.dismissConfirmation}
-      />
-    </View>
+    </SafeAreaProvider>
   );
 }

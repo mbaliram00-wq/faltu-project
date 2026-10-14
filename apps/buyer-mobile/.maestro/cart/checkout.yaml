@@ -1,0 +1,41 @@
+appId: app.faltu.buyer
+name: Checkout — cart CTA opens address + payment + Pay (does not place)
+tags:
+  - cart
+---
+# Stops at the checkout screen. Placing the order is the payment workstream.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- assertVisible: "Deliver to"
+- assertVisible:
+    id: "checkout-address"
+- assertVisible: "Pay with"
+# Item row is near the top — assert before the payment scroll moves it out
+# of the captured tree.
+- assertVisible: "Amul Butter 100g × 1"
+# Payment sits below the fold (instructions + note + tip push it out) —
+# assertVisible never scrolls and the captured tree drops far-below nodes.
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- assertVisible:
+    id: "checkout-payment"
+- assertVisible: "UPI"
+- assertVisible: "CARD"
+- assertVisible: "COD"
+- assertVisible: "Bill details"
+- takeScreenshot: "cart-checkout"

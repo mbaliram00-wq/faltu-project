@@ -1,0 +1,63 @@
+# Buyer-app E2E smoke (Maestro on Android emulator).
+# Best-effort / manual: dispatch only. Local truth = scripts/e2e-buyer.sh.
+# Requires runner KVM (ubuntu-24.04 provides /dev/kvm).
+name: E2E Buyer Smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: pnpm install
+      - name: Backend (monolith)
+        run: |
+          docker compose up -d postgres redis
+          pnpm --filter @faltu/db exec prisma db push --accept-data-loss
+          pnpm --filter @faltu/db exec prisma db seed
+          pnpm --filter @faltu/monolith build
+          AUTH_DEV_LOGIN=1 DATABASE_URL=postgresql://faltu:werpassword@localhost:5434/faltudb REDIS_URL=redis://localhost:6379 JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa RATE_LIMIT_MAX=100000 LOG_LEVEL=error pnpm --filter @faltu/monolith start &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/health && break; sleep 1; done
+      - name: Metro
+        run: |
+          cd apps/buyer-mobile
+          echo "EXPO_PUBLIC_DEV_LOGIN=1" > .env
+          setsid nohup npx expo start --port 8081 > /tmp/metro.log 2>&1 < /dev/null &
+          for i in $(seq 1 60); do curl -sf http://localhost:8081/status && break; sleep 2; done
+      - name: Maestro
+        run: |
+          curl -Ls https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-smoke
+          path: e2e-artifacts/
+          if-no-files-found: ignore

@@ -1,0 +1,46 @@
+appId: app.faltu.buyer
+name: "Voice 00: real native start + Stop cancels cleanly, commits nothing"
+tags:
+  - voice
+---
+# REAL lane: `voice-stop` renders only from the real recognizer's start event
+# (seam cannot produce it), so Stop appearing proves the native handshake.
+# The Google ASR service on the emulator is slow/flaky: it can error before
+# start (no listening state) or after — two dismiss guards back the stop tap
+# so an error panel up to ~21s after the tap still closes the session with
+# typed search untouched (no recents assertion: chips persist across flows).
+- launchApp:
+    permissions:
+      microphone: allow
+- runFlow:
+    file: "../search/setup.yaml"
+- tapOn:
+    id: "voice-mic"
+- runFlow:
+    when:
+      visible:
+        id: "voice-stop"
+    commands:
+      - tapOn:
+          id: "voice-stop"
+- runFlow:
+    when:
+      visible:
+        id: "voice-dismiss"
+    commands:
+      - tapOn:
+          id: "voice-dismiss"
+- runFlow:
+    when:
+      visible:
+        id: "voice-dismiss"
+    commands:
+      - tapOn:
+          id: "voice-dismiss"
+- extendedWaitUntil:
+    notVisible:
+      id: "voice-panel"
+    timeout: 10000
+# Input untouched: empty field shows its placeholder (a commit would hide it).
+- assertVisible: "Search products, brands & essentials…"
+- takeScreenshot: "voice-00-real-stop"

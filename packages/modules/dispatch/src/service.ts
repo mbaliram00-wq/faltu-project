@@ -36,6 +36,7 @@ import {
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
 import type { WeatherProvider, WeatherReading } from './weather.js';
 import type { TtlStringKv } from '@faltu/utils/kv';
+import { filterAvailableRiders, type AvailabilityKv } from './availability.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export type SurgeCacheKv = TtlStringKv;
@@ -49,6 +50,47 @@ export type { LatLng, LocationKv, RiderLocation };
 
 /** Orders still on a rider (count toward load). */
 const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'] as const;
+/** Terminal statuses that make up a rider's delivery history. */
+const TERMINAL_ASSIGNMENT_STATUSES = ['DELIVERED', 'FAILED_DELIVERY', 'RETURNED'] as const;
+
+export interface RiderHistoryItem {
+  id: string;
+  orderId: string;
+  status: string;
+  storeId: string;
+  totalPaisa: number;
+  deliveredAt: string | null;
+  updatedAt: string;
+}
+
+/**
+ * Rider's completed/failed/returned deliveries. Active jobs live on
+ * `listMyAssignments`; this is the terminal counterpart for history.
+ */
+export async function listMyHistory(
+  riderId: string,
+  opts: { limit?: number } = {},
+): Promise<RiderHistoryItem[]> {
+  const raw = opts.limit === undefined ? 20 : Math.floor(Number(opts.limit));
+  const limit = Number.isFinite(raw) ? Math.min(100, Math.max(1, raw)) : 20;
+  const rows = await prisma.dispatchAssignment.findMany({
+    where: { riderId, order: { status: { in: [...TERMINAL_ASSIGNMENT_STATUSES] } } },
+    orderBy: { updatedAt: 'desc' },
+    take: limit,
+    include: {
+      order: { select: { id: true, storeId: true, totalPaisa: true, status: true, deliveredAt: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    orderId: r.orderId,
+    status: r.order.status,
+    storeId: r.order.storeId,
+    totalPaisa: r.order.totalPaisa,
+    deliveredAt: r.order.deliveredAt ? r.order.deliveredAt.toISOString() : null,
+    updatedAt: r.updatedAt.toISOString(),
+  }));
+}
 
 const FALLBACK_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
@@ -94,6 +136,11 @@ export interface DispatchServiceDeps {
   riderPool?: string[];
   /** Optional Redis (or other) KV for rider GPS; in-memory fallback. */
   locationKv?: LocationKv;
+  /**
+   * KV for rider online/offline availability. Missing → availability is not
+   * enforced (every pool rider is dispatchable), so demo seeds keep working.
+   */
+  availabilityKv?: AvailabilityKv;
   /** Phase 2: geohash-bucket index for sub-100ms neighbor ranking. */
   geoIndexKv?: GeoBucketKv;
   /** H3 geo-indexing: res-9 hex membership for nearest-rider kRing queries. */
@@ -412,6 +459,15 @@ export async function getAssignment(orderId: string): Promise<DispatchAssignment
   return row ? mapAssignment(row) : null;
 }
 
+/** Buyer may read GPS only for a rider currently assigned to one of their orders. */
+export async function riderAssignedToBuyer(buyerId: string, riderId: string): Promise<boolean> {
+  const row = await prisma.dispatchAssignment.findFirst({
+    where: { riderId, order: { buyerId } },
+    select: { id: true },
+  });
+  return Boolean(row);
+}
+
 /**
  * Active jobs for a rider (ASSIGNED | PICKED_UP | IN_TRANSIT).
  * Stage 2 lite — no geo; used by rider apps instead of filtering the full queue.
@@ -698,6 +754,22 @@ function resolvePool(deps: DispatchServiceDeps, forcedRiderId?: string): string[
   return [FALLBACK_RIDER];
 }
 
+/**
+ * Availability gate for dispatch. Riders explicitly offline are excluded. When
+ * nobody has ever set availability (`recorded === 0`) the pool passes through —
+ * offline is opt-in, not a default that would starve the demo seed. A pool that
+ * is empty *because* everyone is offline stays empty (caller escalates).
+ */
+async function resolveAvailablePool(
+  pool: string[],
+  deps: DispatchServiceDeps,
+): Promise<string[]> {
+  if (!deps.availabilityKv || pool.length === 0) return pool;
+  const { available, recorded } = await filterAvailableRiders(deps.availabilityKv, pool);
+  if (recorded === 0) return pool;
+  return available;
+}
+
 /** Demand signal: orders waiting on or out with a rider right now. */
 const SURGE_ACTIVE_STATUSES = ['PACKED', ...ACTIVE_ORDER_STATUSES] as const;
 
@@ -940,7 +1012,10 @@ export async function autoAssignPacked(
   }
   const queue = await listQueue(storeId);
   const packed = queue.filter((o) => o.status === 'PACKED');
-  const pool = resolvePool(deps, riderId);
+  const pool = riderId
+    ? resolvePool(deps, riderId)
+    : await resolveAvailablePool(resolvePool(deps, riderId), deps);
+  if (pool.length === 0) return [];
   const loads = await loadCounts(pool);
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   let locById = new Map<string, RiderLocation>();
@@ -1296,7 +1371,9 @@ export async function createOffers(
   deps: DispatchServiceDeps = {},
   forcedRiderId?: string,
 ): Promise<DispatchOffer[]> {
-  const pool = _poolHint && _poolHint.length > 0 ? _poolHint : resolvePool(deps, forcedRiderId);
+  const hintedPool = _poolHint && _poolHint.length > 0 ? _poolHint : resolvePool(deps, forcedRiderId);
+  // Ops forcing a rider bypasses availability; auto offers respect it.
+  const pool = forcedRiderId ? hintedPool : await resolveAvailablePool(hintedPool, deps);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     select: { id: true, status: true, storeId: true },
@@ -1307,6 +1384,13 @@ export async function createOffers(
       code: 'INVALID_DISPATCH_STATUS',
       status: order.status,
     });
+  }
+  if (pool.length === 0) {
+    if (deps.escalateToOps) {
+      await recordEscalation(deps, { orderId, reason: 'NO_AVAILABLE_RIDER', bestScore: 0 });
+      await deps.escalateToOps(orderId, 'NO_AVAILABLE_RIDER', 0);
+    }
+    return [];
   }
   const anchor = deps.storeAnchor ?? DEFAULT_STORE_ANCHOR;
   const radiusKm = deps.geoNearRadiusKm ?? GEO_NEAR_RADIUS_KM;

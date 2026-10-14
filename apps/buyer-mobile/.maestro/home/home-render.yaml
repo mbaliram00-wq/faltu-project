@@ -1,0 +1,144 @@
+appId: app.faltu.buyer
+name: "Home: chrome + mode-specific section render"
+tags:
+  - home
+---
+# Deep render pass: launch → auth → grocery chrome/shelves → food chrome/shelves.
+# Each mode asserts its own search copy, section headers and that the other
+# mode's markers are gone (state-leak detector beyond smoke's two markers).
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+
+# --- grocery ---------------------------------------------------------------
+- tapOn:
+    id: "home-service-grocery"
+- scrollUntilVisible:
+    element: "What do you need today?"
+    direction: UP
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
+- assertVisible:
+    id: "home-search-entry"
+- assertVisible:
+    id: "home-location-bar"
+- assertVisible:
+    id: "home-service-grocery"
+# grocery hero is promo-only: no restaurant slide, no food shelf. The store
+# rail legitimately shows the dark-store name ("Faltu Demo Store") in grocery
+# mode now, so pin this to the HERO's slide ids instead of the bare name.
+- assertNotVisible:
+    id: "home-hero-store-.*"
+- assertNotVisible: "Search restaurants, dishes & cuisines…"
+- assertNotVisible: "Nearby"
+- assertNotVisible: "Order again from your history"
+# Shelf order is categories → Buy Again → stores → hero → popular → Products.
+# Each anchor below is reached by scrolling DOWN from the one above it.
+# scrollUntilVisible exits immediately when the element is already on screen,
+# so these are safe in either case.
+# Maestro text matchers are FULL-STRING regex, so the subtitle
+# "3 from your orders" needs a wildcard — plain "from your orders" matches
+# nothing. One scroll per section: a single scroll to "8 items" would leave the
+# Buy Again rail above the fold.
+# "Under ₹300" is intentionally NOT asserted — it only renders when the price
+# rail narrows the catalog (utils/groceryHome) and the seed catalog is
+# uniformly under ₹300. That rail's existence is unit-tested; here we prove the
+# sections that always render.
+- scrollUntilVisible:
+    element: ".*from your orders.*"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Your usuals"
+- scrollUntilVisible:
+    element: "Daily essentials|Offers & promo codes"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible: "Daily essentials|Offers & promo codes"
+# The hero's page dots are operable buttons (not decoration) — see HeroBanner.
+- assertVisible:
+    id: "home-hero-dot-1"
+# Store-popularity rail sits between the hero and the value rail. It is hidden
+# unless the recommendation service returned ≥2 ranked items the catalog still
+# sells — empty ⇒ the rail is absent, which is why this is an assertVisible on
+# the live seed data rather than a fixed copy string.
+- scrollUntilVisible:
+    element:
+      id: "home-popular-rail"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- assertVisible:
+    id: "home-popular-rail"
+- assertVisible: "Popular in your store"
+- scrollUntilVisible:
+    element: "8 items"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Products"
+- assertVisible: "8 items"
+# StockBadge copy check — the tile renders it tight against the price row, so a
+# clipped pill would read "In" instead of the label stockBadge() actually returns.
+- assertVisible: "In stock"
+# feed ("For you") is food-only — scroll past products, then confirm it's absent
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- assertNotVisible: "For you"
+- assertNotVisible: "Picked from your activity"
+- takeScreenshot: "home-grocery"
+
+# --- food -----------------------------------------------------------------
+- tapOn:
+    id: "home-service-food"
+- scrollUntilVisible:
+    element: "Search restaurants, dishes & cuisines…"
+    direction: UP
+    timeout: 30000
+# Hero store slide appears only once restaurants load — top-anchored signal
+# (Nearby/order-again sit below the fold since the cuisine + feed rails landed).
+- extendedWaitUntil:
+    visible: "Delivering now"
+    timeout: 20000
+- assertNotVisible: "Shop by category"
+- assertNotVisible: "Search products, brands & essentials…"
+- assertNotVisible: "What do you need today?"
+- assertNotVisible: "8 items"
+# food IA: cuisines → order again → For you → Nearby
+- scrollUntilVisible:
+    element:
+      id: "home-cuisine-rail"
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    id: "home-cuisine-rail"
+- scrollUntilVisible:
+    element: "Order again from your history"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Order again from your history"
+# Anchor on the feed subtitle — the hero reuses store names as its title.
+- scrollUntilVisible:
+    element: "Picked from your activity"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "For you"
+- scrollUntilVisible:
+    element: "[0-9]+ stores delivering"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "[0-9]+ stores delivering"
+- takeScreenshot: "home-food"

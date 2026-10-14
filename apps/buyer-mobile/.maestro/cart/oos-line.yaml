@@ -1,0 +1,54 @@
+appId: app.faltu.buyer
+name: Cart OOS line — unavailable item blocks checkout, Remove recovers
+tags:
+  - cart
+---
+# Phase 2 (run via cart/run-oos-line.sh): butter stock is 0, cart already has
+# the line. Fresh launch pulls per-line `available: 0` from GET /cart.
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+
+# stepper swaps for Remove, row says why, CTA states the block
+- assertVisible:
+    id: "cart-item-oos"
+- assertVisible: "Out of stock — remove to continue"
+- assertNotVisible:
+    id: "cart-item-inc"
+- assertVisible:
+    id: "cart-item-remove"
+- scrollUntilVisible:
+    element:
+      id: "cart-blocker"
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: "cart-blocker"
+- assertVisible: "Amul Butter 100g is out of stock — remove it to continue"
+- assertVisible: "Unavailable items in cart"
+- takeScreenshot: "cart-oos-line"
+
+# one-tap recovery empties the cart and re-enables checkout
+- tapOn:
+    id: "cart-item-remove"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- assertNotVisible:
+    id: "cart-blocker"
+- takeScreenshot: "cart-oos-removed"

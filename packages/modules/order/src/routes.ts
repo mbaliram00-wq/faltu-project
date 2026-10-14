@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import * as service from './service.js';
+import * as repo from './repository.js';
 import { cxReply } from './cx.js';
 import { noteStore } from './service.js';
 import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment } from './access.js';
@@ -19,8 +20,13 @@ import {
   substituteSchema,
   cxSchema,
   returnPhotoSchema,
+  deliveryProofSchema,
+  codCollectSchema,
 } from './validators.js';
 import { isValidStatus } from './state-machine.js';
+import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
+import type { DeliveryOtpNotice } from './proof.js';
+import { collectCod, failCod, getCod } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
@@ -39,6 +45,8 @@ export type OrderRouteDeps = OrderServiceDeps & {
     /** Overwrite an already-claimed key (winner writes the real orderId). */
     set?: (key: string, orderId: string, ttlSec: number) => Promise<void>;
   };
+  /** Phase 4: buyer OTP delivery for proof-of-delivery. */
+  notifyDeliveryOtp?: (notice: DeliveryOtpNotice) => Promise<void>;
 };
 
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
@@ -500,6 +508,24 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   // Name must stay `orderRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const orderRoutes: ReturnType<typeof Router> = Router();
 
+  /**
+   * Phase 4 — proof/COD access: rider must own the active assignment; ops
+   * (admin/support/manager) may act for reconciliation. Buyers are not allowed.
+   */
+  const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
+    const existing = await service.getOrder(orderId);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (user.role === 'rider') {
+      if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
+      const assigned = await deps.assignedRiderOf(orderId);
+      if (!riderOwnsAssignment(user, assigned)) throw forbidden('Not your delivery');
+      return;
+    }
+    if (user.role !== 'admin' && user.role !== 'support' && user.role !== 'manager') {
+      throw forbidden('Not allowed');
+    }
+  };
+
   /** Substitution V2: ranked candidate suggestions (picker, before swapping). */
   orderRoutes.get(
     '/:id/substitute-candidates',
@@ -960,10 +986,130 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const assignedRiderId = await deps.assignedRiderOf(id);
       if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
-    const order = await service.transitionOrder(id, req.body.status, user.sub, deps);
+    const order = await service.transitionOrder(id, req.body.status, user.sub, deps, {
+      note: req.body.reason,
+    });
     if (!order) throw notFound('Order');
     res.json(order);
   }));
+
+  /** Picking list: server-owned per-line amount. */
+  orderRoutes.get('/:id/picklist', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const existing = await service.getOrder(id);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    let picklist = await repo.getPicklist(id);
+    if (!picklist && ['STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(String(existing.status))) {
+      const lines = (existing.items ?? []).map((i) => ({ productId: String(i.productId), quantity: i.quantity }));
+      if (lines.length) {
+        await repo.createPicklistIfMissing(id, existing.storeId, lines);
+        picklist = await repo.getPicklist(id);
+      }
+    }
+    res.json(picklist ?? { orderId: id, storeId: existing.storeId, status: 'PENDING', items: [] });
+  }));
+
+  orderRoutes.patch('/:id/picklist/item', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    const existing = await service.getOrder(id);
+    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
+      throw forbidden('Only store staff can update the picklist');
+    }
+    const { productId, pickedQty } = req.body as { productId?: string; pickedQty?: number };
+    if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
+      throw badRequest('productId and non-negative integer pickedQty required');
+    }
+    const picklist = await repo.getPicklist(id);
+    if (!picklist) throw notFound('Picklist');
+    const item = picklist.items.find((it) => it.productId === productId);
+    if (!item) throw notFound('Picklist item');
+    const ok = await repo.setPickItemPickedQty(item.id, Math.min(pickedQty, item.quantity), item.quantity);
+    if (!ok) throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
+    const fresh = await repo.getPicklist(id);
+    res.json(fresh);
+  }));
+
+  /** Phase 4: request a delivery OTP challenge — server sends it to the buyer. */
+  orderRoutes.post(
+    '/:id/delivery-proof/otp',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const result = await requestDeliveryOtp(id, user.sub, deps);
+      res.status(201).json(result);
+    }),
+  );
+
+  /** Phase 4: submit proof (OTP / photo / signature) → order becomes DELIVERED. */
+  orderRoutes.post(
+    '/:id/delivery-proof',
+    requireAuth,
+    validate(deliveryProofSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const body = deliveryProofSchema.parse(req.body);
+      const result = await submitDeliveryProof(id, user.sub, body, deps);
+      res.status(200).json(result);
+    }),
+  );
+
+  orderRoutes.get(
+    '/:id/delivery-proof',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const proof = await getDeliveryProof(id);
+      if (!proof) throw notFound('DeliveryProof');
+      res.json(proof);
+    }),
+  );
+
+  /** Phase 4: COD collection status for the order. */
+  orderRoutes.get(
+    '/:id/cod',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      res.json(await getCod(id));
+    }),
+  );
+
+  /** Phase 4: record a (possibly partial) COD collection. */
+  orderRoutes.post(
+    '/:id/cod/collect',
+    requireAuth,
+    validate(codCollectSchema),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      const body = codCollectSchema.parse(req.body);
+      res.json(await collectCod(id, body.amountPaisa));
+    }),
+  );
+
+  /** Phase 4: collection failed — flagged for reconciliation, not silently lost. */
+  orderRoutes.post(
+    '/:id/cod/fail',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      await assertRiderOrOps(user, id);
+      res.json(await failCod(id));
+    }),
+  );
 
   return orderRoutes;
 }

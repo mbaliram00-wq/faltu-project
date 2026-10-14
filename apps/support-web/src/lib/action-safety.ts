@@ -17,7 +17,8 @@ export type SupportActionKind =
   | 'SETTLE_ORDER'
   | 'REFUND_PAYMENT'
   | 'RETURN_APPROVE'
-  | 'RETURN_REJECT';
+  | 'RETURN_REJECT'
+  | 'CLOSE_CASE';
 
 export interface ActionImpact {
   title: string;
@@ -83,6 +84,13 @@ export function actionImpact(kind: SupportActionKind, target: string): ActionImp
         title: 'Reject return?',
         message: `Return ${target} will be rejected. No refund or restock will occur.`,
         confirmLabel: 'Reject',
+        tone: 'primary',
+      };
+    case 'CLOSE_CASE':
+      return {
+        title: 'Close case?',
+        message: `Support case ${target} will be closed permanently. No further replies are accepted.`,
+        confirmLabel: 'Close case',
         tone: 'primary',
       };
   }

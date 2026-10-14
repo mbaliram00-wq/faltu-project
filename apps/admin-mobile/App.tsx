@@ -64,6 +64,9 @@ function AdminConsole() {
   const { state, actions } = useAdmin();
   const [tab, setTab] = useState<Surface | 'home'>('home');
   const [jwt, setJwt] = useState('');
+  // Set when an incident drills into a specific order, so the Orders screen
+  // opens onto it instead of dropping the admin at an unfiltered list.
+  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
 
   const wide = width >= WIDE_AT;
 
@@ -245,9 +248,18 @@ function AdminConsole() {
 
       <View style={[s.content, s.frame]}>
         {tab === 'home' ? (
-          <DashboardScreen state={state} actions={actions} theme={theme} onNavigate={setTab} />
+          <DashboardScreen
+            state={state}
+            actions={actions}
+            theme={theme}
+            onNavigate={setTab}
+            onOpenOrder={(orderId) => {
+              setPendingOrderId(orderId);
+              setTab('orders');
+            }}
+          />
         ) : tab === 'orders' ? (
-          <OrdersScreen state={state} actions={actions} theme={theme} />
+          <OrdersScreen state={state} actions={actions} theme={theme} initialOrderId={pendingOrderId} />
         ) : tab === 'dispatch' ? (
           <DispatchScreen state={state} actions={actions} theme={theme} />
         ) : tab === 'config' ? (

@@ -6,88 +6,101 @@
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
+import { maxContentWidth } from '../theme/adaptive';
+import { type } from '../theme/type';
 import { formatPaisa } from './PriceText';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TAB_BAR_HEIGHT, TAB_BAR_FLOAT_GAP } from '../nav/TabBar';
 
 interface StickyCartBarProps {
   cartCount: number;
   subtotalPaisa?: number;
+  /** Real fee gap from city config. Never invent "free". */
+  nudge?: string;
   onPress: () => void;
+  aboveTab?: boolean;
 }
 
-export function StickyCartBar({ cartCount, subtotalPaisa, onPress }: StickyCartBarProps) {
-  const { colors } = useTheme();
+export function StickyCartBar({ cartCount, subtotalPaisa, nudge, onPress, aboveTab = true }: StickyCartBarProps) {
+  const { colors, radius, space } = useTheme();
   const insets = useSafeAreaInsets();
 
   if (cartCount === 0) return null;
 
-  // ponytail: tab bar is ~56px; safe-area padding goes inside the bar, not for positioning
-  const bottomOffset = Math.max(insets.bottom, 0) + 56;
-
   return (
-    <View
+    <TouchableOpacity
+      testID="sticky-cart-bar"
       style={[
         styles.bar,
         {
           backgroundColor: colors.accent,
-          paddingBottom: Math.max(insets.bottom, 8),
-          bottom: bottomOffset,
+          paddingBottom: space.xs + 2,
+          marginBottom: (aboveTab ? TAB_BAR_HEIGHT + TAB_BAR_FLOAT_GAP : 0) + Math.max(insets.bottom, 8),
+          maxWidth: maxContentWidth(),
+          borderTopLeftRadius: radius.lg,
+          borderTopRightRadius: radius.lg,
+          shadowColor: colors.shadow,
         },
       ]}
+      activeOpacity={0.85}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`View cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}${subtotalPaisa != null ? `, ${formatPaisa(subtotalPaisa)}` : ''}`}
     >
       <View style={styles.info}>
-        <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
-        <Text style={[styles.count, { color: colors.textOnAccent }]}>{cartCount} {cartCount === 1 ? 'item' : 'items'}</Text>
-        {subtotalPaisa != null ? (
-        <Text style={[styles.price, { color: 'rgba(255, 255, 255, 0.78)' }]}>{formatPaisa(subtotalPaisa)}</Text>
+        <View style={styles.infoRow}>
+          <Feather name="shopping-cart" size={18} color={colors.textOnAccent} />
+          <Text style={[type.label, { color: colors.textOnAccent }]} numberOfLines={1}>
+            {cartCount} {cartCount === 1 ? 'item' : 'items'}
+          </Text>
+          {subtotalPaisa != null ? (
+            <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
+              {formatPaisa(subtotalPaisa)}
+            </Text>
+          ) : null}
+        </View>
+        {nudge ? (
+          <Text style={[type.caption, { color: colors.textOnAccentMuted }]} numberOfLines={1}>
+            {nudge}
+          </Text>
         ) : null}
       </View>
-      <TouchableOpacity
-        style={styles.cta}
-        activeOpacity={0.8}
-        onPress={onPress}
-        accessibilityLabel={`View cart, ${cartCount} items`}
-      >
-        <Text style={[styles.ctaText, { color: colors.textOnAccent }]}>View Cart</Text>
+      <View style={styles.cta}>
+        <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>View Cart</Text>
         <Feather name="chevron-right" size={16} color={colors.textOnAccent} />
-      </TouchableOpacity>
-    </View>
+      </View>
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
+    alignSelf: 'center',
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: 10,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    elevation: 8,
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: -3 },
   },
   info: {
+    flexShrink: 1,
+    gap: 2,
+  },
+  infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-  },
-  count: {
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  price: {
-    fontSize: 13,
   },
   cta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  ctaText: {
-    fontWeight: '700',
-    fontSize: 14,
+    flexShrink: 0,
   },
 });

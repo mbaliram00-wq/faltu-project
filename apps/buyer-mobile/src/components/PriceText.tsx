@@ -3,6 +3,7 @@
  * ponytail: toLocaleString('en-IN') handles Indian numbering natively.
  */
 export function formatPaisa(paisa: number): string {
+  if (!Number.isFinite(paisa)) return '₹0';
   const sign = paisa < 0 ? '-' : '';
   const abs = Math.abs(paisa);
   const rupees = abs / 100;

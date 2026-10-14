@@ -3,21 +3,25 @@
     "name": "Faltu Buyer",
     "slug": "faltu-buyer",
     "version": "0.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android", "web"],
     "scheme": "faltu",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.faltu.buyer",
+      "buildNumber": "1",
       "associatedDomains": ["applinks:faltu.com", "applinks:www.faltu.com"],
       "infoPlist": {
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": ["remote-notification"],
+        "NSLocationWhenInUseUsageDescription": "Faltu uses your location to show nearby stores and delivery times.",
+        "NSFaceIDUsageDescription": "Faltu uses Face ID to confirm checkout."
       }
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "package": "app.faltu.buyer",
-      "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE"],
+      "permissions": ["RECEIVE_BOOT_COMPLETED", "VIBRATE", "RECORD_AUDIO"],
       "useNextNotificationsApi": true,
       "intentFilters": [
         {
@@ -32,6 +36,26 @@
       ]
     },
     "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Faltu uses your location to show nearby stores and delivery times."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Faltu uses your microphone so you can search by voice.",
+          "speechRecognitionPermission": "Faltu uses speech recognition to turn your voice into search text."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Faltu uses Face ID to confirm checkout."
+        }
+      ],
+      "expo-secure-store",
       [
         "expo-notifications",
         {

@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-08-16
+**Last Updated:** 2026-10-01
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,46 @@
 ---
 
 ## Entries
+
+### 2026-10-01 — thin cart lines × grocery-only feed: restaurant cart rows rendered `Item <uuid> ₹0`
+
+- **Symptom:** food journey E2E reached the cart but rows showed `Item 61000000-… ₹0 × 1` instead of `Cheese Burger ₹159`.
+- **Root cause:** `GET /cart` returns thin lines (productId + qty only). `CartScreen` merged display data exclusively from `CatalogContext.products` — the grocery home feed — so a restaurant dish had no match and fell through to the `Item ${id.slice(0,8)}` + ₹0 defaults. The DB row existed (seeded, 15900 paisa); the merge just had no source for it.
+- **Fix:** `CartScreen` detects a line missing from the feed and fetches the cart's store menu once (`searchCatalog(storeId, {})`, guarded by a storeId ref); `cartLines` merges feed first, menu second.
+- **Prevention rule:** any client merge over thin server lines needs a fallback source for lines outside the primary catalog — assert row name *and* price, not just row count, in E2E.
+- **Promoted:** not yet.
+
+### 2026-10-01 — assertVisible does not scroll: below-fold sections fail while the screen looks fine
+
+- **Symptom:** `checkout-payment` failed in checkout + checkout-nav flows; the failure screenshot showed a perfectly rendered Checkout screen.
+- **Root cause:** content above the payment row grew (delivery-instruction chips, ETA line) pushing it below the fold. `assertVisible` never scrolls, and Maestro's captured a11y tree only carries ~one screen of margin — "Pay with" (just below the edge) passed while the payment row (deeper) was absent from the tree entirely.
+- **Fix:** `scrollUntilVisible` (+ `centerElement`) before asserting anything past the first viewport; assert near-top rows *before* scrolling down (the item-line assert failed the other way after the payment scroll moved it above the tree).
+- **Prevention rule:** every `assertVisible` must target a row in the current viewport — scroll first, assert top-down, never assert a row above your current scroll position.
+- **Promoted:** not yet (comment in `cart/checkout-nav.yaml` already carries the bill-section half of this).
+
+### 2026-10-01 — scrollUntilVisible parked a card under the floating tab dock: tap hit the dock, not the card
+
+- **Symptom:** duplicate-add flow tapped "Burger Block" (tap COMPLETED) but the restaurant never opened; the identical steps passed in quantity.yaml.
+- **Root cause:** `scrollUntilVisible` stops at 100% visibility — the card title settled at y1831–1884, inside the floating tab dock (y1711–1856), so the tap landed on the dock's dead gap. Quantity's identical scroll stopped at y1861 (below the dock) — luck, not logic.
+- **Fix:** `centerElement: true` on every scroll whose result gets tapped (food journey, quantity, duplicate-add).
+- **Prevention rule:** any flow that scrolls then taps on an app with a floating bottom dock must set `centerElement: true` — 100% visibility does not mean tappable.
+- **Promoted:** not yet.
+
+### 2026-10-01 — hero auto-advance raced injected taps: carousel moved the target under the finger
+
+- **Symptom:** home-nav failed — grocery-pill tap didn't navigate; logcat `screen.view offers` fired right after the tap (07:49:01.647), showing the promo slide had been pushed under the touch point.
+- **Root cause:** HeroBanner's 4s auto-advance timer swapped slides concurrently with the E2E tap. The same race can hit real users (tap lands on whatever slide took over). Also pure E2E fragility: bare centre swipes missed the hero when the root scroll offset shifted it off-centre.
+- **Fix:** auto-advance removed (timer, pause state, scroll refs deleted; dots kept via `onMomentumScrollEnd`). Flow rewritten with element-anchored swipes (`swipe: {direction, from: {id}}`) and a conditional right-swipe to re-converge to slide 0.
+- **Prevention rule:** no auto-moving content on Home; any re-added auto-scroll needs pause-on-touch *and* pause-on-blur. E2E carousels swipe from an element id, never bare screen centres.
+- **Promoted:** not yet.
+
+### 2026-10-01 — stray root `tsconfig.json` `noEmit: true` silently disabled `tsc -b` emits → Docker served stale dist
+
+- **Symptom:** backend fixes passed typecheck locally but the monolith container kept serving old behaviour.
+- **Root cause:** a stray `"noEmit": true` in the root `tsconfig.json` overrode composite project settings — `tsc -b` ran clean while writing no JavaScript, so `dist/` (and the Docker image baked from it) stayed stale. Compose has no volume mounts, so nothing surfaced the staleness.
+- **Fix:** removed the stray flag; rebuilt the monolith image (`docker compose build monolith && docker compose up -d monolith`).
+- **Prevention rule:** backend source edits ⇒ `pnpm build` first, then rebuild the image; if behaviour doesn't change in the container, check emit timestamps before debugging the code.
+- **Promoted:** not yet.
 
 ### 2026-08-17 — integration coverage now measured: monolith 45.6% lines over HTTP (was invisible)
 
@@ -203,3 +243,201 @@
 - **Fix:** wire feed end-to-end (index export → `GET /feed/home` route → api-client → rails UI + docs); toast host → fixed overlay; two-column cart → fixed right panel (grid `1 / -1` span collapses on implicit grids and inflates shared rows — abandoned grid approach); bump selectors to `.discovery-rail .rail-card` / `.service-switcher .service-switcher-btn`.
 - **Prevention rule:** any UI claim requires a runtime check (browser screenshot or DOM probe) before marking ✅ — grep-only verification is how phantom features survive three review rounds. Watch `html.<class> element` dark-mode overrides: they out-spec single-class rules and need (0,2,0)+ counters.
 - **Promoted:** not yet.
+
+### 2026-09-24 — Expo SDK 52→54 upgrade: blank screen from duplicate react-native in the bundle
+
+- **Symptom:** after upgrading `apps/delivery-mobile` to SDK 54 (RN 0.81, React 19) the debug app rendered a blank white screen; logcat showed `Failed to call into JavaScript module method AppRegistry.runApplication() ... Registered callable JavaScript modules (n = 0)` with no JS exception.
+- **Root cause:** three stacked issues. (1) Root `pnpm.overrides` pinned `react`/`react-dom` to 18.3.1, so the app silently stayed on React 18 — fixed with package-scoped overrides (`@faltu/delivery-mobile>react: 19.1.0`). (2) Metro walks up `node_modules` into the workspace root, so the bundle mixed `react-native@0.76.9` JS (hoisted for the other mobile shells) with the 0.81.5 binary — two registries, zero callable modules; fixed by extending the existing `metro.config.cjs` FORCED pin map to `react`, `react-native`. Verified by diffing bundle size (10.6 MB → 5.9 MB) and `grep -c '0.76.9'` → 0. (3) New Architecture was enabled by SDK 54 prebuild defaults; RN 0.81 new arch on this app failed (`TurboModuleRegistry.getEnforcing('DeviceInfo')`); set `newArchEnabled: false` in `app.json` (SDK 54 is the last SDK supporting legacy) and regenerate android/ via prebuild.
+- **Fix:** package-scoped react overrides; metro FORCED map includes react/react-native; `newArchEnabled: false` + prebuild; also `lib: ["ES2022","DOM"]` in the app tsconfig (SDK 54 base dropped DOM lib, breaking the typecheck of `@faltu/api-client` src).
+- **Prevention rule:** after any Expo SDK bump in this pnpm monorepo, (a) confirm the app resolves the intended react/react-native versions rather than root overrides, (b) check the served bundle for the *other* RN major (`grep -c '0\.<old>' bundle`), and (c) never combine an SDK bump with New-Architecture adoption — flip one variable at a time.
+- **Promoted:** not yet.
+
+### 2026-09-29 — src-side tsc artifacts shadow .ts sources: coverage collapses to 11% with all tests green
+
+- **Symptom:** `pnpm verify` failed at `pnpm test --coverage` — global thresholds (40%/38%/31%/29%) vs measured 10.85% statements / 11.15% lines — while `Test Files 154 passed, Tests 1627 passed`. Deleting all generated `.js`/`.d.ts` beside sources under `packages/**/src` and `apps/**/src` restored 39.96%/42.36% (pass).
+- **Root cause:** the root `tsconfig.json` has `declaration`/`sourceMap` on and no `noEmit`; an agent wrapper ran `tsc` with `--noEmit` stripped, emitting 1325 compiled files into `src/`. Vite resolves extensionless imports `.js` before `.ts`, so vitest executed the compiled JS (outside `coverage.include: ['packages/**/*.ts','apps/**/*.ts']`), leaving every corresponding `.ts` file at 0%. E2E and unit behavior unchanged — only coverage lied.
+- **Fix:** delete untracked `*.js`/`*.js.map`/`*.d.ts`/`*.d.ts.map` under `src/` trees (never tracked; gitignored), restore tracked `vite-env.d.ts` from HEAD if caught, run verify with plain `tsc --noEmit`.
+- **Prevention rule:** coverage collapse with zero test failures ⇒ first check for generated artifacts shadowing sources: `find packages apps -path '*/src/*' -name '*.js' -not -path '*/node_modules/*' -not -path '*/dist/*'`. Package builds emit to `dist/` only — any `.js` beside a `.ts` in `src/` is garbage. Optional hardening: `"noEmit": true` in root `tsconfig.json` once confirmed compatible with `declaration`.
+- **Promoted:** not yet.
+
+### 2026-09-30 — "emulator keeps dying" was kernel OOM, not the emulator
+
+- **Symptom:** Android emulator + Metro died ~8× during one session; `e2e-up.sh` had to be re-run constantly.
+- **Root cause:** `dmesg`/`journalctl` showed kernel OOM kill at each death — 6.9GB box running opencode (peak 4.5GB anon) + qemu + docker + Metro + swap exhausted (4G swap, 2.2G used). `emu.log` shows "shutdown gracefully" because qemu received the OOM SIGTERM, not a crash.
+- **Fix:** `scripts/keep-stack.sh` watchdog (20s loop: emulator, adb reverses, Metro, docker backend — pgrep-guarded so mid-boot states aren't double-started), auto-launched by `e2e-up.sh`. Proven: killed stack → restored in ~20s.
+- **Prevention rule:** agent-side "X keeps dying" → check `dmesg | grep -i oom` / `journalctl --since ... | grep oom` before debugging the tool itself. pgrep guards in watchdog/start scripts must use the `[k]eep-stack` bracket trick — a compound test shell whose own cmdline contains the pattern self-matches and skips the start (bit twice).
+- **Promoted:** not yet.
+
+### 2026-10-01 — grocery search queried a restaurant: mode-blind store pick in SearchContext
+
+- **Symptom:** buyer-web/mobile grocery search for a seeded product always rendered "Nothing matched that" while the same query worked in food mode; E2E `ui/empty-search.yaml` (and any grocery search path) failed against a passing API (`/products?storeId=<grocery>` returns the item).
+- **Root cause:** `SearchContext.loadStores` picked `stores[0]` as the active store regardless of `mode`. `/stores` returns restaurants first (they carry `cuisine`, grocery stores have `cuisine: null` — docs/API.md), so grocery mode always searched a restaurant's catalog → zero hits. The mode-effect also re-ran the open query without re-picking the store, so even flipping modes kept the stale store.
+- **Fix:** mode-scoped pick (`mode === 'food' ? filter(cuisine) : filter(!cuisine)`, fallback `s[0]`), effect re-picks via `loadStores()` before re-running the query, gated on `token` so pre-login mounts never call `/stores`; 2 unit tests pin grocery→grocery-store / food→restaurant.
+- **Prevention rule:** any `/stores` consumer must scope by the `cuisine` discriminator (or accept that `s[0]` is a restaurant); mode switches must re-resolve dependent IDs before refetching, not just refetch.
+- **Promoted:** not yet.
+
+### 2026-10-01 — Maestro `repeat:` drops a press; below-the-fold taps need an explicit scroll
+
+- **Symptom:** rapid-qty E2E asserted "5 taps → qty 6" but the UI converged at 5 (one press lost, twice in a row) despite `CartProvider` coalescing being correct (server confirmed qty 6 once taps were discrete); separately `tapOn: "COD"` in payment flows failed while the same text was on screen — it sat below the fold under address + tip + instructions.
+- **Root cause:** (1) Maestro `tapOn { repeat: 5 }` fired five commands but the app received four — a device-input-timing loss under burst, not an app bug (fixed qty only when taps are discrete commands). (2) `tapOn`/`assertVisible` do not scroll; long checkout stacks push rows off-screen.
+- **Fix:** discrete `- tapOn:` entries per press (plus a per-UI convergence assert + post-run server qty check in `cart/check-qty.mjs`); `scrollUntilVisible: checkout-payment` before COD/UPI taps in 8 payment flows and checkout-no-address.
+- **Prevention rule:** never use `repeat:` for correctness-critical tap sequences — assert state after each logical batch instead; before tapping/asserting anything on a scrolling screen, `scrollUntilVisible` first.
+- **Promoted:** not yet.
+
+### 2026-10-01 — Android back past a tab-root screen switches tabs, so "back twice" flows strand on Home
+
+- **Symptom:** cart dark/light visual flow failed `extendedWaitUntil "Account"` — screenshot showed the Home tab. Appearance rows live inline on SettingsScreen (not a sub-screen), so one `back` returned to Profile root, and the second `back` (intended as a no-op) triggered the tab navigator's back behavior and landed on Home.
+- **Root cause:** `ProfileStack` root = `profileMain`; React Navigation treats back at a tab root as "previous tab", not "do nothing". Flow authors assumed a 3-deep stack (Appearance → Settings → Profile) where only 2 levels exist.
+- **Fix:** `back` only to the stack root, then navigate by `tab-*` ids; anchor waits on profile use text that is visible at the remembered scroll offset (or `scrollUntilVisible`), never a section header that can be above/below the fold. Flow ends by restoring `settings-appearance-system`.
+- **Prevention rule:** read the stack definition (`nav/stacks.tsx`) before writing back-navigation chains; never `back` from a tab root; profile headers (`Account`/`Preferences`) are scroll-position-dependent anchors — use ids or scroll-until-visible.
+- **Promoted:** not yet.
+
+### 2026-10-01 — Integration tests must mint auth via `/auth/dev-login`, never `signToken` with a hardcoded secret
+
+- **Symptom:** all 10 `lifecycle.integration.test.ts` tests failed with 401 on the first authenticated call (order create), while `server.integration.test.ts` (using `/auth/dev-login`) passed against the same server.
+- **Root cause:** lifecycle suite signed JWTs locally with `process.env['JWT_SECRET'] ??= 'development-secret-not-for-production'`, but the monolith boots with `JWT_SECRET` from `.env` (`faltu-dev-jwt-secret-…`) — every locally minted token failed server verification.
+- **Fix:** `mintTokenFor` now calls `POST /auth/dev-login { userId, role }` over HTTP (server-side secret, same path as all other integration tests); 10/10 lifecycle tests pass.
+- **Prevention rule:** in integration tests, mint tokens only through the server's own auth endpoint; a hardcoded fallback secret silently diverges from `.env` and turns a green suite red with misleading 401s.
+- **Promoted:** not yet.
+
+### 2026-10-01 — same shadow-artifact coverage collapse recurred (parallel agents re-ran tsc)
+
+- **Symptom:** `pnpm verify` failed at `pnpm test --coverage` with 11.27% statements / 11.57% lines (thresholds 38/40) while `Test Files 160 passed, Tests 1667 passed` — byte-for-byte the 2026-09-29 signature.
+- **Root cause:** 330 untracked `*.js` + 339 `*.d.ts` + 330 `*.js.map` had reappeared beside sources under `packages/**/src` and `apps/**/src` (a non-`--noEmit` tsc run during a parallel workstream). Same mechanism: vite resolves the compiled `.js` first, so v8 coverage never credits the `.ts`.
+- **Fix:** deleted only artifacts whose stem had a sibling `.ts`/`.tsx` (990 files; kept the 9 genuine `vite-env.d.ts`). Verify then passed 40.3%/34.6%/32.6%/42.71%.
+- **Promotion candidate:** this is the second occurrence — add the `find` to `pnpm verify` as a pre-test guard (fail fast with a one-line cleanup hint) so coverage never reports a misleading number again.
+
+### 2026-10-01 — Maestro `runFlow when:` can pass on a hierarchy the next command no longer sees
+
+- **Symptom:** grocery `duplicate-add.yaml` failed at the guarded second tap with `Element not found: Id matching regex: …-add` (52s), while the screen hierarchy at failure showed the qty stepper (`-qty`/`-inc`/`-dec`, qty 1) — i.e. the app had behaved exactly as designed; the cart assertion that actually matters never ran.
+- **Root cause:** first `tapOn -add` completed and the button morphed to the stepper; the following `runFlow: when: visible: …-add` evaluated its condition against a stale hierarchy snapshot (still showing `-add`), then the inner `tapOn` polled ~17s against live hierarchy where the id was gone and failed the flow. Race between condition check and command execution on a fast optimistic UI update.
+- **Fix:** `optional: true` on the inner `tapOn` — the conditional second tap is best-effort by design ("button may still show Add or already morphed"); the post-conditions (`assertVisible "₹45 × [12]"`, single butter line, wrapper API hammer `lines:1 mergedQty:3`) are the real convergence guarantee. Flow passes 53s.
+- **Prevention rule:** never let a correctness assertion hang behind a `when:`-guarded tap on an element that a just-completed action removes — make the guarded tap `optional: true` and keep the assertions unconditional after it.
+- **Promoted:** not yet.
+
+### 2026-10-01 — every deliberate-outage script must drop the `docker-restore.disabled` marker, not just the first one that needed it
+
+- **Symptom:** after the marker mechanism was added to `home/run-error-recovery.sh` (watchdog resurrected monolith 7s after a deliberate stop), `search/bin/backend-break.sh` still stopped monolith without the marker — during its ~1min break windows `keep-stack.sh` would have `docker compose up -d` the backend back, silently ending the outage mid-flow.
+- **Root cause:** the fix was applied at the call site instead of at the mechanism: any script that stops monolith for an E2E leg races the 20s watchdog loop, and there is no shared helper, so each new outage script re-introduces the bug.
+- **Fix:** `backend-break.sh` now touches `$LOG_DIR/docker-restore.disabled` before `docker compose stop monolith` and `rm -f`s it in `restore_backend` (after `/health` is green), same as `run-error-recovery.sh`. Search suite (destroy + hold legs) passed with the marker in place.
+- **Prevention rule:** new E2E legs that stop the backend must pair the stop with the marker (touch before stop, rm after healthy) — grep for `docker compose.*stop monolith` when reviewing fixtures; the watchdog wins any race it is allowed to enter.
+- **Promoted:** not yet.
+
+### 2026-10-03 — rebuild the monolith image after backend changes, or E2E silently tests stale code
+
+- **Symptom:** new `grocery/pdp-detail.yaml` failed with `"Amul Butter" is visible` on a screen showing the un-de-duped title, no MRP/save/unit lines, no variant chips — while the same asserts passed as unit tests and the app bundle was current.
+- **Root cause:** `scripts/e2e-up.sh` runs `docker compose up -d monolith`, which reuses the image built 2026-10-01; the container predates the `GET /products/:productId` route (404) and the new catalog fields, so the PDP fell back to route params seeded by the same stale list API (no `packSize`/`mrpPaisa`/`variantGroupId` → split, discount, and chips all degraded).
+- **Fix:** `docker compose build monolith && docker compose up -d monolith`; API then returned full fields and `pdp-detail`/`smoke` passed first try.
+- **Prevention rule:** any E2E run after backend edits must start with `docker compose build monolith` (or a compose `build:` on up); when device asserts contradict green unit tests, check API shape with a `dev-login` token before suspecting the flow — `GET /products/:id` 404 vs 401 tells you instantly whether the route exists in the running image.
+- **Promoted:** not yet.
+
+### 2026-10-03 — swipe-only carousel paging is unfixable-flaky in Maestro; make dots operable instead
+
+- **Symptom:** `home-nav` hero paging failed ~7/10 runs on `home-hero-promo-savings is visible` — including a stashed-baseline run, ruling out a code regression. Three swipe schemes all flapped: bare-centre (missed the card), `from:`-anchored (only ~55% of a snap interval, sprang back), full-width y-bands (hero y varies because `scrollUntilVisible` exits as soon as the card is fully on screen).
+- **Root cause:** fixing the test attacked the wrong layer — the carousel itself had no non-gesture pager (decorative dot `View`s, no testIDs), which is also a genuine a11y gap for switch control / TV / remote users.
+- **Fix:** `HeroBanner` dots are now real `TouchableOpacity` buttons (`home-hero-dot-N`, `minHeight/Width: MIN_TAP_TARGET`, `accessibilityState selected`) that `scrollTo(i * interval)`; `home-nav` pages via dots and keeps one `optional: true` swipe as a gesture probe only. 2× `home-nav` + `home-render` green; dots asserted in `home-render`.
+- **Prevention rule:** never assert a paged state in E2E through gestures alone — every carousel/rail under test needs an operable control (dot, arrow, tab) with a testID; gestures are `optional: true` probes.
+- **Promoted:** not yet.
+
+### 2026-10-03 — bare `tsc` at repo root mass-emits `.js` into every `src/`, and the shadowed files silently zero out coverage
+
+- **Symptom:** `pnpm verify` died at `test --coverage` (12% lines vs 40% floor) while all 1756 tests passed; files with demonstrably-executing tests (`catalog/service.ts`, `utils/search.ts`) reported exactly 0%.
+- **Root cause:** 293 compiled `.js`/`.d.ts`/`.map` files had been emitted beside their `.ts` sources in one second (root `tsconfig.json` has `declaration`+`sourceMap`, no `noEmit`, no `include`, so a bare `tsc` sweeps the whole repo). Test imports written the ESM-idiomatic way (`./service.js`) then resolved to the stale sibling `.js` instead of the `.ts`; v8 coverage attributed execution to the `.js`, which the coverage `include: [packages/**/*.ts,apps/**/*.ts]` pattern excludes — so every shadowed file counted as 0% covered.
+- **Fix:** deleted all 293 strays (rule: untracked `.js`/`.d.ts`/`*.map` whose `.ts` sibling exists — 14 untracked survivors were legit WIP). `pnpm verify` then green end-to-end (coverage collected normally).
+- **Prevention rule:** never run bare `tsc` at repo root — use `pnpm typecheck` (`tsc --noEmit`) or a package `tsc -b`. Root tsconfig cannot gain `noEmit` (25+ package tsconfigs extend it for their builds). When coverage reports exact-0% on files whose tests pass, look for `git status` untracked `src/*.js` with `.ts` siblings before suspecting the tests.
+- **Promoted:** not yet.
+
+### 2026-10-03 — E2E suite flapping? Check host memory before suspecting the flows (6.9G box, OOM kills qemu)
+
+- **Symptom:** search suite aborted twice in a row with unrelated-looking errors: `0 devices connected`, `Can't find service: package`, `device not found` mid-run, then `no booted Android device`.
+- **Root cause:** global OOM (`journalctl -k` shows `Out of memory: Killed process ... qemu-system-x86`) — host has 6.9G RAM + swap pinned at 4G/4G; qemu balloons to ~2.8G anon under maestro load and carries `oom_score_adj:200` (watchdog-set), so it is the designated victim. The watchdog (`keep-stack.sh`) restarts it ~2-5 min later, which is exactly why single flows passed between suite runs.
+- **Fix:** reclaimed ~1G by killing the 15h-old 880MB `tsserver` child (respawns on demand) + `docker builder prune -f` (~2G cache), raising available 217Mi → 2.6Gi; suite then ran 15/15. `free -h` available < ~1.5G before starting any suite; if setup dies on the first `home-search-entry` wait, check `ps -eo etime,comm | grep qemu` for a fresh restart instead of editing the flow.
+- **Prevention rule:** before an E2E run on this box: `free -h` (want >1.5G available), `journalctl -k --since "1 hour ago" | grep -i oom`, and stale big processes (`ps -eo rss,args --sort=-rss | head`) — the 2026-10-03 mass-emit cleanup and this are the same failure class: silent environment state, not flow logic.
+- **Promoted:** not yet.
+
+### 2026-10-05 — a 401 on a request that sent NO bearer token must not end the session (boot-race wipe)
+
+- **Symptom:** `grocery/persistence.yaml` failed after every app restart — cart rendered `Item 33333333, quantity 2, ₹0` with zero "Amul Butter" anywhere in the hierarchy, while `GET /catalog/search` 401'd in monolith logs; a 20s `extendedWaitUntil` on the name did not help, and the signed-out home screenshot appeared intermittently.
+- **Root cause:** `SecureAuthProvider.refreshAccessToken('unauthorized')` raced token load: a request fired *before* SecureStore resolved gets a 401 response that lands *after* `loadTokens` sets the token; the handler saw a live token with no refreshToken → `clearTokens()` wiped a perfectly healthy session → every later call 401'd → the client-side thin-cart merge in `CartScreen.tsx` (server cart only returns `{productId, quantity}`; name/price merged from catalog) could never resolve → placeholder row. Server-side was healthy the whole time.
+- **Fix:** in `packages/api-client`, `onUnauthorized` fires only when the request actually carried `Authorization: Bearer …` — an anonymous 401 means "sign in required", not "session dead". The one-shot retry is still kept for anonymous 401s (first cut removed both; the home "Couldn't check delivery" banner then stuck, because the retry is what heals a token that loads mid-flight). 3 regression tests in `api-client.test.ts`.
+- **Prevention rule:** session-death signals must correlate with the credential that failed — never infer token invalidity from a request that never presented a token; and before removing a retry, check what it was silently healing (here: pre-boot 401 → retry → success).
+- **Promoted:** not yet (candidate for AGENTS.md hard rule once verify check exists).
+
+### 2026-10-05 — never E2E-sync on a success toast (2000ms) or an unlogged assertion window
+
+- **Symptom:** flows that waited on toast copy flapped under host load ~6–8 (toasts shorter than the assert poll); `assertVisible` on catalog-merge results failed even with the root cause pending.
+- **Root cause:** success toast lifetime is 2000ms (info 3000 / warning 4000 / error 5000) — shorter than a loaded emulator's frame+input latency; visible-copy assertions also need the *steady state*, not an intermediate render.
+- **Fix:** sync points moved to stable UI (persistent rails, card labels, tab bar); transient results use `extendedWaitUntil` with 20000ms timeout and a comment naming what resolves them.
+- **Prevention rule:** toast copy is for humans only — grep new flows for `toast`/short `assertVisible` on async-merged data; every assert on merge output must be `extendedWaitUntil` ≥15s with the resolving condition in a comment.
+- **Promoted:** not yet.
+
+### 2026-10-05 — zero app traffic to a healthy backend = transport wedge; restart adb before suspecting code
+
+- **Symptom:** monolith logs showed a ~13-minute hole (04:41→04:54Z) with zero buyer-app requests while health/API curls from the host stayed green; flows timed out with no visible app error.
+- **Root cause:** adb transport wedged (reverses present but stale) — device traffic never reached `adb reverse tcp:3000` / `tcp:8081`; not a backend, not an app bug.
+- **Fix:** `adb kill-server && adb start-server`, re-add reverses (watchdog `scripts/keep-stack.sh` re-adds every 20s), relaunch app; traffic resumed immediately. Note: `adb reverse --list` on adb 37 prints a cosmetic `host-17/host-18` serial prefix — ignore it.
+- **Prevention rule:** when the backend looks idle: (1) `docker logs faltu-project-monolith-1 --since 15m` for the hole, (2) `curl /health` from host, (3) device-side probe; hole + healthy curl → restart adb first, never re-seed or rebuild anything.
+- **Promoted:** not yet.
+
+### 2026-10-06 — "visible" is not "tappable": floating tab bar eats taps, and Maestro `text` selectors are full-string regex
+
+- **Symptom:** `profile/hub-routes.yaml` failed at a different step each run — first `visible: "System"`, then `visible: id profile-settings`, then `tapOn id profile-help` landed on the **Cart tab**. Baseline (pre-change) failed the same way, so it looked like a layout regression when it wasn't.
+- **Root cause:** two independent traps. (1) The floating tab bar spans y 1703–1857 over the ScrollView; `scrollUntilVisible` with default `visibilityPercentage: 100` only needs the row *on screen*, so a last-visible row at the bottom edge has its tap center **under** the tab bar — `tapOn` hits the tab (center x ≈ 540 = Cart). (2) Maestro's `text`/`visible` selector is a **full-string, ignore-case regex**: `visible: "Coins"` can never match `"Coins"` rendered as part of `"Wallet isn't live yet…"`, and an alternation must cover the *whole* string (`"Coins|Wallet isn.t live yet.*"`).
+- **Fix:** `centerElement: true` on every `scrollUntilVisible` that precedes a `tapOn` (matches the existing convention in `settings/navigation.yaml`), the `profile-settings` `extendedWaitUntil` swapped for a `scrollUntilVisible`, and the wallet assert made a full-string alternation. `profile/hub-routes.yaml` + `profile/edit-profile.yaml` now pass end-to-end; 302 unit tests + tsc clean.
+- **Prevention rule:** a row is only safely tappable when it is *centered*, never merely visible — grep new flows for `scrollUntilVisible` immediately followed by `tapOn` and add `centerElement: true`; and write every copy assertion as a full-string match (append `.*` for suffixes), because `visible: "Foo"` silently never matches `"Foo bar"`.
+- **Caveat on `centerElement: true`:** it fails (`No visible element found`) for rows near the end of scroll content (`profile-logout`, `profile-share`) — there is not enough trailing content to scroll them to center. Use it only when the row can actually reach mid-screen; for end-of-content rows, drop the flag and keep the step assert-only (no tap), or tap without centering when the row sits clear of the tab bar.
+- **Promoted:** not yet.
+
+### 2026-10-06 — stale fixture testIDs rot silently; cross-run cart state poisons "Different store" dialogs
+
+- **Symptom:** `grocery/journey.yaml` failed at `id: product-card` + `visible: "Bill details"`; `grocery/buy-again.yaml` failed after a `swipe`-based scroll, then showed a modal "Different store" conflict dialog blocking the add.
+- **Root cause:** three independent rot: (1) fixtures referenced retired `product-card`/`Bill details` testIDs (current: `product-tile` / `To pay`) — a fixture green yesterday says nothing about today's render; (2) the cart is server-side and persists across suite runs — a leftover item from another store turns the next `addWithConflict` into a modal, not an add; (3) a vertical `swipe` started over a horizontal `FlatList` tile gets captured by the rail, never reaches the parent ScrollView.
+- **Fix:** sed the stale testIDs; `DELETE /cart` with a dev-login token before a fixture run that must start empty; replace the swipe with `scrollUntilVisible` + `centerElement: true`. journey + buy-again pass end-to-end.
+- **Prevention rule:** when a fixture fails on a missing testID, grep `src/` for the current testID of that component before blaming the app; when an add-to-cart fixture shows a conflict modal, dump `GET /cart` first; never use bare `swipe` to scroll past a horizontal rail — use `scrollUntilVisible`.
+- **Promoted:** not yet.
+
+### 2026-10-07 — `rtk` shim rewrites `pnpm typecheck` into an emitting typechecker → `.js` litter → coverage collapses
+
+- **Symptom:** `pnpm verify` failed exactly like the earlier bare-`tsc -b` incident (statements 11.53%, lines 11.99%, `src/*.js` untracked files with `.ts` siblings). Litter reappeared three times after manual cleanup.
+- **Root cause:** running `rtk pnpm typecheck` (the `rtk` ELF wrapper in `~/.local/bin`) does NOT run the package script — it runs its own typechecker that prints `TypeScript: No errors found` (vanilla tsc prints nothing on success) and **emits compiled `.js` next to every `.ts`**. Plain `pnpm typecheck` and `node node_modules/@typescript/native/bin/tsc --noEmit` both leave 0 litter (verified A/B: clean → `rtk pnpm typecheck` → +352 files → clean → plain `pnpm typecheck` → 0).
+- **Fix:** delete every `*.js` that has a `.ts`/`.tsx` sibling (but never `packages/modules/web-tokens/rn-tokens.js` — intentional root artifact, restore with `cp packages/modules/web-tokens/dist/rn-tokens.js packages/modules/web-tokens/rn-tokens.js`). Re-run verify with plain commands.
+- **Prevention rule:** never prefix pnpm/tsc with `rtk` (or any unknown shim) — run `pnpm <script>` directly. When coverage collapses to ~12%, first `git status | grep '\.js$'` before suspecting tests (same signature as the 2026-10-01/10-06 entries above).
+- **Promoted:** candidate for AGENTS.md hard rule alongside the existing "never run bare `tsc` at repo root".
+
+### 2026-10-07 — dev-launcher loads `/.expo/.virtual-metro-entry.bundle` from whoever owns :8081 — watchdog swaps in buyer Metro → wrong-app bundle, "missing native module" red screen
+
+- **Symptom:** kitchen-mobile red-screened `[runtime not ready]: Cannot find native module 'ExpoLinking'` on every cold start, while `curl localhost:8081/apps/kitchen-mobile/index.bundle` returned a clean kitchen bundle with zero ExpoLinking references.
+- **Root cause:** the Expo dev launcher does NOT fetch the app's `index.bundle` path — it fetches `/.expo/.virtual-metro-entry.bundle`, which resolves to the project of the Metro process that owns port 8081. Two traps stacked: (1) my kitchen Metro was started without `setsid`, so the bash tool's timeout killed its process group; (2) watchdog `scripts/keep-stack.sh` saw port 8081 dead (`18:04:44 restarting metro (died)`) and started **buyer-mobile** Metro (`setsid nohup … apps/buyer-mobile`) — buyer bundle has `expo-linking` JS, kitchen APK lacks the native module → crash. Stack line numbers were the tell: `global@265606:3` = entry of the 265,790-line buyer virtual-entry bundle, but the app's own downloaded bundle was 139,154 lines.
+- **Fix:** kill buyer Metro PIDs, start kitchen Metro with `setsid nohup … < /dev/null &` (pattern copied from the watchdog itself — it survives tool timeouts and matches the watchdog's `pgrep -f 'expo start --port 8081'` guard so it is not restarted); verify `readlink /proc/<listener-pid>/cwd` = intended app dir; curl the **virtual entry** (not `index.bundle`) and grep for the right app marker.
+- **Prevention rule:** for any Expo app on a shared :8081, the health check is `readlink /proc/$(ss -ltnp | grep 8081 | grep -oP 'pid=\K[0-9]+')/cwd` + virtual-entry bundle marker grep — a `Faltu <WrongApp>` string in that bundle explains every "missing native module" crash. Always `setsid` background Metro from an agent shell.
+- **Promoted:** not yet.
+
+### 2026-10-07 — RN Android dev build: native `RNCSafeAreaView` doesn't pad + `Press` drops its style → tab bar collapses to the top, labels under the gesture pill
+
+- **Symptom:** partner-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
+- **Root cause:** three stacked traps: (1) no `SafeAreaProvider` in these apps (buyer has it at `App.tsx:71`) so insets were zero; (2) even with the provider, the native `RNCSafeAreaView` in this APK build applies no padding (classes exist, padding doesn't) — verified via runtime insets log `{"top":43.2,"bottom":24}` while the view stayed flush; (3) the shared `Press` component (`src/ui.tsx`) wraps children in `<Animated.View style={{transform}}>` and never forwards `style`, so `styles.tab` landed on the inner `Pressable` — the tab-bar row's actual children were unstyled wrappers (natural width, collapsed height).
+- **Fix:** wrap app root in `SafeAreaProvider`; replace every `SafeAreaView` with `<View style={[…, safePad]}>` where `safePad` is `useSafeAreaInsets()`-derived (ponytail comment kept); give every tab-content `ScrollView` `style={{flex:1}}`; wrap each tab `<Press>` in `<View style={styles.tab}>` and give Press an inner `{alignSelf:'stretch', flex:1}` style; pin `tabBar` to `height: 64, flexShrink: 0` for a deterministic bar. Verify with pixel color-band scan (surface `(30,41,59)` vs bg `(15,23,42)`) + `onLayout` logs, then remove the debug loggers.
+- **Prevention rule:** any RN screen in this repo that shows a bottom bar must have (a) `SafeAreaProvider` at the root, (b) JS-inset padding (never trust `SafeAreaView` on this build), (c) content `ScrollView` with `flex:1` — and a new shared `Press`-style wrapper must not assume `style` reaches the outer wrapper until `ui.tsx` forwards it.
+- **Promoted:** candidate for AGENTS.md (mobile shell checklist).
+
+## 2026-10-08 — Home/nav pass
+
+- **Hooks after early return:** `useMemo` placed after auth-gate return crashed render ("Rendered more hooks than during the previous render"). Rule: all hooks above early returns.
+- **Maestro `assertVisible` is full-string regex,** not substring — `"Earnings"` does not match `"· Earnings"`. Match breadcrumb text explicitly.
+- **E2E data seeding:** zeroing the first AVAILABLE StockSlot row hit another store and then the Amul Butter row that the `count` flow depends on. Scope seeding by `storeid` AND exclude the count-flow SKU.
+- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in partner-web/style.css — keep CSS on token values.
+
+## 2026-10-08 — Home V2
+
+- **Store SLA is `etaMinutes`, not `slaMinutes`:** `GET /stores/:id` attaches city anchor SLA to `Store.etaMinutes`; reading `store.slaMinutes` always yields 0, silently disabling delayed-order logic.
+- **Today boundary:** compute local-midnight in `store.timezone` (Intl parts → adjust UTC midnight), fallback device-tz when null/invalid.
+- **Maestro:** `accessibilityLabel` on a View with children is not exposed to Maestro — assert visible child Text instead.
+- **Header "Open profile" icon vs "Profile" row:** Maestro text matching is unanchored; `tapOn: "Profile"` hit the header icon. Use the row's unique hint text.
+
+## 2026-10-09 — mock scenarios + catalog write API
+
+- **Expo injects `EXPO_PUBLIC_*` at bundle-serialize time, not Babel-inline:** `@expo/metro-config`'s serializer plugin rewrites the per-module `process.env?.EXPO_PUBLIC_X` into a prelude that defines `process.env` with all values — grepping the Metro module cache shows the raw optional-chain (looks "un-inlined") while the served bundle header carries the values. Source of truth is the Metro process env, not the app `.env`. Mock flip requires env on the `expo start` command.
+- **Metro file-watcher does not observe edits in this repo** (no watchman; `touch` produces no `Bundled (1 module)` line). Every code change reaches the device only via cold restart: force-stop + relaunch + full re-bundle. Fast Refresh is a no-op — scenario "didn't apply" is usually stale bundle, not logic.
+- **adb `input tap` silently misses and queued taps drain late** when the adb daemon cycles (USB reverse drops with it). Verify navigation with a fresh screenshot after every tap; re-run `adb reverse tcp:8081/3000/3001` after any device hiccup. `uiautomator dump` can return a stale file — `rm /sdcard/ui.xml` first and cross-check with a screenshot (More-list scroll position shifts row coordinates; a fixed (x,y) that opened Profile yesterday opens Earnings today).
+- **Raw screencaps are device-pixel (1080×2400)** even though the Read tool renders them scaled — convert display coordinates before tapping (`×1.2` for this phone), and never sample pixel colors at display-space coords.
+- **Mock `AuthUser` must be flat** (`{ sub, role, storeId }`, `packages/api-client/src/index.ts`) — returning `{ user: {...} }` made every screen stuck on "Loading store…". Method-coverage checks against App.tsx must tolerate multiline calls (`api\n.listStoreProducts`).

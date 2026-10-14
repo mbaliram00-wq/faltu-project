@@ -148,6 +148,18 @@ action ∈ {viewed, clicked, started, completed, failed, cancelled, searched, fi
 | `order:delivered`         | `order_id`, `total_duration_seconds`, `actual_vs_estimated_eta`                 | Delivery accuracy        |
 | `order:delivery_failed`   | `order_id`, `failure_reason` (wrong address, customer_unavailable, rider_issue) | Failed delivery rate     |
 
+**buyer-mobile search events (local, not yet `catalog:searched`):** `search.opened`,
+`search.query` (`q`, `category`, `total`, `backend`, `corrected`), `search.no_results`,
+`search.error` — emitted via `logEvent` → Sentry breadcrumb (release) / dev console. Not yet
+forwarded to the `POST /analytics/events` ingest; map to `catalog:searched` when the mobile app
+wires `@faltu/analytics`.
+
+**buyer-mobile voice events (local, same pattern):** `voice.start` (`lang`), `voice.final`
+(`lang`, `confidence`), `voice.success`, `voice.cancel`, `voice.error` (`kind`) — emitted from
+`useVoiceSession` via `logEvent` → Sentry breadcrumb. Not forwarded to ingest either; map into
+the `voice:*` pipeline events above when the mobile app wires `@faltu/analytics`. buyer-web has
+no analytics layer — its voice flow emits nothing.
+
 ### Dispatch & Rider
 
 | Event                     | Properties                                              | Purpose                           |

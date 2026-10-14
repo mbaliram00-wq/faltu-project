@@ -1,0 +1,62 @@
+appId: app.faltu.buyer
+name: Settings — logout is confirmed, cancels safely, and blocks protected content
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Grocery"
+    timeout: 30000
+- tapOn:
+    point: "88%,93%"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-logout"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 10000
+# cancel path leaves the user signed in
+- tapOn:
+    id: "settings-logout"
+- extendedWaitUntil:
+    visible: "You will need to sign in again to order. Your cart and saved addresses stay on this device."
+    timeout: 10000
+- tapOn: "Stay signed in"
+- extendedWaitUntil:
+    notVisible: "You will need to sign in again to order. Your cart and saved addresses stay on this device."
+    timeout: 8000
+- assertVisible: "Account"
+# confirm path signs out and lands on the gate
+- tapOn:
+    id: "settings-logout"
+- extendedWaitUntil:
+    visible: "You will need to sign in again to order. Your cart and saved addresses stay on this device."
+    timeout: 10000
+- tapOn: "Log out"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 25000
+- assertVisible: "Send OTP"
+- assertNotVisible: "Account"

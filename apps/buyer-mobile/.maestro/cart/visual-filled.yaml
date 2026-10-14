@@ -1,0 +1,14 @@
+appId: app.faltu.buyer
+---
+# Filled-cart capture used by cart/run-visual.sh across font scales and
+# window sizes. One butter line + bill details.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Bill details"
+- takeScreenshot: "cart-visual-filled"

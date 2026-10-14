@@ -1,0 +1,26 @@
+appId: app.faltu.buyer
+name: Cart persistence — survive app restart
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- takeScreenshot: "cart-persistence"

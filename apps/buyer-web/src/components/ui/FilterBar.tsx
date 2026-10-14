@@ -1,12 +1,12 @@
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useStore } from '../../state/store';
 
+// Only sorts the server honors (name|price_asc|price_desc).
+// rating/delivery_time/popularity chips used to activate and silently do nothing.
 const SORTS: { id: string; label: string }[] = [
   { id: 'name', label: 'Relevance' },
-  { id: 'delivery_time', label: 'Delivery time' },
-  { id: 'rating', label: 'Rating' },
-  { id: 'price_asc', label: 'Price' },
-  { id: 'popularity', label: 'Popularity' },
+  { id: 'price_asc', label: 'Price ↑' },
+  { id: 'price_desc', label: 'Price ↓' },
 ];
 
 export function FilterBar({ variant = 'chips' }: { variant?: 'chips' | 'sidebar' }) {
@@ -15,14 +15,12 @@ export function FilterBar({ variant = 'chips' }: { variant?: 'chips' | 'sidebar'
   const onSearch = pathname === '/search';
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const sort = useStore((s) => s.productSort ?? 'name');
-  const veg = useStore((s) => s.vegOnlyFilter ?? null);
   const inStock = useStore((s) => s.productInStockOnly ?? false);
   const category = useStore((s) => s.productCategory ?? '');
   const setSort = useStore((s) => s.setProductSort);
-  const setVeg = useStore((s) => s.setVegFilter);
   const setStock = useStore((s) => s.setInStockOnly);
   const setCat = useStore((s) => s.setProductCategory);
-  const active = sort !== 'name' || veg != null || inStock || Boolean(category);
+  const active = sort !== 'name' || inStock || Boolean(category);
 
   const write = (patch: Record<string, string | null>) => {
     if (!onSearch) return;
@@ -52,13 +50,6 @@ export function FilterBar({ variant = 'chips' }: { variant?: 'chips' | 'sidebar'
           </button>
         ))}
       </div>
-      {mode === 'restaurants' && (
-        <div className="filter-group" role="group" aria-label="Diet">
-          <button type="button" className={`filter-chip${veg === null ? ' filter-chip--active' : ''}`} onClick={() => { void setVeg?.(null); write({ veg: null }); }}>All</button>
-          <button type="button" className={`filter-chip${veg === true ? ' filter-chip--active' : ''}`} onClick={() => { void setVeg?.(true); write({ veg: '1' }); }}>Vegetarian</button>
-          <button type="button" className={`filter-chip${veg === false ? ' filter-chip--active' : ''}`} onClick={() => { void setVeg?.(false); write({ veg: '0' }); }}>Non-veg</button>
-        </div>
-      )}
       {mode === 'grocery' && (
         <div className="filter-group" role="group" aria-label="Stock">
           <button type="button" className={`filter-chip${!inStock ? ' filter-chip--active' : ''}`} onClick={() => { void setStock?.(false); write({ stock: null }); }}>All</button>
@@ -71,10 +62,9 @@ export function FilterBar({ variant = 'chips' }: { variant?: 'chips' | 'sidebar'
           className="ghost"
           onClick={() => {
             void setSort?.('name');
-            void setVeg?.(null);
             void setStock?.(false);
             void setCat?.('');
-            write({ sort: null, veg: null, stock: null, cat: null });
+            write({ sort: null, stock: null, cat: null });
           }}
         >
           Clear all

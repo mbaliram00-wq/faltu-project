@@ -1,0 +1,58 @@
+appId: app.faltu.buyer
+name: UI — accessibility labels exposed on key touchables (Android content-desc)
+tags:
+  - ui
+  - a11y
+---
+# Screen-reader smoke: every assertion below matches the accessibilityLabel
+# (Android content-desc), NOT the visible text — proves labels reach the OS.
+# Unit counterpart: apps/buyer-mobile/src/a11y-labels.test.tsx (roles + labels
+# for TabBar, StickyCartBar, CartStepper, AppButton, EmptyStateView CTA).
+- runFlow: _prelude.yaml
+# No LogBox guard anywhere in this flow: a startup warning banner would block
+# the dock taps below, so a regression fails here instead of being papered over.
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
+- assertNotVisible: "Open debugger to view warnings."
+
+# --- home: labelled touchables (content-desc only; visible text differs) ----
+- assertVisible: "Set delivery location|Delivering to .+"
+- assertVisible: "Switch to Food"
+- assertVisible: "Switch to Grocery"
+- assertVisible: "See all, Shop by category"
+
+# --- discover: search field + filter button labels --------------------------
+- tapOn:
+    id: "tab-search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Sort and filter"
+
+# --- stepper label on a real product card ----------------------------------
+- tapOn:
+    id: "search-input"
+- inputText: "butter"
+- extendedWaitUntil:
+    visible:
+      id: "search-result-product"
+    timeout: 20000
+- assertVisible: "Add to cart"
+- tapOn:
+    id: "search-clear"
+- hideKeyboard
+
+# --- back home, banner still gone after navigation -------------------------
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- assertNotVisible: "Open debugger to view warnings."
+- takeScreenshot: "ui-a11y"

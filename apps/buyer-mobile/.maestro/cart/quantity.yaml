@@ -1,0 +1,29 @@
+appId: app.faltu.buyer
+name: Cart quantity — inc, dec, remove-to-zero empties cart
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- runFlow: _open-cart.yaml
+- extendedWaitUntil:
+    visible:
+      id: "cart-item-inc"
+    timeout: 15000
+- tapOn:
+    id: "cart-item-inc"
+- extendedWaitUntil:
+    visible: "₹45 × 2"
+    timeout: 10000
+- assertVisible: "₹90"
+- tapOn:
+    id: "cart-item-dec"
+- extendedWaitUntil:
+    visible: "₹45 × 1"
+    timeout: 10000
+- tapOn:
+    id: "cart-item-dec"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 15000
+- takeScreenshot: "cart-quantity-empty"

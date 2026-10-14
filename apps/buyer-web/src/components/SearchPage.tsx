@@ -14,54 +14,53 @@ export function SearchPage() {
   const query = params.get('q') ?? '';
   const cat = params.get('cat') ?? '';
   const sort = params.get('sort') ?? '';
-  const vegParam = params.get('veg');
   const stockParam = params.get('stock');
   const products = useStore((s) => s.products ?? []);
-  const stores = useStore((s) => s.stores ?? []);
+  const searchStores = useStore((s) => s.searchStores ?? []);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const searchProducts = useStore((s) => s.searchProducts);
   const searchLoading = useStore((s) => s.searchLoading ?? false);
-  const selectedStoreId = useStore((s) => s.selectedStoreId ?? '');
   const categories = useStore((s) => s.categories ?? []);
+  const storeCat = useStore((s) => s.productCategory ?? '');
+  const storeSort = useStore((s) => s.productSort ?? 'name');
+  const storeStock = useStore((s) => s.productInStockOnly ?? false);
   const setCat = useStore((s) => s.setProductCategory);
   const setSort = useStore((s) => s.setProductSort);
-  const setVeg = useStore((s) => s.setVegFilter);
   const setStock = useStore((s) => s.setInStockOnly);
 
   const intent = query.trim() ? parseSearchIntent(query) : null;
-  const searchText = intent?.text || query;
 
+  // URL params → store setters. Guard on divergence: FilterBar already calls
+  // the setter directly, so an unguarded call here re-ran the fetch (double
+  // request per chip click).
   useEffect(() => {
-    if (cat) void setCat?.(cat);
-    if (sort) void setSort?.(sort);
-    if (vegParam === '1') void setVeg?.(true);
-    else if (vegParam === '0') void setVeg?.(false);
-    if (stockParam === '1') void setStock?.(true);
-  }, [cat, sort, vegParam, stockParam, setCat, setSort, setVeg, setStock]);
+    if (cat && cat !== storeCat) void setCat?.(cat);
+    if (sort && sort !== storeSort) void setSort?.(sort);
+    if (stockParam === '1' && !storeStock) void setStock?.(true);
+  }, [cat, sort, stockParam, storeCat, storeSort, storeStock, setCat, setSort, setStock]);
 
+  // The query itself is the single fetch driver — run() and NavBar only
+  // touch the URL, so each search fires exactly once.
   useEffect(() => {
     const parsed = query.trim() ? parseSearchIntent(query) : null;
-    if (parsed?.diets.includes('veg') && !parsed.diets.includes('non-veg')) void setVeg?.(true);
-    else if (parsed?.diets.includes('non-veg')) void setVeg?.(false);
     const q = parsed?.text || query;
-    if (q) void searchProducts?.(q);
-  }, [query, searchProducts, setVeg]);
+    void searchProducts?.(q);
+  }, [query, searchProducts]);
 
+  // URL is the source of truth; the effect above fetches. Calling
+  // searchProducts here too fired two requests per submit.
   const run = (q: string) => {
     const next = new URLSearchParams(params);
     if (q) next.set('q', q);
     else next.delete('q');
     setParams(next);
-    void searchProducts?.(q);
   };
 
   const isRestaurants = mode === 'restaurants';
   const typo = query.trim() ? correctTypo(query) : null;
-  const budget = intent?.budgetPaisa ?? null;
-  const shownProducts = budget != null
-    ? products.filter((p) => p.pricePaisa <= budget)
-    : products;
-  const empty = !searchLoading && (query || cat) && (isRestaurants ? stores.length === 0 : shownProducts.length === 0);
+  const qMatch = (intent?.text || query).trim().toLowerCase();
+  const shownStores = qMatch.length >= 2 ? searchStores : [];
+  const empty = !searchLoading && (query || cat) && products.length === 0 && shownStores.length === 0;
 
   return (
     <PageContainer>
@@ -86,6 +85,32 @@ export function SearchPage() {
               <div className="skeleton-row" style={{ height: 80 }} />
             </div>
           )}
+          {shownStores.length > 0 && (
+            <section aria-label={isRestaurants ? 'Restaurants' : 'Stores'} style={{ marginTop: '1rem' }}>
+              <h2 className="section-title">{isRestaurants ? 'Restaurants' : 'Stores'}</h2>
+              <div className="restaurant-grid__track">
+                {shownStores.map((store) => (
+                  <RestaurantCard key={String(store.id)} store={store as RestaurantCardStore} />
+                ))}
+              </div>
+            </section>
+          )}
+          {products.length > 0 && (
+            <>
+              <h2 className="section-title" style={{ marginTop: '1rem' }}>
+                {isRestaurants ? 'Dishes' : 'Products'}
+              </h2>
+              <div className="product-grid">
+                {products.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product as ProductCardProduct}
+                    storeId={String((product as { storeId?: string }).storeId ?? '') || undefined}
+                  />
+                ))}
+              </div>
+            </>
+          )}
           {empty && (
             <EmptyState
               title={`Nothing matched “${query || cat}”`}
@@ -100,18 +125,8 @@ export function SearchPage() {
               }
             />
           )}
-          {isRestaurants ? (
-            <div className="restaurant-grid__track" style={{ marginTop: '1rem' }}>
-              {stores.map((store) => (
-                <RestaurantCard key={String(store.id)} store={store as RestaurantCardStore} />
-              ))}
-            </div>
-          ) : (
-            <div className="product-grid" style={{ marginTop: '1rem' }}>
-              {shownProducts.map((product) => (
-                <ProductCard key={product.id} product={product as ProductCardProduct} storeId={selectedStoreId} />
-              ))}
-            </div>
+          {!query && !cat && !searchLoading && (
+            <p className="muted" style={{ marginTop: '1rem' }}>Type to search products and stores</p>
           )}
         </div>
       </main>

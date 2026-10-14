@@ -48,6 +48,7 @@ describe('zoneSurgeStatus', () => {
     const out = await zoneSurgeStatus({
       riderPool: [RIDER_A, RIDER_B, RIDER_C],
       locationKv,
+      timeZone: 'Asia/Kolkata', // pin city TZ — server-local hour is CI-flaky (UTC vs IST)
       getStoreLocation: async (storeId) =>
         storeId === 's-gurgaon'
           ? DEFAULT_STORE_ANCHOR
@@ -84,6 +85,7 @@ describe('zoneSurgeStatus', () => {
     ] as never);
     const out = await zoneSurgeStatus({
       riderPool: [RIDER_A],
+      timeZone: 'Asia/Kolkata',
       getStoreLocation: async () => DEFAULT_STORE_ANCHOR,
     });
     expect(out.zones[0]?.supply).toBe(0);

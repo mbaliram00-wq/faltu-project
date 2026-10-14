@@ -1,0 +1,41 @@
+appId: app.faltu.buyer
+name: Auth — first launch lands signed out with an auth gate
+tags:
+  - auth
+---
+# Fresh install (clearState) → no session → Profile/Orders tabs must gate to
+# sign-in, and the dev sign-in affordance must be offered.
+- launchApp:
+    clearState: true
+# Metro LogBox banner overlays the dock on cold launch (guarded; see .maestro/README).
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- assertVisible:
+    id: "tab-home"
+
+# --- signed out: profile tab shows the gate, not the profile ----------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- assertVisible:
+    id: "auth-dev-login"
+- assertNotVisible:
+    id: "profile-logout"
+
+# --- signed out: orders tab shows the gate too ------------------------------
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- takeScreenshot: "auth-first-launch"

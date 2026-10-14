@@ -1,28 +1,56 @@
 /**
- * ProfileScreen — Phase 8.
- * User profile: me, addresses, favorites, membership, coins, invites.
- * Security surfaces (passkeys, sessions, login history) moved to SettingsScreen.
+ * ProfileScreen — account command center.
+ *
+ * Identity hero, active-order tracker, then grouped rows built from the same
+ * SettingsRow/SettingsGroup vocabulary SettingsScreen uses, so both screens
+ * share one visual language (tinted icon chip · label · value · chevron) and
+ * one accessibility contract. Child screens own their own forms.
  */
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
-  Alert,
-  Button,
-  FlatList,
+  Linking,
+  Platform,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import type { AuthUser } from '@faltu/api-client';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
+import { AppButton } from '../components/AppButton';
+import { DialogModal } from '../components/DialogModal';
+import { toast } from '../components/ToastContainer';
+import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
+import { StatusPill } from '../components/StatusPill';
+import { formatPaisa } from '../components/PriceText';
+import { useOrders } from '../state/OrdersContext';
+import { logEvent } from '../observability/logger';
+import { useLocale } from '../i18n/LocaleProvider';
+import { useBottomChrome } from '../hooks/useBottomChrome';
+import { useFavorites } from '../state/FavoritesContext';
+import { useInbox } from '../state/InboxProvider';
+import { maxContentWidth } from '../theme/adaptive';
+import { statusLabel } from '../utils/statusLabel';
+// ponytail: package.json version is the release source — no expo-constants dep for one string.
+import pkg from '../../package.json';
+// Store links come from the real Android package / web domain declared in app.json.
+import appJson from '../../app.json';
+
+const DONE = new Set(['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED']);
+
+const ANDROID_PKG = appJson.expo.android.package;
+// Web domain the Android intent filters already claim (app.json) — the share link, not a guess.
+const SHARE_URL = 'https://faltu.com';
 
 const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'avatar', widthRatio: 0.15, heightPx: 64 },
@@ -33,32 +61,36 @@ const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.5, heightPx: 16 },
 ];
 
-
+type DeliveryPin = { label?: string };
 
 export function ProfileScreen() {
-  const { colors, isDark } = useTheme();
+  const { colors, radius, space, appearance } = useTheme();
+  const { t, locale } = useLocale();
+  const { unreadCount } = useInbox();
+  const { favorites } = useFavorites();
   const navigation = useNavigation();
   const { clearToken } = useSecureAuth();
+  const { orders, load: loadOrders } = useOrders();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [me, setMe] = useState<any>(null);
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [favorites, setFavorites] = useState<any[]>([]);
-  const [membership, setMembership] = useState<any>(null);
+  const [me, setMe] = useState<AuthUser | null>(null);
+  const [addresses, setAddresses] = useState<DeliveryPin[]>([]);
   const [coinsPaisa, setCoinsPaisa] = useState(0);
-  const [inviteCode, setInviteCode] = useState('');
-  const [newAddressLine1, setNewAddressLine1] = useState('');
-  const [newAddressLabel, setNewAddressLabel] = useState('');
+  const [coinsLoaded, setCoinsLoaded] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
 
   const api = useBuyerApi();
+  const booted = useRef(false);
 
   const loadProfile = useCallback(async () => {
-    setLoading(true);
+    if (!booted.current) setLoading(true);
     try {
       const [meData, r] = await Promise.all([api.me(), api.listDeliveryPins().catch(() => ({ items: [] }))]);
       setMe(meData);
       setAddresses(r.items ?? []);
+      setStatus('');
+      booted.current = true;
     } catch (e) {
       setStatus(errorMessage(e));
     } finally {
@@ -66,267 +98,416 @@ export function ProfileScreen() {
     }
   }, [api]);
 
-  const loadFavorites = useCallback(async () => {
-    try {
-      const f = await api.listFavorites();
-      setFavorites(f.items ?? []);
-    } catch { setFavorites([]); }
-  }, [api]);
-
   const loadMembership = useCallback(async () => {
     try {
-      const m = await api.getMembership();
       const c = await api.getCoins();
-      setMembership(m);
       setCoinsPaisa(c.balancePaisa);
-      setStatus(m ? `Pro ${(m as any).status} till ${new Date((m as any).expiresAt).toLocaleDateString()} · coins ₹${(c.balancePaisa / 100).toFixed(2)}` : 'No membership');
-    } catch (e) {
-      setStatus(errorMessage(e));
+      setCoinsLoaded(true);
+    } catch {
+      /* wallet row still opens, without a balance */
     }
   }, [api]);
+
+  useFocusEffect(
+    useCallback(() => {
+      logEvent('profile_viewed', {});
+      void loadProfile();
+      void loadMembership();
+      // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
+      if (orders.length === 0) void loadOrders();
+    }, [loadProfile, loadMembership, orders.length, loadOrders]),
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([loadProfile(), loadFavorites()]).finally(() => setRefreshing(false));
-  }, [loadProfile, loadFavorites]);
-
-  const addAddress = useCallback(async () => {
-    if (!newAddressLine1.trim()) { setStatus('Enter an address'); return; }
-    try {
-      await api.addDeliveryPin(0, 0, newAddressLabel.trim() || newAddressLine1.trim());
-      setNewAddressLine1('');
-      setNewAddressLabel('');
-      const r = await api.listDeliveryPins();
-      setAddresses(r.items ?? []);
-      setStatus('Address added');
-    } catch (e) {
-      setStatus(errorMessage(e));
-    }
-  }, [api, newAddressLine1, newAddressLabel]);
-
-  const removeAddress = useCallback(
-    async (id: string) => {
-      try {
-        const r = await api.removeDeliveryPin(id);
-        setAddresses(r.items ?? []);
-      } catch (e) {
-        setStatus(errorMessage(e));
-      }
-    },
-    [api],
-  );
-
-  const removeFavorite = useCallback(
-    async (productId: string) => {
-      try {
-        const r = await api.removeFavorite(productId);
-        setFavorites(r.items ?? []);
-      } catch (e) {
-        setStatus(errorMessage(e));
-      }
-    },
-    [api],
-  );
-
-  const favsToCart = useCallback(async () => {
-    try {
-      const r = await api.favsToCart();
-      setStatus(`${r.added} favorite(s) added to cart`);
-    } catch (e) {
-      setStatus(errorMessage(e));
-    }
-  }, [api]);
-
-  const claimInvite = useCallback(async () => {
-    if (!inviteCode.trim()) { setStatus('Enter an invite code'); return; }
-    try {
-      await api.claimInvite(inviteCode.trim());
-      const c = await api.getCoins();
-      setCoinsPaisa(c.balancePaisa);
-      setStatus('Pro claimed!');
-    } catch (e: any) {
-      setStatus(`Claim failed: ${String(e)}`);
-    }
-  }, [api, inviteCode]);
+    void Promise.all([loadProfile(), loadMembership(), loadOrders()]).finally(() => setRefreshing(false));
+  }, [loadProfile, loadMembership, loadOrders]);
 
   const handleLogout = useCallback(async () => {
+    setLogoutOpen(false);
     await clearToken();
   }, [clearToken]);
 
+  const onReportIssue = useCallback(() => {
+    const subject = encodeURIComponent('Faltu app issue');
+    void Linking.openURL(`mailto:help@faltu.app?subject=${subject}`).catch(() =>
+      toast('error', t('profile.reportFailed')),
+    );
+  }, [t]);
+
+  const onShare = useCallback(() => {
+    void Share.share({ message: `Faltu — groceries and meals in 10 minutes. ${SHARE_URL}` }).catch(() => {
+      /* share sheet dismissed — not an error */
+    });
+  }, []);
+
+  const onRate = useCallback(async () => {
+    // Android deep-links straight to the listing; iOS has no store id in
+    // app.json yet, so it reports honestly instead of opening a dead URL.
+    if (Platform.OS !== 'android') {
+      toast('info', t('profile.rateUnavailable'));
+      return;
+    }
+    try {
+      await Linking.openURL(`market://details?id=${ANDROID_PKG}`);
+    } catch {
+      try {
+        await Linking.openURL(`https://play.google.com/store/apps/details?id=${ANDROID_PKG}`);
+      } catch {
+        toast('info', t('profile.rateUnavailable'));
+      }
+    }
+  }, [t]);
+
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const bottomPad = useBottomChrome(false);
+  const name = typeof me?.name === 'string' ? me.name.trim() : '';
+  const displayName = name || t('profile.addName');
+  const active = orders.find((o) => !DONE.has(String(o.status)));
+  const activeName = active?.items?.find((i) => i.name)?.name ?? null;
+  const activeStatus = active ? statusLabel(String(active.status)) : '';
+  const addressValue =
+    addresses.length > 1
+      ? `${addresses[0]?.label ?? ''} +${addresses.length - 1}`.trim()
+      : (addresses[0]?.label ?? t('profile.addPin'));
+
+  const go = (to: string, focus?: string) => {
+    (navigation as any).navigate(to, to === 'settings' ? { focus: focus ?? null } : undefined);
+  };
 
   return (
     <ScrollView
       style={styles.root}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 80 }}
+      contentContainerStyle={{ paddingBottom: bottomPad + MIN_TAP_TARGET }}
     >
-      <Text style={styles.title}>Profile</Text>
-      <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
-
-      {me ? (
-        <View style={styles.card}>
-          <Feather name="user" size={32} color={colors.accent} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.mono}>{me.name ?? me.phone ?? String(me.sub).slice(0, 24)}</Text>
-            {me.phone ? <Text style={styles.muted}>{me.phone}</Text> : null}
-            {me.email ? <Text style={styles.muted}>{me.email}</Text> : null}
-            <Text style={styles.muted}>Role: {me.role}</Text>
-          </View>
-        </View>
-      ) : loading ? (
-        <SkeletonView blocks={PROFILE_SKELETON_BLOCKS} />
-      ) : (
-        <Button title="Load profile" onPress={() => void loadProfile()} />
-      )}
-
-      <View style={styles.row}>
-        <TouchableOpacity
-          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('addressPicker' as never)}
-          accessibilityLabel="Addresses"
-          accessibilityRole="button"
+      <Text style={styles.title} accessibilityRole="header">
+        {t('profile.title')}
+      </Text>
+      {status ? (
+        <Text
+          style={[type.caption, styles.status, { color: colors.statusError }]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
         >
-          <Text style={styles.fillBtnText}>Addresses</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.fillBtn, { backgroundColor: colors.accentSoft }]}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('notifications' as never)}
-          accessibilityLabel="Notifications"
-          accessibilityRole="button"
-        >
-          <Text style={[styles.fillBtnText, { color: colors.accent }]}>Notifications</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.fillBtn, { backgroundColor: colors.danger }]}
-          activeOpacity={0.7}
-          onPress={() => void handleLogout()}
-          accessibilityLabel="Log out"
-          accessibilityRole="button"
-        >
-          <Text style={styles.fillBtnText}>Log out</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Membership */}
-      <View style={styles.row}>
-        <TouchableOpacity
-          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
-          activeOpacity={0.7}
-          onPress={() => void loadMembership()}
-          accessibilityLabel="View membership"
-          accessibilityRole="button"
-        >
-          <Text style={styles.fillBtnText}>My Pro</Text>
-        </TouchableOpacity>
-        <TextInput
-          style={[styles.input, { flex: 1, minHeight: 40 }]}
-          value={inviteCode}
-          onChangeText={setInviteCode}
-          placeholder="INVITE-CODE"
-          autoCapitalize="characters"
-          placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Invite code"
-        />
-        <TouchableOpacity
-          style={[styles.fillBtn, { backgroundColor: colors.accent }]}
-          activeOpacity={0.7}
-          onPress={() => void claimInvite()}
-          accessibilityLabel="Claim invite code"
-          accessibilityRole="button"
-        >
-          <Text style={styles.fillBtnText}>Claim</Text>
-        </TouchableOpacity>
-      </View>
-      {membership ? (
-        <Text style={styles.muted}>
-          Pro {(membership as any).status} till {new Date((membership as any).expiresAt).toLocaleDateString()} · coins ₹{(coinsPaisa / 100).toFixed(2)}
+          {status}
         </Text>
       ) : null}
 
-      {/* Addresses */}
-      <Text style={styles.section} accessibilityRole="header">Saved Addresses ({addresses.length})</Text>
-      <View style={{ gap: 4, marginBottom: 8 }}>
-        <TextInput
-          style={[styles.input, { minHeight: 44 }]}
-          placeholder="Address line 1"
-          value={newAddressLine1}
-          onChangeText={setNewAddressLine1}
-          placeholderTextColor={colors.textMuted}
-        />
-        <TextInput
-          style={[styles.input, { minHeight: 44 }]}
-          placeholder="Label (home, work…)"
-          value={newAddressLabel}
-          onChangeText={setNewAddressLabel}
-          placeholderTextColor={colors.textMuted}
-        />
-        <Button title="Add address" onPress={() => void addAddress()} />
-      </View>
-      {addresses.map((a) => (
-        <View key={a.id} style={styles.card}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.mono}>{a.id.slice(0, 8)}…</Text>
-            <Text style={styles.muted}>{a.label ?? '—'} · {a.citySlug ?? '—'} · {a.lat.toFixed(3)},{a.lng.toFixed(3)}</Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.fillBtn, { backgroundColor: colors.danger }]}
-            activeOpacity={0.7}
-            onPress={() => void removeAddress(a.id)}
-            accessibilityLabel="Remove address"
+      {me ? (
+        <TouchableOpacity
+          style={[styles.card, { borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
+          accessibilityRole="button"
+          accessibilityLabel={`${displayName}. ${t('profile.editHint')}`}
+          onPress={() => go('editProfile')}
+          testID="profile-edit"
+        >
+          <View
+            style={styles.avatar}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           >
-            <Text style={styles.fillBtnText}>Remove</Text>
-          </TouchableOpacity>
-        </View>
-      ))}
+            <Text style={styles.avatarText}>{name ? name.charAt(0).toUpperCase() : '?'}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.section, { color: colors.text }]} numberOfLines={1}>
+              {displayName}
+            </Text>
+            {me.phone ? (
+              <Text style={styles.muted} numberOfLines={1}>
+                {me.phone}
+              </Text>
+            ) : null}
+            {me.email ? (
+              <Text style={styles.muted} numberOfLines={1}>
+                {me.email}
+              </Text>
+            ) : null}
+          </View>
+          <View style={[styles.editPill, { backgroundColor: colors.accentPale }]}>
+            <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.edit')}</Text>
+          </View>
+        </TouchableOpacity>
+      ) : loading ? (
+        <SkeletonView blocks={PROFILE_SKELETON_BLOCKS} />
+      ) : (
+        <AppButton title={t('profile.retry')} onPress={() => void loadProfile()} />
+      )}
 
-      {/* Favorites */}
-      <Text style={styles.section} accessibilityRole="header">Favorites ({favorites.length})</Text>
-      <View style={styles.row}>
-        <Button title="Load" onPress={() => void loadFavorites()} />
-        {favorites.length > 0 ? <Button title="Add all to cart" onPress={() => void favsToCart()} /> : null}
-      </View>
-      {favorites.map((f) => (
-        <View key={f.productId} style={styles.card}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.mono}>{f.productId.slice(0, 8)}…</Text>
-            <Text style={styles.muted}>{f.name ?? '—'} · {f.storeId.slice(0, 8)}</Text>
-          </View>
+      <View style={styles.statsRow}>
+        {[
+          { label: t('profile.orders'), value: String(orders.length), to: 'orders', testID: 'profile-stat-orders' },
+          { label: t('profile.favourites'), value: String(favorites.size), to: 'favorites', testID: 'profile-stat-favourites' },
+          { label: t('profile.addresses'), value: String(addresses.length), to: 'addressPicker', testID: 'profile-stat-addresses' },
+          { label: t('profile.wallet'), value: coinsLoaded ? formatPaisa(coinsPaisa) : '—', to: 'wallet', testID: 'profile-stat-wallet' },
+        ].map((s) => (
           <TouchableOpacity
-            style={[styles.fillBtn, { backgroundColor: colors.danger }]}
-            activeOpacity={0.7}
-            onPress={() => void removeFavorite(f.productId)}
-            accessibilityLabel="Remove from favorites"
+            key={s.to}
+            style={[styles.stat, { borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel={`${s.label}, ${s.value}`}
+            onPress={() => go(s.to)}
+            testID={s.testID}
           >
-            <Text style={styles.fillBtnText}>Remove</Text>
+            <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{s.value}</Text>
+            <Text style={styles.muted} numberOfLines={1}>{s.label}</Text>
           </TouchableOpacity>
-        </View>
-      ))}
+        ))}
+      </View>
+
+      {active ? (
+        <TouchableOpacity
+          style={[styles.card, { borderColor: colors.border, borderRadius: radius.md, padding: space.sm, marginTop: 8 }]}
+          onPress={() =>
+            (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: active.id } })
+          }
+          accessibilityRole="button"
+          accessibilityLabel={
+            activeName ? `${activeName}, ${activeStatus}. Track order` : `${activeStatus}. Track order`
+          }
+          testID="profile-active-order"
+        >
+          <View style={[styles.rowIcon, { backgroundColor: colors.accentPale }]}>
+            <Feather name="package" size={18} color={colors.accentDeep} accessibilityElementsHidden />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
+              {activeName ?? activeStatus}
+            </Text>
+            {activeName ? (
+              <View style={{ marginTop: 4, alignSelf: 'flex-start' }}>
+                <StatusPill status={String(active.status)} />
+              </View>
+            ) : null}
+          </View>
+          <Text style={[type.label, { color: colors.accentDeep }]}>{t('profile.track')}</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      <Text style={styles.section} accessibilityRole="header">
+        {t('profile.account')}
+      </Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="clipboard"
+          title={t('profile.orders')}
+          value={orders[0] ? statusLabel(String(orders[0].status)) : undefined}
+          interaction="navigation"
+          onPress={() => go('orders')}
+          hint="Opens your orders"
+          testID="profile-orders"
+        />
+        <SettingsRow
+          icon="heart"
+          title={t('profile.favourites')}
+          value={favorites.size > 0 ? `${favorites.size} ${t('profile.saved')}` : undefined}
+          interaction="navigation"
+          onPress={() => go('favorites')}
+          hint="Opens your saved items"
+          testID="profile-favourites"
+        />
+        <SettingsRow
+          icon="map-pin"
+          title={t('profile.addresses')}
+          value={addressValue}
+          interaction="navigation"
+          onPress={() => go('addressPicker')}
+          hint="Opens your delivery addresses"
+          testID="profile-addresses"
+        />
+        {/* ponytail: coins endpoint is a balance, not a ledger — show it only after it loads. */}
+        <SettingsRow
+          icon="credit-card"
+          title={t('profile.wallet')}
+          value={coinsLoaded ? formatPaisa(coinsPaisa) : undefined}
+          interaction="navigation"
+          onPress={() => go('wallet')}
+          hint="Opens your wallet"
+          testID="profile-wallet"
+        />
+        <SettingsRow
+          icon="tag"
+          title={t('profile.offers')}
+          interaction="navigation"
+          onPress={() => go('offers')}
+          hint="Opens offers"
+          testID="profile-offers"
+        />
+        <SettingsRow
+          icon="rotate-ccw"
+          title={t('profile.returns')}
+          interaction="navigation"
+          onPress={() => go('returns')}
+          hint="Opens returns"
+          testID="profile-returns"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">
+        {t('profile.preferences')}
+      </Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="bell"
+          title={t('profile.inbox')}
+          value={unreadCount > 0 ? `${unreadCount} ${t('profile.unread')}` : undefined}
+          interaction="navigation"
+          onPress={() => go('notifications')}
+          hint="Opens your notifications"
+          testID="profile-notifications"
+        />
+        <SettingsRow
+          icon="sliders"
+          title={t('profile.notifSettings')}
+          interaction="navigation"
+          onPress={() => go('notificationSettings')}
+          hint="Opens notification settings"
+          testID="profile-notif-settings"
+        />
+        <SettingsRow
+          icon="sun"
+          title={t('settings.appearance')}
+          value={appearance === 'system' ? 'System' : appearance === 'light' ? 'Light' : 'Dark'}
+          interaction="navigation"
+          onPress={() => go('settings', 'appearance')}
+          hint="Opens appearance settings"
+          testID="profile-appearance"
+        />
+        <SettingsRow
+          icon="type"
+          title={t('settings.language')}
+          value={locale === 'en' ? 'English' : locale === 'hi' ? 'हिन्दी' : 'भोजपुरी'}
+          interaction="navigation"
+          onPress={() => go('settings', 'language')}
+          hint="Opens language settings"
+          testID="profile-language"
+        />
+        <SettingsRow
+          icon="settings"
+          title={t('profile.settings')}
+          interaction="navigation"
+          onPress={() => go('settings')}
+          hint="Opens settings"
+          testID="profile-settings"
+        />
+        <SettingsRow
+          icon="shield"
+          title={t('settings.privacyRow')}
+          interaction="navigation"
+          onPress={() => go('privacy')}
+          hint="Opens privacy and security"
+          testID="profile-privacy"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.section} accessibilityRole="header">
+        {t('profile.support')}
+      </Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="help-circle"
+          title={t('profile.help')}
+          interaction="navigation"
+          onPress={() => go('help')}
+          hint="Opens the help center"
+          testID="profile-help"
+        />
+        <SettingsRow
+          icon="mail"
+          title={t('profile.report')}
+          interaction="action"
+          onPress={onReportIssue}
+          hint="Opens your email app"
+          testID="profile-report"
+        />
+        <SettingsRow
+          icon="star"
+          title={t('profile.rate')}
+          interaction="action"
+          onPress={() => void onRate()}
+          hint="Opens the app listing"
+          testID="profile-rate"
+        />
+        <SettingsRow
+          icon="share-2"
+          title={t('profile.share')}
+          interaction="action"
+          onPress={onShare}
+          hint="Opens the share sheet"
+          testID="profile-share"
+        />
+      </SettingsGroup>
+
+      <SettingsGroup>
+        <SettingsRow
+          icon="log-out"
+          title={t('profile.logout')}
+          interaction="action"
+          destructive
+          onPress={() => setLogoutOpen(true)}
+          hint="Asks for confirmation before signing out"
+          testID="profile-logout"
+        />
+      </SettingsGroup>
+
+      <Text style={styles.version} accessibilityRole="text">
+        {`Faltu v${pkg.version}`}
+      </Text>
+
+      <DialogModal
+        visible={logoutOpen}
+        title={t('profile.logoutTitle')}
+        body={t('profile.logoutBody')}
+        onClose={() => setLogoutOpen(false)}
+        actions={[
+          { label: t('profile.stay'), kind: 'secondary', onPress: () => {} },
+          { label: t('profile.logout'), kind: 'destructive', onPress: () => void handleLogout() },
+        ]}
+      />
     </ScrollView>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 12 },
+    root: {
+      flex: 1,
+      padding: 16,
+      backgroundColor: colors.bgRaised,
+      maxWidth: maxContentWidth(),
+      alignSelf: 'center',
+      width: '100%',
+    },
+    title: { ...type.title, color: colors.text, marginBottom: 8 },
     muted: { color: colors.textMuted, fontSize: 13 },
-    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
-    label: { marginTop: 8, fontWeight: '600', color: colors.textSecondary },
-    input: {
-      borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      minHeight: 40, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
-    },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center' },
-    status: { marginTop: 4, color: colors.statusInfo, fontSize: 12 },
-    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text },
+    status: { marginTop: 4, marginBottom: 8 },
+    section: { ...type.caption, color: colors.textMuted, marginTop: 14, marginBottom: 6, fontWeight: '700' },
     card: {
-      flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      backgroundColor: colors.surface,
     },
-    fillBtn: { borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' },
-    fillBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 12 },
+    avatar: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarText: { color: colors.textOnAccent, fontSize: 20, fontWeight: '700' },
+    editPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+    rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+    stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 4, alignItems: 'center', gap: 2, borderWidth: StyleSheet.hairlineWidth },
+    version: {
+      ...type.caption,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginTop: 20,
+    },
   });
 }

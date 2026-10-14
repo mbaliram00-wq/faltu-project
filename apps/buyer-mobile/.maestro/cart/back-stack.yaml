@@ -1,0 +1,88 @@
+appId: app.faltu.buyer
+name: Cart back-stack — checkout → back returns to cart with state intact
+tags:
+  - cart
+---
+- runFlow: _prelude.yaml
+
+# --- butter detail → qty 2 → cart ----------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- assertVisible: "₹45 × 2"
+
+# --- cart → checkout ------------------------------------------------------------
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+- assertVisible: "Pay with"
+
+# --- back → cart, state untouched -----------------------------------------------
+- back
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 2"
+- assertVisible: "₹90"
+- assertVisible: "Bill details"
+- assertVisible:
+    id: "cart-checkout"
+- assertVisible:
+    id: "cart-item-inc"
+- assertVisible:
+    id: "cart-item-dec"
+- takeScreenshot: "cart-back-stack"

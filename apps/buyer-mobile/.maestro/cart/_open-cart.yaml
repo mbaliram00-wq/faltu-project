@@ -1,0 +1,11 @@
+appId: app.faltu.buyer
+---
+# Open the cart tab. Pop leftover Checkout (place-order leaves it on the stack).
+- tapOn:
+    id: "tab-cart"
+- runFlow:
+    when:
+      visible:
+        id: "checkout-place-order"
+    commands:
+      - tapOn: "Go back"

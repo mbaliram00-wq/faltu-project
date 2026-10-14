@@ -11,19 +11,23 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ActivityIndicator,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { TrackingTimelineView, trackingTimeline } from '../components/TrackingTimelineView';
+import { EmptyStateView } from '../components/EmptyStateView';
 import { DialogModal } from '../components/DialogModal';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
+import { BillSummary } from '../components/BillSummary';
 import { toast } from '../components/ToastContainer';
+import { maxContentWidth } from '../theme/adaptive';
 import type { Order } from '@faltu/api-client';
+import { statusLabel } from '../utils/statusLabel';
 
 const ORDER_SKELETON: SkeletonBlock[] = [
   { kind: 'heading', widthRatio: 0.6, heightPx: 24 },
@@ -54,22 +58,26 @@ export function OrderDetailScreen() {
   const [ratingComment, setRatingComment] = useState('');
   const [rated, setRated] = useState(false);
   const [tipGiven, setTipGiven] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
       const o = await api.getOrderById(orderId);
       setOrder(o);
-    } catch { /* ignore */ }
+      setError('');
+    } catch (e) {
+      setError(errorMessage(e));
+    }
     try {
       const p = await api.getPaymentByOrder(orderId);
       setPayment(p);
-    } catch { /* ignore */ }
+    } catch { /* payment is optional detail */ }
     try {
       const tl = await api.track(orderId);
       const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'CREATED';
       setTimeline({ events: tl.events, currentStatus });
-    } catch { /* ignore */ }
+    } catch { /* timeline is optional detail */ }
   }, [api, orderId]);
 
   useEffect(() => {
@@ -147,6 +155,7 @@ export function OrderDetailScreen() {
   if (loading && !order) {
     return (
       <View style={styles.root}>
+        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
         <SkeletonView blocks={ORDER_SKELETON} />
       </View>
     );
@@ -155,10 +164,12 @@ export function OrderDetailScreen() {
   if (!order) {
     return (
       <View style={styles.root}>
-        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
-          <Feather name="arrow-left" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.muted, { marginTop: 16 }]}>Order not found</Text>
+        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
+        {error ? (
+          <EmptyStateView kind="offline" onCTA={() => { setLoading(true); void load().finally(() => setLoading(false)); }} />
+        ) : (
+          <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('ordersMain')} />
+        )}
       </View>
     );
   }
@@ -169,17 +180,25 @@ export function OrderDetailScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
-          <Feather name="arrow-left" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Order {String(order.id).slice(0, 8)}…</Text>
-      </View>
+      <ScreenHeader title={`Order #${String(order.id).slice(0, 8)}`} onBack={() => navigation.goBack()} />
 
       {/* Status */}
-      <View style={[styles.statusBadge, styles.statusBadgeBg]}>
-        <Text style={[styles.statusText, styles.statusTextCol]}>{String(order.status)}</Text>
+      <View style={[styles.statusBadge, { backgroundColor: colors.statusInfoSurface }]}>
+        <Text style={[type.label, { color: colors.statusInfo }]}>{statusLabel(String(order.status))}</Text>
       </View>
+      {typeof order.addItemsWindowMsRemaining === 'number' && order.addItemsWindowMsRemaining > 0 ? (
+        <TouchableOpacity
+          testID="order-add-items"
+          style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }]}
+          onPress={() => (navigation as any).navigate('home', { screen: 'homeMain' })}
+          accessibilityRole="button"
+          accessibilityLabel="Forgot something, add items to this order"
+        >
+          <Text style={styles.actionBtnText}>
+            Forgot something? {Math.ceil(order.addItemsWindowMsRemaining / 1000)}s left
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Timeline */}
       {timeline ? (
@@ -195,7 +214,7 @@ export function OrderDetailScreen() {
           {order.items.map((it: any, idx: number) => (
             <View key={idx} style={styles.itemRow}>
               <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
-                {String(it.productId).slice(0, 8)}… × {it.quantity}
+                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
               </Text>
               {it.unitPricePaisa != null ? <Text style={styles.muted}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text> : null}
             </View>
@@ -203,11 +222,13 @@ export function OrderDetailScreen() {
         </View>
       ) : null}
 
-      {/* Price breakdown */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle} accessibilityRole="header">Payment</Text>
-        <Text style={styles.muted}>Total: {formatPaisa(order.totalPaisa ?? 0)}</Text>
-        {payment ? <Text style={styles.muted}>Status: {payment.status}</Text> : null}
+        <BillSummary
+          subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
+          deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
+        />
+        {payment ? <Text style={styles.muted}>Status: {statusLabel(String(payment.status))}</Text> : null}
       </View>
 
       {/* Address */}
@@ -221,13 +242,9 @@ export function OrderDetailScreen() {
       {/* Rider tracking */}
       {isTransit ? (
         <View style={styles.section}>
-          {riderLocation ? (
-            <Text style={styles.muted}>Rider: {riderLocation}</Text>
-          ) : (
-            <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => void loadRider()} accessibilityRole="button">
-              <Text style={styles.actionBtnText}>Track Rider</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent }]} onPress={() => (navigation as any).navigate('orderTracking', { orderId })} accessibilityRole="button" accessibilityLabel="Open tracking">
+            <Text style={styles.actionBtnText}>Open tracking</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 
@@ -240,7 +257,7 @@ export function OrderDetailScreen() {
         ) : null}
 
         {isDelivered && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.statusWarning }]} onPress={() => requestReturn()} accessibilityRole="button">
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.statusWarning }]} onPress={() => (navigation as any).navigate('returns', { orderId })} accessibilityRole="button">
             <Text style={[styles.actionBtnText, { color: colors.textOnWarning }]}>Return</Text>
           </TouchableOpacity>
         ) : null}
@@ -256,9 +273,11 @@ export function OrderDetailScreen() {
                 key={s}
                 style={[styles.starBtn, ratingStars >= s && { backgroundColor: colors.accent }]}
                 onPress={() => setRatingStars(s)}
+                accessibilityRole="button"
                 accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
+                accessibilityState={{ selected: ratingStars >= s }}
               >
-                <Text style={[styles.starText, { color: ratingStars >= s ? colors.textOnAccent : colors.textMuted }]}>{s}★</Text>
+                <Text style={[type.label, { color: ratingStars >= s ? colors.textOnAccent : colors.textMuted }]}>{s}★</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -274,8 +293,14 @@ export function OrderDetailScreen() {
           <Text style={styles.sectionTitle} accessibilityRole="header">Tip your rider</Text>
           <View style={styles.tipRow}>
             {[1000, 2000, 5000].map((p) => (
-              <TouchableOpacity key={p} style={[styles.tipBtn, { borderColor: colors.border }]} onPress={() => void addTip(p)}>
-                <Text style={[styles.tipText, { color: colors.text }]}>{formatPaisa(p)}</Text>
+              <TouchableOpacity
+                key={p}
+                style={[styles.tipBtn, { borderColor: colors.border }]}
+                onPress={() => void addTip(p)}
+                accessibilityRole="button"
+                accessibilityLabel={`Tip ${formatPaisa(p)}`}
+              >
+                <Text style={[type.label, { color: colors.text }]}>{formatPaisa(p)}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -298,27 +323,23 @@ export function OrderDetailScreen() {
 
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16 },
+    root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-    title: { fontSize: 20, fontWeight: '700', color: colors.text },
+    backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
+    title: { ...type.title, color: colors.text },
     statusBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-    statusText: { fontWeight: '600', fontSize: 13 },
     scrollContent: { paddingBottom: 40 },
-    statusBadgeBg: { backgroundColor: colors.accentSoft },
-    statusTextCol: { color: colors.textSecondary },
     timelineWrap: { marginVertical: 12 },
     section: { marginTop: 16 },
-    sectionTitle: { fontWeight: '700', fontSize: 14, color: colors.text, marginBottom: 6 },
+    sectionTitle: { ...type.bodyStrong, color: colors.text, marginBottom: 6 },
     muted: { color: colors.textMuted, fontSize: 13 },
     itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
     actions: { flexDirection: 'row', gap: 8, marginTop: 16, flexWrap: 'wrap' },
-    actionBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 },
+    actionBtn: { paddingHorizontal: 16, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 8 },
     actionBtnText: { color: colors.textOnAccent, fontWeight: '600', fontSize: 14 },
     stars: { flexDirection: 'row', gap: 6 },
-    starBtn: { width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent' },
-    starText: { fontWeight: '600', fontSize: 16 },
+    starBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, borderRadius: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent' },
     tipRow: { flexDirection: 'row', gap: 8 },
-    tipBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, borderWidth: 1 },
-    tipText: { fontWeight: '600', fontSize: 14 },
+    tipBtn: { paddingHorizontal: 16, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
   });
 }

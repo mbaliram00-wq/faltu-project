@@ -2,6 +2,7 @@
  * ServiceContext tests — mode persistence, config lookup, setMode.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render } from '@testing-library/react';
 import type { ServiceMode } from '../components/ServiceSwitcher';
 
 // Mock AsyncStorage
@@ -28,6 +29,35 @@ describe('ServiceContext', () => {
     // Import after mock setup to exercise the module
     const mod = await import('../state/ServiceContext');
     expect(mod).toBeDefined();
+  });
+
+  it('a tap before hydration wins over a late stored mode', async () => {
+    let resolveGet: (v: string | null) => void = () => {};
+    const pending = new Promise<string | null>((resolve) => {
+      resolveGet = resolve;
+    });
+    const storage = await import('@react-native-async-storage/async-storage');
+    vi.mocked(storage.default.getItem).mockImplementationOnce(() => pending);
+    const { ServiceProvider, useService } = await import('../state/ServiceContext');
+    let mode = '';
+    let setMode: (m: ServiceMode) => void = () => {};
+    function Probe() {
+      const s = useService();
+      mode = s.mode;
+      setMode = s.setMode;
+      return null;
+    }
+    render(
+      <ServiceProvider>
+        <Probe />
+      </ServiceProvider>,
+    );
+    act(() => setMode('grocery'));
+    await act(async () => {
+      resolveGet('food');
+      await pending;
+    });
+    expect(mode).toBe('grocery');
   });
 
   it('CONFIGS has entries for both food and grocery', async () => {

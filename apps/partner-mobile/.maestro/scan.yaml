@@ -1,0 +1,26 @@
+appId: app.faltu.partner
+tags:
+  - scan
+---
+# Search matches seeded barcode; camera modal opens and closes.
+- runFlow:
+    file: _login.yaml
+    env:
+      JWT: ${JWT}
+- tapOn:
+    id: tab-inventory
+- tapOn:
+    id: inv-search
+- inputText: ${BARCODE}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 15000
+- tapOn:
+    id: inv-camera
+- extendedWaitUntil:
+    visible: "Point at the GS1 barcode"
+    timeout: 15000
+- assertVisible: "Close camera"
+- tapOn: "Close camera"
+- assertNotVisible: "Point at the GS1 barcode"

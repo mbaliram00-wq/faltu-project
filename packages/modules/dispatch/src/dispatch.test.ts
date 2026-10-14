@@ -5,6 +5,7 @@ vi.mock('@faltu/db', () => {
   const order = { findUnique: vi.fn(), findMany: vi.fn() };
   const dispatchAssignment = {
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
     upsert: vi.fn(),
     findMany: vi.fn(),
   };
@@ -16,6 +17,7 @@ import {
   assignOrder,
   listQueue,
   getAssignment,
+  riderAssignedToBuyer,
   listMyAssignments,
   listRiderLoads,
   autoAssignPacked,
@@ -277,6 +279,13 @@ describe('listQueue / getAssignment', () => {
   it('getAssignment null when missing', async () => {
     vi.mocked(prisma.dispatchAssignment.findUnique).mockResolvedValue(null);
     expect(await getAssignment('x')).toBeNull();
+  });
+
+  it('riderAssignedToBuyer true only when assignment exists', async () => {
+    vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue({ id: 'd1' } as never);
+    expect(await riderAssignedToBuyer('b1', 'r1')).toBe(true);
+    vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue(null);
+    expect(await riderAssignedToBuyer('b1', 'r1')).toBe(false);
   });
 
   it('listMyAssignments maps active jobs for rider', async () => {

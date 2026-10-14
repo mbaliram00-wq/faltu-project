@@ -1,6 +1,6 @@
 # Faltu API Reference
 
-**Last Updated:** 2026-08-07
+**Last Updated:** 2026-10-04
 **Status: Implemented (Stage 1)**
 **API surface:** Stage 1 modular monolith
 **OpenAPI:** [openapi.yml](./openapi.yml) · served at `/openapi.json` and `/openapi.yaml`
@@ -480,12 +480,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/health` | No | Liveness/readiness of DB and Redis |
 | `GET` | `/healthz` | No | Liveness probe — process alive, no dependency check |
 | `GET` | `/readyz` | No | Readiness probe — DB + Redis gate, 503 when degraded |
-| `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) |
+| `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
+| `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
-| `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones (REALTIME_OPS_DASHBOARD.md) |
+| `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring (`errors.ratio` null below the sample floor — this process only) (REALTIME_OPS_DASHBOARD.md) |
 | `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
 | `GET` | `/metrics` | No | Prometheus text metrics (in-memory counters/histograms + scrape-time gauges) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
@@ -499,7 +500,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
 | `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
-| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` |
+| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
@@ -511,6 +512,12 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
+| `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
+| `POST` | `/orders/:id/delivery-proof` | rider/ops | Submit proof `{ type: OTP\|PHOTO\|SIGNATURE, otp?, photoUrl? }` → `DELIVERED` |
+| `GET` | `/orders/:id/delivery-proof` | rider/ops | Current proof row (status/attempts) |
+| `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; partial allowed → PARTIAL/PAID |
+| `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
@@ -545,6 +552,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
+| `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
+| `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
 | `POST` | `/inventory/:storeId/consume` | Yes | Conditional HARD→CONSUMED `{ productId, quantity }` |
@@ -557,11 +566,20 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/favorites/to-cart` | Yes | Stage 23/42/45/48: → cart (`productId?`, `clear?`, `storeId?`, `quantity?`) |
 | `DELETE` | `/favorites/:productId` | Yes | Stage 19: unsave product |
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
-| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation |
-| `GET` | `/stores/:storeId` | Yes | Store profile + optional `rating` `{ average, count }` |
-| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory |
+| `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) · fulfillment from city anchor: `etaMinutes`/`openNow`/`openLocal`/`closeLocal`/`timezone`/`deliveryFeePaisa`/`freeDeliveryAbovePaisa` (all nullable — null = no city anchor, show no promise) |
+| `GET` | `/stores/:storeId` | Yes | Store profile + `rating` `{ average, count }` + `cuisine`/`imageUrl` + same fulfillment fields as `GET /stores` (server-clock `openNow`; address-dependent serviceability stays on `GET /config/serviceability?storeId=`) |
+| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. |
+| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. |
+| `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
+| `GET` | `/me/stores` | JWT | Stores owned by this partner. |
+| `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
+| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown) |
+| `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
+| `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
+| `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
-| `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory |
+| `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
+| `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
 | `GET` | `/cart/stock-check` | Yes | Stage 25 stock; Stage 101 `?shortOnly=` |
 | `POST` | `/cart/trim-stock` | Yes | Stage 26: reduce qtys / remove zero-stock lines |
@@ -580,28 +598,21 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md) |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture) |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
 | `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
-| `GET` | `/addresses` | Yes | List user addresses |
-| `POST` | `/addresses` | Yes | Create address (address, lat, lng required) |
-| `PATCH` | `/addresses/:addressId` | Yes | Update address fields |
-| `DELETE` | `/addresses/:addressId` | Yes | Delete address |
-| `PUT` | `/addresses/:addressId/default` | Yes | Set default address |
-| `GET` | `/wallet/balance` | Yes | Get wallet balance |
-| `POST` | `/wallet/topup` | Yes | Top up wallet (amountPaisa required) |
-| `GET` | `/wallet/transactions` | Yes | List wallet transactions |
-| `POST` | `/wallet/deduct` | Yes | Deduct from wallet (internal use) |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` serviceability (Stage 7 lite; GeoHash tile path when index built) |
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Per-store serviceability center: `{ lat, lng, radiusKm? }` — overrides city anchor (reload to re-index) |
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
+| `GET` | `/orders/:id/picklist` | picker, partner, manager, admin | Server-owned pick list for the order; pick items with `pickedQty` |
+| `PATCH` | `/orders/:id/picklist/item` | picker, partner, manager, admin | Body `{ productId, pickedQty }` — per-line pick progress |
 | `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |
@@ -619,9 +630,10 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/notifications/:id/unread` | Yes | Stage 60: mark unread (owner) |
 | `GET` | `/dispatch/queue` | partner/manager/admin/support/rider | Queue; filters · Stage 147 sort · Stage 177 minTotal |
 | `GET` | `/dispatch/my-assignments` | rider (admin/support + `?riderId`) | Jobs; limit/status · Stage 127 offset |
+| `GET` | `/dispatch/my-history` | rider | Completed / failed / returned deliveries (limit 1–100, default 20) |
 | `GET` | `/dispatch/loads` | partner/manager/admin/support | Loads; filters · Stage 137 withGps · Stage 156 sort |
 | `POST` | `/dispatch/location` | rider | Body `{ lat, lng, at? }` GPS ping (stale>30s/future rejected) |
-| `GET` | `/dispatch/location/:riderId` | rider (self) / ops | One rider location |
+| `GET` | `/dispatch/location/:riderId` | rider (self) / ops / buyer (assigned rider) | One rider location |
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
@@ -629,6 +641,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for JWT rider; stale auto-EXPIRED on read |
+| `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
+| `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
@@ -651,6 +665,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
 | `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified; rejected → order `REJECTED` terminal, notes become reject reason) |
 | `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution (REJECTED → order `REJECTED` terminal) |
+| `POST` | `/support` | buyer | Body `{ subject, message, orderId? }` → 201 OPEN case + initial buyer message; `intent` from deterministic ticket classifier (routing hint) |
+| `GET` | `/support` | buyer (own) / admin/support | Cases; filter `status`/`limit` |
+| `GET` | `/support/:id` | owner buyer / admin/support | One case with message thread |
+| `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
+| `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |
@@ -660,6 +679,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/payouts/financial-settlement` | admin | C2.1 ingest PSP report → reconciliation status |
 | `GET` | `/payouts/mismatches` | admin/support | C2.2 reconciliation mismatches; `?limit=` |
 | `GET` | `/ai/costs` | admin | D2 per-feature AI spend snapshot (in-memory) |
+| `POST` | `/ai/suggest` | none (rate-limited) | Smart search: products + summary line (buyer `useAI`) |
+| `POST` | `/ai/voice-intent` | none (rate-limited) | Voice transcript → structured intent (buyer-mobile seam) |
+| `POST` | `/assistant/plan` | buyer | Shopping-assistant basket plan (buyer-web AI plan button) |
 
 ---
 
@@ -1691,23 +1713,23 @@ were shipped after the Stage 1 contract freeze — see
 and per-route auth. OpenAPI coverage for these groups is pending; the contract
 checker scans their sources (`check-api-contract.mjs` ROUTE_SOURCES).
 
+**Removed 2026-09** (zero consumers, commit 08c75df — see [PROTOTYPES.md](./PROTOTYPES.md)):
+Supplier `/supplier`, Kitchen `/kitchen`, Pharmacy `/pharmacy`, Subscriptions
+`/subscriptions`, Gourmet `/gourmet`, Pickpath `/pickpath`, DR `/dr`,
+Experiments `/experiments`, and all `/auth/passkey/*`, `/auth/sessions*`,
+`/auth/history` routes — routes and servers are gone (api-client
+passkey/session/history/subscription/supplier methods are stale, 404 if called).
+`policy` was **inlined** into the monolith (`src/policy.ts` — `GET /policy/decide` still live).
+
 | Group | Mount | Notable routes |
 | --- | --- | --- |
-| Auth / identity | `/auth/*` | `POST /auth/register` · `/auth/passkey/register|login/{options,verify}` · `/auth/sessions` (+`:id` DELETE) · `/auth/history` · `/auth/passkey/credentials` |
-| Supplier (B2B) | `/supplier/*` | `POST /suppliers` · `/orders` + `/:id/transition` · `/statements` + `generate` + `/:id/paid` |
-| Kitchen | `/kitchen/*` | `/kitchens` + `/:id/menu` · `/orders` + `/:id/transition` |
-| Pharmacy | `/pharmacy/*` | `/pharmacies` + `/:id/items` · `/prescriptions` (+`/:id/review`, `/mine`) · `/orders` + `/:id/transition` |
-| Subscriptions | `/subscriptions/*` | `/invites` · `/claim` · `/me` · `/coins` (+`/redeem`) · `/renew` |
-| Gourmet | `/gourmet/*` | `GET /section` · `POST /curate` |
-| Assistant | `/assistant/*` | `POST /plan` |
+| Assistant / AI | `/assistant/*`, `/ai/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) — source `apps/backend/monolith/src/ai-routes.ts` (added 2026-10) |
 | Images | `/images/*` | `GET /meta/:productId` |
-| Pickpath | `/pickpath/*` | `POST /batch` · `POST /sequence` |
-| DR | `/dr/*` | `GET /status` · `POST /tick` · `POST /reset` |
-| Experiments | `/experiments/*` | `POST /run` |
 | Cart | `/cart/*` | `POST /reorder-ai` (AI reorder, added alongside) |
 
-SCIM 2.0 (`/scim/v2/*` — Users/Groups/Schemas) and MCP (stdio JSON-RPC, non-HTTP)
-also shipped; both documented in their module packages.
+SCIM 2.0 (`/scim/v2/*`) was removed with the prototype package 2026-09; MCP
+(stdio JSON-RPC, non-HTTP) gateway package was removed 2026-08 — both remain
+documented only in their module docs (now Deprecated).
 
 ## 25. References
 

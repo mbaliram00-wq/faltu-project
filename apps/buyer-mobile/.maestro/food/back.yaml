@@ -1,0 +1,30 @@
+appId: app.faltu.buyer
+name: Food — restaurant back returns to food Home
+tags:
+  - food
+---
+- runFlow: _prelude.yaml
+# Don't tap the hero title — the Nearby subtitle is the card-list anchor.
+- scrollUntilVisible:
+    element: "[0-9]+ stores delivering"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "restaurant-card"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-back"
+    timeout: 20000
+- tapOn:
+    id: "restaurant-back"
+# Home keeps its scroll offset (stack keeps the screen mounted) — the Nearby
+# list is still on screen after back; scroll up to reach the search entry.
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-card"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "home-search-entry"
+    direction: UP
+    timeout: 15000

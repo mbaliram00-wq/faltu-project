@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, rebuild]
   pull_request:
-    branches: [main]
+    branches: [master]
 
 jobs:
   gate:
@@ -15,8 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -46,7 +44,7 @@ jobs:
         ports:
           - 5434:5432
         options: >-
-          --health-cmd pg_isready -U faltu -d faltudb
+          --health-cmd "pg_isready -U faltu -d faltudb"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 5
@@ -62,13 +60,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install
+      - run: pnpm build:packages
       - run: pnpm --filter @faltu/db exec prisma db push --accept-data-loss
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
@@ -78,22 +75,26 @@ jobs:
       - name: Start server
         run: |
           pnpm --filter @faltu/monolith build
-          pnpm --filter @faltu/monolith start &
-          sleep 3
-          for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && break; sleep 1; done
+          # tsx: node dist hits ESM directory-import on workspace package roots
+          pnpm --filter @faltu/monolith exec tsx src/server.ts &
+          ok=0
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/health > /dev/null && ok=1 && break; sleep 1; done
+          test "$ok" = 1
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           RATE_LIMIT_MAX: "100000"
-          LOG_LEVEL: silent
-          NODE_V8_COVERAGE: coverage/integration-v8
+          LOG_LEVEL: error
+          AUTH_DEV_LOGIN: "1"
+          NODE_ENV: development
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/integration-v8
       - run: pnpm vitest run --config vitest.integration.ts
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          LOG_LEVEL: silent
+          LOG_LEVEL: error
       - name: Integration coverage report (monolith over HTTP)
         run: node scripts/integration-coverage.mjs
       - name: Upload integration coverage
@@ -104,13 +105,14 @@ jobs:
       - name: Start ws-gateway
         run: |
           pnpm --filter @faltu/ws-gateway build
-          pnpm --filter @faltu/ws-gateway start &
-          sleep 2
-          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && break; sleep 1; done
+          pnpm --filter @faltu/ws-gateway exec tsx src/server.ts &
+          ok=0
+          for i in $(seq 1 30); do curl -sf http://localhost:3001/health > /dev/null && ok=1 && break; sleep 1; done
+          test "$ok" = 1
         env:
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          LOG_LEVEL: silent
+          LOG_LEVEL: error
       - name: Build @faltu/utils (smoke scripts import dist/)
         run: pnpm --filter @faltu/utils build
       - name: Demo e2e smoke
@@ -130,7 +132,7 @@ jobs:
 
   docker:
     needs: [gate]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

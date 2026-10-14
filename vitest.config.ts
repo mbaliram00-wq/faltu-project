@@ -17,6 +17,9 @@ export default defineConfig({
         '**/node_modules/**',
         '**/src/index.ts',
         '**/*.d.ts',
+        // Expo RN shell — no node/jsdom test runtime. Testable rider logic
+        // lives in @faltu/delivery-app (90% floor), the UI is .tsx and thin.
+        'apps/delivery-mobile/**',
       ],
       reporter: ['text', 'json-summary'],
       thresholds: {

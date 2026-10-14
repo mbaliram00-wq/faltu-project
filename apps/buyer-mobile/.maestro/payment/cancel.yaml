@@ -1,0 +1,68 @@
+appId: app.faltu.buyer
+name: Orders — cancel newest order via confirm dialog
+tags:
+  - payment
+---
+# Expand newest card (createdAt desc → index 0) → Cancel → dialog →
+# CANCELLED. Wrapper asserts GET /orders newest status = CANCELLED.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- tapOn: "Continue shopping"
+- extendedWaitUntil:
+    visible:
+      id: "tab-orders"
+    timeout: 15000
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible:
+      id: "order-card"
+    timeout: 20000
+- tapOn:
+    id: "order-card"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "order-cancel"
+    timeout: 15000
+- tapOn:
+    id: "order-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "dialog-cancel-order"
+    timeout: 10000
+- tapOn:
+    id: "dialog-cancel-order"
+- extendedWaitUntil:
+    notVisible:
+      id: "dialog-cancel-order"
+    timeout: 15000
+# Refresh is async; total varies with peak-band fee (₹132 at 08:00, ₹74 off-peak).
+- extendedWaitUntil:
+    visible: "CANCELLED · ₹[0-9]+"
+    timeout: 15000
+- takeScreenshot: "payment-cancel"

@@ -1,0 +1,36 @@
+appId: app.faltu.buyer
+name: "Voice 03 MOCK lane: no-speech error shows honest copy + recovery"
+tags:
+  - voice
+---
+# Real recognizer on silence ends the utterance without a final → NATIVE_END
+# / ERROR(no-speech) → friendly copy + Try again / Dismiss, never a dead end.
+- launchApp:
+    permissions:
+      microphone: allow
+- runFlow:
+    file: "../search/setup.yaml"
+- tapOn:
+    id: "voice-mic"
+- extendedWaitUntil:
+    visible:
+      id: "voice-test-seam"
+    timeout: 10000
+- tapOn:
+    id: "voice-test-nospeech"
+- extendedWaitUntil:
+    visible:
+      id: "voice-error"
+    timeout: 5000
+- assertVisible: "Didn't catch that. Try again."
+- assertVisible:
+    id: "voice-retry"
+- tapOn:
+    id: "voice-dismiss"
+- extendedWaitUntil:
+    notVisible:
+      id: "voice-panel"
+    timeout: 5000
+- assertVisible:
+    id: "search-input"
+- takeScreenshot: "voice-04-error-dismissed"

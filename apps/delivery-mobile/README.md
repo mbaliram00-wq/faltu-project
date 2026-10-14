@@ -1,89 +1,37 @@
 # Faltu Delivery Mobile (Expo)
 
-**Status: Partial** — rider work tool: offers, phased active delivery, real GPS ping, history.
+**Status: Partial** — rider operational app over `@faltu/api-client`; domain logic lives in `@faltu/delivery-app`.
 
 ## Run
 
 ```bash
+# API + seed
 make dev
-pnpm mint-token rider            # rider JWT
+
+# Mobile
 pnpm --filter @faltu/delivery-mobile start
-# or: make delivery-mobile
+# then press i / a / w for simulator / device / web
 ```
 
-Physical device (the ws-gateway URL is derived from the API host on :3001):
+Sign-in: **Dev sign in** mints a seed-rider JWT via `POST /auth/dev-login` (monolith
+needs `AUTH_DEV_LOGIN=1`). For a real token: `pnpm mint-token rider`, paste it under
+"Use a rider token instead".
+
+Set API host for physical devices:
 
 ```bash
-EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/delivery-mobile start
+EXPO_PUBLIC_API_URL=http://<your-lan-ip>:3000 pnpm --filter @faltu/delivery-mobile start
 ```
 
-## Role boundary
+## Scope
 
-This app records the delivery transitions the rider role owns — `PICKED_UP`,
-`IN_TRANSIT`, `DELIVERED`, `FAILED_DELIVERY`, `RETURNED`, `RE_ATTEMPT`. It does
-not price orders, assign riders, collect COD, capture proof of delivery or
-compute payouts.
+- Auth gate: dev sign-in (`POST /auth/dev-login`) or pasted rider JWT; no OTP — Firebase Auth is ADR-deferred
+- Home: availability (real `GET/POST /dispatch/availability`), active delivery, today's payout
+- Offers: live countdown, real `factors` ETA/surge, accept/decline with pending state
+- Active delivery: phased next-action, timeline, report-problem reason picker
+- Earnings: `GET /payouts/earnings/me` (weekly payout settlement)
+- Notifications: deep-link by `data.orderId`
+- Location: `expo-location` (real GPS on native, browser geolocation on web)
 
-## What it does
-
-- **Delivery** (home) — the active delivery owns the screen: status + elapsed,
-  a real progress timeline, destination, items, and **one** primary action
-  pinned in thumb reach. With no active delivery it shows availability and
-  waits rather than filling space.
-- **Offers** — each offer carries the server's own expiry, so the countdown is
-  real. Accept is the dominant control; an expired offer cannot be accepted.
-- **History** — completed, failed and returned deliveries.
-- **Alerts** / **Profile** — notifications, vehicle, welfare, support.
-
-## Phases are derived, arrival is local
-
-`TO_PICKUP → AT_PICKUP → TO_CUSTOMER → AT_CUSTOMER` is computed from the real
-order status plus two **local** waypoints the rider marks ("I'm at the store",
-"I'm at the customer"). A waypoint changes the next action and the timeline; it
-never writes an order status. Every server transition goes through a
-confirmation sheet that states the consequence.
-
-## Location is real or absent
-
-The ping loop (`POST /dispatch/location`, 15s, matching the server's cadence)
-runs only while the rider is online **and** holding a usable fix. A stale or
-missing fix is never sent — the last thing dispatch needs is a made-up position.
-The header states `Location live / Locating / Stale / Off / Denied / No location`
-and offers `Enable location` or `Retry` as the way out.
-
-The hardware is behind an injectable provider (`src/infrastructure/locationProvider.ts`),
-so a different GPS module or a handheld vendor changes one file.
-
-## Backend-blocked (not faked)
-
-| Gap | Evidence |
-|---|---|
-| Online / off duty | No endpoint records a rider as available. Availability is a **device** setting and the UI says so. |
-| Rider earnings | `GET /payouts/earnings/me` exists in the monolith but is **not exposed in `@faltu/api-client`**. The app shows no rupee figure; the order total is what the customer paid, not what the rider earns. |
-| COD collection | No field or endpoint |
-| Proof of delivery (OTP / photo / signature) | No endpoint |
-| Failed-delivery reason code | `transitionOrderStatus(id, status)` accepts no reason |
-| Per-order ETA / distance | Not on `Order` or `DispatchAssignment`; the app shows **elapsed** time, never a promised ETA |
-| Customer address / phone | The order read returns neither, so customer navigation is disabled with an explanation |
-| Turn-by-turn navigation | No nav SDK; one-tap **external** map search by address (store address only) |
-| Notification deep links | Notifications carry no route field |
-
-## API/type mismatch found
-
-The order read returns `buyerId` while `@faltu/api-client`'s `Order` declares
-`userId`. The app reads both.
-
-## Toolchain notes
-
-- `metro.config.cjs`, not `.js`: the package is `"type": "module"`, so a `.js`
-  Metro config is parsed as ESM and its `require` calls throw before Expo starts.
-- `disableHierarchicalLookup` is deliberately **not** set — it breaks pnpm's
-  isolated `node_modules`.
-- `typescript` is pinned to `~5.6.3` because `@expo/cli` calls the TypeScript 5
-  API (`ts.getCurrentDirectory`), which TypeScript 7 does not expose.
-
-Domain logic (`apps/delivery-app`) is a separate, tested TS shell; this app
-reimplements the phase rules in `src/lib/delivery.ts` because the two apps
-cannot import each other.
-
-Web twin: `apps/rider-web`.
+Not built: maps / turn-by-turn (no coordinates exposed to riders), push (FCM), proof-of-delivery, COD.
+See [docs/apps/delivery-app.md](../../docs/apps/delivery-app.md).

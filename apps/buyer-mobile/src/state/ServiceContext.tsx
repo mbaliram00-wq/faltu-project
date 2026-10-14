@@ -1,56 +1,46 @@
 /**
- * ServiceContext — single source of truth for which service mode the user is in.
- * Replaces the bare `serviceMode` string in HomeContext with a typed config object.
- *
- * ponytail: dual-cart uses two cart keys in CartProvider. This context only
- * provides the mode + service-specific metadata. No UI logic here.
+ * ServiceContext — single source of truth for Food / Grocery mode.
+ * Home, Search, cart chrome, and analytics all read this. Do not fork mode.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { light } from '@faltu/web-tokens/rn';
 import type { ServiceMode } from '../components/ServiceSwitcher';
+import { logEvent } from '../observability/logger';
 
 export interface ServiceConfig {
   key: ServiceMode;
   label: string;
-  icon: 'sun' | 'shopping-bag';
-  /** Warm accent for food, cool accent for grocery */
+  icon: 'coffee' | 'shopping-bag';
   tint: string;
-  /** Placeholder text for search bar */
+  tintSoft: string;
+  onTint: string;
   searchPlaceholder: string;
-  /** Empty state message when no products */
   emptyMessage: string;
-  /** Home screen section labels */
-  homeSections: {
-    primary: string;
-    secondary: string;
-  };
+  homeSections: { primary: string; secondary: string };
 }
 
-const FOOD_CONFIG: ServiceConfig = {
+export const FOOD_CONFIG: ServiceConfig = {
   key: 'food',
   label: 'Food',
-  icon: 'sun',
-  tint: light.colors.accent,
-  searchPlaceholder: 'Search restaurants, cuisines, dishes…',
+  icon: 'coffee',
+  tint: '#ea580c',
+  tintSoft: '#fff7ed',
+  onTint: '#ffffff',
+  searchPlaceholder: 'Search dishes & cuisines…',
   emptyMessage: 'No restaurants nearby',
-  homeSections: {
-    primary: 'Popular near you',
-    secondary: 'What are you craving?',
-  },
+  homeSections: { primary: 'Top Restaurants', secondary: 'Cuisines Near You' },
 };
 
-const GROCERY_CONFIG: ServiceConfig = {
+export const GROCERY_CONFIG: ServiceConfig = {
   key: 'grocery',
   label: 'Grocery',
   icon: 'shopping-bag',
-  tint: light.colors.statusSuccess,
-  searchPlaceholder: 'Search products, brands, categories…',
+  tint: '#16a34a',
+  tintSoft: '#ecfdf5',
+  onTint: '#ffffff',
+  searchPlaceholder: 'Search products & brands…',
   emptyMessage: 'No stores delivering here',
-  homeSections: {
-    primary: 'Frequently bought',
-    secondary: 'Shop by category',
-  },
+  homeSections: { primary: 'Your usuals', secondary: 'Shop by category' },
 };
 
 const CONFIGS: Record<ServiceMode, ServiceConfig> = {
@@ -70,28 +60,33 @@ const ServiceCtx = createContext<ServiceContextValue | null>(null);
 
 export function ServiceProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ServiceMode>('grocery');
+  // A tap before AsyncStorage resolves must win. Late hydration used to
+  // overwrite Grocery (just pinned) back to the previous Food preference —
+  // search then ran the food catalog and returned nothing.
+  const userChose = useRef(false);
 
-  // Load persisted preference on boot
   useEffect(() => {
     void AsyncStorage.getItem(SERVICE_PREF_KEY).then((stored) => {
-      if (stored === 'food' || stored === 'grocery') {
-        setModeState(stored);
-      }
+      if (userChose.current) return;
+      if (stored === 'food' || stored === 'grocery') setModeState(stored);
     });
   }, []);
 
   const setMode = useCallback((m: ServiceMode) => {
-    setModeState(m);
-    void AsyncStorage.setItem(SERVICE_PREF_KEY, m);
+    userChose.current = true;
+    setModeState((prev) => {
+      if (prev === m) return prev;
+      logEvent('service.mode', { mode: m });
+      void AsyncStorage.setItem(SERVICE_PREF_KEY, m);
+      return m;
+    });
   }, []);
 
-  const value: ServiceContextValue = {
-    mode,
-    config: CONFIGS[mode],
-    setMode,
-  };
-
-  return <ServiceCtx.Provider value={value}>{children}</ServiceCtx.Provider>;
+  return (
+    <ServiceCtx.Provider value={{ mode, config: CONFIGS[mode], setMode }}>
+      {children}
+    </ServiceCtx.Provider>
+  );
 }
 
 export function useService(): ServiceContextValue {
@@ -99,5 +94,3 @@ export function useService(): ServiceContextValue {
   if (!ctx) throw new Error('useService must be used inside ServiceProvider');
   return ctx;
 }
-
-export { FOOD_CONFIG, GROCERY_CONFIG };

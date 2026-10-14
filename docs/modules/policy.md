@@ -1,8 +1,8 @@
 # policy Module
 
-**Last Updated:** 2026-08-19  
+**Last Updated:** 2026-10-04  
 **Status: Implemented**  
-**Package:** `@faltu/modules/policy`
+**Package:** ~~`@faltu/modules/policy`~~ → inlined into `apps/backend/monolith/src/policy.ts` (package removed 2026-09, 08c75df)
  · **Mount:** `/policy/decide`
 
 ## Overview

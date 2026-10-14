@@ -3,12 +3,14 @@ import type {
   CategoryFacet,
   ProductSearchResult,
   Store,
+  StoreFulfillment,
   StoreProduct,
   StoreRating,
 } from './types.js';
 import {
   getTypesenseConfig,
   searchTypesenseProducts,
+  searchTypesenseGlobal,
   upsertProducts,
   ensureProductsCollection,
 } from './typesense.js';
@@ -36,19 +38,89 @@ export interface CatalogServiceDeps {
     storeId: string,
     productIds: string[],
   ) => Promise<Record<string, number>>;
+  /**
+   * Store details: fulfillment promise from the store's city anchor.
+   * Composition root derives it from `listCities` + `isOpenAt` (openNow is
+   * computed per call so it never goes stale inside a cache window).
+   * Missing hook or store without anchor → all-null (no invented promise).
+   */
+  getStoreFulfillment?: (storeId: string) => Promise<StoreFulfillment | null>;
 }
 
-async function attachRating(
-  base: Omit<Store, 'rating'>,
-  deps: CatalogServiceDeps,
-): Promise<Store> {
-  if (!deps.getStoreRating) return { ...base, rating: null };
-  try {
-    const rating = await deps.getStoreRating(base.id);
-    return { ...base, rating: rating ?? null };
-  } catch {
-    return { ...base, rating: null };
+/** Store before rating + fulfillment are attached. */
+export type StoreCore = Omit<Store, 'rating' | keyof StoreFulfillment>;
+
+async function attachStoreMeta(base: StoreCore, deps: CatalogServiceDeps): Promise<Store> {
+  let rating: StoreRating | null = null;
+  if (deps.getStoreRating) {
+    try {
+      rating = (await deps.getStoreRating(base.id)) ?? null;
+    } catch {
+      rating = null;
+    }
   }
+  let fulfillment: StoreFulfillment = {
+    etaMinutes: null,
+    openNow: null,
+    openLocal: null,
+    closeLocal: null,
+    timezone: null,
+    deliveryFeePaisa: null,
+    freeDeliveryAbovePaisa: null,
+  };
+  if (deps.getStoreFulfillment) {
+    try {
+      fulfillment = (await deps.getStoreFulfillment(base.id)) ?? fulfillment;
+    } catch {
+      // keep nulls — a broken city config must not blank the store
+    }
+  }
+  return {
+    ...base,
+    rating,
+    ...fulfillment,
+    // Manual partner switch outranks city hours: closed store reports closed
+    // even inside the city's open window.
+    openNow: base.isOpen === false ? false : fulfillment.openNow,
+  };
+}
+
+/** Partner manual intake switch. Stores enter BUSY/PAUSED/CLOSED with no new orders. */
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const normalized = String(mode).toUpperCase();
+  if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
+    return false;
+  }
+  if (normalized === 'SCHEDULED') {
+    const t = resumeAt ? Date.parse(String(resumeAt)) : NaN;
+    if (!Number.isFinite(t) || t <= Date.now()) return false;
+  }
+  const isOpen = normalized === 'OPEN';
+  const updated = await prisma.store.updateMany({
+    where: { id: storeId },
+    data: {
+      intakeMode: normalized,
+      isOpen,
+      intakeResumeAt: normalized === 'SCHEDULED' ? new Date(String(resumeAt)) : null,
+    },
+  });
+  return updated.count === 1;
+}
+
+/** GS1 barcode first hit for this store. Never silent wrong-SKU. */
+export async function findProductByBarcode(storeId: string, barcode: string) {
+  return prisma.product.findFirst({ where: { storeId, barcode } });
+}
+
+/** Partner manual intake switch. City hours stay on `openNow` via getStore. */
+export async function setStoreOpen(storeId: string, isOpen: boolean): Promise<boolean> {
+  const updated = await prisma.store.updateMany({
+    where: { id: storeId },
+    data: isOpen
+      ? { isOpen: true, intakeMode: 'OPEN', intakeResumeAt: null }
+      : { isOpen: false },
+  });
+  return updated.count === 1;
 }
 
 /** Stage 64: optional name/location filter. */
@@ -104,6 +176,7 @@ function isCatalogDeps(v: unknown): v is CatalogServiceDeps {
   return (
     'getStoreRating' in v ||
     'getAvailableByProduct' in v ||
+    'getStoreFulfillment' in v ||
     'isFeatureEnabled' in v
   );
 }
@@ -312,7 +385,7 @@ export async function listStores(
                                     },
                                   }
                                 : undefined,
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
     orderBy: {
       name:
         opts.sort === 'name_desc'
@@ -328,11 +401,13 @@ export async function listStores(
   });
   let result = await Promise.all(
     stores.map((s) =>
-      attachRating(
+      attachStoreMeta(
         {
           id: s.id,
           name: s.name,
           location: s.location,
+          cuisine: s.cuisine,
+          imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
         },
@@ -389,16 +464,39 @@ export async function getStore(
 ): Promise<Store | null> {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      cuisine: true,
+      imageUrl: true,
+      createdAt: true,
+      updatedAt: true,
+      // Partner ops read these off GET/PATCH /stores/:id (openapi Store).
+      isOpen: true,
+      intakeMode: true,
+      intakeResumeAt: true,
+    },
   });
   if (!store) return null;
-  return attachRating(
+  if (store.intakeMode === 'SCHEDULED' && store.intakeResumeAt && store.intakeResumeAt.getTime() <= Date.now()) {
+    await prisma.store.updateMany({ where: { id: storeId }, data: { intakeMode: 'OPEN', isOpen: true, intakeResumeAt: null } });
+    store.intakeMode = 'OPEN';
+    store.isOpen = true;
+    store.intakeResumeAt = null;
+  }
+  return attachStoreMeta(
     {
       id: store.id,
       name: store.name,
       location: store.location,
+      cuisine: store.cuisine,
+      imageUrl: store.imageUrl,
       createdAt: store.createdAt.toISOString(),
       updatedAt: store.updatedAt.toISOString(),
+      isOpen: store.isOpen,
+      intakeMode: store.intakeMode,
+      intakeResumeAt: store.intakeResumeAt ? store.intakeResumeAt.toISOString() : null,
     },
     deps,
   );
@@ -410,6 +508,8 @@ export type ProductSort = 'name' | 'price_asc' | 'price_desc';
 export interface ProductQuery {
   q?: string;
   category?: string;
+  /** Exact brand (case-insensitive). */
+  brand?: string;
   /** Stage 122: category startsWith (ignored when category exact set). */
   categoryPrefix?: string;
   /** Stage 200: category endsWith (ignored when category/categoryPrefix set). */
@@ -430,6 +530,8 @@ export interface ProductQuery {
   productIdPrefix?: string;
   /** Stage 490: exact product id */
   productId?: string;
+  /** Pack-size variant group — returns every sibling row (SKU stays id). */
+  variantGroupId?: string;
   /** Stage 288: product id endsWith */
   productIdSuffix?: string;
   /** Stage 308: exclude exact category (case-insensitive; ignored when category set) */
@@ -679,6 +781,9 @@ async function searchPostgres(
     where: {
       storeId,
       ...(opts.productId ? { id: opts.productId.trim().slice(0, 64) } : {}),
+      ...(opts.variantGroupId
+        ? { variantGroupId: opts.variantGroupId.trim().slice(0, 64) }
+        : {}),
       ...(q
         ? {
             OR: [
@@ -688,6 +793,9 @@ async function searchPostgres(
           }
         : {}),
       ...(category ? { category: { equals: category, mode: 'insensitive' } } : {}),
+      ...(opts.brand?.trim()
+        ? { brand: { equals: opts.brand.trim().slice(0, 64), mode: 'insensitive' } }
+        : {}),
       ...(categoryPrefix
         ? { category: { startsWith: categoryPrefix, mode: 'insensitive' } }
         : {}),
@@ -832,6 +940,19 @@ async function searchPostgres(
       pricePaisa: true,
       category: true,
       imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
+      veg: true,
+      // Floor identity: GTIN for scan confirm, shelf for walk guidance. Both
+      // nullable; a null barcode means the picker confirms that line from the
+      // list instead of scanning it.
+      barcode: true,
+      location: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -845,6 +966,16 @@ async function searchPostgres(
     pricePaisa: p.pricePaisa,
     category: p.category,
     imageUrl: p.imageUrl,
+    brand: p.brand,
+    packSize: p.packSize,
+    unit: p.unit,
+    mrpPaisa: p.mrpPaisa,
+    images: p.images,
+    variantGroupId: p.variantGroupId,
+    variantLabel: p.variantLabel,
+    veg: p.veg,
+    barcode: p.barcode,
+    location: p.location,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)
@@ -890,6 +1021,43 @@ function applyInStockFilter(products: StoreProduct[], inStock?: boolean): StoreP
 }
 
 /**
+ * Authoritative single product — PDP deep link, cold start, revalidation.
+ * Returns null when the product id is unknown/deleted (caller maps to 404).
+ */
+export async function getProductById(
+  productId: string,
+  deps: CatalogServiceDeps = {},
+): Promise<StoreProduct | null> {
+  const p = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      storeId: true,
+      name: true,
+      description: true,
+      pricePaisa: true,
+      category: true,
+      imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
+      veg: true,
+    },
+  });
+  if (!p) return null;
+  const [withStock] = await attachAvailableStock(
+    p.storeId,
+    [{ ...p, available: null }],
+    deps,
+  );
+  return withStock ?? null;
+}
+
+/**
  * Product search: Typesense when TYPESENSE_URL is set and healthy, else PostgreSQL ILIKE.
  * Empty `q` uses Typesense `*` when configured (full store + facets); fail-open to Postgres.
  * Always includes `categories` facet for UI chips.
@@ -919,6 +1087,10 @@ export async function searchProducts(
         opts.sort,
       );
       products = applyPriceFilter(products, opts.minPricePaisa, opts.maxPricePaisa);
+      if (opts.variantGroupId) {
+        const gid = opts.variantGroupId.trim().slice(0, 64);
+        products = products.filter((p) => p.variantGroupId === gid);
+      }
       if (!opts.category && opts.categoryPrefix) {
         const pref = opts.categoryPrefix.trim().toLowerCase();
         if (pref) {
@@ -1206,9 +1378,313 @@ export async function reindexProductsToTypesense(
       pricePaisa: true,
       category: true,
       imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
+      veg: true,
     },
     take: 10_000,
   });
   const indexed = await upsertProducts(cfg, products as StoreProduct[]);
   return { indexed, skipped: false };
+}
+
+// ── Cross-store (global) search ───────────────────────────────────────────
+
+export interface GlobalSearchOpts {
+  q?: string;
+  /** food = cuisine set, grocery = cuisine null, omitted = all stores. */
+  mode?: 'food' | 'grocery';
+  category?: string;
+  brand?: string;
+  /** Requires stock hook; routes the Typesense path to Postgres (see below). */
+  inStock?: boolean;
+  /** Default relevance (exact → prefix → token → contains → description → category). */
+  sort?: ProductSort | 'relevance';
+  minPricePaisa?: number;
+  maxPricePaisa?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface GlobalSearchResult {
+  backend: 'postgres' | 'typesense';
+  /** Exact matches after filters (window capped at 10000). */
+  total: number;
+  products: StoreProduct[];
+  /** Stores matching q on name/location/cuisine (cap 8); empty when q empty. */
+  stores: Store[];
+  /** Category counts over the full match set (chips stay exact). */
+  categories: CategoryFacet[];
+}
+
+const GLOBAL_STORE_POOL_CAP = 100;
+const GLOBAL_STORE_HIT_CAP = 8;
+// ponytail: PG global search loads ≤10k matching rows for in-memory rank +
+// exact total; push ranking into SQL/Typesense if catalogs exceed that.
+const GLOBAL_PG_WINDOW = 10_000;
+
+function modeStoreWhere(mode?: 'food' | 'grocery'):
+  | { cuisine: { not: null } }
+  | { cuisine: null }
+  | Record<string, never> {
+  if (mode === 'food') return { cuisine: { not: null } };
+  if (mode === 'grocery') return { cuisine: null };
+  return {};
+}
+
+/** Relevance tier — lower is better. */
+function relevanceTier(p: StoreProduct, ql: string): number {
+  const name = p.name.toLowerCase();
+  if (name === ql) return 0;
+  if (name.startsWith(ql)) return 1;
+  if (name.split(/[\s\-/,]+/).some((t) => t.startsWith(ql))) return 2;
+  if (name.includes(ql)) return 3;
+  if ((p.description ?? '').toLowerCase().includes(ql)) return 4;
+  if ((p.category ?? '').toLowerCase().includes(ql)) return 5;
+  return 6;
+}
+
+/** Relevance rank with out-of-stock demoted, name as final tiebreak. */
+function rankRelevance(products: StoreProduct[], q: string): StoreProduct[] {
+  const ql = q.trim().toLowerCase();
+  if (!ql) return products;
+  return [...products].sort((a, b) => {
+    const tier = relevanceTier(a, ql) - relevanceTier(b, ql);
+    if (tier !== 0) return tier;
+    const aOut = a.available === 0 ? 1 : 0;
+    const bOut = b.available === 0 ? 1 : 0;
+    if (aOut !== bOut) return aOut - bOut;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/** Stock attach across a mixed-store result set (order preserved). */
+async function attachStockByStore(
+  products: StoreProduct[],
+  deps: CatalogServiceDeps,
+): Promise<StoreProduct[]> {
+  if (products.length === 0) return products;
+  const groups = new Map<string, StoreProduct[]>();
+  for (const p of products) {
+    const g = groups.get(p.storeId) ?? [];
+    g.push(p);
+    groups.set(p.storeId, g);
+  }
+  const entries = [...groups.entries()];
+  const attached = await Promise.all(
+    entries.map(([storeId, ps]) => attachAvailableStock(storeId, ps, deps)),
+  );
+  const byStore = new Map<string, Map<string, StoreProduct>>();
+  entries.forEach(([storeId], i) => {
+    const m = new Map<string, StoreProduct>();
+    for (const p of attached[i] ?? []) m.set(p.id, p);
+    byStore.set(storeId, m);
+  });
+  return products.map((p) => byStore.get(p.storeId)?.get(p.id) ?? p);
+}
+
+function matchStoreHits(
+  pool: {
+    id: string;
+    name: string;
+    location: string | null;
+    cuisine: string | null;
+    imageUrl: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }[],
+  q: string,
+): {
+  id: string;
+  name: string;
+  location: string | null;
+  cuisine: string | null;
+  imageUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}[] {
+  if (!q) return [];
+  const ql = q.toLowerCase();
+  return pool
+    .filter((s) =>
+      [s.name, s.location ?? '', s.cuisine ?? ''].some((v) =>
+        v.toLowerCase().includes(ql),
+      ),
+    )
+    .slice(0, GLOBAL_STORE_HIT_CAP);
+}
+
+/**
+ * Cross-store product + store search (Buyer App global search).
+ *
+ * Store pool is mode-scoped (food/grocery) and capped at 100 stores.
+ * Typesense path: typo-tolerant relevance, `found` as exact total; skipped when
+ * `inStock` is requested (stock hook lives outside Typesense — Postgres path
+ * ranks + counts over the full window instead).
+ */
+export async function searchGlobal(
+  opts: GlobalSearchOpts = {},
+  deps: CatalogServiceDeps = {},
+): Promise<GlobalSearchResult> {
+  const q = opts.q?.trim().slice(0, 64) ?? '';
+  const category = opts.category?.trim().slice(0, 64) ?? '';
+  const brand = opts.brand?.trim().slice(0, 64) ?? '';
+  const sort = opts.sort ?? 'relevance';
+  const take = productTake(opts.limit);
+  const skip = productSkip(opts.offset);
+  const empty: GlobalSearchResult = {
+    backend: 'postgres',
+    total: 0,
+    products: [],
+    stores: [],
+    categories: [],
+  };
+
+  const pool = await prisma.store.findMany({
+    where: modeStoreWhere(opts.mode),
+    select: {
+      id: true,
+      name: true,
+      location: true,
+      cuisine: true,
+      imageUrl: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    orderBy: { name: 'asc' },
+    take: GLOBAL_STORE_POOL_CAP,
+  });
+  if (pool.length === 0) return empty;
+
+  const storeIds = pool.map((s) => s.id);
+  const hitCores = matchStoreHits(pool, q);
+  const stores = await Promise.all(
+    hitCores.map((s) =>
+      attachStoreMeta(
+        {
+          id: s.id,
+          name: s.name,
+          location: s.location,
+          cuisine: s.cuisine,
+          imageUrl: s.imageUrl,
+          createdAt: s.createdAt.toISOString(),
+          updatedAt: s.updatedAt.toISOString(),
+        },
+        deps,
+      ),
+    ),
+  );
+
+  const cfg = getTypesenseConfig();
+  if (cfg && !opts.inStock) {
+    const ts = await searchTypesenseGlobal(
+      storeIds,
+      {
+        q,
+        category: category || undefined,
+        brand: brand || undefined,
+        sort: sort === 'relevance' ? undefined : sort,
+        minPricePaisa: opts.minPricePaisa,
+        maxPricePaisa: opts.maxPricePaisa,
+        limit: take,
+        offset: skip,
+      },
+      cfg,
+    );
+    if (ts) {
+      const products = await attachStockByStore(ts.products, deps);
+      return {
+        backend: 'typesense',
+        total: ts.total,
+        products,
+        stores,
+        categories: ts.categories.length ? ts.categories : facetsFromProducts(products),
+      };
+    }
+    // fail-open → Postgres below
+  }
+
+  const priceWhere =
+    opts.minPricePaisa !== undefined || opts.maxPricePaisa !== undefined
+      ? {
+          pricePaisa: {
+            ...(opts.minPricePaisa !== undefined && Number.isFinite(opts.minPricePaisa)
+              ? { gte: Math.floor(opts.minPricePaisa) }
+              : {}),
+            ...(opts.maxPricePaisa !== undefined && Number.isFinite(opts.maxPricePaisa)
+              ? { lte: Math.floor(opts.maxPricePaisa) }
+              : {}),
+          },
+        }
+      : {};
+  const rows = await prisma.product.findMany({
+    where: {
+      storeId: { in: storeIds },
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { description: { contains: q, mode: 'insensitive' } },
+              { category: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+      ...(category ? { category: { equals: category, mode: 'insensitive' } } : {}),
+      ...(brand ? { brand: { equals: brand, mode: 'insensitive' } } : {}),
+      ...priceWhere,
+    },
+    select: {
+      id: true,
+      storeId: true,
+      name: true,
+      description: true,
+      pricePaisa: true,
+      category: true,
+      imageUrl: true,
+      brand: true,
+      packSize: true,
+      unit: true,
+      mrpPaisa: true,
+      images: true,
+      variantGroupId: true,
+      variantLabel: true,
+      veg: true,
+    },
+    orderBy: productOrderBy(sort === 'relevance' ? undefined : sort),
+    take: GLOBAL_PG_WINDOW,
+  });
+  let products: StoreProduct[] = rows.map((p) => ({
+    id: p.id,
+    storeId: p.storeId,
+    name: p.name,
+    description: p.description,
+    pricePaisa: p.pricePaisa,
+    category: p.category,
+    imageUrl: p.imageUrl,
+    brand: p.brand,
+    packSize: p.packSize,
+    unit: p.unit,
+    mrpPaisa: p.mrpPaisa,
+    images: p.images,
+    variantGroupId: p.variantGroupId,
+    variantLabel: p.variantLabel,
+    veg: p.veg,
+    available: null,
+  }));
+  products = await attachStockByStore(products, deps);
+  products = applyInStockFilter(products, opts.inStock);
+  if (sort === 'relevance') products = rankRelevance(products, q);
+  const total = products.length;
+  return {
+    backend: 'postgres',
+    total,
+    products: products.slice(skip, skip + take),
+    stores,
+    categories: facetsFromProducts(products),
+  };
 }

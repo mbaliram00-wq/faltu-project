@@ -18,6 +18,14 @@ const PRODUCT_SELECT = {
   pricePaisa: true,
   category: true,
   imageUrl: true,
+  brand: true,
+  packSize: true,
+  unit: true,
+  mrpPaisa: true,
+  images: true,
+  variantGroupId: true,
+  variantLabel: true,
+  veg: true,
 } as const;
 
 interface ProductRow {
@@ -28,6 +36,14 @@ interface ProductRow {
   pricePaisa: number;
   category: string | null;
   imageUrl: string | null;
+  brand: string | null;
+  packSize: string | null;
+  unit: string | null;
+  mrpPaisa: number | null;
+  images: string[];
+  variantGroupId: string | null;
+  variantLabel: string | null;
+  veg: boolean | null;
 }
 
 function toStoreProduct(p: ProductRow): StoreProduct {

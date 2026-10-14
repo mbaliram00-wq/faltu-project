@@ -103,6 +103,7 @@ vi.mock('@faltu/db', () => {
     findFirst: vi.fn(),
     findMany: vi.fn(),
     update: vi.fn(),
+    findUnique: vi.fn(),
     updateMany: vi.fn(),
     deleteMany: vi.fn(),
     create: vi.fn(),
@@ -111,15 +112,16 @@ vi.mock('@faltu/db', () => {
   return {
     prisma: {
       stockSlot,
-      $transaction: vi.fn(async (fn: (tx: typeof stockSlot extends never ? never : { stockSlot: typeof stockSlot }) => Promise<void>) => {
-        await fn({ stockSlot });
+      $transaction: vi.fn(async (fn: (tx: never) => Promise<void>) => {
+        const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
+        await fn({ stockSlot, inventoryAdjustment } as never);
       }),
     },
   };
 });
 
 import { prisma } from '@faltu/db';
-import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
+import { getLevel, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
 
 describe('getLevel (service)', () => {
   beforeEach(() => {
@@ -328,6 +330,53 @@ describe('restock (service)', () => {
 
   it('rejects non-positive quantity', async () => {
     expect(await restock(productId, storeId, 0)).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('countLines (service)', () => {
+  const storeId = crypto.randomUUID();
+  const productId = crypto.randomUUID();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('sets AVAILABLE absolutely (not increment) per submitted line', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+    expect(await countLines(storeId, [{ productId, countedQty: 7 }])).toBe(true);
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+      create: { storeId, productId, quantity: 7, status: 'AVAILABLE' },
+      update: { quantity: 7 },
+    });
+  });
+
+  it('subtracts SOFT/HARD so a shelf count cannot oversell reservations', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([{ quantity: 4 }] as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+    expect(await countLines(storeId, [{ productId, countedQty: 10 }])).toBe(true);
+    expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
+      where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+      create: { storeId, productId, quantity: 6, status: 'AVAILABLE' },
+      update: { quantity: 6 },
+    });
+  });
+
+  it('accepts zero (shelf empty) and rejects negatives / duplicates / empty', async () => {
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+    expect(await countLines(storeId, [{ productId, countedQty: 0 }])).toBe(true);
+    vi.mocked(prisma.$transaction).mockClear();
+    expect(await countLines(storeId, [{ productId, countedQty: -1 }])).toBe(false);
+    expect(
+      await countLines(storeId, [
+        { productId, countedQty: 1 },
+        { productId, countedQty: 2 },
+      ]),
+    ).toBe(false);
+    expect(await countLines(storeId, [])).toBe(false);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

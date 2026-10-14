@@ -1,0 +1,111 @@
+appId: app.faltu.buyer
+name: Cart bill details — item totals sum to To pay in integer paisa
+tags:
+  - cart
+---
+# Math the code implements (BillSummary + CartScreen + useCityDelivery):
+#   Item total = Σ(unitPricePaisa × qty)  = 4500×2 + 5000×1 = 14000 paisa = ₹140
+#   Delivery   = city fee (GET /config/cities/gurgaon) = 2900 paisa = ₹29
+#                (free only above freeDeliveryAbovePaisa 19900 → not here)
+#   To pay     = Item total + delivery = 16900 paisa = ₹169
+# Same fee the server charges at checkout — see payment/coupon.yaml.
+- runFlow: _prelude.yaml
+
+# --- Dairy listing → butter qty 2 ---------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "^2$"
+    timeout: 10000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+
+# --- cheese qty 1 --------------------------------------------------------------
+- tapOn:
+    text: "Amul Cheese 200g"
+- extendedWaitUntil:
+    visible:
+      id: "product-add-to-cart"
+    timeout: 15000
+- assertVisible: "₹50"
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "product-quantity-increase"
+    timeout: 15000
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+
+# --- cart: two lines, then the bill --------------------------------------------
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible:
+    id: "cart-item"
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 2"
+- assertVisible: "Amul Cheese 200g"
+- assertVisible: "₹50 × 1"
+
+# Item total = ₹90 + ₹50
+- assertVisible: "Item total"
+- assertVisible: "₹140"
+# Delivery = the city's configured fee (never invented, never assumed free).
+- assertVisible: "Delivery"
+- assertVisible: "₹29"
+# To pay = Item total + delivery
+- assertVisible: "To pay"
+- assertVisible:
+    id: "cart-to-pay"
+- assertVisible: "₹169"
+# Sticky bar carries the same total as the bill.
+- assertVisible:
+    id: "cart-checkout"
+- assertVisible: "Proceed to checkout"
+- takeScreenshot: "cart-bill-details"

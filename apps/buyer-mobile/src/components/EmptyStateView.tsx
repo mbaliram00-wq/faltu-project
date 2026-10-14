@@ -1,17 +1,20 @@
 /**
  * EmptyStateView — renders a contextual empty state with icon, title, body, CTA.
- * Mirrors emptyState() from @faltu/buyer-app but renders with Feather icons.
+ * Mobile-specific view: Feather icons + RN primitives (no @faltu/buyer-app export).
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { MIN_TAP_TARGET, type } from '../theme/type';
 
-type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search';
+type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog' | 'returns';
 
 interface EmptyStateViewProps {
   kind: EmptyKind;
   onCTA?: () => void;
+  /** Override the CTA copy (e.g. "Browse Grocery" vs "Browse Food"). */
+  ctaLabel?: string;
 }
 
 const CONFIG: Record<
@@ -48,26 +51,78 @@ const CONFIG: Record<
     body: 'Try a different spelling or browse categories.',
     cta: 'Browse categories',
   },
+  notifications: {
+    icon: 'bell',
+    title: 'No notifications yet',
+    body: 'Order updates and offers will show up here.',
+    cta: 'Browse stores',
+  },
+  favorites: {
+    icon: 'heart',
+    title: 'Nothing saved yet',
+    body: 'Tap the heart on a product to find it here later.',
+    cta: 'Start shopping',
+  },
+  offers: {
+    icon: 'tag',
+    title: 'No offers right now',
+    body: 'New codes show up here. You can still check out without one.',
+    cta: 'Back to shopping',
+  },
+  browse: {
+    icon: 'grid',
+    title: 'Nothing in this aisle',
+    body: 'Try another category or pull to refresh.',
+    cta: 'Retry',
+  },
+  // Grocery/serviceability: the selected address is outside every delivery
+  // zone, so nothing on the shelf behind this card could be ordered anyway.
+  serviceable: {
+    icon: 'map-pin',
+    title: 'Not delivering to this address yet',
+    body: 'Pick another address and we will show the products you can order right now.',
+    cta: 'Change address',
+  },
+  // Grocery catalog loaded cleanly and came back empty — different from
+  // "serviceable=no" (covered above) and from a search miss (nothing searched).
+  catalog: {
+    icon: 'shopping-bag',
+    title: 'No products here yet',
+    body: 'We could not stock this address with anything right now. Refresh, or pick another address.',
+    cta: 'Retry',
+  },
+  returns: {
+    icon: 'rotate-ccw',
+    title: 'No returns yet',
+    body: 'Request a return from an order in Orders. Refunds land in your original payment method.',
+    cta: 'View orders',
+  },
 };
 
-export function EmptyStateView({ kind, onCTA }: EmptyStateViewProps) {
-  const { colors } = useTheme();
+export function EmptyStateView({ kind, onCTA, ctaLabel }: EmptyStateViewProps) {
+  const { colors, radius, space } = useTheme();
   const c = CONFIG[kind];
+  const cta = ctaLabel ?? c.cta;
 
   return (
     <View style={styles.wrap} accessibilityRole="text">
-      <View style={[styles.iconWrap, { backgroundColor: colors.surfaceHigh }]}>
-        <Feather name={c.icon} size={36} color={colors.textMuted} />
+      <View style={[styles.halo, { borderColor: colors.borderSubtle }]}>
+        <View style={[styles.iconWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Feather name={c.icon} size={30} color={colors.accent} />
+        </View>
       </View>
-      <Text style={[styles.title, { color: colors.text }]}>{c.title}</Text>
-      <Text style={[styles.body, { color: colors.textMuted }]}>{c.body}</Text>
+      <Text style={[type.section, styles.title, { color: colors.text }]}>{c.title}</Text>
+      <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{c.body}</Text>
       {onCTA ? (
         <TouchableOpacity
-          style={[styles.cta, { backgroundColor: colors.accent }]}
+          style={[styles.cta, { backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: space.lg }]}
           activeOpacity={0.7}
           onPress={onCTA}
+          accessibilityRole="button"
+          accessibilityLabel={cta}
+          testID="empty-state-cta"
         >
-          <Text style={[styles.ctaText, { color: colors.textOnAccent }]}>{c.cta}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>{cta}</Text>
         </TouchableOpacity>
       ) : null}
     </View>
@@ -82,32 +137,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     gap: 8,
   },
-  iconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+  halo: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 12,
+  },
+  iconWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
-    fontWeight: '700',
-    fontSize: 18,
     textAlign: 'center',
   },
   body: {
-    fontSize: 14,
     textAlign: 'center',
-    lineHeight: 20,
   },
   cta: {
     marginTop: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  ctaText: {
-    fontWeight: '600',
-    fontSize: 14,
+    minHeight: MIN_TAP_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -1,0 +1,73 @@
+appId: app.faltu.buyer
+name: Grocery quantity limit — stock cap blocks increment at available
+tags:
+  - grocery
+---
+# REQUIRES the stock fixture: run via run-stock-cap.sh (butter available=1).
+# Cap is client-enforced off the loaded snapshot: stepper shows "Only 1 left"
+# and the + button is disabled at qty == available, so qty can never exceed 1.
+- runFlow: _prelude.yaml
+
+# --- listing: low-stock badge ------------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 20000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "Only 1 left"
+
+# --- detail: add → qty 1, caption + disabled increment -----------------------
+- tapOn:
+    text: "Amul Butter 100g"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail-back"
+    timeout: 15000
+- tapOn:
+    id: "product-add-to-cart"
+- extendedWaitUntil:
+    visible: "^1$"
+    timeout: 15000
+- assertVisible: "Only 1 left"
+# + is disabled at the cap — tap must not push qty past available.
+- tapOn:
+    id: "product-quantity-increase"
+- extendedWaitUntil:
+    visible: "Only 1 left"
+    timeout: 5000
+- assertNotVisible: "^2$"
+
+# --- cart reflects exactly 1 -------------------------------------------------
+- tapOn:
+    id: "product-detail-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-list-back"
+    timeout: 15000
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- takeScreenshot: "grocery-stock-cap"

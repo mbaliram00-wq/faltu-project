@@ -1,0 +1,44 @@
+appId: app.faltu.buyer
+name: Location — denied permission surfaces a recovery path, not a dead end
+tags:
+  - auth
+---
+# First launch with location denied: the app must not hang on a spinner or
+# crash — it should explain the denial and route the user to manual entry.
+- launchApp:
+    clearState: true
+    permissions:
+      location: deny
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- assertVisible:
+    id: "home-location-bar"
+- tapOn:
+    id: "home-location-bar"
+# `permissions: location: deny` maps to `pm revoke`, which leaves the permission
+# in the askable state — Android still raises its runtime dialog on the first
+# request. Answer it deterministically (system resource-id, no coordinates);
+# when the permission is already permanently denied the dialog never appears
+# and the runFlow guard is a no-op.
+- runFlow:
+    when:
+      visible:
+        id: "com.android.permissioncontroller:id/permission_deny_button"
+    commands:
+      - tapOn:
+          id: "com.android.permissioncontroller:id/permission_deny_button"
+- extendedWaitUntil:
+    visible: "Location permission denied — tap to set address"
+    timeout: 15000
+# The bar stays tappable, so manual entry remains reachable.
+- assertVisible:
+    id: "home-location-bar"
+- takeScreenshot: "location-permission-denied"

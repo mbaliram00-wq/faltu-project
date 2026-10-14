@@ -1,0 +1,61 @@
+appId: app.faltu.buyer
+name: Grocery duplicate add — double add converges to a single cart line
+tags:
+  - grocery
+---
+# First add, then a second add attempt while the button may still show "Add"
+# (in-flight guard swallows it) or already morphed (guard skips). Either way the
+# cart must end up with ONE butter line at qty 1–2 — never two lines.
+# The wrapper run-duplicate-add.sh additionally hammers the API with two
+# concurrent POSTs and asserts single-line merge (qty 3).
+- runFlow: _prelude.yaml
+
+# --- to listing, double-tap add ----------------------------------------------
+- tapOn:
+    text: "See all, Shop by category"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 20000
+- tapOn:
+    text: "Dairy, 5 items"
+- extendedWaitUntil:
+    visible:
+      id: "product-tile"
+    timeout: 20000
+- assertVisible:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- runFlow:
+    when:
+      visible:
+        id: "product-33333333-3333-4333-8333-333333333333-add"
+    commands:
+      # optional: when-condition can pass on a stale hierarchy just before the
+      # button morphs to the qty stepper; the cart assertions below are the
+      # real single-line guarantee.
+      - tapOn:
+          id: "product-33333333-3333-4333-8333-333333333333-add"
+          optional: true
+
+# --- cart: exactly one butter line, qty 1 or 2 --------------------------------
+- tapOn:
+    id: "category-list-back"
+- extendedWaitUntil:
+    visible:
+      id: "category-back"
+    timeout: 15000
+- tapOn:
+    id: "category-back"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × [12]"
+- takeScreenshot: "grocery-duplicate-add-cart"

@@ -1,0 +1,20 @@
+appId: app.faltu.delivery
+name: Dev — capture a live offer card
+tags:
+  - dev
+---
+- launchApp
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Sign in as seed rider"
+    optional: true
+- extendedWaitUntil:
+    visible: "AVAILABILITY|ACTIVE DELIVERY"
+    timeout: 90000
+- tapOn: "Offers"
+- extendedWaitUntil:
+    visible: "Accept"
+    timeout: 45000
+- takeScreenshot: "offer-live"

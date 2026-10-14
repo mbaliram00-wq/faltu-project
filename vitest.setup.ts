@@ -2,6 +2,10 @@
 // MatchMedia mock: jsdom doesn't implement it; stub so buyer-web breakpoint tests pass.
 import { vi } from 'vitest';
 
+// Metro/babel normally injects __DEV__; Expo modules reference it at import
+// time. Tests run the "prod" path (false) unless a file overrides it.
+(globalThis as Record<string, unknown>).__DEV__ ??= false;
+
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,

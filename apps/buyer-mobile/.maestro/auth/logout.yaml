@@ -1,0 +1,71 @@
+appId: app.faltu.buyer
+name: Auth — logout clears the session and returns to the gate
+tags:
+  - auth
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- sign in ---------------------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-dev-login"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+
+# --- log out ---------------------------------------------------------------
+# Two-step scroll, because each Maestro primitive alone is flaky here:
+# - scrollUntilVisible (no centerElement — this row can never reach screen
+#   center; the content bottoms out first, so centering loops until timeout
+#   with "No visible element found" despite Visibility Percent: 1.0) stops as
+#   soon as the row is on-screen, which can leave it behind the floating tab
+#   dock;
+# - one full swipe UP then either bottoms the short list out (row tap-center
+#   ~1488px, dock starts ~1711px) or pushes the row up — always clear of the
+#   dock before the tap.
+- scrollUntilVisible:
+    element:
+      id: "profile-logout"
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- swipe:
+    direction: UP
+    duration: 400
+- assertVisible:
+    id: "profile-logout"
+- tapOn:
+    id: "profile-logout"
+- extendedWaitUntil:
+    visible: "You will need to sign in again to order."
+    timeout: 10000
+# Destructive confirm sits to the right of the secondary action; the profile
+# row behind the modal is a different "Log out" text node (disambiguated by
+# relative position, not coordinates).
+- tapOn:
+    text: "Log out"
+    rightOf:
+      text: "Stay signed in"
+
+# --- back on the gate ------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- assertVisible:
+    id: "auth-dev-login"
+- takeScreenshot: "auth-logout"

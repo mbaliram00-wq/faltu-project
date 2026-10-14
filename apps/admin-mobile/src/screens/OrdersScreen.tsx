@@ -34,16 +34,19 @@ export function OrdersScreen({
   state,
   actions,
   theme,
+  initialOrderId,
 }: {
   state: AdminState;
   actions: AdminActions;
   theme: FaltuTheme;
+  /** Deep link from an incident: open straight onto this order. */
+  initialOrderId?: string | null;
 }) {
   const [statusFilter, setStatusFilter] = useState('');
   // Hold the id, not the object: after a mutation the list refreshes, and the
   // detail view must re-read that server truth instead of rendering the
   // pre-action snapshot it was opened with.
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialOrderId ?? null);
   const [events, setEvents] = useState<OrderEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
 

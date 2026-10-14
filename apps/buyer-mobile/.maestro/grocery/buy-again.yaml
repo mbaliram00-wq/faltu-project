@@ -1,0 +1,106 @@
+appId: app.faltu.buyer
+name: "Grocery Buy Again — place COD order → rail renders → one-tap add + heart"
+tags:
+  - grocery
+---
+# Buy Again needs a real order (the rail only offers products from the
+# buyer's orders). Places a COD order first, so run via run-buy-again.sh —
+# it opens gurgaon hours like payment/run-all.sh (store closes 23:30–07:00).
+# Also guards the FavoritesContext unification: the rail heart now writes the
+# same favorites set PDP/grid use (HomeContext lost its private copy).
+- runFlow: _prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+
+# --- place a COD order (same path as payment/cod.yaml) ----------------------
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- assertVisible: "Order placed"
+
+# --- back to grocery home → the rail must offer the ordered butter ----------
+- tapOn:
+    text: "Continue shopping"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000
+- scrollUntilVisible:
+    element: "[0-9]+ from your orders"
+    direction: UP
+    timeout: 15000
+    centerElement: true
+- assertVisible: "Your usuals"
+# History grows across suite runs — never pin an exact count.
+- assertVisible: "[0-9]+ from your orders"
+- takeScreenshot: "grocery-buy-again-rail"
+
+# --- one-tap add straight from the rail --------------------------------------
+# The first card's Add button sits inside the floating tab bar band
+# (bounds y≈1776-1891 vs tab bar y≈1711-1856) — Maestro taps the element
+# centre, which the tab bar intercepts as a silent tab-home no-op. Push the
+# content up ~26% viewport: button clears the bar, the heart stays on screen.
+- scrollUntilVisible:
+    element:
+      id: "product-33333333-3333-4333-8333-333333333333-add"
+    direction: DOWN
+    timeout: 15000
+    centerElement: true
+- tapOn:
+    id: "product-33333333-3333-4333-8333-333333333333-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-33333333-3333-4333-8333-333333333333-inc"
+    timeout: 15000
+
+# --- heart on the rail → FavoritesContext (silent, matches PDP/grid) --------
+# Favorites persist across runs, so the heart can start in either state.
+# Both branches flip it once (proof the rail writes FavoritesContext) and
+# end with the heart NOT favorited, so the next run starts from a known state.
+- runFlow:
+    when:
+      visible: "Save Amul Butter 100g"
+    commands:
+      - tapOn: "Save Amul Butter 100g"
+      - extendedWaitUntil:
+          visible: "Unsave Amul Butter 100g"
+          timeout: 10000
+      - takeScreenshot: "grocery-buy-again-heart"
+      - tapOn: "Unsave Amul Butter 100g"
+      - extendedWaitUntil:
+          visible: "Save Amul Butter 100g"
+          timeout: 10000
+- runFlow:
+    when:
+      visible: "Unsave Amul Butter 100g"
+    commands:
+      - tapOn: "Unsave Amul Butter 100g"
+      - extendedWaitUntil:
+          visible: "Save Amul Butter 100g"
+          timeout: 10000
+      - takeScreenshot: "grocery-buy-again-heart"

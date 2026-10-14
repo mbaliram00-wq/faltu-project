@@ -1,22 +1,24 @@
 /**
- * System health + incident derivation for the admin command center.
+ * System health + incident derivation for the admin command centre.
  *
- * Pure and testable so the control plane's *judgement* lives in one place
- * rather than in render code.
- *
- * TRUTHFULNESS: every state here is derived from data the backend actually
- * returns (`/ops/metrics`, `/ops/alerts`, `/readyz`, ws-gateway `/health`).
- * Nothing is invented. There is no backend "incident" entity and no fraud or
- * DLQ surface, so this module does not pretend one exists — it raises
- * incidents from the operational signals that are real, and the thresholds
- * below are explicitly *display* heuristics.
+ * Incident derivation lives in @faltu/utils/ops-incidents so admin-web and
+ * admin-mobile share one set of thresholds.  This module adds the probe
+ * layer (reachability) and the HealthSnapshot that the mobile UI consumes.
  */
 
 import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
+import {
+  deriveIncidents,
+  THRESHOLDS,
+  type Incident,
+  type IncidentSeverity,
+  type OpsErrorSnapshot,
+} from '@faltu/utils/ops-incidents';
+
+export { deriveIncidents, THRESHOLDS } from '@faltu/utils/ops-incidents';
+export type { Incident, IncidentSeverity, IncidentMember } from '@faltu/utils/ops-incidents';
 
 export type HealthState = 'HEALTHY' | 'DEGRADED' | 'CRITICAL' | 'UNAVAILABLE' | 'UNKNOWN' | 'STALE';
-
-export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM';
 
 export interface SystemProbe {
   key: string;
@@ -27,31 +29,6 @@ export interface SystemProbe {
   checkedAt: number | null;
 }
 
-export interface Incident {
-  id: string;
-  severity: IncidentSeverity;
-  /** Which subsystem is affected — keeps the blast radius obvious. */
-  system: string;
-  title: string;
-  impact: string;
-  /** Order / service reference the admin can act on. */
-  ref: string | null;
-  refKind: 'order' | 'service' | null;
-  /** ISO timestamp the condition was first observed, when known. */
-  since: string | null;
-  nextAction: string;
-}
-
-/** Display heuristics — not backend SLAs. Documented so nobody reads them as truth. */
-export const THRESHOLDS = {
-  /** Minutes stuck before an order is raised as an incident at all. */
-  breachHighMinutes: 45,
-  /** Minutes stuck before the breach escalates to CRITICAL. */
-  breachCriticalMinutes: 120,
-  /** Surge multiplier worth surfacing as a capacity signal. */
-  surgeWarn: 2,
-} as const;
-
 export interface HealthInput {
   /** `/readyz` reachable. */
   monolithOk: boolean | null;
@@ -61,85 +38,15 @@ export interface HealthInput {
   breaches: SlaBreach[];
 }
 
-const SEVERITY_RANK: Record<IncidentSeverity, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
-
-/** Raise incidents from real signals only. Order: most severe first. */
-export function deriveIncidents(input: HealthInput): Incident[] {
-  const out: Incident[] = [];
-
-  if (input.monolithOk === false) {
-    out.push({
-      id: 'svc:monolith',
-      severity: 'CRITICAL',
-      system: 'API',
-      title: 'Monolith API unreachable',
-      impact: 'Every console read and mutation fails while this is down.',
-      ref: null,
-      refKind: null,
-      since: null,
-      nextAction: 'Check the monolith container and /readyz before taking any action.',
-    });
-  }
-
-  if (input.gatewayOk === false) {
-    out.push({
-      id: 'svc:gateway',
-      severity: 'HIGH',
-      system: 'Realtime',
-      title: 'Realtime gateway unreachable',
-      impact: 'Live updates stop; screens fall back to periodic polling and can go stale.',
-      ref: null,
-      refKind: null,
-      since: null,
-      nextAction: 'Check the ws-gateway container. Data stays readable but not live.',
-    });
-  }
-
-  for (const b of input.breaches) {
-    const critical = b.minutesStuck >= THRESHOLDS.breachCriticalMinutes;
-    out.push({
-      id: `breach:${b.orderId}`,
-      severity: critical ? 'CRITICAL' : 'HIGH',
-      system: 'Fulfilment',
-      title: `Order stuck in ${String(b.status)}`,
-      impact: `${b.minutesStuck} min in the same state — the buyer is still waiting.`,
-      ref: b.orderId,
-      refKind: 'order',
-      since: null,
-      nextAction: 'Open the order timeline to see which transition stalled.',
-    });
-  }
-
-  const fleet = input.metrics?.fleet;
-  if (fleet && fleet.poolSize > 0 && fleet.availableRiders === 0) {
-    out.push({
-      id: 'fleet:empty',
-      severity: 'HIGH',
-      system: 'Dispatch',
-      title: 'No riders available',
-      impact: `${fleet.poolSize} in the pool, 0 idle — new orders cannot be assigned.`,
-      ref: null,
-      refKind: null,
-      since: null,
-      nextAction: 'Check rider supply for the affected zone before raising surge.',
-    });
-  }
-
-  if (fleet && fleet.surgeMultiplier >= THRESHOLDS.surgeWarn) {
-    out.push({
-      id: 'surge:high',
-      severity: 'MEDIUM',
-      system: 'Dispatch',
-      title: `Surge ×${fleet.surgeMultiplier}`,
-      impact: 'Demand is outstripping supply in at least one zone; delivery fees are uplifted.',
-      ref: null,
-      refKind: null,
-      since: null,
-      nextAction: 'Review top surge zones and confirm the multiplier is intended.',
-    });
-  }
-
-  return out.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+/** Adapt the api-client shapes to the structural types in @faltu/utils/ops-incidents. */
+function toIncidentInput(input: HealthInput) {
+  return {
+    monolithOk: input.monolithOk,
+    gatewayOk: input.gatewayOk,
+    fleet: input.metrics?.fleet ?? null,
+    errors: (input.metrics as { errors?: OpsErrorSnapshot } | null)?.errors ?? null,
+    breaches: input.breaches,
+  };
 }
 
 /**
@@ -166,7 +73,7 @@ export interface HealthSnapshot {
 
 export function buildHealth(input: HealthInput, now: number): HealthSnapshot {
   const probes = buildProbes(input, now);
-  const incidents = deriveIncidents(input);
+  const incidents = deriveIncidents(toIncidentInput(input));
   return {
     state: overallHealth(incidents, probes),
     incidents,

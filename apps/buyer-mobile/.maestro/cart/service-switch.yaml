@@ -1,0 +1,62 @@
+appId: app.faltu.buyer
+name: Cart survives a Food ↔ Grocery service switch (single server cart)
+tags:
+  - cart
+---
+# §19/§45: one server-side cart. Flipping the service dock must not drop,
+# duplicate, or zero the line — the cart screen keeps rendering it either way.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+
+# --- flip to Food, cart must still hold the line -----------------------------
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- tapOn:
+    id: "home-service-food"
+- extendedWaitUntil:
+    visible: "Switch to Grocery"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- assertVisible: "Proceed to checkout"
+- takeScreenshot: "cart-in-food-mode"
+
+# --- and back to Grocery ----------------------------------------------------
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 15000
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Switch to Food"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"
+- takeScreenshot: "cart-back-grocery"

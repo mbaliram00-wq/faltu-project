@@ -1,0 +1,40 @@
+appId: app.faltu.buyer
+name: Payment coupon — FREEDEL waives delivery (total ₹45)
+tags:
+  - payment
+---
+# Gurgaon fee ₹29, subtotal ₹45. FREEDEL (free_delivery) → server total must be
+# ₹45; without it the confirmation would read ₹74. COD so no PSP needed.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- tapOn:
+    id: "checkout-coupon"
+- inputText: "FREEDEL"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- assertVisible: "Order placed"
+- assertVisible: "₹45"
+- takeScreenshot: "payment-coupon"

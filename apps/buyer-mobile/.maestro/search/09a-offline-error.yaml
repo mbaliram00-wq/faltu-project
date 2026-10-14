@@ -1,0 +1,31 @@
+appId: app.faltu.buyer
+name: "Search failed network: recoverable error, not a lie or a hang"
+tags:
+  - search-network
+---
+# Phase 2 of bin/backend-break.sh destroy: backend unreachable (sockets reset).
+# The typed query must surface the offline empty-state + status line — never
+# "Nothing matched" (a lie), never a stuck spinner. No launchApp.
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 15000
+
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- extendedWaitUntil:
+    visible: "You're offline"
+    timeout: 20000
+- assertVisible: "Check your connection and try again. We saved your cart."
+- assertVisible: "Retry"
+- assertVisible:
+    id: "search-status"
+# failure ≠ empty result, failure ≠ endless loading
+- assertNotVisible: "Nothing matched that"
+- assertNotVisible:
+    id: "search-loading"
+# the typed query survives the failure so Retry re-runs the same intent
+- assertVisible:
+    id: "search-clear"
+- takeScreenshot: "search-09-offline-error"

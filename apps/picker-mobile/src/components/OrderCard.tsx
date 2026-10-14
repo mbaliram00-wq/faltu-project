@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { pickerTransition, stageLabel, stageOf, summarisePick } from '../lib/picking';
+import { floorTransition, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -24,33 +24,40 @@ const STAGE_TONE: Record<string, Tone> = {
 export function OrderCard({
   order,
   availableOf,
+  progress,
   theme,
   pending,
   error,
   onOpen,
   onPrimary,
+  job = 'picker',
 }: {
   order: Order;
   availableOf: (productId: string) => number;
+  /** Device-local pick record, so the card agrees with the detail screen. */
+  progress?: ProgressMap;
   theme: FaltuTheme;
   pending?: boolean;
   error?: string | null;
   onOpen: () => void;
   onPrimary: () => void;
+  job?: FloorJob;
 }) {
   const status = String(order.status);
   const stage = stageOf(status);
-  const summary = summarisePick(order, availableOf);
-  const transition = pickerTransition(status);
+  const summary = summarisePick(order, availableOf, progress);
+  const transition = floorTransition(status, job);
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
   const now = useNow(1000, true);
   const age = order.createdAt ? relativeAge(now - Date.parse(String(order.createdAt))) : null;
   // A shortfall is only actionable before the order is packed. On a PACKED
   // order it is history, not a warning, so it is not shown as one.
-  const blocked = summary.blocked.length > 0 && (stage === 'TO_START' || stage === 'PICKING');
-  const unitsShort = plural(summary.shortfallUnits, t('unit'), t('units'));
-  const linesShort = plural(summary.blocked.length, t('line'), t('lines'));
+  const blocked =
+    (summary.blocked.length > 0 || summary.shortPickedLines > 0) &&
+    (stage === 'TO_START' || stage === 'PICKING');
+  const unitsShort = plural(summary.shortfallUnits + summary.shortPickedUnits, t('unit'), t('units'));
+  const linesShort = plural(summary.blocked.length + summary.shortPickedLines, t('line'), t('lines'));
 
   return (
     <View
@@ -83,7 +90,7 @@ export function OrderCard({
         <View style={styles.metaRow}>
           <Pill label={stageLabel(stage)} tone={tone} theme={theme} small />
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
-            {plural(summary.totalLines, t('lines'))} · {summary.totalUnits} {t('units')}
+            {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
         </View>
 
@@ -91,7 +98,7 @@ export function OrderCard({
           <View style={styles.subRow}>
             <Feather name="repeat" size={12} color={theme.colors.statusInfo} />
             <Text style={[styles.subText, { color: theme.colors.statusInfo }]}>
-              {plural(summary.substitutedLines, 'line')} substituted
+              {plural(summary.substitutedLines, 'line')} {t('substituted').toLowerCase()}
             </Text>
           </View>
         ) : null}

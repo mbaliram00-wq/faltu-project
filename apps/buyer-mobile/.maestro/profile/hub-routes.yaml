@@ -1,0 +1,143 @@
+appId: app.faltu.buyer
+name: Profile — hub routes open and back
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "tab-profile"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- tapOn:
+    id: "profile-orders"
+- extendedWaitUntil:
+    visible:
+      id: "tab-orders"
+    timeout: 12000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-favourites"
+    timeout: 12000
+- tapOn:
+    id: "profile-favourites"
+- extendedWaitUntil:
+    visible: "Favourites"
+    timeout: 12000
+- back
+- tapOn:
+    id: "profile-addresses"
+- extendedWaitUntil:
+    visible: "Use current location"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-notif-settings"
+    direction: DOWN
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-notif-settings"
+- extendedWaitUntil:
+    visible: "Quiet hours"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-wallet"
+    direction: DOWN
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-wallet"
+- extendedWaitUntil:
+    visible: "Coins|Wallet isn.t live yet.*"
+    timeout: 12000
+- back
+# Scroll to a row below the fold so the target clears the floating tab bar;
+# this also asserts profile-settings exists.
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-appearance"
+- extendedWaitUntil:
+    visible: "System"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-language"
+    direction: UP
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-language"
+- extendedWaitUntil:
+    visible: "Light"
+    timeout: 12000
+- scrollUntilVisible:
+    element: "भोजपुरी"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "English"
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-privacy"
+    direction: DOWN
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-privacy"
+- extendedWaitUntil:
+    visible: "Privacy & security"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-help"
+    direction: DOWN
+    centerElement: true
+    timeout: 8000
+# Support rows open external apps (email/store/share sheet) — assert they exist,
+# never tap them: a chooser would strand the flow.
+- assertVisible: "Report an issue"
+- assertVisible: "Rate the app"
+- assertVisible: "Share the app"
+- tapOn:
+    id: "profile-help"
+- extendedWaitUntil:
+    visible: "Where is my order?"
+    timeout: 12000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-notifications"
+    direction: UP
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-notifications"
+- extendedWaitUntil:
+    visible: "Notifications"
+    timeout: 12000
+- back

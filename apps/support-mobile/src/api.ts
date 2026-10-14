@@ -1,0 +1,156 @@
+/**
+ * React hooks over @faltu/api-client. Token held in memory by App.tsx.
+ * No backend changes; every request goes through createApiClient.
+ */
+
+import { createApiClient, type Order, type SupportCase, type DispatchQueueItem, type RiderLoad, type ReturnRequest, type WelfareAccrual, type Notification, type ApiError } from '@faltu/api-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const BASE = 'http://localhost:3000';
+let client: ReturnType<typeof createApiClient> | null = null;
+let tokenRef: { value: string | null } = { value: null };
+
+export function setToken(t: string | null): void {
+  tokenRef.value = t;
+}
+
+function getClient(): ReturnType<typeof createApiClient> {
+  if (!client) {
+    client = createApiClient({
+      baseUrl: BASE,
+      getToken: async () => tokenRef.value,
+    });
+  }
+  return client;
+}
+
+function useQuery<T>(
+  fetcher: () => Promise<T>,
+  deps: unknown[] = [],
+  enabled = true
+) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(!enabled);
+  const ctrl = useRef<AbortController | null>(null);
+  const version = useRef(0);
+
+  useEffect(() => {
+    version.current += 1;
+    const v = version.current;
+    ctrl.current?.abort();
+    ctrl.current = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    fetcher()
+      .then((res) => {
+        if (v !== version.current || ctrl.current?.signal.aborted) return;
+        setData(res);
+        setIsLoading(false);
+      })
+      .catch((e) => {
+        if (v !== version.current || ctrl.current?.signal.aborted) return;
+        setError((e as ApiError)?.message ?? 'A network error occurred');
+        setIsLoading(false);
+      });
+    return () => {
+      ctrl.current?.abort();
+    };
+  }, deps);
+
+  const refetch = useCallback(() => {
+    version.current += 1;
+    ctrl.current?.abort();
+    ctrl.current = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    fetcher()
+      .then((res) => {
+        if (ctrl.current?.signal.aborted) return;
+        setData(res);
+        setIsLoading(false);
+      })
+      .catch((e) => {
+        if (ctrl.current?.signal.aborted) return;
+        setError((e as ApiError)?.message ?? 'A network error occurred');
+        setIsLoading(false);
+      });
+  }, [fetcher]);
+
+  return { data, error, isLoading, refetch };
+}
+
+export function useOrders() {
+  return useQuery(() => getClient().listOrders(), []);
+}
+
+/**
+ * Order detail: base payload (items, store, totals) plus the timeline, which
+ * carries the server-authoritative eligibility flags (actions.canCancel /
+ * canSettle). Eligibility is decided by the backend, never re-derived here.
+ */
+export function useOrder(id: string | null | undefined) {
+  return useQuery(
+    async () => {
+      if (!id) return null;
+      const client = getClient();
+      const [order, timeline] = await Promise.all([
+        client.getOrder(id, { includeEvents: true }),
+        client.getOrderTimeline(id),
+      ]);
+      return { order, timeline };
+    },
+    [id],
+    !!id
+  );
+}
+
+export function useSupportCases() {
+  return useQuery(() => getClient().listSupportCases(), []);
+}
+
+export function useSupportCase(id: string | null | undefined) {
+  return useQuery(() => {
+    if (!id) return Promise.resolve(null as unknown as SupportCase);
+    return getClient().getSupportCase(id);
+  }, [id], !!id);
+}
+
+export function useMyDispatchAssignments() {
+  return useQuery(() => getClient().listDispatchLoads({ hasActive: true }), []);
+}
+
+export function useRiderJobs(riderId: string | null | undefined) {
+  return useQuery(
+    () => {
+      if (!riderId) return Promise.resolve([] as DispatchQueueItem[]);
+      return getClient().listMyDispatchAssignments(riderId);
+    },
+    [riderId],
+    !!riderId
+  );
+}
+
+export function useReturnRequests() {
+  return useQuery(() => getClient().listReturnRequests(), []);
+}
+
+export function useWelfareAccruals() {
+  return useQuery(() => getClient().listWelfareAccruals(), []);
+}
+
+export function useNotifications() {
+  return useQuery(() => getClient().listNotifications(), []);
+}
+
+export function useNotificationsUnread() {
+  return useQuery(() => getClient().getNotificationUnreadCount(), []);
+}
+
+/** One-shot calls for actions (no hook). All go through createApiClient. */
+export const api = {
+  cancelOrder: (orderId: string, opts?: { reason?: string; code?: string }) =>
+    getClient().cancelOrder(orderId, opts),
+  settleOrder: (orderId: string) => getClient().settleOrder(orderId),
+  replySupportCase: (id: string, body: { body: string }) => getClient().replySupportCase(id, body),
+};

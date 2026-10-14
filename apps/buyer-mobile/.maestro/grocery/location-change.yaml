@@ -1,0 +1,88 @@
+appId: app.faltu.buyer
+name: "Location change — save pin → Delivering in appears → home reloads"
+tags:
+  - grocery
+---
+# Run via run-location-change.sh: it pins the emulator GPS to Gurgaon
+# (adb emu geo fix) and pre-grants location permission (pm grant), so
+# AddressPicker's "Add address" gets a serviceable fix with no dialog.
+# Flow ends with the pin REMOVED; the saved Gurgaon coords are equivalent to
+# the healthy default (gurgaon catalog, delivery line rendered). Run this leg
+# LAST in a suite — later flows must not depend on `serviceable === null`.
+- runFlow: _prelude.yaml
+
+# --- profile → Addresses -----------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Addresses"
+    timeout: 15000
+- tapOn:
+    text: "Addresses"
+- extendedWaitUntil:
+    visible: "Add Address"
+    timeout: 15000
+
+# --- save a pin (GPS fix loop from the wrapper) ------------------------------
+# Success signal = the new card's trash button ("Remove E2E Test Pin" a11y
+# label): it only exists after POST + reload, the input's own value never
+# matches it, and by then line1 is cleared — so the "E2E Test Pin" tap below
+# can only hit the card, never the still-filled input (which is what made
+# earlier attempts tap the field and wait on tab-home forever). The success
+# toast is useless here: success toasts live 2s, shorter than a hierarchy
+# poll on this emulator.
+- tapOn:
+    text: "Address line 1"
+- inputText: "E2E Test Pin"
+- tapOn:
+    text: "Add Address"
+- extendedWaitUntil:
+    visible: "Remove E2E Test Pin"
+    timeout: 25000
+- takeScreenshot: "grocery-location-pin-added"
+
+# --- select it → LocationContext updates → back to home ----------------------
+- tapOn:
+    text: "E2E Test Pin"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 15000
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-delivery-context"
+    timeout: 25000
+# Delivery line only renders once a serviceable location exists — it was
+# absent (null state) before this flow.
+- assertVisible: "Delivering in .+"
+# Shelf must survive the city reload (HomeContext re-fetches on citySlug) —
+# wait it out, the refetch races any bare assert here.
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 25000
+- takeScreenshot: "grocery-location-changed"
+
+# --- cleanup: drop the pin (coords stay — healthy gurgaon state) ------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Addresses"
+    timeout: 15000
+- tapOn:
+    text: "Addresses"
+- extendedWaitUntil:
+    visible: "E2E Test Pin"
+    timeout: 15000
+- tapOn:
+    text: "Remove E2E Test Pin"
+- extendedWaitUntil:
+    visible: "Remove address?"
+    timeout: 10000
+- tapOn:
+    text: "Remove"
+- extendedWaitUntil:
+    notVisible: "E2E Test Pin"
+    timeout: 15000
+- assertVisible: "Add Address"

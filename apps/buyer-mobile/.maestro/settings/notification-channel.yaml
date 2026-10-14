@@ -1,0 +1,73 @@
+appId: app.faltu.buyer
+name: Settings — channel toggle persists to the server and survives a re-open
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Grocery"
+    timeout: 30000
+- tapOn:
+    point: "88%,93%"
+- extendedWaitUntil:
+    visible: "Account|Sign in to Faltu"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible: "Account"
+          timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- tapOn:
+    id: "settings-notifications"
+- extendedWaitUntil:
+    visible: "Channels"
+    timeout: 15000
+- assertVisible: "Push"
+- assertVisible: "SMS"
+- assertVisible: "Email"
+- tapOn:
+    id: "notif-sms"
+- extendedWaitUntil:
+    visible: "SMS, On|SMS, Off"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- tapOn:
+    id: "settings-notifications"
+- extendedWaitUntil:
+    visible: "Channels"
+    timeout: 15000
+- tapOn:
+    id: "notif-quiet-hours"
+- extendedWaitUntil:
+    visible: "Quiet hours"
+    timeout: 10000
+- tapOn: "10 PM – 7 AM"
+- extendedWaitUntil:
+    visible: "22:00 – 07:00"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- tapOn:
+    id: "settings-notifications"
+- extendedWaitUntil:
+    visible: "Channels"
+    timeout: 15000
+- assertVisible: "22:00 – 07:00"

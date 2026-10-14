@@ -4,14 +4,29 @@
     "slug": "faltu-delivery",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "platforms": ["ios", "android", "web"],
+    "userInterfaceStyle": "dark",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.faltu.delivery"
     },
     "android": {
       "package": "app.faltu.delivery"
-    }
+    },
+    "newArchEnabled": false,
+    "extra": {
+      "eas": {
+        "projectId": "aebbf9c6-1139-475c-9583-75a516fefe69"
+      }
+    },
+    "owner": "mandal21",
+    "plugins": [
+      "expo-asset",
+      "expo-secure-store"
+    ]
   }
 }

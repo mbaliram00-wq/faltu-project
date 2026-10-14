@@ -2,6 +2,60 @@ import { prisma } from '@faltu/db';
 import { conflict } from '@faltu/utils/error';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
 
+/** true = open, false = closed, null = unknown store. */
+export async function getStoreIntake(storeId: string): Promise<{ isOpen: boolean; intakeMode: string; intakeResumeAt?: Date | null } | null> {
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { isOpen: true, intakeMode: true, intakeResumeAt: true } });
+  return store;
+}
+
+export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
+  const isOpen = mode === 'OPEN';
+  const updated = await prisma.store.updateMany({ where: { id: storeId }, data: { intakeMode: mode, isOpen, intakeResumeAt: mode === 'SCHEDULED' ? (resumeAt ? new Date(String(resumeAt)) : null) : null } });
+  return updated.count === 1;
+}
+
+export async function getUserRole(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  return user?.role ?? null;
+}
+
+export async function setOrderPickerLock(orderId: string, pickerId: string): Promise<void> {
+  await prisma.order.update({ where: { id: orderId }, data: { pickerId, pickerLockedAt: new Date() } });
+}
+
+export async function createPicklistIfMissing(orderId: string, storeId: string, items: { productId: string; quantity: number }[]): Promise<void> {
+  const existing = await prisma.picklist.findUnique({ where: { orderId } });
+  if (existing) return;
+  await prisma.picklist.create({
+    data: {
+      orderId,
+      storeId,
+      items: { create: items.map((i) => ({ productId: i.productId, quantity: i.quantity })) },
+    },
+  });
+}
+
+export async function getPicklist(orderId: string) {
+  return prisma.picklist.findUnique({ where: { orderId }, include: { items: true } });
+}
+
+export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number): Promise<boolean> {
+  const picked = pickedQty >= quantity;
+  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked } });
+  return updated.count === 1;
+}
+
+/**
+ * Shared read projection: line items + store anchor. The store coords/name are
+ * rider navigation inputs (maps handoff); no buyer PII beyond the address the
+ * store staff already handle.
+ */
+const ORDER_INCLUDE = {
+  // product name hydrated at read time so line items render as names, not raw UUIDs
+  items: { include: { product: { select: { name: true } } } },
+  store: { select: { name: true, lat: true, lng: true } },
+} as const;
+
 /**
  * Defensive normalizer for the `OrderItem.customizations` JSON column. Malformed
  * or legacy rows degrade to null rather than throwing on read.
@@ -33,6 +87,12 @@ function toOrder(row: {
   surgeFeePaisa?: number;
   deliveredAt?: Date | null;
   prepStartedAt?: Date | null;
+  paymentMethod?: string;
+  codDuePaisa?: number;
+  codCollectedPaisa?: number;
+  codStatus?: string;
+  deliveryAddress?: string | null;
+  store?: { name: string; lat: number | null; lng: number | null } | null;
   createdAt: Date;
   updatedAt: Date;
   items: {
@@ -42,6 +102,7 @@ function toOrder(row: {
     unitPricePaisa: number;
     substituteOfProductId?: string | null;
     customizations?: unknown;
+    product?: { name: string } | null;
   }[];
 }): Order {
   return {
@@ -54,6 +115,14 @@ function toOrder(row: {
     surgeMultiplier: row.surgeMultiplier ?? 1,
     surgeFeePaisa: row.surgeFeePaisa ?? 0,
     prepStartedAt: row.prepStartedAt ? row.prepStartedAt.toISOString() : null,
+    pickerId: (row as { pickerId?: string | null }).pickerId ?? null,
+    pickerLockedAt: (row as { pickerLockedAt?: Date | null }).pickerLockedAt ?? null,
+    paymentMethod: row.paymentMethod ?? 'PREPAID',
+    codDuePaisa: row.codDuePaisa ?? 0,
+    codCollectedPaisa: row.codCollectedPaisa ?? 0,
+    codStatus: row.codStatus ?? 'NONE',
+    deliveryAddress: row.deliveryAddress ?? null,
+    store: row.store ?? null,
     items: row.items.map((i) => ({
       id: i.id,
       productId: i.productId,
@@ -61,6 +130,7 @@ function toOrder(row: {
       unitPricePaisa: i.unitPricePaisa,
       substituteOfProductId: i.substituteOfProductId,
       customizations: toCustomizations(i.customizations),
+      name: i.product?.name ?? null,
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -158,7 +228,7 @@ export async function applySubstitution(
 }
 
 export async function findOrderById(id: string): Promise<Order | null> {
-  const row = await prisma.order.findUnique({ where: { id }, include: { items: true } });
+  const row = await prisma.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
   if (!row) return null;
   return toOrder(row);
 }
@@ -384,7 +454,7 @@ export async function findOrdersByBuyer(
       ...(createdAt ? { createdAt } : {}),
       ...(updatedAt ? { updatedAt } : {}),
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
     orderBy: listOrderBy(filter),
     take: listTake(filter),
     skip: listSkip(filter),
@@ -421,7 +491,7 @@ export async function findOrdersByStore(
       ...(createdAt ? { createdAt } : {}),
       ...(updatedAt ? { updatedAt } : {}),
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
     orderBy: listOrderBy(filter),
     take: listTake(filter),
     skip: listSkip(filter),
@@ -472,6 +542,7 @@ export async function createOrder(
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
 ): Promise<Order> {
+  const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const row = await prisma.order.create({
     data: {
       buyerId: input.buyerId,
@@ -483,9 +554,12 @@ export async function createOrder(
       surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
+      paymentMethod: method,
+      codDuePaisa: method === 'COD' ? totalPaisa : 0,
+      codStatus: method === 'COD' ? 'UNPAID' : 'NONE',
       items: { create: items },
     },
-    include: { items: true },
+    include: ORDER_INCLUDE,
   });
   return toOrder(row);
 }
@@ -497,19 +571,21 @@ export async function updateOrderStatus(
   opts: { note?: string } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
-    const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
+    const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
     const expected = current.version ?? 0;
     const now = new Date();
     const stampDelivered = status === 'DELIVERED' && current.status !== 'DELIVERED';
     const stampPrep = status === 'PICKING' && !current.prepStartedAt;
+    const claimPick = status === 'PICKING' && !current.pickerId;
     const cas = await tx.order.updateMany({
-      where: { id, version: expected },
+      where: { id, version: expected, ...(claimPick ? { pickerId: null } : {}) },
       data: {
         status,
         version: { increment: 1 },
         ...(stampDelivered ? { deliveredAt: now } : {}),
         ...(stampPrep ? { prepStartedAt: now } : {}),
+        ...(claimPick ? { pickerId: actorId, pickerLockedAt: now } : {}),
       },
     });
     if (cas.count === 0) {
@@ -560,7 +636,7 @@ export async function appendOrderItems(
   const row = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: ORDER_INCLUDE,
     });
     if (!current) return null;
 
@@ -586,8 +662,127 @@ export async function appendOrderItems(
     return tx.order.update({
       where: { id: orderId },
       data: { totalPaisa: current.totalPaisa + addTotalPaisa },
-      include: { items: true },
+      include: ORDER_INCLUDE,
     });
+  });
+  return row ? toOrder(row) : null;
+}
+
+/* ── Delivery proof (Phase 4) ─────────────────────────────────────────── */
+
+export interface DeliveryProofRow {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  otpHash: string | null;
+  photoUrl: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+function toProof(row: {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  otpHash: string | null;
+  photoUrl: string | null;
+  verifiedAt: Date | null;
+  createdAt: Date;
+}): DeliveryProofRow {
+  return {
+    id: row.id,
+    orderId: row.orderId,
+    riderId: row.riderId,
+    type: row.type,
+    status: row.status,
+    attempts: row.attempts,
+    otpHash: row.otpHash,
+    photoUrl: row.photoUrl,
+    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function getDeliveryProof(orderId: string): Promise<DeliveryProofRow | null> {
+  const row = await prisma.deliveryProof.findUnique({ where: { orderId } });
+  return row ? toProof(row) : null;
+}
+
+/** Create or reset the proof challenge for an order. */
+export async function upsertDeliveryProof(input: {
+  orderId: string;
+  riderId: string;
+  type: string;
+  otpHash?: string | null;
+}): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.upsert({
+    where: { orderId: input.orderId },
+    create: {
+      orderId: input.orderId,
+      riderId: input.riderId,
+      type: input.type,
+      status: 'PENDING',
+      otpHash: input.otpHash ?? null,
+    },
+    update: {
+      riderId: input.riderId,
+      type: input.type,
+      status: 'PENDING',
+      otpHash: input.otpHash ?? null,
+      attempts: 0,
+      verifiedAt: null,
+    },
+  });
+  return toProof(row);
+}
+
+export async function incrementProofAttempts(orderId: string): Promise<number> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: { attempts: { increment: 1 } },
+  });
+  return row.attempts;
+}
+
+export async function verifyDeliveryProof(orderId: string, photoUrl?: string): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: {
+      status: 'VERIFIED',
+      verifiedAt: new Date(),
+      ...(photoUrl !== undefined ? { photoUrl } : {}),
+    },
+  });
+  return toProof(row);
+}
+
+export async function failDeliveryProof(orderId: string): Promise<DeliveryProofRow> {
+  const row = await prisma.deliveryProof.update({
+    where: { orderId },
+    data: { status: 'FAILED' },
+  });
+  return toProof(row);
+}
+
+/* ── COD collection (Phase 4) ─────────────────────────────────────────── */
+
+export async function updateCod(
+  orderId: string,
+  patch: { collectedPaisa?: number; status?: string },
+): Promise<Order | null> {
+  const row = await prisma.order.update({
+    where: { id: orderId },
+    data: {
+      ...(patch.collectedPaisa !== undefined ? { codCollectedPaisa: patch.collectedPaisa } : {}),
+      ...(patch.status !== undefined ? { codStatus: patch.status } : {}),
+    },
+    include: ORDER_INCLUDE,
   });
   return row ? toOrder(row) : null;
 }

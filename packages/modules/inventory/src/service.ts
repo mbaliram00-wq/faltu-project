@@ -466,6 +466,61 @@ export async function restockLines(
   }
 }
 
+/**
+ * Cycle count: physical on-hand for submitted lines only.
+ * AVAILABLE becomes max(0, countedQty − SOFT − HARD). Reserved rows stay.
+ * Uncounted lines untouched. ponytail: no count-session table; draft is client-side.
+ */
+export async function countLines(
+  storeId: string,
+  lines: { productId: string; countedQty: number }[],
+): Promise<boolean> {
+  if (lines.length === 0 || lines.length > 50) return false;
+  const seen = new Set<string>();
+  for (const line of lines) {
+    if (!Number.isInteger(line.countedQty) || line.countedQty < 0) return false;
+    if (seen.has(line.productId)) return false;
+    seen.add(line.productId);
+  }
+
+  try {
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const { productId, countedQty } of lines) {
+        const prev = await tx.stockSlot.findUnique({
+          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+          select: { quantity: true },
+        });
+        const heldRows = (await tx.stockSlot.findMany({
+          where: { storeId, productId, status: { in: ['SOFT', 'HARD'] } },
+          select: { quantity: true },
+        })) ?? [];
+        const held = heldRows.reduce((n, r) => n + r.quantity, 0);
+        const available = Math.max(0, countedQty - held);
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+          create: { storeId, productId, quantity: available, status: 'AVAILABLE' },
+          update: { quantity: available },
+        });
+        await tx.inventoryAdjustment.create({
+          data: { storeId, productId, fromQty: prev?.quantity ?? 0, toQty: available, delta: available - (prev?.quantity ?? 0) },
+        });
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Recent count audit rows for this store (`createdAt` desc, capped). */
+export async function listAdjustments(storeId: string, limit = 50) {
+  return prisma.inventoryAdjustment.findMany({
+    where: { storeId },
+    orderBy: { createdAt: 'desc' },
+    take: Math.max(1, Math.min(200, limit)),
+  });
+}
+
 /** HARD → CONSUMED (fulfilled; not returned to AVAILABLE). */
 export async function consume(productId: string, storeId: string, quantity: number): Promise<boolean> {
   return consumeLines(storeId, [{ productId, quantity }]);

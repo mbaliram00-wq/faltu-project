@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { isUuid } from './service.js';
-import { getBreakerState, getTypesenseConfig, resetBreakerForTests, searchTypesenseProducts } from './typesense.js';
+import { parseProductWriteBody } from './routes.js';
+import { getBreakerState, getTypesenseConfig, resetBreakerForTests, searchTypesenseProducts, searchTypesenseGlobal } from './typesense.js';
 
 vi.mock('@faltu/db', () => {
   const store = { findMany: vi.fn(), findUnique: vi.fn() };
-  const product = { findMany: vi.fn() };
+  const product = { findMany: vi.fn(), findUnique: vi.fn() };
   return { prisma: { store, product } };
 });
 
@@ -13,8 +14,10 @@ import {
   listStores,
   getStore,
   searchProducts,
+  searchGlobal,
   listStoreProducts,
   attachAvailableStock,
+  getProductById,
 } from './service.js';
 
 describe('isUuid', () => {
@@ -45,6 +48,36 @@ describe('catalog service', () => {
     expect(rows[0]?.name).toBe('Demo');
     expect(rows[0]?.createdAt).toContain('2026');
     expect(rows[0]?.rating).toBeNull();
+  });
+
+  it('listStores carries cuisine + imageUrl (restaurant provenance)', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([
+      {
+        id: '61000000-0000-4000-8000-000000000001',
+        name: 'Spice Route Biryani',
+        location: 'Gurgaon',
+        cuisine: 'Biryani',
+        imageUrl: '/images/61000000-0000-4000-8000-000000000001',
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Faltu Demo Store',
+        location: 'Gurgaon',
+        cuisine: null,
+        imageUrl: null,
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+    ] as never);
+    const rows = await listStores();
+    expect(rows[0]).toMatchObject({
+      cuisine: 'Biryani',
+      imageUrl: '/images/61000000-0000-4000-8000-000000000001',
+    });
+    // null cuisine = grocery store (discriminator for food home + cart kind)
+    expect(rows[1]).toMatchObject({ cuisine: null, imageUrl: null });
   });
 
   it('listStores attaches Stage 18 rating when hook provided', async () => {
@@ -172,6 +205,106 @@ describe('catalog service', () => {
       getStoreRating: async () => ({ average: 4, count: 1 }),
     });
     expect(s?.rating?.average).toBe(4);
+  });
+
+  it('getStore embeds fulfillment from the city-anchor hook', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'S',
+      location: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const s = await getStore('22222222-2222-4222-8222-222222222222', {
+      getStoreFulfillment: async () => ({
+        etaMinutes: 10,
+        openNow: true,
+        openLocal: '07:00',
+        closeLocal: '23:30',
+        timezone: 'Asia/Kolkata',
+        deliveryFeePaisa: 2900,
+        freeDeliveryAbovePaisa: 19900,
+      }),
+    });
+    expect(s?.etaMinutes).toBe(10);
+    expect(s?.openNow).toBe(true);
+    expect(s?.openLocal).toBe('07:00');
+    expect(s?.deliveryFeePaisa).toBe(2900);
+    expect(s?.freeDeliveryAbovePaisa).toBe(19900);
+  });
+
+  it('store without a city anchor returns null fulfillment, never a promise', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({
+      id: '99999999-9999-4999-8999-999999999999',
+      name: 'No city',
+      location: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const s = await getStore('99999999-9999-4999-8999-999999999999', {
+      getStoreFulfillment: async () => null,
+    });
+    expect(s?.etaMinutes).toBeNull();
+    expect(s?.openNow).toBeNull();
+    expect(s?.deliveryFeePaisa).toBeNull();
+  });
+
+  it('getStoreFulfillment throwing must not blank the store', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'S',
+      location: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const s = await getStore('22222222-2222-4222-8222-222222222222', {
+      getStoreFulfillment: async () => {
+        throw new Error('config kv down');
+      },
+    });
+    expect(s?.name).toBe('S');
+    expect(s?.etaMinutes).toBeNull();
+    expect(s?.openNow).toBeNull();
+  });
+
+  it('listStores carries fulfillment for every row', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([
+      {
+        id: 'a1',
+        name: 'A',
+        location: null,
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+      {
+        id: 'a2',
+        name: 'B',
+        location: null,
+        createdAt: new Date('2026-01-01'),
+        updatedAt: new Date('2026-01-02'),
+      },
+    ] as never);
+    const rows = await listStores(
+      {},
+      {
+        getStoreFulfillment: async (id) =>
+          id === 'a1'
+            ? {
+                etaMinutes: 12,
+                openNow: false,
+                openLocal: '07:00',
+                closeLocal: '23:00',
+                timezone: 'Asia/Kolkata',
+                deliveryFeePaisa: 3500,
+                freeDeliveryAbovePaisa: 24900,
+              }
+            : null,
+      },
+    );
+    expect(rows[0]?.etaMinutes).toBe(12);
+    expect(rows[0]?.openNow).toBe(false);
+    expect(rows[1]?.etaMinutes).toBeNull();
+    expect(rows[1]?.deliveryFeePaisa).toBeNull();
   });
 
   it('searchProducts returns postgres backend when Typesense unset', async () => {
@@ -426,4 +559,329 @@ describe('typesense circuit breaker', () => {
   });
 });
 
+describe('PDP catalog fields', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env['TYPESENSE_URL'];
+    delete process.env['TYPESENSE_API_KEY'];
+  });
+
+  it('searchProducts maps brand/pack/unit/mrp/images/variant fields', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Amul Butter 100g',
+        description: null,
+        pricePaisa: 4500,
+        category: 'Dairy',
+        imageUrl: '/images/p1',
+        brand: 'Amul',
+        packSize: '100 g',
+        unit: 'g',
+        mrpPaisa: 5000,
+        images: ['/images/p1a', '/images/p1b'],
+        variantGroupId: 'vg-amul-butter',
+        variantLabel: '100 g',
+      },
+    ] as never);
+    const { products } = await searchProducts('s1', {});
+    expect(products[0]).toMatchObject({
+      brand: 'Amul',
+      packSize: '100 g',
+      unit: 'g',
+      mrpPaisa: 5000,
+      images: ['/images/p1a', '/images/p1b'],
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '100 g',
+    });
+  });
+
+  it('searchProducts variantGroupId filters the where clause', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    await searchProducts('s1', { variantGroupId: 'vg-amul-butter' });
+    expect(prisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ variantGroupId: 'vg-amul-butter' }),
+      }),
+    );
+  });
+
+  it('getProductById returns the mapped row with stock attached', async () => {
+    vi.mocked(prisma.product.findUnique).mockResolvedValue({
+      id: 'p1',
+      storeId: 's1',
+      name: 'Amul Butter 200g',
+      description: null,
+      pricePaisa: 8800,
+      category: 'Dairy',
+      imageUrl: '/images/p1',
+      brand: 'Amul',
+      packSize: '200 g',
+      unit: 'g',
+      mrpPaisa: 9500,
+      images: [],
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '200 g',
+    } as never);
+    const p = await getProductById('p1');
+    expect(prisma.product.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'p1' } }),
+    );
+    expect(p).toMatchObject({
+      id: 'p1',
+      brand: 'Amul',
+      packSize: '200 g',
+      mrpPaisa: 9500,
+      variantGroupId: 'vg-amul-butter',
+      variantLabel: '200 g',
+      available: null,
+    });
+  });
+
+  it('getProductById null when the id is unknown/deleted', async () => {
+    vi.mocked(prisma.product.findUnique).mockResolvedValue(null as never);
+    await expect(getProductById('not-there')).resolves.toBeNull();
+  });
+
+  it('searchProducts forwards brand filter to Postgres', async () => {
+    delete process.env['TYPESENSE_URL'];
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    await searchProducts('s1', { brand: 'Amul' });
+    expect(prisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          brand: { equals: 'Amul', mode: 'insensitive' },
+        }),
+      }),
+    );
+  });
+});
+
+describe('searchGlobal', () => {
+  const storeRows = [
+    {
+      id: '62000000-0000-4000-8000-000000000001',
+      name: 'Amul Milk Point',
+      location: 'Gurgaon',
+      cuisine: null,
+      imageUrl: null,
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-02'),
+    },
+    {
+      id: '62000000-0000-4000-8000-000000000002',
+      name: 'Spice Route',
+      location: 'Gurgaon',
+      cuisine: 'Biryani',
+      imageUrl: null,
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-02'),
+    },
+  ];
+  const milkRows = [
+    {
+      id: 'p2',
+      storeId: storeRows[0]!.id,
+      name: 'Milk',
+      description: null,
+      pricePaisa: 4500,
+      category: 'Dairy',
+    },
+    {
+      id: 'p1',
+      storeId: storeRows[0]!.id,
+      name: 'Toned Milk 500ml',
+      description: null,
+      pricePaisa: 5000,
+      category: 'Dairy',
+    },
+    {
+      id: 'p3',
+      storeId: storeRows[1]!.id,
+      name: 'Milk Badam',
+      description: null,
+      pricePaisa: 6000,
+      category: 'Beverages',
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env['TYPESENSE_URL'];
+    delete process.env['TYPESENSE_API_KEY'];
+    vi.mocked(prisma.store.findMany).mockResolvedValue(storeRows as never);
+  });
+
+  it('relevance rank exact → prefix → token; exact total; q-scoped store hits', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue(milkRows as never);
+    const r = await searchGlobal({ q: 'milk', mode: 'grocery' });
+    expect(r.backend).toBe('postgres');
+    expect(r.total).toBe(3);
+    expect(r.products.map((p) => p.id)).toEqual(['p2', 'p3', 'p1']);
+    expect(r.stores).toHaveLength(1);
+    expect(r.stores[0]?.name).toBe('Amul Milk Point');
+    expect(r.categories).toEqual([
+      { value: 'Beverages', count: 1 },
+      { value: 'Dairy', count: 2 },
+    ]);
+  });
+
+  it('pagination slices after rank; total stays full', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue(milkRows as never);
+    const r = await searchGlobal({ q: 'milk', limit: 1, offset: 1 });
+    expect(r.total).toBe(3);
+    expect(r.products.map((p) => p.id)).toEqual(['p3']);
+  });
+
+  it('demotes out-of-stock matches on relevance tie', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: storeRows[0]!.id,
+        name: 'Milk A',
+        description: null,
+        pricePaisa: 100,
+        category: null,
+      },
+      {
+        id: 'p2',
+        storeId: storeRows[0]!.id,
+        name: 'Milk B',
+        description: null,
+        pricePaisa: 100,
+        category: null,
+      },
+    ] as never);
+    const r = await searchGlobal(
+      { q: 'milk' },
+      { getAvailableByProduct: async () => ({ p1: 0, p2: 3 }) },
+    );
+    expect(r.products.map((p) => p.id)).toEqual(['p2', 'p1']);
+  });
+
+  it('scopes the product query to the mode store pool', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    await searchGlobal({ q: 'x', mode: 'food' });
+    expect(prisma.store.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { cuisine: { not: null } } }),
+    );
+    expect(prisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          storeId: { in: [storeRows[0]!.id, storeRows[1]!.id] },
+        }),
+      }),
+    );
+  });
+
+  it('inStock drops known-zero stock lines', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: storeRows[0]!.id,
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: null,
+      },
+      {
+        id: 'p2',
+        storeId: storeRows[0]!.id,
+        name: 'Curd',
+        description: null,
+        pricePaisa: 100,
+        category: null,
+      },
+    ] as never);
+    const r = await searchGlobal(
+      { inStock: true },
+      { getAvailableByProduct: async () => ({ p1: 2, p2: 0 }) },
+    );
+    expect(r.total).toBe(1);
+    expect(r.products[0]?.id).toBe('p1');
+  });
+
+  it('empty mode pool returns empty result without product query', async () => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([] as never);
+    const r = await searchGlobal({ q: 'milk' });
+    expect(r).toMatchObject({ total: 0, products: [], stores: [], categories: [] });
+    expect(prisma.product.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('searchTypesenseGlobal', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('builds storeId list filter, maps found + facets + storeId docs', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response(
+          JSON.stringify({
+            hits: [
+              { document: { id: 'p1', storeId: 's1', name: 'Milk', pricePaisa: 4500 } },
+            ],
+            facet_counts: [
+              { field_name: 'category', counts: [{ value: 'Dairy', count: 7 }] },
+            ],
+            found: 42,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await searchTypesenseGlobal(
+      ['s1', 's2'],
+      { q: 'milk', limit: 20, offset: 0 },
+      { url: 'http://typesense:8108', apiKey: 'k' },
+    );
+    expect(r).toMatchObject({ total: 42 });
+    expect(r?.products[0]).toMatchObject({ storeId: 's1', name: 'Milk' });
+    expect(r?.categories).toEqual([{ value: 'Dairy', count: 7 }]);
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain('filter_by=storeId%3A%3D%5Bs1%2Cs2%5D');
+    expect(url).toContain('page=1');
+  });
+
+  it('empty store pool short-circuits without fetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await searchTypesenseGlobal(
+      [],
+      { q: 'milk', limit: 20, offset: 0 },
+      { url: 'http://typesense:8108', apiKey: 'k' },
+    );
+    expect(r).toEqual({ products: [], categories: [], total: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+});
+
+describe('parseProductWriteBody', () => {
+  it('create requires name + pricePaisa (integer paisa)', () => {
+    expect(() => parseProductWriteBody({ pricePaisa: 100 }, { requireName: true })).toThrow(/name and pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk' }, { requireName: true })).toThrow(/name and pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk', pricePaisa: 19.5 }, { requireName: true })).toThrow(/pricePaisa/);
+    expect(() => parseProductWriteBody({ name: 'Milk', pricePaisa: 0 }, { requireName: true })).toThrow(/pricePaisa/);
+    const out = parseProductWriteBody({ name: '  Milk 1L ', pricePaisa: 1990, mrpPaisa: 2200 }, { requireName: true });
+    expect(out).toEqual({ name: 'Milk 1L', pricePaisa: 1990, mrpPaisa: 2200 });
+  });
+
+  it('patch picks only known keys and validates scalars', () => {
+    const out = parseProductWriteBody(
+      { description: 'fresh', veg: false, images: ['a.jpg'], evil: 'DROP TABLE' },
+      { requireName: false },
+    );
+    expect(out).toEqual({ description: 'fresh', veg: false, images: ['a.jpg'] });
+    expect(() => parseProductWriteBody({ pricePaisa: '99' }, { requireName: false })).toThrow(/pricePaisa/);
+    expect(() => parseProductWriteBody({ images: 'a.jpg' }, { requireName: false })).toThrow(/images/);
+    expect(() => parseProductWriteBody('Milk', { requireName: false })).toThrow(/JSON body/);
+  });
+
+  it('allows explicit nulls for optional fields', () => {
+    const out = parseProductWriteBody({ description: null, mrpPaisa: null, category: null }, { requireName: false });
+    expect(out).toEqual({ description: null, mrpPaisa: null, category: null });
+  });
 });

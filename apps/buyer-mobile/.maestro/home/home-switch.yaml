@@ -1,0 +1,103 @@
+appId: app.faltu.buyer
+name: "Home: deep service switch round-trip + compact switcher"
+tags:
+  - home
+---
+# State-leak hunt: category filter + status across Food/Grocery switches, and the
+# floating compact switcher that appears after scrolling.
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+
+# --- grocery: apply a category filter --------------------------------------
+- tapOn:
+    id: "home-service-grocery"
+- scrollUntilVisible:
+    element: "Shop by category"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "home-category-Dairy"
+- extendedWaitUntil:
+    visible: "Category Dairy"
+    timeout: 30000
+- assertNotVisible: "Showing Dairy"
+# the recent-search chip row pushes Products below the fold, so the count is
+# only reachable by scrolling (bare assert raced the viewport, not the data)
+- scrollUntilVisible:
+    element: "5 items"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: "home-switch-filtered"
+# back to top: the mode pills scrolled away while revealing Products
+- scrollUntilVisible:
+    element: "What do you need today?"
+    direction: UP
+    timeout: 30000
+
+# --- switch to food: filter status must not leak ---------------------------
+- tapOn:
+    id: "home-service-food"
+# top-anchored food signal (Nearby moved below the fold with the new rails)
+- extendedWaitUntil:
+    visible: "Delivering now"
+    timeout: 20000
+- assertNotVisible: "Category Dairy"
+- assertNotVisible: "Shop by category"
+- assertNotVisible: "5 items"
+
+# --- switch back: status stays cleared (filter chip may persist) -----------
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible: "Shop by category"
+    timeout: 20000
+- assertNotVisible: "Category Dairy"
+- assertNotVisible: "Showing Dairy"
+
+# --- compact floating switcher (appears past 120px scroll) -------------------
+# scrollUntilVisible DOWN was a no-op here: with the Dairy filter active the
+# "Products" header already sits fully in-viewport at offset 0, so Maestro
+# never scrolled and the overlay never armed. A raw swipe moves real pixels.
+# Threshold is 168px (below location + ETA + labeled switcher). 28px stacked
+# the floating twin on the inline row.
+- swipe:
+    direction: UP
+- extendedWaitUntil:
+    visible:
+      id: "home-compact-switch"
+    timeout: 10000
+- tapOn:
+    id: "home-service-food"
+    childOf:
+      id: "home-compact-switch"
+# scrollUntilVisible UP stops the moment the search bar is 100% visible,
+# leaving the compact switch hidden (needs scrollY ≤ 168). A bare DOWN swipe
+# always clamps the scroll to the real top.
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
+    visible: "Delivering now"
+    timeout: 30000
+# back at the top: compact overlay must hide again
+- assertNotVisible:
+    id: "home-compact-switch"
+# food content loaded (rail sits under the hero — scroll to prove the shelf)
+- scrollUntilVisible:
+    element:
+      id: "home-cuisine-rail"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "home-cuisine-rail"
+- takeScreenshot: "home-switch-compact"

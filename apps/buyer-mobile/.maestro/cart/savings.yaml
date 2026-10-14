@@ -1,0 +1,19 @@
+appId: app.faltu.buyer
+name: "Cart bill — Savings row from MRP (price-integrity guard)"
+tags:
+  - cart
+---
+# P1 guard: bill Savings derives from line MRP (pdpDiscount), never the dead
+# `savingsPaisa` field the client used to read. Butter (₹45, MRP ₹50) always
+# carries a discount, so the row must render.
+- runFlow: ../grocery/_prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible: "Bill details"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45"
+- assertVisible: "Savings"
+- takeScreenshot: "cart-savings"

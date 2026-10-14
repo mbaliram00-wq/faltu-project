@@ -1,0 +1,35 @@
+appId: app.faltu.buyer
+name: "Food home: cuisine rail chips open a prefilled search"
+tags:
+  - home
+  - food
+---
+- runFlow:
+    file: "../food/_prelude.yaml"
+
+# rail lives under the hero — scroll until the chips are on screen
+- scrollUntilVisible:
+    element:
+      id: "home-cuisine-rail"
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    id: "home-cuisine-rail"
+- assertVisible:
+    id: "home-cuisine-Biryani"
+- assertVisible:
+    id: "home-cuisine-South-Indian"
+- takeScreenshot: "home-cuisine-rail"
+
+# chip → Search screen prefilled with the cuisine (store name match)
+- tapOn:
+    id: "home-cuisine-Biryani"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Spice Route Biryani"
+    timeout: 30000
+- takeScreenshot: "home-cuisine-search"

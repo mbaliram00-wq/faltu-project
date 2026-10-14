@@ -1,0 +1,28 @@
+appId: app.faltu.delivery
+name: Rider session survives relaunch
+tags:
+  - smoke
+  - persistence
+---
+- launchApp:
+    clearState: true
+    permissions:
+      location: inuse
+      notifications: allow
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- tapOn: "Sign in as seed rider"
+# Authed home anchors on AVAILABILITY (always rendered); AVAILABLE is the online
+# badge and sign-in leaves the rider offline, so it is not a session anchor.
+- extendedWaitUntil:
+    visible: "AVAILABILITY"
+    timeout: 60000
+# Relaunch without clearing state: the keychain token must restore the session
+# without showing the sign-in form again.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "AVAILABILITY"
+    timeout: 60000
+- assertNotVisible: "DEV SIGN IN"

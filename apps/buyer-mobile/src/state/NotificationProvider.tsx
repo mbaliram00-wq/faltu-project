@@ -88,14 +88,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
     responseListenerRef.current = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as Record<string, string>;
-      const screen = data?.screen ?? 'Home';
+      const screen = (data?.screen ?? 'home').toLowerCase();
       const id = data?.id;
-      if (screen === 'Orders' || id) {
-        nav.navigate('Orders');
-      } else if (screen === 'Cart') {
-        nav.navigate('Cart');
+      if (screen === 'orders' || id) {
+        nav.navigate('orders' as never);
+      } else if (screen === 'cart') {
+        nav.navigate('cart' as never);
       } else {
-        nav.navigate('Home');
+        nav.navigate('home' as never);
       }
     });
 

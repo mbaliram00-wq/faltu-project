@@ -7,6 +7,8 @@ export interface CheckoutOptions {
   tipPaisa?: number;
   lat?: number;
   lng?: number;
+  /** COD = pay at delivery; server confirms the order itself (no PSP capture). */
+  paymentMethod?: 'PREPAID' | 'COD';
 }
 
 const TRANSIENT_PATTERNS = [
@@ -49,6 +51,9 @@ export async function runCheckoutCart(
 
   // Abort check between steps
   if (signal?.aborted) throw new Error('Checkout cancelled');
+
+  // COD: order is PAYMENT_CONFIRMED server-side at creation — no PSP capture.
+  if (opts.paymentMethod === 'COD') return { order };
 
   // G1: If payment creation fails, throw — do NOT swallow
   let payment: Payment;

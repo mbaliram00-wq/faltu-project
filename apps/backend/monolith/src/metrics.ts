@@ -14,6 +14,101 @@ const histSums = new Map<SeriesKey, number>();
 const histCounts = new Map<SeriesKey, number>();
 const gauges = new Map<SeriesKey, number>();
 
+/* ── 5-minute error ring ────────────────────────────────────────────────────
+ * Fixed 30 × 10s buckets so a single request cannot fabricate a 100 % error
+ * rate.  Route label is the Express template (`req.route.path`), never the
+ * raw URL — UUIDs would blow cardinality.  Unmatched routes collapse into one
+ * "unmatched" bucket.  `ratio` is null below the sample floor so 1/1 never
+ * reads as an incident.  The Prometheus scrape format is untouched: lifetime
+ * counters still render via `renderMetrics()`.
+ */
+
+export const ERROR_WINDOW_S = 300;
+export const ERROR_BUCKET_S = 10;
+export const ERROR_BUCKETS = ERROR_WINDOW_S / ERROR_BUCKET_S;
+export const ERROR_SAMPLE_FLOOR = 20;
+export const ERROR_TOP_CAP = 5;
+
+interface ErrorBucket {
+  /** Absolute wall-clock slot (not modulo) — lets the reader discard stale entries. */
+  stamp: number;
+  total: number;
+  serverErrors: number;
+  byRoute: Map<string, number>;
+}
+
+function emptyBucket(stamp: number): ErrorBucket {
+  return { stamp, total: 0, serverErrors: 0, byRoute: new Map() };
+}
+
+const errorRing: ErrorBucket[] = Array.from({ length: ERROR_BUCKETS }, (_, i) => emptyBucket(-1 - i));
+
+/** Clear the ring — test isolation only; the process never needs this. */
+export function resetHttpErrorRing(): void {
+  for (let i = 0; i < ERROR_BUCKETS; i++) errorRing[i] = emptyBucket(-1 - i);
+}
+
+/**
+ * Record one finished HTTP request into the ring.  Called beside
+ * `incCounter('http_requests_total', …)` in the server's `finish` handler.
+ * `route` should be `req.route?.path ?? 'unmatched'` — the Express template,
+ * not the raw path.
+ */
+export function recordHttpRequest(route: string, statusCode: number, now: number = Date.now()): void {
+  const slot = Math.floor(now / (ERROR_BUCKET_S * 1000)) % ERROR_BUCKETS;
+  const b = errorRing[slot]!;
+  // First write in a new wall-clock slot replaces the stale entry.
+  if (b.stamp !== Math.floor(now / (ERROR_BUCKET_S * 1000))) {
+    errorRing[slot] = emptyBucket(Math.floor(now / (ERROR_BUCKET_S * 1000)));
+  }
+  const bucket = errorRing[slot]!;
+  bucket.total += 1;
+  if (statusCode >= 500) {
+    bucket.serverErrors += 1;
+    const r = route === '' ? 'unmatched' : route;
+    bucket.byRoute.set(r, (bucket.byRoute.get(r) ?? 0) + 1);
+  }
+}
+
+/**
+ * Aggregate the last 5 minutes.  `ratio` is null when `total < ERROR_SAMPLE_FLOOR`
+ * so a cold start (1 request, 1 error) does not read as 100 %.
+ */
+export function httpErrorSnapshot(now: number = Date.now()): {
+  windowMinutes: number;
+  total: number;
+  serverErrors: number;
+  /** 5xx / total over the window; null when the sample floor is not met. */
+  ratio: number | null;
+  /** Top routes by 5xx count, worst first. */
+  top: { route: string; count: number }[];
+  sampledAt: string;
+} {
+  const currentSlot = Math.floor(now / (ERROR_BUCKET_S * 1000));
+  const oldest = currentSlot - ERROR_BUCKETS + 1;
+  let total = 0;
+  let serverErrors = 0;
+  const routeAgg = new Map<string, number>();
+  for (const b of errorRing) {
+    if (b.stamp < oldest || b.stamp > currentSlot) continue;
+    total += b.total;
+    serverErrors += b.serverErrors;
+    for (const [r, c] of b.byRoute) routeAgg.set(r, (routeAgg.get(r) ?? 0) + c);
+  }
+  const top = [...routeAgg.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, ERROR_TOP_CAP)
+    .map(([route, count]) => ({ route, count }));
+  return {
+    windowMinutes: ERROR_WINDOW_S / 60,
+    total,
+    serverErrors,
+    ratio: total >= ERROR_SAMPLE_FLOOR ? Math.round((serverErrors / total) * 1000) / 1000 : null,
+    top,
+    sampledAt: new Date(now).toISOString(),
+  };
+}
+
 function key(parts: string[]): string {
   return parts.join('\u0000');
 }

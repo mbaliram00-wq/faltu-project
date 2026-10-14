@@ -1,0 +1,69 @@
+appId: app.faltu.buyer
+name: Cart dark + light visual capture (restores System at the end)
+tags:
+  - cart
+---
+# Appearance rows live inline on SettingsScreen (section "Appearance");
+# Profile root is the stack root — back from it switches tabs, so never
+# back past Profile. Emulator runs dark via ui_night_mode=1 (System).
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Bill details"
+# baseline: cart under System = dark on this emulator
+- takeScreenshot: "cart-dark"
+
+# --- flip to Light ------------------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- tapOn:
+    id: "settings-appearance-light"
+- extendedWaitUntil:
+    visible: "Light"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible: "Preferences"
+    timeout: 15000
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Bill details"
+- takeScreenshot: "cart-light"
+
+# --- restore System -----------------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+- tapOn:
+    id: "settings-appearance-system"
+- assertVisible: "System"

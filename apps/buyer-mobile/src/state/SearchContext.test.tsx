@@ -1,7 +1,7 @@
 /**
  * SearchContext pure exports + pagination logic tests.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const _store = new Map<string, string>();
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -13,7 +13,30 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
+import { SearchProvider, useSearch } from './SearchContext';
 import type { SearchContextValue } from './SearchContext';
+import { DEFAULT_FILTERS } from '../utils/applyFilters';
+import { render, waitFor, act } from '@testing-library/react';
+
+// Provider behavior mocks — global search (no store resolution).
+const mocks = vi.hoisted(() => ({
+  searchGlobal: vi.fn(),
+  mode: 'grocery' as string,
+}));
+vi.mock('../hooks/useBuyerApi', () => ({
+  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal }),
+  errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
+}));
+vi.mock('./ServiceContext', () => ({
+  useService: () => ({ mode: mocks.mode }),
+}));
+vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
+
+let ctx: SearchContextValue;
+function Probe() {
+  ctx = useSearch();
+  return null;
+}
 
 describe('recentSearches (in-memory)', () => {
   beforeEach(async () => {
@@ -53,7 +76,8 @@ describe('SearchContext type exports', () => {
       setQuery: () => {},
       category: '',
       setCategory: () => {},
-      storeId: 's1',
+      filters: DEFAULT_FILTERS,
+      setFilters: () => {},
       products: [],
       categories: [],
       stores: [],
@@ -62,11 +86,14 @@ describe('SearchContext type exports', () => {
       hasMore: true,
       loadingMore: false,
       status: '',
+      corrected: null,
       recentSearches: [],
       loadProducts: async () => {},
-      loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => {},
     };
     expect(typeof ctx.setQuery).toBe('function');
@@ -80,7 +107,8 @@ describe('SearchContext type exports', () => {
       setQuery: () => {},
       category: '',
       setCategory: () => {},
-      storeId: 's1',
+      filters: DEFAULT_FILTERS,
+      setFilters: () => {},
       products: [],
       categories: [],
       stores: [],
@@ -89,11 +117,14 @@ describe('SearchContext type exports', () => {
       hasMore: true,
       loadingMore: true,
       status: '',
+      corrected: null,
       recentSearches: [],
       loadProducts: async () => {},
-      loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => { callCount++; },
     };
     expect(ctx.loadingMore).toBe(true);
@@ -105,7 +136,8 @@ describe('SearchContext type exports', () => {
       setQuery: () => {},
       category: '',
       setCategory: () => {},
-      storeId: 's1',
+      filters: DEFAULT_FILTERS,
+      setFilters: () => {},
       products: [{ id: 'p1', name: 'test', pricePaisa: 100 }],
       categories: [],
       stores: [],
@@ -114,13 +146,82 @@ describe('SearchContext type exports', () => {
       hasMore: false,
       loadingMore: false,
       status: '',
+      corrected: null,
       recentSearches: [],
       loadProducts: async () => {},
-      loadStores: async () => 's1',
       refresh: () => {},
       clear: () => {},
+      clearQuery: () => {},
+      commitRecent: () => {},
+      clearRecents: () => {},
       loadMore: () => {},
     };
     expect(ctx.hasMore).toBe(false);
+  });
+});
+
+describe('SearchProvider global search', () => {
+  it('fires nothing on mount, then one debounced searchGlobal with q + mode', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [{ id: 'p1', name: 'Toned Milk 1L', pricePaisa: 12500 }],
+      categories: [{ value: 'Beverages', count: 1 }],
+      stores: [],
+      total: 1,
+    });
+
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {});
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
+
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(mocks.searchGlobal).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'milk', mode: 'grocery' }),
+    );
+    expect(ctx.products).toHaveLength(1);
+  });
+});
+
+describe('SearchContext mode pool flip', () => {
+  afterEach(() => {
+    mocks.mode = 'grocery';
+  });
+
+  it('re-runs the open query with the new mode when Food/Grocery flips', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [],
+      categories: [],
+      stores: [],
+      total: 0,
+    });
+    mocks.mode = 'grocery';
+    const { rerender } = render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+
+    mocks.mode = 'food';
+    rerender(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await waitFor(() =>
+      expect(mocks.searchGlobal).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'milk', mode: 'food' }),
+      ),
+    );
   });
 });

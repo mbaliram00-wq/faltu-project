@@ -47,6 +47,11 @@
       "import": "./dist/validate.js",
       "default": "./dist/validate.js"
     },
+    "./search": {
+      "types": "./dist/search.d.ts",
+      "import": "./dist/search.js",
+      "default": "./dist/search.js"
+    },
     "./time": {
       "types": "./dist/time.d.ts",
       "import": "./dist/time.js",
@@ -71,13 +76,27 @@
       "types": "./dist/kv.d.ts",
       "import": "./dist/kv.js",
       "default": "./dist/kv.js"
+    },
+    "./kds": {
+      "types": "./dist/kds.d.ts",
+      "import": "./dist/kds.js",
+      "default": "./dist/kds.js"
+    },
+    "./ops": {
+      "types": "./dist/ops.d.ts",
+      "import": "./dist/ops.js",
+      "default": "./dist/ops.js"
+    },
+    "./ops-incidents": {
+      "types": "./dist/ops-incidents.d.ts",
+      "import": "./dist/ops-incidents.js",
+      "default": "./dist/ops-incidents.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
-    "express": "^5.2.1",
     "jose": "^6.2.4",
     "pino": "^10.3.1",
     "zod": "^4.4.3"

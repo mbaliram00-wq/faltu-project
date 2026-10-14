@@ -1,0 +1,15 @@
+appId: app.faltu.buyer
+---
+# Phase 1 of the OOS-line scenario (run via cart/run-oos-line.sh):
+# seed cart with one butter line while stock is healthy. The wrapper then
+# drops stock to 0 and runs oos-line.yaml with E2E_NO_CLEAR=1.
+- runFlow: _prelude.yaml
+- runFlow: _add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-item"
+    timeout: 15000
+- assertVisible: "Amul Butter 100g"
+- assertVisible: "₹45 × 1"

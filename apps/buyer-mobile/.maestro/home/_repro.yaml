@@ -1,0 +1,33 @@
+appId: app.faltu.buyer
+---
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- runFlow:
+    file: "shared/auth.yaml"
+- tapOn:
+    id: "home-service-grocery"
+- extendedWaitUntil:
+    visible:
+      id: "home-hero-promo-grocery"
+    timeout: 30000
+- tapOn:
+    id: "home-hero-promo-grocery"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- back
+- takeScreenshot: "repro-after-back"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 30000

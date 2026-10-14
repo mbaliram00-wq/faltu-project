@@ -1,0 +1,122 @@
+import { describe, it, expect } from 'vitest';
+import { LOCALES, detectLocale, isLocale, t } from './i18n.js';
+
+describe('i18n', () => {
+  it('translates keys per locale', () => {
+    expect(t('en', 'tab.home')).toBe('Home');
+    expect(t('hi', 'tab.home')).toBe('होम');
+  });
+
+  it('interpolates named vars', () => {
+    expect(t('en', 'offers.items', { count: 3 })).toBe('3 items');
+    expect(t('hi', 'offers.items', { count: 3 })).toBe('3 आइटम');
+    expect(t('en', 'profile.riderLabel', { id: 'bbbb' })).toBe('Rider bbbb…');
+  });
+
+  it('falls back to EN then the key', () => {
+    expect(t('hi', 'common.retry')).toBe('फिर कोशिश करें');
+    expect(t('en', 'no.such.key')).toBe('no.such.key');
+  });
+
+  it('leaves unknown vars visible rather than printing undefined', () => {
+    expect(t('en', 'offers.items')).toBe('{count} items');
+  });
+
+  it('detects locale from a device tag', () => {
+    expect(detectLocale('hi-IN')).toBe('hi');
+    expect(detectLocale('HI')).toBe('hi');
+    expect(detectLocale('en-GB')).toBe('en');
+    expect(detectLocale(undefined)).toBe('en');
+    expect(isLocale('hi')).toBe(true);
+    expect(isLocale('fr')).toBe(false);
+  });
+
+  it('every EN key exists in HI (no half-translated shell)', () => {
+    for (const key of Object.keys(EN_KEYS)) {
+      expect(t('hi', key)).not.toBe(key);
+    }
+  });
+});
+
+/** Import the EN dict through t() itself: a key is present iff t != key. */
+const EN_KEYS: Record<string, true> = {
+  'tab.home': true, 'tab.offers': true, 'tab.earnings': true, 'tab.profile': true,
+  'auth.title': true, 'auth.subtitle': true, 'auth.devHeading': true, 'auth.devHint': true,
+  'auth.devButton': true, 'auth.tokenButton': true, 'auth.tokenLabel': true, 'auth.signIn': true,
+  'auth.mintHint': true,
+  'auth.hideToken': true, 'auth.pasteToken': true,
+  'common.retry': true, 'common.online': true, 'common.offline': true, 'common.pendingSync': true,
+  'common.pendingSyncHint': true, 'common.cancel': true,
+  'home.availability': true, 'home.activeDelivery': true, 'home.available': true,
+  'home.offlineCard': true, 'home.openDelivery': true, 'home.inbox': true, 'home.thisWeek': true,
+  'home.waiting': true, 'home.waitingHint': true,
+  'home.goOnline': true, 'home.goOffline': true, 'home.offlineTitle': true, 'home.offlineHint': true,
+  'home.dispatch': true, 'home.sync': true, 'home.location': true, 'home.enableLocation': true, 'home.sendLocation': true,
+  'home.netEarned': true, 'home.deliveries': true, 'home.pendingPayout': true,
+  'home.settlementPending': true, 'home.settlementPendingHint': true,
+  'offers.heading': true, 'offers.empty': true, 'offers.emptyHint': true, 'offers.offlineHint': true,
+  'offers.accept': true, 'offers.decline': true, 'offers.toStore': true, 'offers.toCustomer': true,
+  'offers.surge': true, 'offers.items': true, 'offers.item': true, 'offers.pay': true,
+  'offers.viewCount': true,
+  'deliver.title': true, 'deliver.nextAction': true, 'deliver.destination': true, 'deliver.progress': true,
+  'deliver.reportProblem': true, 'deliver.noActive': true, 'deliver.noActiveHint': true,
+  'deliver.viewOffers': true, 'deliver.openMaps': true,
+  'deliver.store': true, 'deliver.customer': true,
+  'deliver.eta': true, 'deliver.noAddress': true, 'deliver.note': true,
+  'deliver.stepCompleted': true, 'deliver.stepCurrent': true, 'deliver.stepPending': true,
+  'safety.sos': true, 'safety.shareTrip': true, 'safety.heading': true,
+  'earnings.heading': true, 'inbox.heading': true, 'inbox.markAllRead': true,
+  'inbox.empty': true, 'inbox.emptyHint': true,
+  'earnings.empty': true, 'earnings.recent': true, 'earnings.payout': true,
+  'earnings.payoutHint': true, 'earnings.noHistory': true, 'earnings.noHistoryHint': true,
+  'earnings.orderLabel': true, 'earnings.orderValue': true,
+  'profile.account': true, 'profile.language': true, 'profile.signOut': true,
+  'profile.riderInitials': true, 'profile.riderLabel': true, 'profile.riderId': true,
+  'profile.availability': true, 'profile.availabilitySync': true, 'profile.location': true,
+  'profile.realtime': true, 'profile.dispatchState': true, 'profile.unread': true,
+  'profile.pendingSync': true, 'profile.session': true, 'profile.receiveOffers': true,
+  'profile.english': true, 'profile.hindi': true, 'profile.bhojpuri': true,
+  'profile.statusOnline': true, 'profile.statusOffline': true, 'profile.fallbackName': true, 'profile.statusGpsOff': true,
+  'profile.statusLocationDenied': true, 'profile.statusLocationUnusable': true,
+  'profile.manageAvailability': true, 'profile.manageAvailabilityHint': true,
+  'profile.editProfile': true, 'profile.editName': true, 'profile.editEmail': true,
+  'profile.editNamePlaceholder': true, 'profile.editEmailPlaceholder': true,
+  'profile.save': true, 'profile.cancel': true, 'profile.nameHint': true, 'profile.emailHint': true,
+  'profile.personalInfo': true, 'profile.mobile': true, 'profile.email': true,
+  'profile.accountInfo': true, 'profile.accountInfoHint': true,
+  'profile.earnings': true, 'profile.earningsHint': true,
+  'profile.payoutSettings': true, 'profile.codSettlement': true,
+  'profile.notifications': true, 'profile.pushNotifications': true,
+  'profile.smsNotifications': true, 'profile.emailNotifications': true,
+  'profile.quietHours': true, 'profile.quietHoursHint': true,
+  'profile.osPermission': true, 'profile.osPermissionGranted': true,
+  'profile.osPermissionDenied': true, 'profile.osPermissionHint': true,
+  'profile.openSettings': true, 'profile.preferencesSaved': true, 'profile.preferencesFailed': true,
+  'profile.helpCentre': true, 'profile.reportIssue': true,
+  'profile.earningsSupport': true, 'profile.accountSupport': true,
+  'profile.supportHistory': true, 'profile.safety': true, 'profile.safetyHint': true,
+  'profile.safetyUnavailable': true,
+  'profile.appVersion': true, 'profile.privacy': true, 'profile.terms': true,
+  'profile.signOutConfirm': true, 'profile.signOutConfirmHint': true,
+  'profile.signOutFailed': true, 'profile.signOutSuccess': true,
+  'profile.sessionExpired': true, 'profile.retry': true, 'profile.offlineHint': true,
+  'profile.loadFailed': true, 'profile.notAvailable': true,
+  'support.heading': true, 'support.title': true, 'support.titleHint': true,
+  'support.subjectPlaceholder': true, 'support.messagePlaceholder': true,
+  'support.send': true, 'support.empty': true, 'support.emptyHint': true,
+  'support.open': true, 'support.resolved': true, 'support.closed': true,
+  'support.linkOrder': true,
+  'socket.liveOn': true, 'socket.connecting': true, 'socket.liveOff': true,
+  'phase.assigned': true, 'phase.goingToPickup': true, 'phase.atPickup': true,
+  'phase.toCustomer': true, 'phase.atCustomer': true, 'phase.problem': true, 'phase.complete': true,
+  'cod.heading': true, 'cod.collect': true, 'cod.collected': true, 'cod.outstanding': true,
+  'cod.done': true, 'cod.collectAmount': true, 'cod.differentAmount': true,
+  'cod.amountPlaceholder': true, 'cod.recordAmount': true, 'cod.paymentFailed': true,
+  'verify.heading': true, 'verify.hint': true, 'verify.devCode': true,
+  'verify.requestCode': true, 'verify.customerCode': true, 'verify.codePlaceholder': true,
+  'verify.complete': true,
+  'report.heading': true,
+  'app.loading': true, 'ui.working': true, 'ui.retry': true,
+};
+
+void LOCALES;

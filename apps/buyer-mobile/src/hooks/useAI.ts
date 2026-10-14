@@ -41,5 +41,28 @@ export function useAI() {
     [token],
   );
 
-  return { suggest, loading };
+  /** Server-side voice intent — fire-and-forget; the local parse in
+   * SearchScreen stays the source of truth (spec voice ladder A.4). */
+  const voiceIntent = useCallback(
+    async (transcript: string): Promise<{ intent: string; params: Record<string, unknown> } | null> => {
+      try {
+        const base = apiBaseUrl();
+        const res = await fetch(`${base}/ai/voice-intent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ transcript }),
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as { intent: string; params: Record<string, unknown> };
+      } catch {
+        return null;
+      }
+    },
+    [token],
+  );
+
+  return { suggest, voiceIntent, loading };
 }

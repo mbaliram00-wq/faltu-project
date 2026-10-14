@@ -1,7 +1,7 @@
 export type PolicyEnforcer = (resource: string, action: string) => boolean;
 
 const ORDER_MATRIX: string[] = [
-  'buyer', 'rider', 'picker', 'store', 'ops', 'manager', 'admin',
+  'buyer', 'rider', 'picker', 'packer', 'store', 'ops', 'manager', 'admin',
   'supplier', 'kitchen', 'pharmacy', 'pharmacist', 'finance', 'support', 'partner',
 ];
 

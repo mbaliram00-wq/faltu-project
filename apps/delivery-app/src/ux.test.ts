@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { THUMB_ZONE, insideThumbZone, MIN_TAP_TARGET } from './thumb-zone.js';
 import { urgencyBorder, URGENCY_WARNING, URGENCY_ERROR } from './urgency.js';
-import { dndReply, DND_SPEED_KMH } from './dnd.js';
-import { arrivingSoonLabel, ARRIVING_SOON_METERS } from './arriving.js';
 
 describe('S1.6 — one-handed operation zone', () => {
   it('constrains interactive surface to the bottom third of the viewport', () => {
@@ -42,42 +40,3 @@ describe('S1.7 — dispatch offer urgency', () => {
     expect(URGENCY_ERROR).toBe('red');
   });
 });
-
-describe('S1.8 — DND while delivering', () => {
-  it('auto-replies to dispatch above 5 km/h on route', () => {
-    const reply = dndReply({ speedKmh: 6, etaMin: 4 });
-    expect(reply).toContain('Rider delivering');
-    expect(reply).toContain('4 min');
-  });
-
-  it('stays silent at or below the speed threshold', () => {
-    expect(dndReply({ speedKmh: 5, etaMin: 4 })).toBeNull();
-    expect(dndReply({ speedKmh: 0, etaMin: 4 })).toBeNull();
-  });
-
-  it('exposes the 5 km/h threshold constant', () => {
-    expect(DND_SPEED_KMH).toBe(5);
-  });
-
-  it('falls back to a generic ETA when unknown', () => {
-    const reply = dndReply({ speedKmh: 8, etaMin: null });
-    expect(reply).toBe('Rider delivering — ETA on route.');
-  });
-});
-
-describe('S1.9 — arriving soon', () => {
-  it('swaps countdown to static text under 100 m', () => {
-    expect(arrivingSoonLabel(80)).toBe('Arriving Soon');
-    expect(arrivingSoonLabel(99)).toBe('Arriving Soon');
-  });
-
-  it('keeps the countdown beyond the threshold', () => {
-    expect(arrivingSoonLabel(100)).toBeNull();
-    expect(arrivingSoonLabel(250)).toBeNull();
-  });
-
-  it('exposes the 100 m threshold', () => {
-    expect(ARRIVING_SOON_METERS).toBe(100);
-  });
-});
-

@@ -1,0 +1,66 @@
+appId: app.faltu.buyer
+name: Orders — app restart keeps session and order list
+tags:
+  - payment
+---
+# Place COD order, snapshot the Orders header count, killApp (process death,
+# no clearState), relaunch: session must survive and the count must match.
+- runFlow: ../cart/_prelude.yaml
+- runFlow: ../cart/_add-butter.yaml
+- tapOn:
+    id: "tab-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-checkout"
+    timeout: 15000
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "COD"
+- tapOn:
+    id: "checkout-place-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-confirmation"
+    timeout: 25000
+- tapOn: "Continue shopping"
+- extendedWaitUntil:
+    visible:
+      id: "tab-orders"
+    timeout: 15000
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible:
+      id: "orders-count"
+    timeout: 20000
+- copyTextFrom:
+    id: "orders-count"
+- killApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible:
+      id: "orders-count"
+    timeout: 20000
+- assertVisible: ${maestro.copiedText}
+- takeScreenshot: "payment-restart"

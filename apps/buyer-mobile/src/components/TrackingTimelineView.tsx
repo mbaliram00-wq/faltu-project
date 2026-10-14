@@ -1,44 +1,92 @@
 import React from 'react';
-import { View, Text } from 'react-native';
+import { ActivityIndicator, View, Text } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 import type { TrackingTimeline } from '../utils/trackingTimeline';
 export type { TrackingStepId, TrackingStep, TrackingTimeline } from '../utils/trackingTimeline';
 export { trackingTimeline } from '../utils/trackingTimeline';
 
 interface TrackingTimelineViewProps {
   timeline: TrackingTimeline;
+  /** Optional stepId → ISO timestamp (from order events); renders right-aligned per step. */
+  times?: Record<string, string>;
 }
 
-export function TrackingTimelineView({ timeline }: TrackingTimelineViewProps) {
-  const { colors } = useTheme();
+export function TrackingTimelineView({ timeline, times }: TrackingTimelineViewProps) {
+  const { colors, space } = useTheme();
+  const lastIndex = timeline.steps.length - 1;
   return (
-    <View style={{ gap: 0 }}>
-      {timeline.steps.map((step, i) => (
-        <View key={step.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-          <View style={{ width: 20, alignItems: 'center' }}>
-            {i < timeline.steps.length - 1 ? (
-              <View style={{ width: 2, height: 16, backgroundColor: step.done ? colors.statusSuccess : colors.border }} />
+    <View>
+      {timeline.steps.map((step, i) => {
+        const stateLabel = step.current ? 'in progress' : step.done ? 'done' : 'pending';
+        return (
+          <View
+            key={step.id}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2, paddingVertical: 6 }}
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={`${step.label}, ${stateLabel}`}
+          >
+            {/* Full-height rail segment — rows are adjacent, so the line runs continuous across steps */}
+            {i < lastIndex ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 9,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  backgroundColor: step.done ? colors.statusSuccess : colors.border,
+                }}
+              />
             ) : null}
-            <View style={{
-              width: 10, height: 10, borderRadius: 5,
-              backgroundColor: step.current ? colors.accent : step.done ? colors.statusSuccess : colors.border,
-            }} />
+            <View style={{ width: 20, alignItems: 'center', zIndex: 1, backgroundColor: 'transparent' }}>
+              <View style={{
+                width: 10, height: 10, borderRadius: 5,
+                backgroundColor: step.current ? colors.accent : step.done ? colors.statusSuccess : colors.border,
+              }} />
+            </View>
+            <Text
+              style={[
+                type.label,
+                {
+                  fontWeight: step.current ? '700' : '400',
+                  color: step.current ? colors.text : step.done ? colors.statusSuccess : colors.textMuted,
+                },
+              ]}
+            >
+              {step.label}
+            </Text>
+            {step.current ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : step.done ? (
+              <Feather name="check" size={12} color={colors.statusSuccess} />
+            ) : null}
+            {times?.[step.id] ? (
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.textMuted, marginLeft: 'auto' },
+                ]}
+                accessibilityLabel={`Done at ${new Date(times[step.id]).toLocaleString()}`}
+              >
+                {new Date(times[step.id]).toLocaleString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}
+              </Text>
+            ) : null}
           </View>
-          <Text style={{
-            fontSize: 13,
-            fontWeight: step.current ? '700' : '400',
-            color: step.current ? colors.text : step.done ? colors.statusSuccess : colors.textMuted,
-          }}>
-            {step.label}
-          </Text>
-          {step.current ? (
-            <Feather name="loader" size={12} color={colors.accent} />
-          ) : step.done ? (
-            <Feather name="check" size={12} color={colors.statusSuccess} />
-          ) : null}
-        </View>
-      ))}
+        );
+      })}
+      {timeline.statusText ? (
+        <Text style={[type.caption, { color: colors.textMuted, marginTop: space.xs }]}>
+          {timeline.statusText}
+        </Text>
+      ) : null}
     </View>
   );
 }

@@ -1,0 +1,74 @@
+appId: app.faltu.buyer
+name: "Search: rapid query changes — final query wins, no stale results"
+tags:
+  - search
+---
+# Race audit: typed input with no sleeps between changes. The debounce must
+# collapse intermediate keystrokes, and any response for a superseded query
+# must never repaint the list. Assertions are final-state only (results must
+# correspond to the FINAL query); no timing-based intermediate checks.
+- runFlow:
+    file: "setup.yaml"
+
+# --- amul → milk with zero wait between the edits ---------------------------
+- tapOn:
+    id: "search-input"
+- inputText: "amul"
+- eraseText: 4
+- inputText: "milk"
+- extendedWaitUntil:
+    visible: "Toned Milk 1L"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Toned Milk 1L"
+# stale "amul" response landing last would show butter — it must not
+- assertNotVisible: "Amul Butter 100g"
+- assertNotVisible: "Amul Cheese 200g"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-loading"
+- takeScreenshot: "search-07-final-query-milk"
+
+# --- reverse: milk → amul with zero wait ------------------------------------
+- tapOn:
+    id: "search-input"
+- eraseText: 4
+- inputText: "amul"
+- extendedWaitUntil:
+    visible: "Amul Butter 100g"
+    timeout: 20000
+- hideKeyboard
+- assertVisible: "Amul Cheese 200g"
+- assertNotVisible: "Toned Milk 1L"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-07-final-query-amul"
+
+# --- rapid switch to a no-results query -------------------------------------
+- tapOn:
+    id: "search-input"
+- eraseText: 4
+- inputText: "zzzzqqq"
+- extendedWaitUntil:
+    visible: "Nothing matched that"
+    timeout: 20000
+- hideKeyboard
+# stale amul/cheese results must not survive the switch
+- assertNotVisible: "Amul Butter 100g"
+- assertNotVisible: "Amul Cheese 200g"
+- assertNotVisible:
+    id: "search-status"
+- takeScreenshot: "search-07-final-query-empty"
+
+# --- clear mid-typing tears everything down, no zombie state ----------------
+- tapOn:
+    id: "search-clear"
+- assertNotVisible:
+    id: "search-clear"
+- assertNotVisible: "Nothing matched that"
+- assertNotVisible:
+    id: "search-status"
+- assertNotVisible:
+    id: "search-result-product"
+- takeScreenshot: "search-07-cleared"

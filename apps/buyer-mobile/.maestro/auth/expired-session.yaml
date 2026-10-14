@@ -1,0 +1,88 @@
+appId: app.faltu.buyer
+name: Auth — a session the backend rejects forces re-authentication
+tags:
+  - auth
+---
+# The Developer JWT field in Settings is the only way to hand the app a token
+# the backend will refuse (no clock to fast-forward in E2E). One appended
+# character invalidates the signature — exactly what an expired JWT looks like
+# to the API: every authenticated call comes back 401.
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+
+# --- sign in ---------------------------------------------------------------
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 15000
+- tapOn:
+    id: "auth-dev-login"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+
+# --- poison the stored token via the Developer field ------------------------
+# Profile grew (profile card, Wallet/Addresses rows) — Settings now sits under
+# the floating tab bar, so a bare tap hits the Cart tab instead. The bare
+# `scroll` (same trick settings/hub.yaml uses) lifts the row above the bar.
+- scroll
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance"
+    timeout: 15000
+# The Developer block sits last on a screen that grew a profile card, Wallet
+# row and address summary — it is below the fold, and `extendedWaitUntil`
+# never scrolls (it timed out at "Developer" on 2026-09-30). Scroll it up
+# before touching the field underneath.
+- scrollUntilVisible:
+    element: "Developer"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    below:
+      text: "Developer"
+- extendedWaitUntil:
+    visible: "Developer"
+    timeout: 8000
+- inputText: "!"
+
+# --- the rejected token must end the session --------------------------------
+# Settings only rewrites in-memory auth state, but every token-keyed loader
+# (cart, favorites, home feed, inbox) refires the instant it changes — so the
+# poisoned bearer is exercised with no navigation at all: 401 → no refresh
+# token for a dev session → SecureAuthProvider ends the session →
+# RootNavigator swaps this screen for the sign-in gate. dev-login's ADR-024
+# session cookie was expired at sign-in (SecureAuthProvider, bearer-only
+# AD-02): with it present these calls answered 200 and masked the rejection.
+# No assert on the Developer field here — teardown races it by design.
+- extendedWaitUntil:
+    visible: "Sign in to Faltu"
+    timeout: 25000
+- assertVisible:
+    id: "auth-dev-login"
+
+# --- and a fresh sign-in works again ----------------------------------------
+- tapOn:
+    id: "auth-dev-login"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 20000
+- assertNotVisible: "Sign in to Faltu"
+- tapOn:
+    id: "tab-orders"
+- extendedWaitUntil:
+    visible: "Orders \\([0-9]+\\)"
+    timeout: 20000
+- assertNotVisible: "Sign in to Faltu"
+- takeScreenshot: "auth-expired-session"

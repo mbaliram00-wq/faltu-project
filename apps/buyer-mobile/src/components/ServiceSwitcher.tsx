@@ -1,62 +1,92 @@
 /**
- * ServiceSwitcher — pill tabs for Food / Grocery (more services deferred).
- * Used at the top of HomeScreen.
+ * ServiceSwitcher — Food / Grocery. Labels always visible, including the
+ * floating twin. Icons alone are ambiguous once the inline row has scrolled off.
+ * Mode: ServiceContext only.
  */
 import React from 'react';
-import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { elevation } from '../theme/elevation';
+import { useService, FOOD_CONFIG, GROCERY_CONFIG } from '../state/ServiceContext';
 
 export type ServiceMode = 'food' | 'grocery';
 
+const OPTIONS = [FOOD_CONFIG, GROCERY_CONFIG] as const;
+
 interface ServiceSwitcherProps {
-  active: ServiceMode;
-  onChange: (mode: ServiceMode) => void;
+  compact?: boolean;
+  available?: ServiceMode[];
+  loading?: boolean;
+  /**
+   * bare = the switcher owns no surface of its own (transparent, borderless,
+   * no shadow). The floating twin already draws one capsule around it, so a
+   * second outlined pill inside would read as two stacked chrome pieces.
+   */
+  bare?: boolean;
 }
 
-const OPTIONS: { key: ServiceMode; label: string; icon: 'sun' | 'shopping-bag' }[] = [
-  { key: 'food', label: 'Food', icon: 'sun' },
-  { key: 'grocery', label: 'Grocery', icon: 'shopping-bag' },
-];
-
-export function ServiceSwitcher({ active, onChange }: ServiceSwitcherProps) {
-  const { colors } = useTheme();
+export function ServiceSwitcher({ compact = false, available, loading = false, bare = false }: ServiceSwitcherProps) {
+  const { colors, isDark } = useTheme();
+  const { mode, setMode } = useService();
 
   return (
-    <View style={[styles.wrap, { backgroundColor: colors.surfaceLow, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.wrap,
+        compact ? styles.wrapCompact : styles.wrapFull,
+        bare
+          ? { borderWidth: 0, backgroundColor: 'transparent' }
+          : {
+              backgroundColor: isDark ? colors.surfaceHigh : colors.surface,
+              borderColor: colors.border,
+              ...(compact ? elevation(colors.shadow, 'raised') : elevation(colors.shadow, 'card')),
+            },
+      ]}
+      accessibilityRole="tablist"
+      accessibilityLabel="Service"
+      accessibilityState={{ busy: loading }}
+    >
       {OPTIONS.map((opt) => {
-        const isActive = opt.key === active;
+        const isActive = opt.key === mode;
+        const enabled = !available || available.includes(opt.key);
+        const iconColor = isActive ? opt.onTint : opt.tint;
+        const pillBg = isActive
+          ? opt.tint
+          : (isDark ? 'transparent' : colors.surfaceLow);
         return (
           <TouchableOpacity
             key={opt.key}
+            testID={`home-service-${opt.key}`}
             style={[
               styles.pill,
-              isActive
-                ? { backgroundColor: colors.accent }
-                : { backgroundColor: 'transparent' },
+              compact ? styles.pillCompact : styles.pillFull,
+              { backgroundColor: pillBg, opacity: enabled ? 1 : 0.38 },
             ]}
-            activeOpacity={0.7}
-            onPress={() => onChange(opt.key)}
+            activeOpacity={0.85}
+            disabled={!enabled || loading}
+            onPress={() => setMode(opt.key)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: isActive }}
-            accessibilityLabel={`Switch to ${opt.label}`}
+            accessibilityState={{ selected: isActive, disabled: !enabled }}
+            accessibilityLabel={enabled ? `Switch to ${opt.label}` : `${opt.label} unavailable here`}
           >
-            <Feather
-              name={opt.icon}
-              size={14}
-              color={isActive ? colors.textOnAccent : colors.textMuted}
-            />
+            <Feather name={opt.icon} size={16} color={iconColor} />
             <Text
-              style={[
-                styles.pillText,
-                { color: isActive ? colors.textOnAccent : colors.textMuted },
-              ]}
+              style={[compact ? type.caption : type.label, { color: isActive ? opt.onTint : colors.text }]}
+              maxFontSizeMultiplier={1.2}
+              numberOfLines={1}
             >
               {opt.label}
             </Text>
           </TouchableOpacity>
         );
       })}
+      {loading ? (
+        <View style={styles.busy} pointerEvents="none">
+          <ActivityIndicator size="small" color={colors.textMuted} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -64,20 +94,20 @@ export function ServiceSwitcher({ active, onChange }: ServiceSwitcherProps) {
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: 'row',
-    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
     padding: 3,
-    gap: 2,
   },
+  wrapFull: { alignSelf: 'stretch', marginTop: 4 },
+  wrapCompact: { alignSelf: 'center' },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 999,
   },
-  pillText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  pillFull: { flex: 1, minHeight: MIN_TAP_TARGET, paddingHorizontal: 12 },
+  pillCompact: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12 },
+  busy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
 });

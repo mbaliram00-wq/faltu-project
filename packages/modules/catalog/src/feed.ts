@@ -1,6 +1,6 @@
 import { prisma } from '@faltu/db';
 import type { Store } from './types.js';
-import type { CatalogServiceDeps } from './service.js';
+import type { CatalogServiceDeps, StoreCore } from './service.js';
 
 export interface FeedStore {
   id: string;
@@ -37,15 +37,19 @@ export interface HomeFeed {
   updatedAt: string;
 }
 
-function storeToFeed(s: Store, avgEta = 10): FeedStore {
+function storeToFeed(s: StoreCore & Pick<Store, 'rating'>, etaMinutes: number): FeedStore {
   return {
     id: s.id,
     name: s.name,
-    imageUrl: null,
+    imageUrl: s.imageUrl ?? null,
     rating: s.rating?.average ?? null,
     ratingCount: s.rating?.count ?? 0,
-    cuisine: s.location,
-    etaMinutes: avgEta,
+    // ponytail: real cuisine once Store.cuisine exists; null = grocery (the
+    // old `s.location` mapping was a lie the UI displayed as cuisine.
+    cuisine: s.cuisine ?? null,
+    // Real city-anchor ETA when the fulfillment hook is wired; 10 = Gurgaon
+    // CityConfig slaMinutes fallback so the promise still matches checkout.
+    etaMinutes,
     priceLevel: 2,
     tags: [],
   };
@@ -56,7 +60,7 @@ export async function getHomeFeed(
   opts: { lat?: number; lng?: number; mode?: string; userId?: string } = {},
 ): Promise<HomeFeed> {
   const stores = await prisma.store.findMany({
-    select: { id: true, name: true, location: true, createdAt: true, updatedAt: true },
+    select: { id: true, name: true, location: true, cuisine: true, imageUrl: true, createdAt: true, updatedAt: true },
     take: 50,
   });
 
@@ -76,16 +80,38 @@ export async function getHomeFeed(
     : [];
   const ratingMap = new Map(ratingResults.map((r) => [r.id, r]));
 
+  // Real per-store ETA from the city-anchor fulfillment hook; absent hook or
+  // anchorless store falls back to the city SLA default below.
+  const etaMap = new Map<string, number>();
+  if (deps.getStoreFulfillment) {
+    const etas = await Promise.all(
+      storeIds.map(async (id) => {
+        try {
+          const f = await deps.getStoreFulfillment!(id);
+          return { id, eta: f?.etaMinutes ?? null };
+        } catch {
+          return { id, eta: null };
+        }
+      }),
+    );
+    for (const e of etas) if (e.eta != null) etaMap.set(e.id, e.eta);
+  }
+
   const feedStores: FeedStore[] = stores.map((s) => {
-    const base: Omit<Store, 'rating'> = {
+    const base: StoreCore = {
       id: s.id,
       name: s.name,
       location: s.location,
+      cuisine: s.cuisine,
+      imageUrl: s.imageUrl,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
     };
     const r = ratingMap.get(s.id);
-    return storeToFeed({ ...base, rating: r ? { average: r.average ?? 0, count: r.count } : null });
+    return storeToFeed(
+      { ...base, rating: r ? { average: r.average ?? 0, count: r.count } : null },
+      etaMap.get(s.id) ?? 10,
+    );
   });
 
   // Time-based personalised section

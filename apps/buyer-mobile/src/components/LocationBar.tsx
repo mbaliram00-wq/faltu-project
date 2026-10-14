@@ -1,47 +1,66 @@
 /**
- * LocationBar — header address bar showing current location + serviceability.
- * Taps open the address picker. Shows red banner when not serviceable.
+ * LocationBar — address as operational fact, not a card.
+ * Taps open the address picker. Danger color when not serviceable.
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { type } from '../theme/type';
 import { useLocation } from '../state/LocationContext';
 import { useNavigation } from '@react-navigation/native';
 
 export function LocationBar() {
-  const { colors } = useTheme();
+  const { colors, space } = useTheme();
   const navigation = useNavigation();
-  const { lat, lng, label, citySlug, serviceable, loading, error, requestLocation } = useLocation();
+  const { lat, lng, label, citySlug, serviceable, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
-  const displayLabel = label ?? citySlug ?? (lat != null ? `${lat.toFixed(3)}, ${lng?.toFixed(3)}` : null);
+  const displayLabel =
+    label ?? citySlug ?? (lat != null && lng != null ? 'Current location' : null);
 
   return (
     <TouchableOpacity
-      style={[styles.bar, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      style={[styles.bar, { paddingHorizontal: space['2xs'] }]}
       onPress={() => {
-        if (!lat) {
+        // After a failed lookup, go straight to manual entry instead of retrying the same call.
+        if (serviceError && lat != null && lng != null) {
+          // Check failed with a fix already on hand — retry the check, not
+          // the address book (the sub-line promises a retry).
+          recheckServiceability();
+        } else if (!lat && !error) {
           void requestLocation();
         } else {
           navigation.navigate('addressPicker' as never);
         }
       }}
+      testID="home-location-bar"
       accessibilityRole="button"
       accessibilityLabel={displayLabel ? `Delivering to ${displayLabel}` : 'Set delivery location'}
+      accessibilityLiveRegion="polite"
     >
       <Feather name="map-pin" size={16} color={serviceable === false ? colors.danger : colors.accent} />
       {loading ? (
         <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 6 }} />
       ) : error ? (
-        <Text style={[styles.label, { color: colors.danger }]} numberOfLines={1}>
+        <Text style={[type.label, styles.label, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
           {error} — tap to set address
         </Text>
       ) : displayLabel ? (
-        <Text style={[styles.label, { color: colors.text }]} numberOfLines={1}>
-          {displayLabel}{serviceable === false ? ' — not delivering here' : ''}
-        </Text>
+        <View style={styles.label}>
+          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>{displayLabel}</Text>
+          {serviceError ? (
+            // The check failed — never claimed as "not delivering here".
+            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              Can't check delivery — tap to retry
+            </Text>
+          ) : citySlug ? (
+            <Text style={[type.caption, { color: serviceable === false ? colors.danger : colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              {serviceable === false ? 'Not delivering here' : citySlug}
+            </Text>
+          ) : null}
+        </View>
       ) : (
-        <Text style={[styles.label, { color: colors.textMuted }]}>Set location</Text>
+        <Text style={[type.label, styles.label, { color: colors.textMuted }]}>Set location</Text>
       )}
       {serviceable === false && (
         <View style={[styles.dot, { backgroundColor: colors.danger }]} />
@@ -55,15 +74,11 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 6,
+    paddingVertical: 4,
+    minHeight: 44,
+    gap: 8,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '500',
     flex: 1,
   },
   dot: {

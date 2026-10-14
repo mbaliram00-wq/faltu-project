@@ -5,37 +5,88 @@
  * ponytail: one provider, one hook. No separate GPS/geocode/serviceability
  * modules until the logic actually needs splitting.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent } from '../observability/logger';
+import { formatGeocode } from '../utils/addressDisplay';
+import { useSecureAuth } from './SecureAuthProvider';
 
 const LOCATION_CACHE_KEY = 'faltu_location';
+
+/** Nearest city hit — real delivery context for Food Home (ETA, hours, name). */
+export interface DeliveryInfo {
+  cityName: string;
+  /** City SLA minutes; null when not serviceable. */
+  etaMinutes: number | null;
+  openNow: boolean;
+  openLocal: string;
+  closeLocal: string;
+}
 
 export interface LocationState {
   lat: number | null;
   lng: number | null;
   label: string | null;
   citySlug: string | null;
-  /** null = not yet checked, true/false after serviceability API call */
+  /** null = not yet checked, true/false after serviceability API call.
+   *  Stays null when the check itself *fails* — a network error is NOT
+   *  "we don't deliver here" (see serviceError). */
   serviceable: boolean | null;
   serviceModes: ('food' | 'grocery')[];
+  /** Nearest city hit after a serviceability check; null before/without one. */
+  delivery: DeliveryInfo | null;
   /** GPS permission granted but no fix yet, or fetching serviceability */
   loading: boolean;
   /** Human-readable error (permission denied, GPS off, etc.) */
   error: string | null;
+  /** The serviceability *call* failed (offline, 5xx). Distinct from
+   *  `serviceable === false`, which is a real "out of range" answer. */
+  serviceError: string | null;
 }
 
 interface LocationContextValue extends LocationState {
-  /** Request GPS permission and acquire current position */
-  requestLocation: () => Promise<void>;
+  /** Request GPS permission and acquire current position; null if unavailable */
+  requestLocation: () => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
   /** Clear persisted location */
   clearLocation: () => Promise<void>;
+  /** Re-run the serviceability check for the current fix (error retry). */
+  recheckServiceability: () => void;
 }
 
 const LocationCtx = createContext<LocationContextValue | null>(null);
+
+/** Serviceability result shape (subset the delivery line reads). */
+export interface ServiceabilityLike {
+  serviceable: boolean;
+  hits?: Array<{
+    cityName: string;
+    etaMinutes: number | null;
+    openNow: boolean;
+    openLocal: string;
+    closeLocal: string;
+  }>;
+  best?: { cityName: string; etaMinutes: number | null; openNow: boolean; openLocal: string; closeLocal: string } | null;
+}
+
+/**
+ * Nearest usable hit → DeliveryInfo. `best` is null when closed/out-of-range —
+ * the first hit still carries open/close hours so the UI can say
+ * "Opens 07:00" instead of nothing. Pure for unit tests (no RN renderer).
+ */
+export function toDeliveryInfo(result: ServiceabilityLike): DeliveryInfo | null {
+  const hit = result.best ?? result.hits?.[0] ?? null;
+  if (!hit) return null;
+  return {
+    cityName: hit.cityName,
+    etaMinutes: hit.etaMinutes,
+    openNow: hit.openNow,
+    openLocal: hit.openLocal,
+    closeLocal: hit.closeLocal,
+  };
+}
 
 interface PersistedLocation {
   lat: number;
@@ -45,6 +96,7 @@ interface PersistedLocation {
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
+  const { token, loading: authLoading } = useSecureAuth();
   const [state, setState] = useState<LocationState>({
     lat: null,
     lng: null,
@@ -52,8 +104,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     citySlug: null,
     serviceable: null,
     serviceModes: [],
+    delivery: null,
     loading: false,
     error: null,
+    serviceError: null,
   });
 
   // Load cached location on boot
@@ -79,15 +133,15 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     try {
       const api = getApiClient();
       const result = await api.checkServiceability({ lat, lng });
-      const best = result.best;
-      const citySlug = best?.citySlug ?? null;
+      const citySlug = result.best?.citySlug ?? null;
       setState((s) => ({
         ...s,
         serviceable: result.serviceable,
         serviceModes: result.hits?.length ? ['food', 'grocery'] as const : [],
         citySlug: citySlug ?? s.citySlug,
-        label: s.label ?? best?.cityName ?? null,
+        delivery: toDeliveryInfo(result),
         error: null,
+        serviceError: null,
       }));
       logEvent('location.serviceability', {
         serviceable: result.serviceable,
@@ -95,7 +149,17 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setState((s) => ({ ...s, serviceable: false, serviceModes: [], error: `Service check failed: ${msg}` }));
+      // The CHECK failed — we still do not know whether we deliver here.
+      // Reporting serviceable:false here made an offline user with a saved
+      // address see "Not delivering to this address yet".
+      setState((s) => ({
+        ...s,
+        serviceable: null,
+        serviceModes: [],
+        delivery: null,
+        serviceError: `Service check failed: ${msg}`,
+      }));
+      logEvent('location.serviceability_error', { error: msg });
     }
   }, []);
 
@@ -111,49 +175,98 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
-          return;
+          return null;
         }
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        // ponytail: getCurrentPositionAsync can hang indefinitely (cold GPS,
+        // flaky emulator fix) — bound it, then accept any last-known fix.
+        // Balanced rides the GMS fused provider, which on emulators never
+        // yields a fix (GNSS stays stopped, geo fixes go unconsumed); High
+        // talks to the GNSS provider directly, so fall back to it before
+        // giving up — real devices benefit too when Balanced stalls.
+        const bounded = (accuracy: (typeof Location.Accuracy)[keyof typeof Location.Accuracy]) =>
+          Promise.race([
+            Location.getCurrentPositionAsync({ accuracy }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+          ]);
+        const fresh =
+          (await bounded(Location.Accuracy.Balanced)) ??
+          (await bounded(Location.Accuracy.High));
+        const loc = fresh ?? (await Location.getLastKnownPositionAsync());
+        if (!loc) {
+          setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
+          return null;
+        }
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
       } catch {
         setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
-        return;
+        return null;
       }
 
-      // Persist coords; label/citySlug filled in by serviceability lookup
-      const persisted: PersistedLocation = { lat, lng, label: null, citySlug: null };
+      // Device geocoder only. No backend reverse-geocode endpoint.
+      // Bound it so a hung lookup cannot block the GPS fix.
+      let label: string | null = null;
+      try {
+        const Location = await import('expo-location');
+        const geo = Location as {
+          reverseGeocodeAsync?: (p: { latitude: number; longitude: number }) => Promise<{ street?: string | null; name?: string | null; district?: string | null; city?: string | null; region?: string | null }[]>;
+        };
+        if (typeof geo.reverseGeocodeAsync === 'function') {
+          const rows = await Promise.race([
+            geo.reverseGeocodeAsync({ latitude: lat, longitude: lng }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+          ]);
+          label = formatGeocode(rows?.[0] ?? null);
+        }
+      } catch {
+        label = null;
+      }
+      const citySlug = null;
+
+      // Persist
+      const persisted: PersistedLocation = { lat, lng, label, citySlug };
       void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
 
       setState((s) => ({
         ...s,
         lat,
         lng,
+        label,
+        citySlug,
         loading: false,
         error: null,
       }));
 
-      // Check serviceability (also resolves label + citySlug)
+      // Check serviceability
       void checkServiceability(lat, lng);
-      logEvent('location.gps_acquired', { lat, lng });
+      logEvent('location.gps_acquired', { lat, lng, label });
+      return { lat, lng };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setState((s) => ({ ...s, loading: false, error: msg }));
       logEvent('location.gps_error', { error: msg });
+      return null;
     }
   }, [checkServiceability]);
 
   const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
-    const persisted: PersistedLocation = { lat, lng, label: label ?? null, citySlug: null };
+    // No reverse geocoding exists, so only a caller-supplied label survives.
+    const finalLabel = label ?? null;
+    const citySlug = null;
+
+    const persisted: PersistedLocation = { lat, lng, label: finalLabel, citySlug };
     void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
 
     setState((s) => ({
       ...s,
       lat,
       lng,
-      label: label ?? null,
+      label: finalLabel,
+      citySlug,
       serviceable: null, // re-check
+      delivery: null,
       error: null,
+      serviceError: null,
     }));
 
     void checkServiceability(lat, lng);
@@ -168,13 +281,59 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       citySlug: null,
       serviceable: null,
       serviceModes: [],
+      delivery: null,
       loading: false,
       error: null,
+      serviceError: null,
     });
   }, []);
 
+  // Logout must not leave the previous buyer's pin label on this device.
+  const hadToken = useRef(false);
+  useEffect(() => {
+    if (token) {
+      hadToken.current = true;
+      return;
+    }
+    if (!hadToken.current || authLoading) return;
+    hadToken.current = false;
+    void clearLocation();
+  }, [token, authLoading, clearLocation]);
+
+  // Retry for a failed serviceability call — no-op without a fix to check.
+  // Coords live in a ref mirror so the retry never fires the check from
+  // inside a setState updater (StrictMode double-invokes updaters, which
+  // would double-fire the network call).
+  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    coordsRef.current =
+      state.lat != null && state.lng != null ? { lat: state.lat, lng: state.lng } : null;
+  }, [state.lat, state.lng]);
+
+  const recheckServiceability = useCallback(() => {
+    const c = coordsRef.current;
+    if (!c) return;
+    void checkServiceability(c.lat, c.lng);
+  }, [checkServiceability]);
+
+  // Boot check often fires before SecureStore hydrates. A 401 is stored as
+  // serviceError and used to sit there until the user tapped retry — even
+  // after a valid session loaded. Re-run once per token arrival.
+  const healedForToken = useRef<string | null>(null);
+  const serviceError = state.serviceError;
+  useEffect(() => {
+    if (authLoading || !token || !serviceError) return;
+    if (healedForToken.current === token) return;
+    const c = coordsRef.current;
+    if (!c) return;
+    healedForToken.current = token;
+    void checkServiceability(c.lat, c.lng);
+  }, [token, authLoading, serviceError, checkServiceability]);
+
   return (
-    <LocationCtx.Provider value={{ ...state, requestLocation, setLocation, clearLocation }}>
+    <LocationCtx.Provider
+      value={{ ...state, requestLocation, setLocation, clearLocation, recheckServiceability }}
+    >
       {children}
     </LocationCtx.Provider>
   );

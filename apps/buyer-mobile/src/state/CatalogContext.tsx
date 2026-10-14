@@ -9,8 +9,10 @@ import { useBuyerApi } from '../hooks/useBuyerApi';
 export interface CatalogContextValue {
   products: any[];
   categories: any[];
+  stores: any[];
   searchBackend: string;
   loadProducts: (sid: string, q: string, cat: string) => Promise<any>;
+  loadStores: () => Promise<any[]>;
 }
 
 const CatalogCtx = createContext<CatalogContextValue | null>(null);
@@ -19,6 +21,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const api = useBuyerApi();
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [stores, setStores] = useState<any[]>([]);
   const [searchBackend, setSearchBackend] = useState('');
 
   const loadProducts = useCallback(
@@ -35,8 +38,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     [api],
   );
 
+  const loadStores = useCallback(async () => {
+    const s = await api.listStores();
+    setStores(s);
+    return s;
+  }, [api]);
+
   return (
-    <CatalogCtx.Provider value={{ products, categories, searchBackend, loadProducts }}>
+    <CatalogCtx.Provider value={{ products, categories, stores, searchBackend, loadProducts, loadStores }}>
       {children}
     </CatalogCtx.Provider>
   );

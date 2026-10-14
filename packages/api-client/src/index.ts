@@ -49,6 +49,8 @@ export interface Order {
     quantity: number;
     unitPricePaisa?: number;
     substituteOfProductId?: string | null;
+    /** Product name hydrated server-side (legacy rows may omit it). */
+    name?: string | null;
     /** Customer food customizations (modifiers / variants / add-ons). */
     customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
   }[];
@@ -56,9 +58,20 @@ export interface Order {
   updatedAt?: string;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** First picker lock; second picker cannot advance this order. */
+  pickerId?: string | null;
+  pickerLockedAt?: string | null;
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
+  /** Hydrated store on rider-facing reads; absent on plain order payloads. */
+  store?: {
+    id?: string;
+    name?: string | null;
+    address?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -96,6 +109,10 @@ export interface StoreProduct {
   available?: number | null;
   /** Stage 24: vegetarian flag (boolean or string from API). */
   veg?: boolean | string;
+  /** GS1 GTIN for scan confirm; null = no scan for this SKU. */
+  barcode?: string | null;
+  /** Shelf location the picker walks to; null = unknown. */
+  location?: string | null;
   /** Stage 24: product image URL. */
   imageUrl?: string | null;
   /** Stage 24: delivery time in minutes. */
@@ -110,6 +127,18 @@ export interface StoreProduct {
   weight?: string;
   /** Stage 24: brand name. */
   brand?: string;
+  /** Catalogued pack size ("500 g", "1 L") — input to unit price. */
+  packSize?: string | null;
+  /** Base unit "g" | "ml" | "pieces". */
+  unit?: string | null;
+  /** MRP paisa — discount only when > pricePaisa. */
+  mrpPaisa?: number | null;
+  /** Gallery URLs beyond imageUrl. */
+  images?: string[];
+  /** Pack-size variant group (siblings = separate rows, SKU = id). */
+  variantGroupId?: string | null;
+  /** Variant chip label ("500 g", "1 kg"). */
+  variantLabel?: string | null;
   [key: string]: unknown;
 }
 
@@ -126,20 +155,36 @@ export interface Store {
   updatedAt?: string;
   /** Stage 18: aggregate from order ratings; null when none. */
   rating?: StoreRating | null;
-  /** Stage 126: cuisine type (e.g. "north-indian"). */
+  /** Stage 126: cuisine type; null = grocery store (real since FOOD_HOME). */
   cuisine?: string | null;
-  /** Stage 126: whether store is currently open. */
-  openNow?: boolean;
+  /** Restaurant cover image path (`/images/{storeId}` SVG placeholder). */
+  imageUrl?: string | null;
+  /** Server-clock open state from the store's city anchor; null = unknown. */
+  openNow?: boolean | null;
   /** Stage 126: average prep time in minutes. */
   prepMinutes?: number;
   /** Stage 126: minimum order in paisa. */
   minOrderPaisa?: number;
-  /** Stage 126: free delivery above this amount in paisa. */
-  freeDeliveryAbovePaisa?: number;
-  /** Stage 126: delivery fee in paisa. */
-  deliveryFeePaisa?: number;
+  /** City-anchor free-delivery threshold; null = none/unknown. */
+  freeDeliveryAbovePaisa?: number | null;
+  /** City-anchor delivery fee; null = unknown. */
+  deliveryFeePaisa?: number | null;
   /** Stage 169: SLA minutes for this store. */
   slaMinutes?: number;
+  /** Partner manual intake. false forces openNow false. */
+  isOpen?: boolean;
+  /** Live intake mode: OPEN / BUSY / PAUSED / CLOSED / SCHEDULED. */
+  intakeMode?: string;
+  /** SCHEDULED intake: auto-resume instant. */
+  intakeResumeAt?: string | null;
+  /** City-anchor delivery ETA in minutes; null = no promise (STORE_DETAILS.md). */
+  etaMinutes?: number | null;
+  /** City-anchor opening time HH:MM in `timezone`; null = no anchor. */
+  openLocal?: string | null;
+  /** City-anchor closing time HH:MM in `timezone`; null = no anchor. */
+  closeLocal?: string | null;
+  /** IANA timezone of the store's city anchor; null = no anchor. */
+  timezone?: string | null;
   [key: string]: unknown;
 }
 
@@ -200,6 +245,10 @@ export interface OrderTimeline {
   };
   /** Stage 13: rough remaining minutes (null when terminal). */
   etaMinutes: number | null;
+  /** Stage 13: ETA window lower bound (same heuristic; null when terminal). */
+  etaMin: number | null;
+  /** Stage 13: ETA window upper bound (null when terminal). */
+  etaMax: number | null;
   /** Stage 13: UI phase chip. */
   phase: string;
   /** Stage 17: existing rating if any. */
@@ -239,6 +288,8 @@ export const RETURN_REASON_CODES = [
   'DAMAGED',
   'WRONG_ITEM',
   'EXPIRED',
+  'UNDERWEIGHT',
+  'MISSING',
   'QUALITY',
   'OTHER',
 ] as const;
@@ -247,14 +298,34 @@ export interface AuthUser {
   sub: string;
   role: string;
   storeId?: string;
+  name?: string;
+  phone?: string;
+  email?: string;
   [key: string]: unknown;
 }
 
 export interface Cart {
   userId: string;
   storeId: string | null;
-  items: { productId: string; quantity: number; unitPricePaisa?: number }[];
+  items: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa?: number;
+    /** Food modifiers/variants/add-ons carried on the line. */
+    customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
+  }[];
   updatedAt: string;
+  [key: string]: unknown;
+}
+
+/** Result of POST /cart/apply-promo — a validation preview, not a mutation. */
+export interface PromoPreview {
+  code: string;
+  discountPaisa: number;
+  discountPercent: number;
+  minSubtotalPaisa: number;
+  freeDelivery: boolean;
+  description?: string | null;
   [key: string]: unknown;
 }
 
@@ -290,7 +361,8 @@ export interface Notification {
 export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
-  me: () => Promise<AuthUser>;
+    me: () => Promise<AuthUser>;
+    updateMe: (input: { name?: string | null; email?: string | null }) => Promise<AuthUser>;
   listOrders: (opts?: {
     buyerId?: string;
     status?: string;
@@ -416,7 +488,9 @@ export interface FaltuApiClient {
     input: CreateOrderInput,
     opts?: { idempotencyKey?: string },
   ) => Promise<Order>;
-  transitionOrderStatus: (id: string, status: string) => Promise<Order>;
+  transitionOrderStatus: (id: string, status: string, reason?: string) => Promise<Order>;
+  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>;
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<any>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -685,6 +759,10 @@ export interface FaltuApiClient {
 },
   ) => Promise<InventoryLevel[]>;
   restockInventory: (storeId: string, productId: string, quantity: number) => Promise<InventoryLevel>;
+  postInventoryCount: (
+    storeId: string,
+    lines: { productId: string; countedQty: number }[],
+  ) => Promise<{ counted: number }>;
   listStoreProducts: (
     storeId: string,
     opts?: {
@@ -746,9 +824,43 @@ export interface FaltuApiClient {
       excludeDescriptionSuffix?: string;
       /** Stage 490 */
       productId?: string;
+      /** Pack-size variant group — returns every sibling row. */
+      variantGroupId?: string;
       /** Stage 521 */
       excludeDescription?: string;
 }) => Promise<StoreProduct[]>;
+  /** Authoritative single product — PDP deep link / cold start / revalidation. */
+  getProduct: (productId: string) => Promise<StoreProduct>;
+  /** Partner catalog write — POST /stores/:storeId/products. */
+  createStoreProduct: (
+    storeId: string,
+    input: {
+      name: string;
+      pricePaisa: number;
+      description?: string | null;
+      category?: string | null;
+      veg?: boolean | null;
+      mrpPaisa?: number | null;
+      images?: string[];
+    },
+  ) => Promise<StoreProduct>;
+  /** Partner catalog write — PATCH /products/:productId. */
+  patchProduct: (
+    productId: string,
+    input: {
+      name?: string;
+      pricePaisa?: number;
+      description?: string | null;
+      category?: string | null;
+      veg?: boolean | null;
+      mrpPaisa?: number | null;
+      images?: string[];
+    },
+  ) => Promise<StoreProduct>;
+  listStoreRecommendations: (
+    storeId: string,
+    opts?: { productId?: string; limit?: number },
+  ) => Promise<StoreProduct[]>;
   getHomeFeed: () => Promise<{
     sections: {
       id: string;
@@ -822,6 +934,11 @@ export interface FaltuApiClient {
     excludeLocation?: string;
 }) => Promise<Store[]>;
   getStore: (storeId: string) => Promise<Store>;
+  setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
+  setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
+  scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
+  listMyStores: () => Promise<{ stores: { id: string; name: string }[] }>;
+  switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
     storeId: string,
@@ -884,7 +1001,23 @@ export interface FaltuApiClient {
       excludeDescriptionSuffix?: string;
       /** Stage 490 */
       productId?: string;
+      /** Exact brand (case-insensitive). */
+      brand?: string;
 }) => Promise<CatalogSearchResult>;
+  /** Cross-store search — mode scopes store pool (food = cuisine, grocery = null). */
+  searchGlobal: (opts?: {
+    q?: string;
+    mode?: 'food' | 'grocery';
+    category?: string;
+    brand?: string;
+    inStock?: boolean;
+    /** relevance (default) | name | price_asc | price_desc */
+    sort?: string;
+    minPricePaisa?: number;
+    maxPricePaisa?: number;
+    limit?: number;
+    offset?: number;
+  }) => Promise<CatalogGlobalSearchResult>;
   getCart: (opts?: {
     includeMeta?: boolean;
     /** Stage 125 */
@@ -1098,6 +1231,11 @@ export interface FaltuApiClient {
   setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
   removeCartItem: (productId: string) => Promise<Cart>;
   clearCart: () => Promise<Cart>;
+  /**
+   * Preview a promo against the current cart (`POST /cart/apply-promo`).
+   * Validation-only: the discount is applied for real at checkout.
+   */
+  applyPromo: (code: string) => Promise<PromoPreview>;
   /** Stage 19/47: buyer favorites; optional store filter. */
   listFavorites: (opts?: {
     storeId?: string;
@@ -1179,6 +1317,8 @@ export interface FaltuApiClient {
     deliveryNoteCode?: string;
     /** Stage 46: auto-trim stock shortfalls before checkout */
     trimStock?: boolean;
+    /** COD = pay at delivery (order confirms without a PSP capture). */
+    paymentMethod?: 'PREPAID' | 'COD';
   }) => Promise<{
     order: {
       id: string;
@@ -1303,6 +1443,7 @@ export interface FaltuApiClient {
     budgetPaisa: number,
     vegOnly?: boolean,
     prior?: { query?: string; lines?: { productId: string; quantity: number }[] },
+    storeId?: string,
   ) => Promise<{
     lines: { productId: string; quantity: number }[];
     totalPaisa: number;
@@ -1871,6 +2012,28 @@ export interface FaltuApiClient {
   getWelfareSummary: (state: string, quarter: string) => Promise<WelfareSummary>;
   /** Rider transparency: own welfare accruals (rides, fee, per-quarter). */
   getMyWelfare: () => Promise<MyWelfare>;
+  /** Rider: completed/assigned history (delivered legs, newest first). */
+  listMyDispatchHistory: (opts?: { limit?: number }) => Promise<DispatchHistoryItem[]>;
+  /** Rider: own duty state (online/offline). */
+  getRiderAvailability: () => Promise<RiderAvailability>;
+  setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
+  /** Rider: own weekly earnings from payout settlement. */
+  getMyEarnings: () => Promise<PayoutSummary>;
+  /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
+  requestDeliveryOtp: (orderId: string) => Promise<{
+    proof: DeliveryProof;
+    delivered: boolean;
+    devOtp?: string;
+  }>;
+  /** Phase 4: submit proof of delivery (OTP / photo / signature). */
+  submitDeliveryProof: (
+    orderId: string,
+    input: { type: 'OTP' | 'PHOTO' | 'SIGNATURE'; otp?: string; photoUrl?: string },
+  ) => Promise<{ proof: DeliveryProof; orderStatus: string }>;
+  getDeliveryProof: (orderId: string) => Promise<DeliveryProof>;
+  getOrderCod: (orderId: string) => Promise<CodView>;
+  collectOrderCod: (orderId: string, amountPaisa: number, method?: 'CASH' | 'UPI') => Promise<CodView>;
+  failOrderCod: (orderId: string) => Promise<CodView>;
   markWelfareFilingDeposited: (
     state: string,
     quarter: string,
@@ -1887,6 +2050,7 @@ export interface FaltuApiClient {
     reasonCode: string;
     description?: string;
     evidenceUrls?: string[];
+    orderItemIds?: string[];
   }) => Promise<ReturnRequest>;
   listReturnRequests: (opts?: {
     status?: 'PENDING' | 'CANCELLED' | 'RESOLVED';
@@ -1902,6 +2066,21 @@ export interface FaltuApiClient {
     id: string,
     body: { type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED'; amountPaisa?: number; notes?: string },
   ) => Promise<ReturnRequest>;
+  createSupportCase: (body: {
+    subject: string;
+    message: string;
+    orderId?: string;
+  }) => Promise<SupportCase>;
+  listSupportCases: (opts?: {
+    status?: SupportCaseStatus;
+    limit?: number;
+  }) => Promise<SupportCase[]>;
+  getSupportCase: (id: string) => Promise<SupportCase>;
+  replySupportCase: (id: string, body: { body: string }) => Promise<SupportCaseMessage>;
+  updateSupportCase: (
+    id: string,
+    body: { status?: SupportCaseStatus; intent?: SupportIntent },
+  ) => Promise<SupportCase>;
 }
 
 /** Ops dashboard snapshot — GET /ops/metrics (REALTIME_OPS_DASHBOARD.md). */
@@ -1910,6 +2089,15 @@ export interface OpsMetrics {
   velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
   fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
   topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
+  /** 5-minute error ring — this process only. null ratio = below sample floor. */
+  errors?: {
+    windowMinutes: number;
+    total: number;
+    serverErrors: number;
+    ratio: number | null;
+    top: { route: string; count: number }[];
+    sampledAt: string;
+  } | null;
 }
 
 /** One stuck order row — GET /ops/alerts. */
@@ -1944,6 +2132,54 @@ export interface MyWelfare {
   totalPaisa: number;
   quarters: { quarter: string; rides: number; feePaisa: number }[];
   rows: WelfareAccrual[];
+}
+
+/** Rider duty state. Server-authoritative; absence means no V1 contract. */
+export interface RiderAvailability {
+  riderId: string;
+  online: boolean;
+  updatedAt: string | null;
+}
+
+/** Rider: own weekly earnings from payout settlement. */
+export interface PayoutSummary {
+  currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number };
+  lastSettledWeek: { week: string; netPaisa: number } | null;
+  pendingPayouts: number;
+}
+
+/** One completed leg of a rider's dispatch history. */
+export interface DispatchHistoryItem {
+  id: string;
+  orderId: string;
+  status: string;
+  storeId: string;
+  totalPaisa: number;
+  deliveredAt: string | null;
+  updatedAt: string;
+}
+
+/** Phase 4: proof-of-delivery record (OTP / photo / signature). */
+export interface DeliveryProof {
+  id: string;
+  orderId: string;
+  riderId: string;
+  type: string;
+  status: string;
+  attempts: number;
+  photoUrl: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+/** Cash-on-delivery view for an order. */
+export interface CodView {
+  orderId: string;
+  paymentMethod: string;
+  duePaisa: number;
+  collectedPaisa: number;
+  outstandingPaisa: number;
+  status: string;
 }
 
 export interface WelfareSummary {
@@ -2004,6 +2240,44 @@ export interface ReturnRequest {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+}
+
+export const SUPPORT_CASE_STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
+export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
+
+export const SUPPORT_INTENTS = [
+  'refund',
+  'order_status',
+  'delivery',
+  'payment',
+  'account',
+  'product',
+  'other',
+] as const;
+export type SupportIntent = (typeof SUPPORT_INTENTS)[number];
+
+export interface SupportCaseMessage {
+  id: string;
+  caseId: string;
+  authorId: string;
+  authorRole: 'buyer' | 'rider' | 'support' | 'admin';
+  body: string;
+  createdAt: string;
+}
+
+export interface SupportCase {
+  id: string;
+  buyerId: string | null;
+  riderId: string | null;
+  orderId: string | null;
+  subject: string;
+  status: SupportCaseStatus;
+  intent: SupportIntent;
+  agentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  messages?: SupportCaseMessage[];
 }
 
 export interface CityConfig {  slug: string;
@@ -2070,6 +2344,16 @@ export interface CatalogSearchResult {
   categories: CatalogCategoryFacet[];
 }
 
+export interface CatalogGlobalSearchResult {
+  backend: string;
+  /** Exact matches after filters. */
+  total: number;
+  products: StoreProduct[];
+  /** Stores matching q (cap 8); empty when q empty. */
+  stores: Store[];
+  categories: CatalogCategoryFacet[];
+}
+
 export interface DispatchAssignment {
   id: string;
   orderId: string;
@@ -2087,6 +2371,15 @@ export interface DispatchOffer {
   status: string;
   expiresAt: string;
   createdAt: string;
+  /**
+   * Hydrated order summary when the dispatch read includes it. Absent on
+   * `/dispatch/my-offers` (offers carry factors, not order money).
+   */
+  order?: {
+    totalPaisa?: number;
+    storeName?: string | null;
+    itemCount?: number;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -2151,9 +2444,16 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const err = data as ApiErrorBody | null;
       const code = err?.error?.code ?? 'HTTP_ERROR';
       const message = err?.error?.message ?? (res.statusText || `HTTP ${res.status}`);
-      // 401: notify caller (token refresh) then retry once
+      // 401: notify caller (token refresh) then retry once.
+      // onUnauthorized fires only when this request SENT a bearer token —
+      // a 401 for an anonymous request means "sign in required", not "session
+      // dead". Firing it there let a pre-boot request's 401 land after the
+      // stored token loaded and wipe a healthy session (restart race seen in
+      // grocery persistence E2E: catalog search then 401s forever).
+      // The retry still runs for anonymous 401s: it heals when the token
+      // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-        await options.onUnauthorized();
+        if (token) await options.onUnauthorized();
         const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
@@ -2173,6 +2473,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     baseUrl,
     health: () => request<HealthResponse>('GET', '/health'),
     me: () => request<AuthUser>('GET', '/me'),
+    updateMe: (input: { name?: string | null; email?: string | null }) => request<AuthUser>('PATCH', '/me', input),
     listOrders: (opts) => {
       const params = new URLSearchParams();
       if (opts?.buyerId) params.set('buyerId', opts.buyerId);
@@ -2271,8 +2572,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           ? { 'Idempotency-Key': opts.idempotencyKey }
           : undefined,
       ),
-    transitionOrderStatus: (id, status) =>
-      request<Order>('PATCH', `/orders/${id}/status`, { status }),
+    transitionOrderStatus: (id, status, reason) =>
+      request<Order>('PATCH', `/orders/${id}/status`, reason != null ? { status, reason } : { status }),
     substituteOrderItem: (orderId, body) =>
       request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
     suggestSubstituteCandidates: (orderId, productId) =>
@@ -2472,6 +2773,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     restockInventory: (storeId, productId, quantity) =>
       request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }),
+    postInventoryCount: (storeId, lines) =>
+      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines }),
     listStoreProducts: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
@@ -2518,8 +2821,21 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.productId) params.set('productId', opts.productId);
       if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
       if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.variantGroupId) params.set('variantGroupId', opts.variantGroupId);
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<StoreProduct[]>('GET', `/stores/${storeId}/products${q}`);
+    },
+    getProduct: (productId) => request<StoreProduct>('GET', `/products/${productId}`),
+    createStoreProduct: (storeId, input) =>
+      request<StoreProduct>('POST', `/stores/${storeId}/products`, input),
+    patchProduct: (productId, input) =>
+      request<StoreProduct>('PATCH', `/products/${productId}`, input),
+    listStoreRecommendations: (storeId, opts) => {
+      const params = new URLSearchParams();
+      if (opts?.productId) params.set('productId', opts.productId);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<StoreProduct[]>('GET', `/stores/${storeId}/recommendations${q}`);
     },
     getHomeFeed: () => request('GET', '/feed/home'),
     listStores: (opts) => {
@@ -2554,6 +2870,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<Store[]>('GET', `/stores${q}`);
     },
     getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
+    setStoreOpen: (storeId, isOpen) => request<Store>('PATCH', `/stores/${storeId}/open`, { isOpen }),
+    setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
+    scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
+    listMyStores: () => request<{ stores: { id: string; name: string }[] }>('GET', '/me/stores'),
+    switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
+    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty) => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);
@@ -2596,7 +2919,27 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.excludeNameSuffix) params.set('excludeNameSuffix', opts.excludeNameSuffix);
       if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
       if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
+      if (opts?.brand) params.set('brand', opts.brand);
       return request<CatalogSearchResult>('GET', `/catalog/search?${params.toString()}`);
+    },
+    searchGlobal: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.q) params.set('q', opts.q);
+      if (opts?.mode) params.set('mode', opts.mode);
+      if (opts?.category) params.set('category', opts.category);
+      if (opts?.brand) params.set('brand', opts.brand);
+      if (opts?.inStock) params.set('inStock', 'true');
+      if (opts?.sort) params.set('sort', opts.sort);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+      if (opts?.minPricePaisa !== undefined) {
+        params.set('minPricePaisa', String(opts.minPricePaisa));
+      }
+      if (opts?.maxPricePaisa !== undefined) {
+        params.set('maxPricePaisa', String(opts.maxPricePaisa));
+      }
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<CatalogGlobalSearchResult>('GET', `/catalog/search/global${q}`);
     },
     getCart: (opts) => {
       const params = new URLSearchParams();
@@ -2786,6 +3129,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<Cart>('PATCH', '/cart/items', { items }),
     removeCartItem: (productId) => request<Cart>('DELETE', `/cart/items/${productId}`),
     clearCart: () => request<Cart>('DELETE', '/cart'),
+    applyPromo: (code) => request<PromoPreview>('POST', '/cart/apply-promo', { code }),
     listFavorites: (opts) => {
       const params = new URLSearchParams();
       if (opts?.storeId) params.set('storeId', opts.storeId);
@@ -2850,6 +3194,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         promoCode?: string;
         deliveryNote?: string;
         trimStock?: boolean;
+        paymentMethod?: 'PREPAID' | 'COD';
       } = {};
       if (opts?.citySlug) body.citySlug = opts.citySlug;
       if (opts?.lat !== undefined) body.lat = opts.lat;
@@ -2859,6 +3204,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
       if (opts?.trimStock) body.trimStock = true;
+      if (opts?.paymentMethod) body.paymentMethod = opts.paymentMethod;
       return request<{
         order: {
           id: string;
@@ -2957,13 +3303,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
     loginHistory: () => request('GET', '/auth/history'),
     gourmetSection: () => request('GET', '/gourmet/section'),
-    assistantPlan: (query, budgetPaisa, vegOnly, prior) =>
+    assistantPlan: (query, budgetPaisa, vegOnly, prior, storeId) =>
       request('POST', '/assistant/plan', {
         query,
         budgetPaisa,
         vegOnly,
         priorQuery: prior?.query,
         priorLines: prior?.lines,
+        storeId,
       }),
     claimInvite: (code) => request('POST', '/subscriptions/claim', { code }),
     getMembership: () => request('GET', '/subscriptions/me'),
@@ -3328,6 +3675,33 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getWelfareSummary: (state, quarter) =>
       request<WelfareSummary>('GET', `/compliance/welfare/${state}/${quarter}`),
     getMyWelfare: () => request<MyWelfare>('GET', '/compliance/welfare/me'),
+    listMyDispatchHistory: (opts) => {
+      const q = opts?.limit !== undefined ? `?limit=${opts.limit}` : '';
+      return request<DispatchHistoryItem[]>('GET', `/dispatch/my-history${q}`);
+    },
+    getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
+    setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
+    getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
+    requestDeliveryOtp: (orderId) =>
+      request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
+        'POST',
+        `/orders/${orderId}/delivery-proof/otp`,
+        {},
+      ),
+    submitDeliveryProof: (orderId, input) =>
+      request<{ proof: DeliveryProof; orderStatus: string }>(
+        'POST',
+        `/orders/${orderId}/delivery-proof`,
+        input,
+      ),
+    getDeliveryProof: (orderId) => request<DeliveryProof>('GET', `/orders/${orderId}/delivery-proof`),
+    getOrderCod: (orderId) => request<CodView>('GET', `/orders/${orderId}/cod`),
+    collectOrderCod: (orderId, amountPaisa, method) =>
+      request<CodView>('POST', `/orders/${orderId}/cod/collect`, {
+        amountPaisa,
+        ...(method ? { method } : {}),
+      }),
+    failOrderCod: (orderId) => request<CodView>('POST', `/orders/${orderId}/cod/fail`, {}),
     markWelfareFilingDeposited: (state, quarter, body) =>
       request<WelfareFiling>('POST', `/compliance/welfare/${state}/${quarter}/filing`, body),
     listWelfareAccruals: (opts) => {
@@ -3355,5 +3729,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<ReturnRequest>('POST', `/returns/${id}/inspect`, body),
     resolveReturnRequest: (id, body) =>
       request<ReturnRequest>('POST', `/returns/${id}/resolve`, body),
+    createSupportCase: (body) => request<SupportCase>('POST', '/support', body),
+    listSupportCases: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<SupportCase[]>('GET', `/support${q}`);
+    },
+    getSupportCase: (id) => request<SupportCase>('GET', `/support/${id}`),
+    replySupportCase: (id, body) =>
+      request<SupportCaseMessage>('POST', `/support/${id}/replies`, body),
+    updateSupportCase: (id, body) =>
+      request<SupportCase>('PATCH', `/support/${id}`, body),
   };
 }

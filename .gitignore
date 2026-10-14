@@ -14,3 +14,25 @@ coverage/
 uploads/
 test-results.xml
 ECC/
+.expo/
+
+# Generated — tsc emits beside sources; vitest configs compile (lessons-ledger 2026-09-29)
+**/*.d.ts
+**/*.d.ts.map
+**/*.js.map
+**/vitest.config.js
+**/vitest.setup.js
+**/vitest.integration.js
+packages/db/prisma/*.js
+packages/modules/web-tokens/*.js
+scripts/*.js
+e2e-artifacts/
+
+# Android native build output — never commit (GitHub 100MB cap)
+**/android/app/build/
+**/android/app/.cxx/
+**/android/build/
+**/android/.gradle/
+**/android/local.properties
+*.apk
+*.aab

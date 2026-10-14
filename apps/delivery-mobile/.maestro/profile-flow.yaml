@@ -1,0 +1,107 @@
+# P2 Profile screen E2E — navigation, edit, language, sign-out.
+# Runs against the monolith (:3000) + Metro (:8081).
+# clearState → deterministic EN default sign-in.
+appId: app.faltu.delivery
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- tapOn: "Sign in as seed rider"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 30000
+
+# 1. Open Profile from the bottom navigation.
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "PROFILE"
+    timeout: 8000
+
+# 2. Identity header + compact availability status (scroll reveals the status).
+- scrollUntilVisible:
+    element:
+      text: "Manage availability"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "Manage availability"
+
+# 3. Help & safety destinations exist.
+- scrollUntilVisible:
+    element:
+      text: "Get help"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "Get help"
+- assertVisible: "Safety"
+
+# 4. App version renders.
+- scrollUntilVisible:
+    element:
+      text: "App version"
+    direction: DOWN
+- assertVisible: "App version"
+
+# 5. Edit profile: open sheet, type a name, save, assert header updates.
+- tapOn:
+    id: "edit-profile"
+- extendedWaitUntil:
+    visible: "Display name"
+    timeout: 10000
+- tapOn:
+    id: "edit-name"
+- eraseText: 100
+- inputText: "Ravi Kumar"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "PROFILE"
+    timeout: 8000
+- scrollUntilVisible:
+    element:
+      text: "Ravi Kumar"
+    direction: UP
+    timeout: 8000
+- assertVisible: "Ravi Kumar"
+
+# 6. Language switch: English → Hindi, content changes app-wide.
+- scrollUntilVisible:
+    element:
+      text: "हिन्दी"
+    direction: UP
+    timeout: 8000
+- tapOn: "हिन्दी"
+- extendedWaitUntil:
+    visible: "प्रोफ़ाइल"
+    timeout: 5000
+# Hindi labels render (profile IA translated).
+- assertVisible: "उपलब्धता|सूचनाएँ|खाता"
+- scrollUntilVisible:
+    element:
+      text: "साइन आउट"
+    direction: DOWN
+    timeout: 8000
+- assertVisible: "साइन आउट"
+
+# 7. Sign out: confirmation dialog, then confirm → auth screen (Hindi — locale persisted).
+- tapOn: "साइन आउट"
+- assertVisible: ".*डिवाइस से.*"
+- tapOn: "साइन आउट"
+- extendedWaitUntil:
+    visible: ".*साइन इन.*"
+    timeout: 10000
+
+# 8. Sign back in (Hindi seed button — proves locale persistence across sign-out).
+- runFlow:
+    when:
+      visible: "सीड राइडर से साइन इन करें"
+    commands:
+      - tapOn: "सीड राइडर से साइन इन करें"
+- runFlow:
+    when:
+      visible: "Sign in as seed rider"
+    commands:
+      - tapOn: "Sign in as seed rider"
+- extendedWaitUntil:
+    visible: "प्रोफ़ाइल|Home"
+    timeout: 30000

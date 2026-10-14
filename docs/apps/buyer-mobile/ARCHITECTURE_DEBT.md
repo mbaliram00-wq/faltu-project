@@ -1,7 +1,7 @@
 # Buyer Mobile — Architecture Debt Register
 
-**Status:** All items complete (2026-09-08). Supply-chain audit: 52 vulns (mostly transitive in expo/prisma).
-**Last updated:** 2026-09-08
+**Status:** Partial — prior AD items closed; 2026-09 guest-gate + inset work landed.
+**Last updated:** 2026-09-18
 **Average architecture score:** 8.5 / 10
 
 ---
@@ -65,6 +65,17 @@
 | P3-08 | Foldable | No foldable/tablet layout — phone-only. | `adaptive.ts` — `getScreenSize()`, `productGridColumns()`, `maxContentWidth()` (done) |
 | P3-09 | Cart store conflict | If adding from different store, no user prompt. | Detect `cart.storeId !== newStoreId`, surface confirmation (done) |
 | P3-10 | Order background sync | `OrdersScreen` refreshes only on pull. No background refresh. | 30s interval refresh for active orders (done) |
+
+---
+
+## Closed (2026-09 buyer polish)
+
+| ID | Area | Fix |
+|----|------|-----|
+| Guest gate | RootNavigator blocked all tabs without JWT | Home/Search/Cart unsigned; Orders/Profile → AuthScreen |
+| Location crash | `LocationBar` used `useLocation` without provider | `LocationProvider` in `App.tsx`; `addressPicker` on HomeStack |
+| Sticky inset | `StickyCartBar` added nav inset twice | `bottom = TAB_BAR_HEIGHT + inset`; `useBottomChrome` for screen pad |
+| Guest cart | cache load required token | AsyncStorage hydrate without token; `loadCart` still needs JWT |
 
 ---
 
