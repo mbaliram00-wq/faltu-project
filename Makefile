@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
+.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -13,6 +13,7 @@ help:
 	@echo "  make rider-web — Vite rider UI on :5178"
 	@echo "  make kitchen-web — Vite kitchen prep UI on :5179"
 	@echo "  make manager-web — Vite manager UI on :5180"
+	@echo "  make restaurant-web — Faltu Restaurant partner console (Vite) on :5182"
 	@echo "  make supplier-web — Vite supplier restock UI on :5181"
 	@echo "  make demo-e2e  — API happy-path smoke (needs make dev)"
 	@echo "  make ws-smoke  — WebSocket subscribe + Redis fanout smoke (needs make dev)"
@@ -87,6 +88,9 @@ kitchen-web:
 
 manager-web:
 	pnpm --filter @faltu/manager-web dev
+
+restaurant-web:
+	pnpm --filter @faltu/restaurant-web dev
 
 supplier-web:
 	pnpm --filter @faltu/supplier-web dev

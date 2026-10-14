@@ -8,6 +8,7 @@ packages:
   - 'apps/picker-web'
   - 'apps/rider-web'
   - 'apps/kitchen-web'
+  - 'apps/restaurant-web'
   - 'apps/manager-web'
   - 'apps/supplier-web'
   - 'apps/buyer-mobile'
