@@ -12,9 +12,14 @@ import type {
   Notification,
   Order,
   PayoutSummary,
+  SupportCase,
+  SupportCaseMessage,
 } from '@faltu/api-client';
 import {
+  AVAILABILITY_REASSERT_MS,
   IDLE_SYNC,
+  OFFER_GONE_CODES,
+  OPERATIONAL_INITIAL,
   PING_INTERVAL_MS,
   shouldPingLocation,
   COD_MIN_PAISA,
@@ -25,6 +30,8 @@ import {
   isActiveDelivery,
   isLocale,
   isWithinArrivalRadius,
+  mergeOffers,
+  operationalReduce,
   rejectAvailability,
   routeNotification,
   setAvailability,
@@ -34,10 +41,13 @@ import {
   type ErrorCopy,
   type Locale,
   type NotificationRoute,
+  type OperationalEvent,
+  type OperationalSnapshot,
 } from '@faltu/delivery-app';
 import { AppState } from 'react-native';
 import {
   canUseDeviceLocation,
+  checkLocationReadiness,
   clearToken,
   createClient,
   devLogin,
@@ -48,6 +58,7 @@ import {
   loadToken,
   saveLocalePref,
   saveToken,
+  serverLogout,
   WS_BASE,
 } from './api';
 import { orderIdFromLastNotification, registerForPush, subscribeNotificationTaps } from './push';
@@ -69,6 +80,8 @@ export interface RiderData {
   refreshing: boolean;
   status: RiderStatus;
   availability: AvailabilityState;
+  /** Operational state machine: readiness → go-online → online → reconnect. */
+  operational: OperationalSnapshot;
   orders: Order[];
   myJobs: DispatchQueueItem[];
   offers: DispatchOffer[];
@@ -96,7 +109,7 @@ export interface RiderData {
   toggleAvailability(online: boolean): Promise<void>;
   acceptOffer(orderId: string): Promise<void>;
   declineOffer(orderId: string): Promise<void>;
-  transition(orderId: string, to: string): Promise<boolean>;
+  transition(orderId: string, to: string, reason?: string): Promise<boolean>;
   reportIssue(orderId: string, reasonCode: string): Promise<boolean>;
   requestOtp(orderId: string): Promise<string | null>;
   submitProof(orderId: string, otp: string): Promise<boolean>;
@@ -106,7 +119,22 @@ export interface RiderData {
   markArrived(kind: 'pickup' | 'customer'): void;
   selectOrder(id: string | null): void;
   markRead(id: string): Promise<void>;
+  markAllRead(): Promise<void>;
   routeForNotification(n: Notification): NotificationRoute;
+  supportCases: SupportCase[];
+  createSupportCase(input: { subject: string; message: string; orderId?: string }): Promise<boolean>;
+  replySupportCase(caseId: string, body: string): Promise<boolean>;
+  refreshSupportCases(): Promise<void>;
+  profileName: string | null;
+  profilePhone: string | null;
+  profileEmail: string | null;
+  profileError: string | null;
+  refreshProfile(): Promise<void>;
+  editProfile(input: { name?: string | null; email?: string | null }): Promise<boolean>;
+  notificationPrefs: { push: boolean; sms: boolean; email: boolean; quietStart: string | null; quietEnd: string | null } | null;
+  osNotificationPermission: 'granted' | 'denied' | 'undetermined';
+  refreshOsPermission(): Promise<void>;
+  updateNotificationPrefs(prefs: { channels?: { push?: boolean; sms?: boolean; email?: boolean }; quietStart?: string | null; quietEnd?: string | null }): Promise<boolean>;
 }
 
 export function useRiderData(): RiderData {
@@ -145,6 +173,21 @@ export function useRiderData(): RiderData {
     online: false,
     status: IDLE_SYNC,
   });
+  /** Operational machine: readiness checks, server confirmation, reconnects. */
+  const [operational, setOperational] = useState<OperationalSnapshot>(OPERATIONAL_INITIAL);
+  /** Rider's latest intent — in-flight server answers for a superseded intent are ignored. */
+  const intentRef = useRef<boolean | null>(null);
+  const operationalRef = useRef<OperationalSnapshot>(OPERATIONAL_INITIAL);
+  const dispatchOperational = useCallback((ev: OperationalEvent) => {
+    setOperational((cur) => {
+      const next = operationalReduce(cur, ev, {
+        intentOnline: intentRef.current,
+        locationUsable: true,
+      });
+      operationalRef.current = next;
+      return next;
+    });
+  }, []);
   const [orders, setOrders] = useState<Order[]>([]);
   const [myJobs, setMyJobs] = useState<DispatchQueueItem[]>([]);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
@@ -158,10 +201,28 @@ export function useRiderData(): RiderData {
   const [lastPingAt, setLastPingAt] = useState<number | null>(null);
   const [pinging, setPinging] = useState(false);
   const [permission, setPermission] = useState<LocationPermission>('undetermined');
+  const [unreadFromServer, setUnreadFromServer] = useState<number | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [pendingSync, setPendingSync] = useState(0);
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('closed');
   const [locale, setLocaleState] = useState<Locale>('en');
+  const [supportCases, setSupportCases] = useState<SupportCase[]>([]);
+  /** Rider display name + contact from /me (best-effort; principal always answers). */
+  const [profileName, setProfileName] = useState<string | null>(null);
+  const [profilePhone, setProfilePhone] = useState<string | null>(null);
+  const [profileEmail, setProfileEmail] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  /** Application notification preferences (server-side channel toggles). */
+  const [notificationPrefs, setNotificationPrefs] = useState<{
+    push: boolean;
+    sms: boolean;
+    email: boolean;
+    quietStart: string | null;
+    quietEnd: string | null;
+  } | null>(null);
+  /** OS-level notification permission — distinct from app preferences. */
+  const [osNotificationPermission, setOsNotificationPermission] =
+    useState<'granted' | 'denied' | 'undetermined'>('undetermined');
   /** Last accepted GPS fix — drives the pickup arrival fence. */
   const [lastFix, setLastFix] = useState<{ lat: number; lng: number } | null>(null);
   /** Offline transitions that already advanced the UI but not yet the server. */
@@ -198,6 +259,9 @@ export function useRiderData(): RiderData {
       client.listNotifications({ limit: 30 }).catch(() => [] as Notification[]),
     ]);
     setRiderId(me.sub);
+    setProfileName(me.name ?? null);
+    setProfilePhone(me.phone ?? null);
+    setProfileEmail(me.email ?? null);
     setOrders(list);
     setMyJobs(mine);
     setOffers(offs);
@@ -213,13 +277,27 @@ export function useRiderData(): RiderData {
       setHistory([]);
     }
     try {
+      setNotificationPrefs(await client.getNotificationPreferences());
+    } catch {
+      setNotificationPrefs(null);
+    }
+    try {
       const a = await client.getRiderAvailability();
       confirmedOnlineRef.current = a.online;
+      intentRef.current = a.online ? intentRef.current ?? true : false;
       setAvailabilityState(confirmAvailability(a.online));
+      dispatchOperational({ type: 'SERVER_OK', online: a.online });
     } catch {
       // Availability store may be unwired in some environments — leave idle.
     }
-  }, [client]);
+    // Server-side unread count is authoritative (list is capped at 30).
+    try {
+      const { unread } = await client.getNotificationUnreadCount();
+      setUnreadFromServer(unread);
+    } catch {
+      setUnreadFromServer(null);
+    }
+  }, [client, dispatchOperational]);
 
   // Boot: restore the persisted session (keychain on native, localStorage on web),
   // then validate it against the server before showing an authenticated screen.
@@ -241,7 +319,11 @@ export function useRiderData(): RiderData {
         const me = await client.me();
         if (cancelled) return;
         setRiderId(me.sub);
+        setProfileName(me.name ?? null);
+        setProfilePhone(me.phone ?? null);
+        setProfileEmail(me.email ?? null);
         setAuthed(true);
+        void refreshOsPermission();
         await reload();
       } catch (e) {
         if (!cancelled) fail(e);
@@ -304,16 +386,30 @@ export function useRiderData(): RiderData {
   }, [signIn]);
 
   const signOut = useCallback(() => {
+    // Fire the server logout first (bearer-authed, clears session cookies),
+    // then clear all local session state. Local clear is the authoritative
+    // device action — a failed network call must not trap the rider in-app.
+    void serverLogout(tokenRef.current);
     tokenRef.current = '';
     setToken('');
     void clearToken();
     confirmedOnlineRef.current = null;
+    intentRef.current = null;
+    setOperational(OPERATIONAL_INITIAL);
+    operationalRef.current = OPERATIONAL_INITIAL;
+    setUnreadFromServer(null);
     queue.clear();
     setOptimisticStatus({});
     setSocketStatus('closed');
     setLastFix(null);
     setAuthed(false);
     setRiderId('');
+    setProfileName(null);
+    setProfilePhone(null);
+    setProfileEmail(null);
+    setProfileError(null);
+    setNotificationPrefs(null);
+    setOsNotificationPermission('undetermined');
     setOrders([]);
     setMyJobs([]);
     setOffers([]);
@@ -337,25 +433,88 @@ export function useRiderData(): RiderData {
 
   const toggleAvailability = useCallback(
     async (online: boolean) => {
+      intentRef.current = online;
+      if (online) {
+        // Readiness gate: online is a contract — permission + GPS + a fresh
+        // fix must exist BEFORE the server is told, or dispatch ranks a ghost.
+        dispatchOperational({ type: 'TOGGLE', online: true });
+        setPendingAction('availability');
+        try {
+          const ready = await checkLocationReadiness();
+          dispatchOperational({ type: 'READINESS', permission: ready.permission, gpsEnabled: ready.gpsEnabled });
+          // Gate requires granted permission — undetermined is not enough.
+          // Explicit "Enable location" is the request path; "Go online" never
+          // pops a dialog mid-toggle (the rider would lose context).
+          if (ready.permission !== 'granted' || !ready.gpsEnabled) {
+            const code = ready.permission !== 'granted' ? 'LOCATION_PERMISSION' : 'GPS_DISABLED';
+            setStatus({ code, copy: errorCopy(code) });
+            return;
+          }
+          // Acquire a fresh fix while the machine is watching it.
+          setPinging(true);
+          try {
+            const pos = await getDevicePosition();
+            const at = Date.now();
+            pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
+            setLastPingAt(at);
+            setPermission('granted');
+            setLastFix(pos);
+            dispatchOperational({ type: 'FIX', ok: true, ageMs: 0 });
+            await client.updateDispatchLocation(pos.lat, pos.lng);
+          } catch (e) {
+            dispatchOperational({ type: 'FIX', ok: false });
+            const msg = errorMessage(e);
+            if (/denied|permission/i.test(msg)) {
+              pingRef.current = { ...pingRef.current, pinging: false, permission: 'denied' };
+              setPermission('denied');
+              dispatchOperational({ type: 'READINESS', permission: 'denied', gpsEnabled: true });
+            }
+            setStatus({ copy: errorCopy('NETWORK', msg) });
+            return;
+          } finally {
+            setPinging(false);
+          }
+
+          // READY → server call; SERVER_OK confirms online.
+          setAvailabilityState((cur) => setAvailability(cur, true));
+          const rec = await client.setRiderAvailability(true);
+          confirmedOnlineRef.current = rec.online;
+          dispatchOperational({ type: 'SERVER_OK', online: rec.online });
+          setAvailabilityState(confirmAvailability(rec.online));
+          setStatus({ copy: null });
+        } catch (e) {
+          const copy = errorCopy(errorCode(e), errorMessage(e));
+          const last = confirmedOnlineRef.current ?? false;
+          dispatchOperational({ type: 'SERVER_FAIL', online: true, message: copy.title });
+          setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
+          setStatus({ copy });
+        } finally {
+          setPendingAction(null);
+        }
+        return;
+      }
+
+      // Going offline: no readiness gate, but the server answer decides truth.
+      dispatchOperational({ type: 'TOGGLE', online: false });
       setPendingAction('availability');
-      setAvailabilityState((cur) => setAvailability(cur, online));
+      setAvailabilityState((cur) => setAvailability(cur, false));
       try {
-        const rec = await client.setRiderAvailability(online);
+        const rec = await client.setRiderAvailability(false);
         confirmedOnlineRef.current = rec.online;
+        dispatchOperational({ type: 'SERVER_OK', online: rec.online });
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
         const copy = errorCopy(errorCode(e), errorMessage(e));
-        // Roll back to what the server last confirmed, not to the inverse of
-        // this attempt (a failed re-toggle would otherwise "confirm" a lie).
-        const last = confirmedOnlineRef.current ?? !online;
+        const last = confirmedOnlineRef.current ?? true;
+        dispatchOperational({ type: 'SERVER_FAIL', online: false, message: copy.title });
         setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
         setStatus({ copy });
       } finally {
         setPendingAction(null);
       }
     },
-    [client],
+    [client, dispatchOperational],
   );
 
   const acceptOffer = useCallback(
@@ -367,7 +526,14 @@ export function useRiderData(): RiderData {
         setSelectedOrderId(orderId);
         setStatus({ copy: null });
       } catch (e) {
-        fail(e);
+        const code = errorCode(e);
+        if (code && OFFER_GONE_CODES.has(code)) {
+          // Another rider won / expired — drop it locally, no scary banner.
+          setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
+          setStatus({ copy: errorCopy(code) });
+        } else {
+          fail(e);
+        }
       } finally {
         setPendingAction(null);
       }
@@ -380,10 +546,17 @@ export function useRiderData(): RiderData {
       setPendingAction(`decline:${orderId}`);
       try {
         await client.declineDispatchOffer(orderId);
+        setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
         await reload();
         setStatus({ copy: null });
       } catch (e) {
-        fail(e);
+        const code = errorCode(e);
+        if (code && OFFER_GONE_CODES.has(code)) {
+          setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
+          setStatus({ copy: errorCopy(code) });
+        } else {
+          fail(e);
+        }
       } finally {
         setPendingAction(null);
       }
@@ -392,10 +565,10 @@ export function useRiderData(): RiderData {
   );
 
   const transition = useCallback(
-    async (orderId: string, to: string) => {
+    async (orderId: string, to: string, reason?: string) => {
       setPendingAction(`transition:${to}`);
       try {
-        await client.transitionOrderStatus(orderId, to);
+        await client.transitionOrderStatus(orderId, to, reason);
         await reload();
         if (to === 'PICKED_UP') setArrivedPickup(false);
         if (to === 'DELIVERED' || to === 'RETURNED') {
@@ -427,10 +600,10 @@ export function useRiderData(): RiderData {
   );
 
   const reportIssue = useCallback(
-    async (orderId: string, _reasonCode: string) => {
-      // ponytail: reason code is UI-only until the backend accepts it on the
-      // failed-delivery route (Phase 4). The transition is the real effect.
-      return transition(orderId, 'FAILED_DELIVERY');
+    async (orderId: string, reasonCode: string) => {
+      // Reason code travels with the transition and lands on the order event
+      // (PATCH /orders/:id/status { reason }) — ops can see WHY it failed.
+      return transition(orderId, 'FAILED_DELIVERY', reasonCode);
     },
     [transition],
   );
@@ -552,6 +725,7 @@ export function useRiderData(): RiderData {
   const markRead = useCallback(
     async (id: string) => {
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+      setUnreadFromServer((c) => (c != null ? Math.max(0, c - 1) : c));
       try {
         await client.markNotificationRead(id);
       } catch {
@@ -561,10 +735,88 @@ export function useRiderData(): RiderData {
     [client],
   );
 
+  const markAllRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadFromServer(0);
+    try {
+      await client.markAllNotificationsRead();
+    } catch {
+      // best effort — the local read state is cosmetic
+    }
+  }, [client]);
+
   const routeForNotification = useCallback((n: Notification): NotificationRoute => {
     const data = (n.data ?? {}) as Record<string, unknown>;
     return routeNotification({ type: n.type, data });
   }, []);
+
+  /** Refresh OS notification permission status (expo-notifications). Fail-soft. */
+  const refreshOsPermission = useCallback(async () => {
+    try {
+      const Notifications = await import('expo-notifications');
+      const perm = await Notifications.getPermissionsAsync();
+      setOsNotificationPermission(
+        perm.status === 'granted' ? 'granted' : perm.status === 'denied' ? 'denied' : 'undetermined',
+      );
+    } catch {
+      // expo-notifications may be unavailable on some platforms; stay undetermined.
+    }
+  }, []);
+
+  const updateNotificationPrefs = useCallback(
+    async (prefs: {
+      channels?: { push?: boolean; sms?: boolean; email?: boolean };
+      quietStart?: string | null;
+      quietEnd?: string | null;
+    }): Promise<boolean> => {
+      setPendingAction('notifications');
+      try {
+        const next = await client.updateNotificationPreferences(prefs);
+        setNotificationPrefs(next);
+        setStatus({ copy: null });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, fail],
+  );
+
+  const editProfile = useCallback(
+    async (input: { name?: string | null; email?: string | null }): Promise<boolean> => {
+      setPendingAction('profile:edit');
+      try {
+        const me = await client.updateMe(input);
+        setProfileName(me.name ?? null);
+        setProfilePhone(me.phone ?? null);
+        setProfileEmail(me.email ?? null);
+        setProfileError(null);
+        setStatus({ copy: null });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, fail],
+  );
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const me = await client.me();
+      setProfileName(me.name ?? null);
+      setProfilePhone(me.phone ?? null);
+      setProfileEmail(me.email ?? null);
+      setProfileError(null);
+    } catch (e) {
+      setProfileError(errorMessage(e));
+    }
+  }, [client]);
 
   const myOrderIds = useMemo(() => new Set(myJobs.map((j) => String(j.id))), [myJobs]);
   const myOrders = useMemo(
@@ -630,23 +882,43 @@ export function useRiderData(): RiderData {
     const timer = setInterval(() => {
       void client
         .listMyDispatchOffers()
-        .then(setOffers)
+        .then((next) => setOffers((prev) => mergeOffers(prev, next)))
         .catch(() => undefined);
     }, 15_000);
     return () => clearInterval(timer);
   }, [authed, availability.online, client]);
 
-  // Dispatch can only see a rider who reports in: ping while online on an
-  // active delivery, at the shared cadence, and stop the moment either ends.
+  // Availability heartbeat: the server KV expires after 300s, so a silent
+  // client goes offline without knowing. Re-assert well inside that window.
+  useEffect(() => {
+    if (!authed || !availability.online) return;
+    const beat = () => {
+      void client
+        .setRiderAvailability(true)
+        .then((rec) => {
+          confirmedOnlineRef.current = rec.online;
+          dispatchOperational({ type: 'REASSERT_OK' });
+        })
+        .catch((e) => {
+          dispatchOperational({ type: 'REASSERT_FAIL', message: errorMessage(e) });
+        });
+    };
+    const timer = setInterval(beat, AVAILABILITY_REASSERT_MS);
+    return () => clearInterval(timer);
+  }, [authed, availability.online, client, dispatchOperational]);
+
+  // Dispatch can only see a rider who reports in: ping while online — active
+  // delivery at 15s, idle at 60s — and stop the moment availability ends.
   const activeDeliveryId = activeOrder?.id ?? null;
   useEffect(() => {
-    if (!authed || !availability.online || !activeDeliveryId) return;
+    if (!authed || !availability.online) return;
+    const hasActiveDelivery = activeDeliveryId != null;
     const tick = () => {
       const s = pingRef.current;
       if (
         shouldPingLocation({
           online: true,
-          hasActiveDelivery: true,
+          hasActiveDelivery,
           permission: s.permission,
           pinging: s.pinging,
           lastPingAt: s.lastPingAt,
@@ -657,7 +929,7 @@ export function useRiderData(): RiderData {
       }
     };
     tick();
-    const timer = setInterval(tick, PING_INTERVAL_MS);
+    const timer = setInterval(tick, hasActiveDelivery ? PING_INTERVAL_MS : 60_000);
     return () => clearInterval(timer);
   }, [authed, availability.online, activeDeliveryId, pingLocation]);
 
@@ -750,7 +1022,57 @@ export function useRiderData(): RiderData {
     if (isWithinArrivalRadius(lastFix, { lat: store.lat, lng: store.lng })) setArrivedPickup(true);
   }, [activeOrder, lastFix, arrivedPickup]);
 
-  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+  // Server count is authoritative; local filter is the fallback while offline
+  // or when the count endpoint is unavailable.
+  const unreadCount = useMemo(
+    () => unreadFromServer ?? notifications.filter((n) => !n.read).length,
+    [unreadFromServer, notifications],
+  );
+
+  const refreshSupportCases = useCallback(async () => {
+    try {
+      const cases = await client.listSupportCases();
+      setSupportCases(cases);
+    } catch (e) {
+      fail(e);
+    }
+  }, [client, fail]);
+
+  const createSupportCase = useCallback(
+    async (input: { subject: string; message: string; orderId?: string }): Promise<boolean> => {
+      setPendingAction('support:create');
+      try {
+        await client.createSupportCase(input);
+        await refreshSupportCases();
+        setStatus({ copy: null });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, refreshSupportCases, fail],
+  );
+
+  const replySupportCase = useCallback(
+    async (caseId: string, body: string): Promise<boolean> => {
+      setPendingAction('support:reply');
+      try {
+        await client.replySupportCase(caseId, { body });
+        await refreshSupportCases();
+        setStatus({ copy: null });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, refreshSupportCases, fail],
+  );
 
   return {
     token,
@@ -760,6 +1082,7 @@ export function useRiderData(): RiderData {
     refreshing,
     status,
     availability,
+    operational,
     orders,
     myJobs,
     offers,
@@ -800,6 +1123,21 @@ export function useRiderData(): RiderData {
     markArrived,
     selectOrder,
     markRead,
+    markAllRead,
     routeForNotification,
+    supportCases,
+    createSupportCase,
+    replySupportCase,
+    refreshSupportCases,
+    profileName,
+    profilePhone,
+    profileEmail,
+    profileError,
+    refreshProfile,
+    editProfile,
+    notificationPrefs,
+    osNotificationPermission,
+    refreshOsPermission,
+    updateNotificationPrefs,
   };
 }

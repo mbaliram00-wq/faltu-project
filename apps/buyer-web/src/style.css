@@ -710,17 +710,17 @@ html.dark button.ghost:hover {
 
 /* S1.2 — reorder-first hero: accent-edged card above the fold. */
 /* ===== SWIGGY QUANTITY STEPPER ===== */
-/* Matches ADD button footprint: green border + green text + 10px radius */
+/* Matches ADD button footprint: accent border + accent text + 10px radius */
 .stepper {
   display: inline-flex;
   align-items: center;
   gap: 0.875rem;
   background: var(--color-surface);
-  border: 1.5px solid var(--color-rating-green);
+  border: 1.5px solid var(--color-accent);
   border-radius: 10px;
   padding: 0.4375rem 0.875rem;
   min-height: 32px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
 }
 .stepper button {
   min-width: 24px;
@@ -728,15 +728,15 @@ html.dark button.ghost:hover {
   padding: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--color-rating-green);
+  color: var(--color-accent);
   font-weight: 800;
   font-size: 0.8125rem;
   border: none;
   transition: all 150ms ease;
 }
 .stepper button:hover:not(:disabled) {
-  background: var(--color-rating-green);
-  color: white;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
 }
 .stepper-qty {
   font-weight: 800;
@@ -744,7 +744,7 @@ html.dark button.ghost:hover {
   min-width: 1.25rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  color: var(--color-rating-green);
+  color: var(--color-accent);
 }
 .stepper button:disabled {
   opacity: 0.45;
@@ -1367,23 +1367,9 @@ html.dark .card {
   border-color: var(--glass-border) !important;
 }
 
-/* Stepper — dark mode: Swiggy green on dark surface */
+/* Stepper — dark mode: translucent surface over the glass card */
 html.dark .stepper {
   background: rgba(30, 44, 68, 0.6);
-  border-color: var(--color-rating-green);
-}
-
-html.dark .stepper button {
-  color: var(--color-rating-green);
-}
-
-html.dark .stepper button:hover:not(:disabled) {
-  background: var(--color-rating-green);
-  color: var(--color-text-on-accent);
-}
-
-html.dark .stepper-qty {
-  color: var(--color-rating-green);
 }
 
 /* Dark Segmented Control */

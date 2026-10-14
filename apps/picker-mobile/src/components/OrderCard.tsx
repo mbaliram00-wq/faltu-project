@@ -90,7 +90,7 @@ export function OrderCard({
         <View style={styles.metaRow}>
           <Pill label={stageLabel(stage)} tone={tone} theme={theme} small />
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
-            {plural(summary.totalLines, t('lines'))} · {summary.totalUnits} {t('units')}
+            {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
         </View>
 
@@ -98,7 +98,7 @@ export function OrderCard({
           <View style={styles.subRow}>
             <Feather name="repeat" size={12} color={theme.colors.statusInfo} />
             <Text style={[styles.subText, { color: theme.colors.statusInfo }]}>
-              {plural(summary.substitutedLines, 'line')} substituted
+              {plural(summary.substitutedLines, 'line')} {t('substituted').toLowerCase()}
             </Text>
           </View>
         ) : null}

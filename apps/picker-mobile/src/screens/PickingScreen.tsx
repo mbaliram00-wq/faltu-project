@@ -2,21 +2,38 @@
  * PickingScreen — one order, line by line.
  *
  * The screen answers the 2-second test (§4): which order, how many lines, what
- * is short, and what the picker does next. There is no scan step and no aisle
- * guidance because this catalogue carries neither a barcode nor a shelf
- * location — the screen says so once rather than implying a capability.
+ * is short, and what the picker does next.
+ *
+ * Scan confirm and shelf location ARE available (Product.barcode /
+ * Product.location, GET /stores/:id/scan). A line is only scannable when its
+ * product carries a barcode; the rest are confirmed from the list and the UI
+ * says which case it is rather than implying a capability it lacks.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order, OrderEvent } from '@faltu/api-client';
 import { availableLookup, type PickerActions, type PickerState } from '../hooks/usePicker';
-import { floorJob, floorTransition, keysFor, lineKey, progressSummary, stageLabel, stageOf, summarisePick } from '../lib/picking';
+import {
+  clampPickedQty,
+  floorJob,
+  floorTransition,
+  keysFor,
+  lineKey,
+  progressSummary,
+  scanVerdict,
+  scannedQty,
+  stageLabel,
+  stageOf,
+  summarisePick,
+} from '../lib/picking';
 import { orderRef, plural, relativeAge, shortId } from '../lib/format';
 import { humanizeEnum, t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
 import { LineRow } from '../components/LineRow';
+import { ScanSheet } from '../components/ScanSheet';
 import { SubstitutionSheet, type SubstitutionContext } from '../components/SubstitutionSheet';
 import { EmptyState, Notice, Pill, SectionHeader, SkeletonList, toneColors } from '../components/ui';
 
@@ -37,6 +54,10 @@ export function PickingScreen({
   const [events, setEvents] = useState<OrderEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [subOpen, setSubOpen] = useState(false);
+  const [scanFor, setScanFor] = useState<string | null>(null);
+  // The tab bar hides while an order is open, so the pinned footer loses the
+  // bottom inset that bar used to carry — reclaim it here.
+  const insets = useSafeAreaInsets();
 
   const id = String(order.id);
   const status = String(order.status);
@@ -53,6 +74,49 @@ export function PickingScreen({
   // the picker counted short off the shelf.
   const shortUnits = summary.shortfallUnits + summary.shortPickedUnits;
 
+  /** A write is in flight for this line — do not stack another. */
+  const busyFor = (productId: string) => state.pendingOrders.has(productId);
+
+  /** Current line, its hydrated product, and the order list re-keyed by index. */
+  const { current, sortedLines } = useMemo(() => {
+    const rows = summary.lines.map((line, idx) => ({
+      line,
+      idx,
+      key: lineKeys[idx] ?? lineKey(line.productId, idx),
+      picked: progress?.[lineKeys[idx] ?? lineKey(line.productId, idx)]?.pickedQty ?? 0,
+      product: state.productMap.get(line.productId),
+    }));
+    if (!canPick) return { current: null, sortedLines: rows };
+
+    // Unfinished lines lead, in order. A short pick counts as handled — the
+    // picker decided, so do not nag them about it again.
+    const open = rows.filter((r) => r.picked < r.line.quantity);
+    const rest = rows.filter((r) => r.picked >= r.line.quantity);
+    const ordered = [...open, ...rest];
+    return { current: open[0] ?? null, sortedLines: ordered };
+  }, [canPick, summary.lines, lineKeys, progress, state.productMap]);
+
+  /** A rejected write for a line this order owns, named for the operator. */
+  const lineErrors = sortedLines
+    .filter((r) => state.orderErrors[r.line.productId])
+    .map((r) => ({
+      productId: r.line.productId,
+      name: r.product?.name ?? shortId(r.line.productId),
+      message: state.orderErrors[r.line.productId] as string,
+    }));
+
+  /**
+   * Write a quantity straight to the server. No confirmation sheet — a stepper
+   * tap is the picker's most frequent action and a dialog on each one would
+   * double the taps. Absolute value + server clamp means a double tap or a
+   * retry cannot inflate the count. The line only advances once the write lands.
+   */
+  const commitQty = async (productId: string, qty: number) => {
+    const line = summary.lines.find((l) => l.productId === productId);
+    if (!line) return false;
+    return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty));
+  };
+
   const loadEvents = () => {
     setEvents(null);
     setEventsError(null);
@@ -64,6 +128,7 @@ export function PickingScreen({
 
   useEffect(() => {
     loadEvents();
+    void actions.loadPicklist(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -177,7 +242,7 @@ export function PickingScreen({
                 </Text>
               ) : (
                 <Text style={[styles.progressNote, { color: theme.colors.textMuted }]}>
-                  {t('pickLocalOnly')}
+                  {t('pickFromServer')}
                 </Text>
               )}
             </View>
@@ -204,33 +269,59 @@ export function PickingScreen({
           </View>
         ) : null}
 
-        {/* The capability notice is shown once, not repeated per line. */}
-        <Notice icon="info" title={t('scanUnavailable')} body={t('scanUnavailableSub')} theme={theme} />
-        <Notice icon="map-pin" title={t('locationUnavailable')} body={t('locationUnavailableSub')} theme={theme} />
+        {canPick && current == null ? (
+          <Notice icon="check-circle" title={t('allPicked')} body={t('allPickedSub')} theme={theme} />
+        ) : null}
 
+        {/*
+          One list, not an active card plus a duplicate checklist. The current
+          line is highlighted and sits first (see sortedLines) — the picker
+          works top-down and can correct any line they mis-counted.
+        */}
         <SectionHeader title={t('items')} count={summary.totalLines} theme={theme} />
-        {summary.lines.map((line, idx) => {
-          const p = state.productMap.get(line.productId);
-          const key = lineKeys[idx] ?? lineKey(line.productId, idx);
-          return (
-            <LineRow
-              key={key}
-              line={line}
-              progress={progress?.[key]}
-              onRecord={(qty) => actions.recordPick(id, key, qty)}
-              name={p?.name ?? shortId(line.productId)}
-              category={p?.category ?? null}
-              theme={theme}
-              canPick={canPick}
-              canSubstitute={canSubstitute}
-              busy={state.candidates?.loading ?? false}
-              onSubstitute={() => {
-                actions.loadCandidates(id, line.productId);
-                setSubOpen(true);
-              }}
-            />
-          );
-        })}
+        {sortedLines.map(({ line, idx, product }) => (
+          <LineRow
+            key={lineKeys[idx] ?? lineKey(line.productId, idx)}
+            line={line}
+            progress={progress?.[lineKeys[idx] ?? lineKey(line.productId, idx)]}
+            onRecord={(qty) => void commitQty(line.productId, qty)}
+            name={product?.name ?? shortId(line.productId)}
+            category={product?.category ?? null}
+            brand={product?.brand ?? null}
+            packSize={product?.packSize ?? null}
+            location={product?.location ?? null}
+            imageUrl={product?.imageUrl ?? null}
+            theme={theme}
+            canPick={canPick}
+            canSubstitute={canSubstitute}
+            busy={busyFor(line.productId)}
+            active={current?.line.productId === line.productId}
+            onScan={() => setScanFor(line.productId)}
+            onSubstitute={() => {
+              actions.loadCandidates(id, line.productId);
+              setSubOpen(true);
+            }}
+          />
+        ))}
+
+        {/*
+          Per-line write failures are the ones that matter mid-pick: the number on
+          screen did not land on the server, so it must be shown against that line
+          rather than only in a corner.
+        */}
+        {lineErrors.map(({ productId, name, message }) => (
+          <View
+            key={productId}
+            style={[styles.errorBox, { backgroundColor: theme.colors.statusErrorSurface, borderRadius: theme.radius.sm }]}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+          >
+            <Feather name="alert-triangle" size={14} color={theme.colors.statusError} />
+            <Text style={[styles.errorText, { color: theme.colors.statusError }]}>
+              {name}: {message}
+            </Text>
+          </View>
+        ))}
 
         {error ? (
           <View style={[styles.errorBox, { backgroundColor: theme.colors.statusErrorSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
@@ -244,7 +335,14 @@ export function PickingScreen({
           <View style={[styles.errorBox, { backgroundColor: theme.colors.statusErrorSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
             <Feather name="alert-triangle" size={14} color={theme.colors.statusError} />
             <Text style={[styles.errorText, { color: theme.colors.statusError }]}>{eventsError}</Text>
-            <TouchableOpacity onPress={loadEvents} accessibilityRole="button" accessibilityLabel={t('retry')}>
+            <TouchableOpacity
+              onPress={loadEvents}
+              accessibilityRole="button"
+              accessibilityLabel={t('retry')}
+              // Inline in a dense error row, so the hit area is grown with
+              // hitSlop rather than a minHeight that would stretch the row.
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <Text style={[styles.retry, { color: theme.colors.statusError }]}>{t('retry')}</Text>
             </TouchableOpacity>
           </View>
@@ -259,7 +357,7 @@ export function PickingScreen({
               .map((e, idx) => {
                 const tc = toneColors('accent', theme.colors);
                 return (
-                  <View key={String(e.id ?? idx)} style={styles.event} accessibilityRole="listitem">
+                  <View key={String(e.id ?? idx)} style={styles.event}>
                     <View style={[styles.dot, { backgroundColor: tc.fg }]} />
                     <View style={styles.eventBody}>
                       <Text style={[styles.eventTime, { color: theme.colors.textMuted }]}>
@@ -279,7 +377,16 @@ export function PickingScreen({
 
       {/* The primary action is pinned in thumb reach (§41). */}
       {transition ? (
-        <View style={[styles.footer, { backgroundColor: theme.colors.surfaceHighest, borderTopColor: theme.colors.border }]}>
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: theme.colors.surfaceHighest,
+              borderTopColor: theme.colors.border,
+              paddingBottom: 10 + insets.bottom,
+            },
+          ]}
+        >
           <TouchableOpacity
             style={[
               styles.primaryBtn,
@@ -315,6 +422,35 @@ export function PickingScreen({
           </TouchableOpacity>
         </View>
       ) : null}
+
+      <ScanSheet
+        visible={scanFor != null}
+        target={
+          scanFor == null
+            ? null
+            : {
+                productId: scanFor,
+                name: state.productMap.get(scanFor)?.name ?? shortId(scanFor),
+                barcode: state.productMap.get(scanFor)?.barcode ?? null,
+                quantity: summary.lines.find((l) => l.productId === scanFor)?.quantity ?? 0,
+              }
+        }
+        storeId={state.storeId}
+        theme={theme}
+        onResolve={async (code) => {
+          const p = await actions.scanBarcode(code);
+          return p ? { id: String(p.id), name: p.name } : null;
+        }}
+        onConfirm={(qty) => {
+          // Stay open until the server accepts, so a failed scan-confirm cannot
+          // look like a successful pick.
+          if (!scanFor) return;
+          void commitQty(scanFor, qty).then((ok) => {
+            if (ok) setScanFor(null);
+          });
+        }}
+        onClose={() => setScanFor(null)}
+      />
 
       <SubstitutionSheet
         visible={subOpen && state.candidates != null}

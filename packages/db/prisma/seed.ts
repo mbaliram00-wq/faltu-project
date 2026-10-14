@@ -386,6 +386,7 @@ async function main() {
       variantLabel: '100 g',
       veg: true,
       barcode: '8901030500015',
+      location: 'Chiller 2 · Rack B3',
     },
     create: {
       id: SEED.productId,
@@ -403,6 +404,7 @@ async function main() {
       variantLabel: '100 g',
       veg: true,
       barcode: '8901030500015',
+      location: 'Chiller 2 · Rack B3',
     },
   });
 
@@ -421,6 +423,10 @@ async function main() {
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
       veg: true,
+      // Barcoded so the picker can scan-confirm it; the pack size is the
+      // variant sibling of the 500 ml and 2 L rows.
+      barcode: '8901030500022',
+      location: 'Chiller 1 · Rack A1',
       description: 'Double-toned milk, homogenised, pouch',
     },
     create: {
@@ -437,6 +443,8 @@ async function main() {
       variantGroupId: SEED.variantGroups.milk,
       variantLabel: '1 L',
       veg: true,
+      barcode: '8901030500022',
+      location: 'Chiller 1 · Rack A1',
       description: 'Double-toned milk, homogenised, pouch',
     },
   });
@@ -493,6 +501,8 @@ async function main() {
       variantGroupId: SEED.variantGroups.cheese,
       variantLabel: '200 g',
       veg: true,
+      barcode: '8901030500039',
+      location: 'Chiller 2 · Rack C1',
       description: 'Processed cheddar cheese block',
     },
     create: {
@@ -509,6 +519,8 @@ async function main() {
       variantGroupId: SEED.variantGroups.cheese,
       variantLabel: '200 g',
       veg: true,
+      barcode: '8901030500039',
+      location: 'Chiller 2 · Rack C1',
       description: 'Processed cheddar cheese block',
     },
   });

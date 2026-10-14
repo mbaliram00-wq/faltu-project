@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_PING_GAP_MS, shouldPingLocation, type PingDecisionInput } from './location-cadence.js';
+import {
+  IDLE_PING_INTERVAL_MS,
+  MIN_PING_GAP_MS,
+  pingIntervalMs,
+  shouldPingLocation,
+  type PingDecisionInput,
+} from './location-cadence.js';
 
 const base: PingDecisionInput = {
   online: true,
@@ -15,9 +21,12 @@ describe('shouldPingLocation', () => {
     expect(shouldPingLocation(base)).toBe(true);
   });
 
-  it('never pings while offline or without an active delivery', () => {
+  it('pings when online with no active delivery (idle-online keeps dispatch locatable)', () => {
+    expect(shouldPingLocation({ ...base, hasActiveDelivery: false })).toBe(true);
+  });
+
+  it('never pings while offline', () => {
     expect(shouldPingLocation({ ...base, online: false })).toBe(false);
-    expect(shouldPingLocation({ ...base, hasActiveDelivery: false })).toBe(false);
   });
 
   it('respects a denied permission and in-flight pings', () => {
@@ -25,12 +34,25 @@ describe('shouldPingLocation', () => {
     expect(shouldPingLocation({ ...base, pinging: true })).toBe(false);
   });
 
-  it('rate-limits to the server allowance', () => {
+  it('rate-limits active-delivery pings to the server allowance', () => {
     expect(shouldPingLocation({ ...base, lastPingAt: base.now - MIN_PING_GAP_MS })).toBe(true);
     expect(shouldPingLocation({ ...base, lastPingAt: base.now - MIN_PING_GAP_MS + 1 })).toBe(false);
   });
 
+  it('rate-limits idle pings to the idle cadence', () => {
+    const idle = { ...base, hasActiveDelivery: false };
+    expect(shouldPingLocation({ ...idle, lastPingAt: idle.now - IDLE_PING_INTERVAL_MS })).toBe(true);
+    expect(shouldPingLocation({ ...idle, lastPingAt: idle.now - IDLE_PING_INTERVAL_MS + 1 })).toBe(false);
+    // A recent active ping still suppresses an idle ping sooner than 60s
+    expect(shouldPingLocation({ ...idle, lastPingAt: idle.now - 5_000 })).toBe(false);
+  });
+
   it('allows an undetermined permission to try (the OS may still prompt)', () => {
     expect(shouldPingLocation({ ...base, permission: 'undetermined' })).toBe(true);
+  });
+
+  it('picks cadence by delivery state', () => {
+    expect(pingIntervalMs(true)).toBe(15_000);
+    expect(pingIntervalMs(false)).toBe(IDLE_PING_INTERVAL_MS);
   });
 });

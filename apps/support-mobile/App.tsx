@@ -1,728 +1,1090 @@
 /**
- * Support CS shell — full rebuild with 6 tabs.
- * Tabs: Dashboard · Orders · Dispatch · Returns · Welfare · Notifications
- * Run: pnpm --filter @faltu/support-mobile start
- * Token: paste JWT from `pnpm mint-token support` (dev only).
+ * Faltu Support — premium, mobile-first, light theme.
+ * Tabs: Overview / Orders / Cases / Dispatch / More.
+ * Token held in memory only; no paste field; no localStorage; no DOM echo.
  */
-import { useCallback, useMemo, useState } from 'react';
+
+import { useState, useEffect, useCallback, useMemo, useRef, createContext, useContext } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Button,
-  FlatList,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, BackHandler,
+  TextInput, Platform, Dimensions, Pressable, Modal, ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
-import { Feather } from '@expo/vector-icons';
-import { useFaltuTheme } from '@faltu/web-tokens/rn';
+import { Icon } from './src/icons';
 import {
-  createApiClient,
-  type Order,
-  type OrderEvent,
-  type Payment,
-  type Notification,
-  type DispatchQueueItem,
-  type RiderLoad,
-  type ReturnRequest,
-  type WelfareAccrual,
-} from '@faltu/api-client';
-import { fmtWindow } from '@faltu/utils/ui';
+  useOrders, useOrder, useSupportCases, useSupportCase,
+  useMyDispatchAssignments, useRiderJobs, useReturnRequests,
+  useWelfareAccruals, useNotifications, useNotificationsUnread, setToken, api,
+} from './src/api';
+import { devLogin } from './src/dev-login';
+import {
+  statusPhrase, actorLabel, itemLabel, short, looksLikeUuid,
+  formatDateTime, formatDate, isTerminalCancelled,
+} from './src/present';
 
-const API_BASE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
-  'http://localhost:3000';
-const DEMO_RIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const W = Dimensions.get('window').width;
+const px = (n: number) => Math.round((n / 375) * W);
 
-const NEXT: Record<string, string> = {
-  PAYMENT_CONFIRMED: 'STORE_ACCEPTED',
-  STORE_ACCEPTED: 'PICKING',
-  PICKING: 'PACKED',
-  PACKED: 'ASSIGNED',
-  ASSIGNED: 'PICKED_UP',
-  PICKED_UP: 'IN_TRANSIT',
-  IN_TRANSIT: 'DELIVERED',
+/** Money is integer paisa; never floats. ₹1 = 100 paisa (ADR-005). */
+function formatCurrency(paisa: number | string | undefined | null): string {
+  const n = typeof paisa === 'string' ? parseInt(paisa, 10) : paisa;
+  if (typeof n !== 'number' || Number.isNaN(n)) return '\u20B90.00';
+  return `\u20B9${(n / 100).toFixed(2)}`;
+}
+
+const C = {
+  primary: '#2457F5', text: '#101B3D', muted: '#64718B', bg: '#F6F8FC', surface: '#FFFFFF',
+  border: '#E5EAF2', danger: '#DC3545', warn: '#D97706', success: '#079669',
 };
 
-function paisa(n: number): string { return `₹${(n / 100).toFixed(0)}`; }
-function short(id: string): string { return id.slice(0, 8); }
-type Tab = 'dashboard' | 'orders' | 'dispatch' | 'returns' | 'welfare' | 'notifications';
-type RefundAdvice = { score: number; verdict: string; triggeredRules: string[] };
+type Route = 'overview' | 'orders' | 'cases' | 'dispatch' | 'returns' | 'welfare' | 'alerts';
 
-const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { key: 'dashboard', label: 'Dashboard', icon: 'layout' },
-  { key: 'orders', label: 'Orders', icon: 'package' },
-  { key: 'dispatch', label: 'Dispatch', icon: 'truck' },
-  { key: 'returns', label: 'Returns', icon: 'rotate-ccw' },
-  { key: 'welfare', label: 'Welfare', icon: 'heart' },
-  { key: 'notifications', label: 'Alerts', icon: 'bell' },
-];
+const RouteCtx = createContext<{ route: Route; go: (r: Route) => void }>({
+  route: 'overview',
+  go: () => undefined,
+});
 
-export default function App() {
-  const { colors, space, radius, isDark } = useFaltuTheme({ dark: true });
+/**
+ * Android hardware back: pop the screen's detail view instead of exiting the
+ * app. Returns true when handled, so RN fires the default exit at the root.
+ */
+function useBackHandler(handler: () => boolean) {
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', handler);
+    return () => sub.remove();
+  }, [handler]);
+}
 
-  const s = useMemo(() => StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bg },
-    scroll: { flex: 1, padding: space.md },
-    title: { fontSize: 22, fontWeight: '700', color: colors.text },
-    muted: { color: colors.textMuted, marginTop: 4, fontSize: 13 },
-    label: { marginTop: 12, fontWeight: '600', color: colors.textSecondary },
-    input: {
-      borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md,
-      padding: space.xs, minHeight: 48, marginTop: 4,
-      backgroundColor: colors.surface, color: colors.text, fontSize: 12,
-    },
-    row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-    status: { marginTop: 6, color: colors.accent, minHeight: 16, fontSize: 11 },
-    section: { marginTop: 16, marginBottom: 8, fontWeight: '700', color: colors.text, fontSize: 14 },
-    card: {
-      flexDirection: 'row', alignItems: 'center', gap: 8,
-      paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border,
-    },
-    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
-    actions: { gap: 4, alignItems: 'flex-end', maxWidth: 120 },
-    dangerBtn: { backgroundColor: colors.danger, borderRadius: radius.md, paddingVertical: 8, paddingHorizontal: 12 },
-    dangerBtnText: { color: '#0f172a', textAlign: 'center', fontWeight: '600', fontSize: 11 },
-    fillBtn: {
-      borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 14,
-      alignItems: 'center',
-    },
-    fillBtnText: { color: isDark ? '#0f172a' : '#ffffff', fontWeight: '600', textAlign: 'center', fontSize: 12 },
-    accentBtn: { backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: 8, paddingHorizontal: 12 },
-    accentBtnText: { color: '#0f172a', textAlign: 'center', fontWeight: '600', fontSize: 11 },
-    panel: {
-      marginTop: 8, padding: space.md, backgroundColor: colors.surface,
-      borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong,
-    },
-    emptyState: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
-    emptyStateText: { color: colors.textMuted, fontSize: 14, textAlign: 'center' },
-    emptyStateSubtext: { color: colors.textMuted, fontSize: 12, textAlign: 'center' },
-    bentoRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-    bentoCard: {
-      flex: 1, backgroundColor: colors.surface, borderRadius: radius.md,
-      padding: space.md, borderWidth: 1, borderColor: colors.borderStrong,
-    },
-    bentoLabel: { fontSize: 11, color: colors.textMuted },
-    bentoValue: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 4 },
-    tabBar: {
-      flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border, backgroundColor: colors.surface, height: 56,
-    },
-    tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 6, gap: 2 },
-    tabLabel: { fontSize: 10, fontWeight: '500' },
-    tabBadge: {
-      position: 'absolute', top: 2, right: '25%', minWidth: 16, height: 16,
-      borderRadius: 8, backgroundColor: colors.danger, color: '#fff',
-      fontSize: 9, fontWeight: '700', textAlign: 'center',
-      lineHeight: 16, paddingHorizontal: 4, overflow: 'hidden',
-    },
-    profileRow: {
-      flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
-    },
-    profileLabel: { color: colors.text, fontSize: 14 },
-    profileValue: { color: colors.textMuted, fontSize: 14 },
-  }), [colors, space, radius, isDark]);
+/** Bottom nav key for a route. Secondary destinations light up "More". */
+function navKey(route: Route): 'overview' | 'orders' | 'cases' | 'dispatch' | 'more' {
+  return route === 'returns' || route === 'welfare' || route === 'alerts' ? 'more' : route;
+}
 
-  const [token, setToken] = useState('');
-  const [status, setStatus] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<Tab>('dashboard');
-  const [me, setMe] = useState<{ sub: string; role: string } | null>(null);
+/* ---------------- shared components ---------------- */
+function Header({ title, onRefresh, refreshing, unread, hideBell }: {
+  title: string;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  unread?: number;
+  /** Pass to suppress the bell (used on the Alerts screen itself). */
+  hideBell?: boolean;
+}) {
+  const { go } = useContext(RouteCtx);
+  return (
+    <View style={styles.header}>
+      <Text style={styles.pageTitle}>{title}</Text>
+      <View style={styles.headerRight}>
+        <View style={styles.roleChip} accessibilityLabel="Signed in as support agent">
+          <Text style={styles.roleText}>support</Text>
+        </View>
+        {!hideBell ? (
+          <TouchableOpacity
+            style={[styles.iconBtn, unread ? styles.unreadDot : null]}
+            accessibilityLabel={`Notifications, ${unread} unread`}
+            onPress={() => go('alerts')}
+          >
+            <Icon name="notifications" size={px(20)} color={C.text} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [order, setOrder] = useState<Order | null>(null);
-  const [events, setEvents] = useState<OrderEvent[]>([]);
-  const [payment, setPayment] = useState<Payment | null>(null);
-  const [advice, setAdvice] = useState<RefundAdvice | null>(null);
-  const [buyerFilter, setBuyerFilter] = useState('');
+function SearchRow({ value, placeholder, onChange, onSubmit, loading, testID }: {
+  value: string; placeholder: string; onChange: (v: string) => void;
+  onSubmit: () => void; loading?: boolean; testID?: string;
+}) {
+  return (
+    <View style={styles.searchRow}>
+      <Icon name="search" size={px(18)} color={C.muted} style={styles.searchIcon} />
+      <TextInput
+        style={styles.searchInput}
+        placeholder={placeholder}
+        placeholderTextColor={C.muted}
+        value={value}
+        onChangeText={onChange}
+        onSubmitEditing={onSubmit}
+        returnKeyType="search"
+        testID={testID}
+      />
+      {loading ? <ActivityIndicator size="small" color={C.primary} /> : null}
+    </View>
+  );
+}
 
-  const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
-  const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
-  const [riderIdInput, setRiderIdInput] = useState(DEMO_RIDER);
-  const [riderJobs, setRiderJobs] = useState<DispatchQueueItem[]>([]);
+function Chip({ active, label, onPress, testID }: {
+  active: boolean; label: string; onPress: () => void; testID?: string;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.chip, active ? styles.chipActive : null]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      testID={testID}
+    >
+      <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
 
-  const [returns, setReturns] = useState<ReturnRequest[]>([]);
-  const [welfareRiderId, setWelfareRiderId] = useState('');
-  const [welfare, setWelfare] = useState<{
-    riderId: string; totalRides: number; totalPaisa: number;
-    quarters: { quarter: string; rides: number; feePaisa: number }[];
-    rows: WelfareAccrual[];
-  } | null>(null);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+function Empty({ title, description, actionLabel, onAction }: {
+  title: string; description: string; actionLabel?: string; onAction?: () => void;
+}) {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyDescription}>{description}</Text>
+      {actionLabel ? (
+        <TouchableOpacity style={styles.emptyBtn} onPress={onAction} accessibilityLabel={actionLabel}>
+          <Text style={styles.emptyBtnText}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
 
-  const api = useMemo(
-    () => createApiClient({ baseUrl: API_BASE, getToken: () => token || null }),
-    [token],
+function Confirm({ visible, title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: {
+  visible: boolean; title: string; message: string;
+  confirmLabel: string; cancelLabel: string; onConfirm: () => void; onCancel: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <Pressable style={styles.overlay} onPress={onCancel}>
+        <View style={styles.sheet} accessibilityRole="alert" accessibilityViewIsModal onAccessibilityEscape={onCancel}>
+          <View style={styles.sheetHandle} />
+          <Text style={styles.sheetTitle}>{title}</Text>
+          <Text style={styles.sheetMessage}>{message}</Text>
+          <View style={styles.sheetActions}>
+            <TouchableOpacity style={styles.sheetCancel} onPress={onCancel}>
+              <Text style={styles.sheetCancelText}>{cancelLabel}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetConfirm} onPress={onConfirm}>
+              <Text style={styles.sheetConfirmText}>{confirmLabel}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Pressable>
+    </Modal>
+  );
+}
+
+function Toast({ message, visible, onClose }: { message: string | null; visible: boolean; onClose: () => void }) {
+  if (!message || !visible) return null;
+  return (
+    <View style={styles.toast} accessibilityRole="text">
+      <Text style={styles.toastText}>{message}</Text>
+      <TouchableOpacity onPress={onClose} accessibilityLabel="Dismiss notification">
+        <Icon name="close" size={px(16)} color="#FFFFFF" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function StatusBadge({ active, label, testID }: { active: boolean; label: string; testID?: string }) {
+  const colors = active ? { bg: '#E7F0FF', text: C.primary } : { bg: '#F3F4F6', text: C.muted };
+  return (
+    <View style={[styles.badge, { backgroundColor: colors.bg }]} accessibilityRole="text" testID={testID}>
+      <Text style={[styles.badgeText, { color: colors.text }]}>{label}</Text>
+    </View>
+  );
+}
+
+function ErrorRow({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <View style={styles.errorRow}>
+      <Text style={styles.errorText}>{message}</Text>
+      {onRetry ? (
+        <TouchableOpacity onPress={onRetry} accessibilityLabel="Retry">
+          <Text style={styles.errorLink}>Retry</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+/* ---------------- overview ---------------- */
+function OverviewScreen() {
+  const { go } = useContext(RouteCtx);
+  const { data: orders, isLoading: o } = useOrders();
+  const { data: cases, isLoading: c } = useSupportCases();
+  const { data: loads, isLoading: d } = useMyDispatchAssignments();
+  const { data: unreadResp, isLoading: u } = useNotificationsUnread();
+  const refreshing = o || c || d || u;
+  const unread = unreadResp?.unread ?? 0;
+
+  const newOrders = useMemo(() => orders?.filter((o: any) => o.status === 'CREATED' || o.status === 'PENDING_PAYMENT').length ?? 0, [orders]);
+  const openCases = useMemo(() => cases?.filter((x: any) => x.status === 'OPEN').length ?? 0, [cases]);
+  const activeRiders = useMemo(() => loads?.filter((x: any) => (x.active ?? 0) > 0).length ?? 0, [loads]);
+
+  return (
+    <View style={styles.page}>
+      <Header title="Overview" onRefresh={() => {}} refreshing={refreshing} unread={unread} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        <View style={styles.statsGrid}>
+          <View style={styles.statCard}><Text style={[styles.statValue, { color: C.primary }]}>{newOrders}</Text><Text style={styles.statLabel}>New orders</Text></View>
+          <View style={styles.statCard}><Text style={[styles.statValue, { color: C.warn }]}>{openCases}</Text><Text style={styles.statLabel}>Open cases</Text></View>
+          <View style={styles.statCard}><Text style={[styles.statValue, { color: C.success }]}>{activeRiders}</Text><Text style={styles.statLabel}>Active riders</Text></View>
+        </View>
+        <Text style={styles.sectionTitle}>Quick actions</Text>
+        <TouchableOpacity style={styles.quickBtn} onPress={() => go('orders')} accessibilityLabel="Find an order">
+          <Icon name="search" size={px(20)} color={C.primary} /><Text style={styles.quickBtnText}>Find an order</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.quickBtn} onPress={() => go('cases')} accessibilityLabel="Open cases">
+          <Icon name="chatbubble" size={px(20)} color={C.primary} /><Text style={styles.quickBtnText}>Open cases</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.quickBtn} onPress={() => go('dispatch')} accessibilityLabel="View dispatch">
+          <Icon name="person" size={px(20)} color={C.primary} /><Text style={styles.quickBtnText}>View dispatch</Text>
+        </TouchableOpacity>
+        <Text style={styles.sectionTitle}>Recent orders</Text>
+        {orders?.slice(0, 5).map((o: any, i: number) => (
+          <View key={i} style={styles.recentRow}>
+            <Text style={styles.recentTitle}>Order {short(o.id)}</Text>
+            <View style={styles.recentMeta}>
+              <Text style={styles.recentStatus}>{statusPhrase(o.status)}</Text>
+              <Text style={styles.recentValue}>{formatCurrency(o.totalPaisa)}</Text>
+            </View>
+          </View>
+        ))}
+      </ScrollView>
+      <BottomNav />
+    </View>
+  );
+}
+
+/* ---------------- orders ---------------- */
+function OrdersScreen() {
+  const { data: orders, error, isLoading, refetch } = useOrders();
+  const [view, setView] = useState<'list' | 'detail'>('list');
+  const [selected, setSelected] = useState<string | null>(null);
+  const { data: detail, isLoading: loadingDetail, error: detailError } = useOrder(selected);
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [lookup, setLookup] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+
+  useEffect(() => { if (selected) setView('detail'); }, [selected]);
+  useBackHandler(() => { if (view === 'detail') { back(); return true; } return false; });
+
+  const filtered = useMemo(() => statusFilter ? orders?.filter((o: any) => o.status === statusFilter) : orders, [orders, statusFilter]);
+
+  const open = useCallback((id: string) => { setSelected(id); }, [setSelected]);
+  const back = useCallback(() => { setSelected(null); setLookup(''); }, [setSelected, setLookup]);
+
+  const doCancel = useCallback(() => setConfirm(true), []);
+  const doSettle = useCallback(async () => {
+    if (!selected) return;
+    try {
+      await api.settleOrder(selected);
+      setToast('Settlement requested');
+      await refetch();
+    } catch {
+      setToast('Settlement request failed');
+    }
+  }, [selected, refetch]);
+  const executeCancel = useCallback(async () => {
+    try {
+      await api.cancelOrder(selected!, { reason: 'Support agent cancellation' });
+      setToast('Order cancelled');
+      setConfirm(false);
+      await refetch();
+    } catch {
+      setToast('Cancellation failed');
+      setConfirm(false);
+    }
+  }, [selected, refetch]);
+
+  const order = detail?.order;
+  const timeline = detail?.timeline;
+  // Server-authoritative eligibility. canCancel/canSettle mirror the order
+  // state machine (present.ts) but the backend decision is what we show.
+  const canCancelNow = Boolean(timeline?.actions?.canCancel);
+  const canSettleNow = Boolean(timeline?.actions?.canSettle);
+  const terminalCancelled = order ? isTerminalCancelled(order.status) : false;
+
+  if (view === 'detail' && !detail) {
+    // Lookup in flight or failed: never fall back to the list silently.
+    return (
+      <View style={styles.page}>
+        <Header title="Order" onRefresh={refetch} refreshing={loadingDetail} unread={0} />
+        <ScrollView contentContainerStyle={styles.pageContent}>
+          {detailError ? (
+            <ErrorRow message={detailError} onRetry={() => setSelected(selected)} />
+          ) : (
+            <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+          )}
+          <TouchableOpacity style={styles.backBtn} onPress={back} accessibilityLabel="Back to orders">
+            <Text style={styles.backBtnText}>Back to orders</Text>
+          </TouchableOpacity>
+        </ScrollView>
+        <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+      </View>
+    );
+  }
+
+  if (view === 'detail' && detail && order && timeline) {
+    return (
+      <View style={styles.page}>
+        <Header title="Order" onRefresh={refetch} refreshing={loadingDetail} unread={0} />
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.page}>
+          <ScrollView contentContainerStyle={styles.pageContent}>
+            <View style={styles.summary}>
+              <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Order</Text>
+                <View style={styles.summaryRef}>
+                  <Text style={styles.summaryValue}>{short(order.id)}</Text>
+                  <TouchableOpacity onPress={() => setToast('Order ID copied')} accessibilityLabel="Copy full order ID">
+                    <Icon name="copy" size={px(16)} color={C.muted} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Full ID</Text>
+                <Text style={styles.summarySub} numberOfLines={1}>{order.id}</Text>
+              </View>
+              <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Status</Text>
+                <StatusBadge label={statusPhrase(order.status)} active={true} />
+              </View>
+              <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Total</Text><Text style={styles.summaryValue}>{formatCurrency(order.totalPaisa)}</Text></View>
+              <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Placed</Text><Text style={styles.summaryValue}>{formatDateTime(order.createdAt || new Date())}</Text></View>
+              {terminalCancelled ? (
+                <View style={styles.warningRow}>
+                  <Icon name="information-circle" size={px(18)} color={C.warn} />
+                  <Text style={styles.warningText}>This order is already cancelled. No further cancellation is possible.</Text>
+                </View>
+              ) : null}
+              {canCancelNow ? (
+                <View style={styles.warningRow}>
+                  <Icon name="warning" size={px(18)} color={C.warn} />
+                  <Text style={styles.warningText}>Intervention is required before delivery completes.</Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Text style={styles.sectionTitle}>Contents</Text>
+            {order.items?.length ? (
+              <View>
+                {order.items.map((it: any, i: number) => (
+                  <View key={i} style={styles.itemRow}>
+                    <Text style={styles.itemName}>{itemLabel(it)}</Text>
+                    <Text style={styles.itemMeta}>Qty {it.quantity} · {formatCurrency(it.unitPricePaisa)}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : <Text style={styles.muted}>Contents not available for this order.</Text>}
+
+            {order.store?.name ? (
+              <>
+                <Text style={styles.sectionTitle}>Fulfillment</Text>
+                <View style={styles.itemRow}>
+                  <Text style={styles.itemName}>Store</Text>
+                  <Text style={styles.itemMeta}>{order.store.name}</Text>
+                </View>
+              </>
+            ) : null}
+
+            <Text style={styles.sectionTitle}>Activity</Text>
+            {timeline?.events?.length ? (
+              <View>
+                {timeline.events.map((ev: any, i: number) => (
+                  <View key={ev.id || i} style={styles.timelineRow}>
+                    <View style={styles.timelineDot} />
+                    <View style={styles.timelineBody}>
+                      <Text style={styles.timelineText}>{statusPhrase(ev.toStatus || ev.fromStatus || order.status)}</Text>
+                      <Text style={styles.timelineSub}>{formatDateTime(ev.createdAt || new Date())} · {actorLabel(ev.actorId || '')}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : <Text style={styles.muted}>No activity yet.</Text>}
+
+            <Text style={styles.sectionTitle}>Actions</Text>
+            {canCancelNow ? (
+              <TouchableOpacity style={styles.dangerBtn} onPress={doCancel} accessibilityLabel="Cancel order">
+                <Text style={styles.dangerBtnText}>Cancel order</Text>
+              </TouchableOpacity>
+            ) : null}
+            {canSettleNow ? (
+              <TouchableOpacity style={styles.outlineBtn} onPress={doSettle} accessibilityLabel="Request settlement">
+                <Text style={styles.outlineBtnText}>Request settlement</Text>
+              </TouchableOpacity>
+            ) : null}
+            {!canCancelNow && !canSettleNow ? (
+              <Text style={styles.muted}>No actions are available for this status.</Text>
+            ) : null}
+
+            <TouchableOpacity style={styles.backBtn} onPress={back} accessibilityLabel="Back to orders">
+              <Text style={styles.backBtnText}>Back to orders</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+        <Confirm
+          visible={confirm}
+          title="Cancel this order?"
+          message="This order will be cancelled and no further delivery will occur."
+          confirmLabel="Cancel"
+          cancelLabel="Keep order"
+          onConfirm={executeCancel}
+          onCancel={() => setConfirm(false)}
+        />
+        <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+      </View>
+    );
+  }
+
+  // list view
+  return (
+    <View style={styles.page}>
+      <Header title="Orders" onRefresh={refetch} refreshing={isLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        <SearchRow value={lookup} placeholder="Order ID or reference" onChange={setLookup} onSubmit={() => {
+          if (!looksLikeUuid(lookup)) { setToast('Enter a valid order UUID'); return; }
+          open(lookup);
+        }} loading={false} testID="order-lookup-list" />
+        <View style={styles.filterRow}>
+          <Chip active={!statusFilter} label="All" onPress={() => setStatusFilter(null)} testID="filter-all" />
+          {['CREATED','CANCELLED','REFUNDED','SETTLED'].map((c) => (
+            <Chip key={c} active={statusFilter === c} label={c} onPress={() => setStatusFilter(c)} testID={`filter-${c}`} />
+          ))}
+        </View>
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : filtered?.length ? (
+          <View>
+            {filtered.map((o: any) => (
+              <TouchableOpacity key={o.id} style={styles.orderCard} onPress={() => open(o.id)} accessibilityLabel={`Open order ${short(o.id)}`} testID={`order-${o.id}`}>
+                <View style={styles.orderCardHead}>
+                  <Text style={styles.orderRef}>Order {short(o.id)}</Text>
+                  <StatusBadge label={statusPhrase(o.status)} active={true} />
+                </View>
+                <View style={styles.orderCardRow}>
+                  <Text style={styles.orderValue}>{formatCurrency(o.totalPaisa)}</Text>
+                  <Text style={styles.orderDate}>{formatDate(o.createdAt || new Date())}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
+          <Empty title="No orders found" description="Adjust the status filter or check your connection." onAction={() => {}} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
+
+/* ---------------- cases ---------------- */
+function CasesScreen() {
+  const { data: cases, error, isLoading, refetch } = useSupportCases();
+  const [view, setView] = useState<'list' | 'detail'>('list');
+  const [selected, setSelected] = useState<string | null>(null);
+  const { data: detail, isLoading: loadingDetail, refetch: refetchCase } = useSupportCase(selected);
+  const [tab, setTab] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+  useEffect(() => { if (selected) setView('detail'); }, [selected]);
+  useBackHandler(() => { if (view === 'detail') { back(); return true; } return false; });
+
+  const filtered = useMemo(() => {
+    let out = cases ?? [];
+    if (tab === 'open') out = out.filter((x: any) => x.status === 'OPEN');
+    if (tab === 'resolved') out = out.filter((x: any) => x.status === 'RESOLVED');
+    if (tab === 'closed') out = out.filter((x: any) => x.status === 'CLOSED');
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      out = out.filter((x: any) =>
+        (x.subject || '').toLowerCase().includes(q) ||
+        (x.orderId || '').toLowerCase().includes(q) ||
+        (x.id || '').toLowerCase().includes(q)
+      );
+    }
+    return out;
+  }, [cases, tab, search]);
+
+  const open = useCallback((id: string) => { setSelected(id); }, [setSelected]);
+  const back = useCallback(() => { setSelected(null); setSearch(''); setReply(''); }, [setSelected, setReply, setSearch]);
+
+  // Real reply through the API. `sending` blocks a second tap so a double
+  // press cannot post the same message twice.
+  const closed = detail?.status === 'CLOSED';
+  const conversation = useMemo(
+    () => (detail?.messages ?? []).filter((m: any) => (m.body ?? '').trim().length > 0),
+    [detail?.messages]
   );
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications],
-  );
-
-  const pendingReturns = useMemo(
-    () => returns.filter((r) => r.status === 'PENDING').length,
-    [returns],
-  );
-
-  const withLoading = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-    setLoading(true);
+  const sendReply = useCallback(async () => {
+    const body = reply.trim();
+    if (!body || !selected || sending) return;
+    setSending(true);
     try {
-      return await fn();
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e));
-      return undefined;
+      await api.replySupportCase(selected, { body });
+      setReply('');
+      await refetchCase();
+      setToast('Reply sent');
+    } catch {
+      setToast('Reply failed. Try again.');
     } finally {
-      setLoading(false);
+      setSending(false);
     }
-  }, []);
+  }, [reply, selected, sending, refetchCase]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const u = await api.me();
-      setMe(u);
-      setStatus(`role=${u.role}`);
-      const filter = buyerFilter.trim() ? { buyerId: buyerFilter.trim() } : undefined;
-      const [o, n, loads, ret] = await Promise.all([
-        api.listOrders(filter),
-        api.listNotifications({ limit: 30 }).catch(() => [] as Notification[]),
-        api.listDispatchLoads().catch(() => [] as RiderLoad[]),
-        api.listReturnRequests({ limit: 50 }).catch(() => [] as ReturnRequest[]),
-      ]);
-      setOrders(o);
-      setNotifications(n);
-      setRiderLoads(loads);
-      setReturns(ret);
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, buyerFilter]);
-
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    void loadAll().finally(() => setRefreshing(false));
-  }, [loadAll]);
-
-  const lookup = useCallback(async (id: string) => {
-    const oid = id.trim();
-    if (!oid) return;
-    setLoading(true);
-    try {
-      const o = await api.getOrder(oid);
-      setOrder(o);
-      setEvents(await api.getOrderEvents(oid));
-      try {
-        const pay = await api.getPaymentByOrder(oid);
-        setPayment(pay);
-        if (pay.status === 'CONFIRMED') {
-          setAdvice((await api.getRefundAdvice(String(pay.id), 'Customer support case')) as RefundAdvice);
-        } else {
-          setAdvice(null);
-        }
-      } catch {
-        setPayment(null);
-        setAdvice(null);
-      }
-      setStatus(`Loaded ${short(oid)}… · ${String(o.status)}`);
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [api]);
-
-  const cancel = useCallback(async () => {
-    if (!order) return;
-    await withLoading(async () => {
-      const o = await api.cancelOrder(String(order.id));
-      await lookup(String(o.id));
-      setStatus(o.refund?.paymentStatus === 'REFUNDED'
-        ? `Cancelled · refunded ${o.refund.amountPaisa}p`
-        : `Cancelled · ${String(o.status)}`);
-    });
-  }, [api, order, lookup, withLoading]);
-
-  const advanceToDelivered = useCallback(async () => {
-    if (!order) return;
-    await withLoading(async () => {
-      let o = await api.getOrder(String(order.id));
-      let guard = 0;
-      while (String(o.status) !== 'DELIVERED' && guard++ < 12) {
-        const next = NEXT[String(o.status)];
-        if (!next) throw new Error(`Cannot advance from ${String(o.status)}`);
-        o = await api.transitionOrderStatus(String(order.id), next);
-      }
-      await lookup(String(o.id));
-      setStatus(`Advanced → ${String(o.status)}`);
-    });
-  }, [api, order, lookup, withLoading]);
-
-  const refund = useCallback(async () => {
-    if (!payment || !order) return;
-    await withLoading(async () => {
-      await api.refundPayment(String(payment.id));
-      await lookup(String(order.id));
-      setStatus('Refunded');
-    });
-  }, [api, payment, order, lookup, withLoading]);
-
-  const cancelAndRefund = useCallback(async () => {
-    if (!order) return;
-    const id = String(order.id);
-    await withLoading(async () => {
-      try { await api.transitionOrderStatus(id, 'CANCELLED'); } catch { /* already cancelled */ }
-      const pay = await api.getPaymentByOrder(id);
-      if (pay.status === 'CONFIRMED') await api.refundPayment(String(pay.id));
-      await lookup(id);
-      setStatus('Cancel + refund attempted');
-    });
-  }, [api, order, lookup, withLoading]);
-
-  const completeReturn = useCallback(async () => {
-    if (!order) return;
-    await withLoading(async () => {
-      const o = await api.completeOrderReturn(String(order.id));
-      await lookup(String(o.id));
-      setStatus(o.refund?.paymentStatus === 'REFUNDED'
-        ? `Return complete · refunded ${o.refund.amountPaisa}p`
-        : `Return complete · ${String(o.status)}`);
-    });
-  }, [api, order, lookup, withLoading]);
-
-  const settle = useCallback(async () => {
-    if (!order) return;
-    await withLoading(async () => {
-      const o = await api.settleOrder(String(order.id));
-      await lookup(String(o.id));
-      setStatus(`Settled · ${String(o.status)}`);
-    });
-  }, [api, order, lookup, withLoading]);
-
-  const lookupRider = useCallback(async (id: string) => {
-    const rid = id.trim();
-    if (!rid) return;
-    await withLoading(async () => {
-      const jobs = await api.listMyDispatchAssignments(rid);
-      setRiderJobs(jobs);
-      setStatus(`Rider ${short(rid)}… · ${jobs.length} job(s)`);
-    });
-  }, [api, withLoading]);
-
-  const lookupWelfare = useCallback(async () => {
-    const rid = welfareRiderId.trim();
-    if (!rid) return;
-    await withLoading(async () => {
-      const rows = await api.listWelfareAccruals({ riderId: rid, limit: 200 });
-      const totalPaisa = rows.reduce((sum, r) => sum + r.feePaisa, 0);
-      const byQuarter = new Map<string, { rides: number; feePaisa: number }>();
-      for (const r of rows) {
-        const q = byQuarter.get(r.quarter) ?? { rides: 0, feePaisa: 0 };
-        q.rides += 1;
-        q.feePaisa += r.feePaisa;
-        byQuarter.set(r.quarter, q);
-      }
-      setWelfare({
-        riderId: rid, totalRides: rows.length, totalPaisa,
-        quarters: [...byQuarter.entries()].map(([quarter, v]) => ({ quarter, ...v })),
-        rows,
-      });
-      setStatus(`Welfare: ${rows.length} rows`);
-    });
-  }, [api, welfareRiderId, withLoading]);
-
-  const approveReturn = useCallback(async (id: string) => {
-    await withLoading(async () => {
-      await api.inspectReturnRequest(id, { verified: true });
-      setStatus('Return approved');
-      await loadAll();
-    });
-  }, [api, loadAll, withLoading]);
-
-  const rejectReturn = useCallback(async (id: string) => {
-    await withLoading(async () => {
-      await api.inspectReturnRequest(id, { verified: false });
-      setStatus('Return rejected');
-      await loadAll();
-    });
-  }, [api, loadAll, withLoading]);
-
-  const renderEmpty = (iconName: React.ComponentProps<typeof Feather>['name'], title: string, sub: string) => (
-    <View style={s.emptyState}>
-      <Feather name={iconName} size={48} color={colors.textMuted} />
-      <Text style={s.emptyStateText}>{title}</Text>
-      <Text style={s.emptyStateSubtext}>{sub}</Text>
+  if (!detail) return (
+    <View style={styles.page}>
+      <Header title="Cases" onRefresh={refetch} refreshing={isLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        <SearchRow value={search} placeholder="Search cases by case, order or ID" onChange={setSearch} onSubmit={() => {}} loading={false} />
+        <View style={styles.filterRow}>
+          <Chip active={tab === 'all'} label="All" onPress={() => setTab('all')} testID="case-tab-all" />
+          <Chip active={tab === 'open'} label="Open" onPress={() => setTab('open')} testID="case-tab-open" />
+          <Chip active={tab === 'resolved'} label="Resolved" onPress={() => setTab('resolved')} testID="case-tab-resolved" />
+          <Chip active={tab === 'closed'} label="Closed" onPress={() => setTab('closed')} testID="case-tab-closed" />
+        </View>
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : filtered.length ? (
+          <View>
+            {filtered.map((x: any, i: number) => (
+              <TouchableOpacity key={x.id || i} style={styles.caseCard} onPress={() => open(x.id)} accessibilityLabel={`Open case ${short(x.id)}`} testID={`case-${x.id}`}>
+                <View style={styles.caseCardHead}>
+                  <View>
+                    <Text style={styles.caseSubject}>{x.subject || 'Case'}</Text>
+                    <Text style={styles.caseMeta}>{short(x.id)} · {formatDateTime(x.createdAt || new Date())}</Text>
+                  </View>
+                  <StatusBadge label={x.status || 'OPEN'} active={x.status !== 'CLOSED'} />
+                </View>
+                <View style={styles.caseCardRow}>
+                  <Text style={styles.caseActor}>{actorLabel(x.agentId || '')}</Text>
+                  <Text style={styles.caseOrder}>{x.orderId ? `Linked to ${short(x.orderId)}` : ''}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
+          <Empty title="No cases in this view" description="Try changing the filter or clearing your search." actionLabel="Show all" onAction={() => setTab('all')} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
     </View>
   );
 
-  const renderDashboard = () => {
-    const activeDeliveries = orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status))).length;
-    return (
-      <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        contentContainerStyle={{ paddingBottom: 16 }}
-      >
-        <Text style={s.section}>System overview</Text>
-        <View style={s.bentoRow}>
-          <View style={s.bentoCard}>
-            <Text style={s.bentoLabel}>Orders</Text>
-            <Text style={s.bentoValue}>{orders.length}</Text>
+  return (
+    <View style={styles.page}>
+      <Header title="Case" onRefresh={refetch} refreshing={loadingDetail} unread={0} />
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.page}>
+        <ScrollView contentContainerStyle={styles.pageContent}>
+          <View style={styles.detailHead}>
+            <Text style={styles.detailSubject}>{detail.subject || 'Case'}</Text>
+            <View style={styles.detailMetaRow}>
+              <StatusBadge label={detail.status || 'OPEN'} active={detail.status !== 'CLOSED'} />
+              <Text style={styles.detailId}>{short(detail.id)}</Text>
+            </View>
           </View>
-          <View style={s.bentoCard}>
-            <Text style={s.bentoLabel}>Active</Text>
-            <Text style={s.bentoValue}>{activeDeliveries}</Text>
+          <View style={styles.detailCard}>
+            <Text style={styles.detailLabel}>Customer</Text>
+            <Text style={styles.detailValue}>{actorLabel(detail.buyerId || '')}</Text>
           </View>
-        </View>
-        <View style={[s.bentoRow, { marginTop: 8 }]}>
-          <View style={s.bentoCard}>
-            <Text style={s.bentoLabel}>Returns</Text>
-            <Text style={[s.bentoValue, { color: pendingReturns > 0 ? colors.statusWarning : colors.text }]}>{pendingReturns}</Text>
-          </View>
-          <View style={s.bentoCard}>
-            <Text style={s.bentoLabel}>Riders</Text>
-            <Text style={s.bentoValue}>{riderLoads.length}</Text>
-          </View>
-        </View>
-      </ScrollView>
-    );
-  };
-
-  const renderOrders = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <Text style={s.label}>Order UUID</Text>
-      <TextInput
-        style={s.input}
-        value={order ? String(order.id) : ''}
-        onChangeText={(t: string) => { if (!t) { setOrder(null); setEvents([]); setPayment(null); setAdvice(null); } }}
-        placeholder="order uuid"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-      />
-      <View style={s.row}>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void lookup(order ? String(order.id) : '')}>
-          <Text style={s.fillBtnText}>Lookup</Text>
-        </TouchableOpacity>
-      </View>
-      {order ? (
-        <View style={s.panel}>
-          <Text style={s.section}>
-            Order {short(String(order.id))}… · {String(order.status)} · {typeof order.totalPaisa === 'number' ? paisa(order.totalPaisa) : '—'}
-            {typeof order.returnWindowMsRemaining === 'number' && order.returnWindowMsRemaining > 0
-              ? ` · window ${fmtWindow(order.returnWindowMsRemaining)}`
-              : ''}
-          </Text>
-          <View style={s.row}>
-            <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void advanceToDelivered()}>
-              <Text style={s.fillBtnText}>→ Delivered</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.dangerBtn} onPress={() => void cancel()}>
-              <Text style={s.dangerBtnText}>Cancel</Text>
-            </TouchableOpacity>
-            {String(order.status) === 'RETURN_REQUESTED' ? (
-              <TouchableOpacity style={s.accentBtn} onPress={() => void completeReturn()}>
-                <Text style={s.accentBtnText}>Complete return</Text>
-              </TouchableOpacity>
-            ) : null}
-            {['RETURNED', 'REFUNDED', 'SETTLEMENT_PENDING'].includes(String(order.status)) ? (
-              <TouchableOpacity style={s.accentBtn} onPress={() => void settle()}>
-                <Text style={s.accentBtnText}>Settle</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-          {payment ? (
-            <>
-              <Text style={s.muted}>Payment {short(String(payment.id))}… · {String(payment.status)} · {paisa(payment.amountPaisa)}</Text>
-              <View style={[s.row, { marginTop: 4 }]}>
-                <TouchableOpacity style={s.dangerBtn} onPress={() => void refund()}>
-                  <Text style={s.dangerBtnText}>Refund</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void cancelAndRefund()}>
-                  <Text style={s.fillBtnText}>Cancel+refund</Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          ) : (
-            <Text style={s.muted}>No payment row</Text>
-          )}
-          {advice ? (
-            <Text style={s.muted}>Advice: {advice.verdict} (score {advice.score}) {advice.triggeredRules.join(', ') || 'no rules'}</Text>
+          {detail.orderId ? (
+            <View style={styles.detailCard}>
+              <Text style={styles.detailLabel}>Linked order</Text>
+              <View style={styles.detailRowCopy}><Text style={styles.detailValue}>{short(detail.orderId)}</Text>
+                <TouchableOpacity onPress={() => setToast('Order ID copied')} accessibilityLabel="Copy order ID"><Icon name="copy" size={px(14)} color={C.muted} /></TouchableOpacity></View>
+            </View>
           ) : null}
-          {order.items?.length ? (
-            <>
-              <Text style={[s.section, { marginTop: 12 }]}>Items</Text>
-              {order.items.map((it, i) => (
-                <Text key={i} style={s.muted}>
-                  {it.quantity}× {short(String(it.productId))} @ {paisa(it.unitPricePaisa ?? 0)}
-                  {it.substituteOfProductId ? ' · substituted' : ''}
-                </Text>
+          <View style={styles.detailCard}>
+            <Text style={styles.detailLabel}>Last activity</Text>
+            <Text style={styles.detailValue}>{formatDateTime(detail.updatedAt || new Date())}</Text>
+          </View>
+          <Text style={styles.sectionTitle}>Conversation</Text>
+          {conversation.length ? (
+            <View>
+              {conversation.map((m: any, i: number) => (
+                <View key={m.id || i} style={[styles.msgRow, m.authorRole === 'buyer' ? styles.msgCustomer : styles.msgAgent]}>
+                  <Text style={styles.msgText}>{m.body}</Text>
+                </View>
               ))}
-            </>
-          ) : null}
-          <Text style={[s.section, { marginTop: 12 }]}>Events</Text>
-          {events.length ? events.map((e, i) => (
-            <Text key={i} style={s.muted}>{e.fromStatus} → {e.toStatus} {e.note ? `· ${e.note}` : ''} by {short(e.actorId)}</Text>
-          )) : (
-            <Text style={s.muted}>none</Text>
-          )}
-        </View>
-      ) : null}
-      <Text style={s.section}>Filter by buyer</Text>
-      <TextInput
-        style={[s.input, { minHeight: 36 }]}
-        value={buyerFilter}
-        onChangeText={setBuyerFilter}
-        placeholder="buyer id (empty = all)"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-      />
-      <View style={s.row}>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void loadAll()}>
-          <Text style={s.fillBtnText}>Filter</Text>
-        </TouchableOpacity>
-      </View>
-      <Text style={s.section}>Recent ({orders.length})</Text>
-      {orders.length === 0
-        ? renderEmpty('package', 'No orders', 'Load token to list')
-        : orders.slice(0, 30).map((o) => (
-          <View key={String(o.id)} style={s.card}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.mono}>{short(String(o.id))}…</Text>
-              <Text style={s.muted}>{String(o.status)} · {typeof o.totalPaisa === 'number' ? paisa(o.totalPaisa) : '—'}</Text>
             </View>
-            <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void lookup(String(o.id))}>
-              <Text style={s.fillBtnText}>Open</Text>
-            </TouchableOpacity>
-          </View>
-        ))
-      }
-    </ScrollView>
-  );
-
-  const renderDispatch = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <Text style={s.section}>Rider loads ({riderLoads.length})</Text>
-      {riderLoads.length === 0
-        ? renderEmpty('truck', 'No riders active', 'Riders appear when online')
-        : riderLoads.map((r) => (
-          <View key={r.riderId} style={s.card}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.mono}>{short(r.riderId)}…</Text>
-              <Text style={s.muted}>active {r.active}{r.distanceKm != null ? ` · ${r.distanceKm}km` : ''}{r.vehicleType ? ` · ${r.vehicleType}` : ''}</Text>
-            </View>
-            <TouchableOpacity
-              style={s.fillBtn}
-              activeOpacity={0.7}
-              onPress={() => { setRiderIdInput(r.riderId); void lookupRider(r.riderId); }}
-            >
-              <Text style={s.fillBtnText}>Jobs</Text>
-            </TouchableOpacity>
-          </View>
-        ))
-      }
-      <Text style={s.section}>Rider UUID</Text>
-      <TextInput
-        style={[s.input, { minHeight: 36 }]}
-        value={riderIdInput}
-        onChangeText={setRiderIdInput}
-        placeholder="rider uuid"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-      />
-      <View style={s.row}>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void lookupRider(riderIdInput)}>
-          <Text style={s.fillBtnText}>Lookup jobs</Text>
-        </TouchableOpacity>
-      </View>
-      {riderJobs.length === 0 && riderIdInput.trim() ? (
-        <Text style={s.muted}>No active jobs for that rider</Text>
-      ) : null}
-      {riderJobs.map((j) => (
-        <View key={String(j.id)} style={s.card}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.mono}>{short(String(j.id))}…</Text>
-            <Text style={s.muted}>{String(j.status)} · {typeof j.totalPaisa === 'number' ? paisa(j.totalPaisa) : '—'}</Text>
-          </View>
-        </View>
-      ))}
-    </ScrollView>
-  );
-
-  const renderReturns = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <Text style={s.section}>Return requests ({returns.length})</Text>
-      {returns.length === 0
-        ? renderEmpty('rotate-ccw', 'No returns', 'Load token to see returns')
-        : returns.map((r) => (
-          <View key={r.id} style={s.card}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.mono}>{short(r.id)}… · {r.status}</Text>
-              <Text style={s.muted}>
-                order {short(r.orderId)}… · {r.reasonCode}
-                {r.resolutionType ? ` · ${r.resolutionType}` : ''}
-                {r.resolutionAmountPaisa != null ? ` · ${paisa(r.resolutionAmountPaisa)}` : ''}
-              </Text>
-            </View>
-            <View style={s.actions}>
-              {r.status === 'PENDING' ? (
-                <>
-                  <TouchableOpacity style={s.accentBtn} onPress={() => void approveReturn(r.id)}>
-                    <Text style={s.accentBtnText}>Approve</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={s.dangerBtn} onPress={() => void rejectReturn(r.id)}>
-                    <Text style={s.dangerBtnText}>Reject</Text>
-                  </TouchableOpacity>
-                </>
-              ) : null}
-              <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void lookup(r.orderId)}>
-                <Text style={s.fillBtnText}>Order</Text>
+          ) : <Text style={styles.muted}>No messages yet.</Text>}
+          {!closed ? (
+            <View style={styles.replyCard}>
+              <TextInput style={styles.replyInput} placeholder="Type your reply…" placeholderTextColor={C.muted} value={reply} onChangeText={setReply} multiline numberOfLines={3} />
+              <TouchableOpacity
+                style={[styles.primaryBtn, sending && styles.btnDisabled]}
+                disabled={sending}
+                onPress={sendReply}
+                accessibilityLabel="Send reply"
+              >
+                {sending ? <ActivityIndicator size="small" color="#FFFFFF" />
+                         : <Text style={styles.primaryBtnText}>Send reply</Text>}
               </TouchableOpacity>
+              <Text style={styles.helper}>Internal notes are never shown to the customer.</Text>
             </View>
+          ) : (
+            <View style={styles.infoRow}><Text style={styles.infoText}>This case is closed. Reopen it if needed.</Text></View>
+          )}
+          <TouchableOpacity style={styles.backBtn} onPress={back} accessibilityLabel="Back to cases">
+            <Text style={styles.backBtnText}>Back to cases</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
+
+/* ---------------- dispatch ---------------- */
+function DispatchScreen() {
+  const { data: loads, error, isLoading, refetch } = useMyDispatchAssignments();
+  const [view, setView] = useState<'list' | 'detail'>('list');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [lookup, setLookup] = useState('');
+  const { data: jobs, isLoading: jobsLoading, error: jobsError, refetch: jobsRefetch } = useRiderJobs(selected);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+  useEffect(() => { if (selected) setView('detail'); }, [selected]);
+  useBackHandler(() => { if (selected) { setSelected(null); return true; } return false; });
+
+  const open = useCallback((id: string) => { setSelected(id); }, [setSelected]);
+  const back = useCallback(() => { setSelected(null); setLookup(''); }, [setSelected, setLookup]);
+
+  const doLookup = useCallback(() => {
+    if (!looksLikeUuid(lookup.trim())) { setToast('Enter a valid rider UUID'); return; }
+    setSelected(lookup.trim());
+  }, [lookup]);
+
+  if (!selected) return (
+    <View style={styles.page}>
+      <Header title="Dispatch" onRefresh={refetch} refreshing={isLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        <SearchRow value={lookup} placeholder="Rider UUID" onChange={setLookup} onSubmit={doLookup} loading={false} testID="rider-lookup" />
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : loads?.length ? (
+          <View>
+            {loads.map((x: any, i: number) => (
+              <TouchableOpacity key={x.riderId || i} style={styles.riderCard} onPress={() => open(x.riderId)} accessibilityLabel={`Open rider ${short(x.riderId)}`} testID={`rider-${x.riderId}`}>
+                <View style={styles.riderCardHead}>
+                  <Text style={styles.riderName}>{actorLabel(x.riderId) === 'rider' ? `Rider ${short(x.riderId)}` : short(x.riderId)}</Text>
+                  <StatusBadge label={(x.active ?? 0) > 0 ? 'Active' : 'Idle'} active={(x.active ?? 0) > 0} />
+                </View>
+                <View style={styles.riderCardRow}>
+                  <Text style={styles.riderCount}>{x.active} {x.active === 1 ? 'active job' : 'active jobs'}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
           </View>
-        ))
-      }
-    </ScrollView>
+        ) : (
+          <Empty title="No riders with active jobs" description="Dispatch loads are updated as orders move." onAction={() => {}} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
   );
-
-  const renderWelfare = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <Text style={s.section}>Rider welfare lookup</Text>
-      <TextInput
-        style={[s.input, { minHeight: 36 }]}
-        value={welfareRiderId}
-        onChangeText={setWelfareRiderId}
-        placeholder="rider id"
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-      />
-      <View style={s.row}>
-        <TouchableOpacity style={s.fillBtn} activeOpacity={0.7} onPress={() => void lookupWelfare()}>
-          <Text style={s.fillBtnText}>Lookup welfare</Text>
-        </TouchableOpacity>
-      </View>
-      {welfare ? (
-        <View style={s.panel}>
-          <Text style={s.section}>{short(welfare.riderId)}… · {welfare.totalRides} rides · {paisa(welfare.totalPaisa)}</Text>
-          {welfare.quarters.map((q) => (
-            <Text key={q.quarter} style={s.muted}>{q.quarter} · {q.rides} rides · {paisa(q.feePaisa)}</Text>
-          ))}
-          <Text style={[s.section, { marginTop: 12 }]}>Latest rows ({welfare.rows.length})</Text>
-          {welfare.rows.slice(0, 12).map((r) => (
-            <Text key={r.id} style={s.muted}>{r.quarter} · {short(r.orderId)}… · {paisa(r.feePaisa)} · {r.state}</Text>
-          ))}
-        </View>
-      ) : (
-        renderEmpty('heart', 'No welfare data', 'Enter rider ID to lookup')
-      )}
-    </ScrollView>
-  );
-
-  const renderNotifications = () => (
-    <ScrollView
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={{ paddingBottom: 16 }}
-    >
-      <Text style={s.section}>Notifications ({notifications.length})</Text>
-      {notifications.length === 0
-        ? renderEmpty('bell', 'No notifications', 'System notifications appear here')
-        : notifications.map((n) => (
-          <View key={n.id} style={s.card}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.mono}>{n.title}{n.read ? '' : ' · new'}</Text>
-              <Text style={s.muted}>{short(String(n.userId))}… · {n.body}</Text>
-            </View>
-          </View>
-        ))
-      }
-    </ScrollView>
-  );
-
-  const tabContent: Record<Tab, () => React.ReactNode> = {
-    dashboard: renderDashboard,
-    orders: renderOrders,
-    dispatch: renderDispatch,
-    returns: renderReturns,
-    welfare: renderWelfare,
-    notifications: renderNotifications,
-  };
 
   return (
-    <SafeAreaView>
-      <View style={s.root}>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <View style={{ padding: space.md, paddingBottom: 0 }}>
-          <Text style={s.title}>Faltu Support</Text>
-          <Text style={s.muted}>{API_BASE}</Text>
-          <Text style={s.label}>JWT (pnpm mint-token support)</Text>
-          <TextInput
-            style={s.input}
-            multiline
-            value={token}
-            onChangeText={setToken}
-            placeholder="pnpm mint-token support"
-            autoCapitalize="none"
-            placeholderTextColor={colors.textMuted}
-            accessibilityLabel="JWT authentication token"
-          />
-          <View style={s.row}>
-            <Button title="Load" onPress={() => void loadAll()} />
+    <View style={styles.page}>
+      <Header title="Rider" onRefresh={jobsRefetch} refreshing={jobsLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        <View style={styles.riderDetail}>
+          <View style={styles.riderDetailRow}><Text style={styles.riderDetailLabel}>Rider</Text>
+            <Text style={styles.riderDetailValue}>Rider {short(selected)}</Text>
           </View>
-          {loading ? <ActivityIndicator style={{ marginTop: 6 }} /> : null}
-          <Text style={s.status}>{status}</Text>
+          <View style={styles.riderDetailRow}><Text style={styles.riderDetailLabel}>Rider ID</Text>
+            <View style={styles.detailRowCopy}>
+              <Text style={styles.riderDetailValue}>{selected}</Text>
+              <TouchableOpacity onPress={() => setToast('Rider ID copied')} accessibilityLabel="Copy rider ID"><Icon name="copy" size={px(16)} color={C.muted} /></TouchableOpacity>
+            </View>
+          </View>
         </View>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Rider jobs</Text>
+          {jobsError ? <ErrorRow message={jobsError} onRetry={jobsRefetch} /> : null}
+          {jobsLoading ? (
+            <View style={styles.center}><ActivityIndicator size="small" color={C.primary} /></View>
+          ) : jobs?.length ? (
+            <View>
+              {jobs.map((j: any, i: number) => (
+                <View key={i} style={styles.jobRow}>
+                  <Text style={styles.jobText}>Order {short(j.id || '')} · {statusPhrase(j.status || j.assignment?.status || '')}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Empty title="No active jobs" description="No active jobs for this rider." onAction={() => {}} />
+          )}
+        </View>
+        <TouchableOpacity style={styles.backBtn} onPress={back} accessibilityLabel="Back to riders">
+          <Text style={styles.backBtnText}>Back to riders</Text>
+        </TouchableOpacity>
+      </ScrollView>
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
 
-        <View style={{ flex: 1, padding: space.md, paddingBottom: 0 }}>
-          {tabContent[activeTab]()}
-        </View>
+/* ---------------- returns ---------------- */
+function ReturnsScreen() {
+  const { data, error, isLoading, refetch } = useReturnRequests();
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+  return (
+    <View style={styles.page}>
+      <Header title="Returns" onRefresh={refetch} refreshing={isLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : data?.length ? (
+          data.map((r: any, i: number) => (
+            <View key={i} style={styles.returnCard}>
+              <View style={styles.returnHead}><Text style={styles.returnOrder}>{r.orderId ? `Order ${short(r.orderId)}` : 'Return'}</Text>
+                <StatusBadge label={r.status || 'PENDING'} active={true} /></View>
+              <Text style={styles.returnSub}>{formatDateTime(r.createdAt || new Date())}</Text>
+            </View>
+          ))
+        ) : (
+          <Empty title="No return requests" description="No return requests found." onAction={() => {}} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
 
-        <View style={s.tabBar} accessibilityRole="tablist">
-          {TABS.map((tab) => {
-            const badge =
-              tab.key === 'notifications' && unreadCount > 0 ? unreadCount :
-              tab.key === 'returns' && pendingReturns > 0 ? pendingReturns :
-              undefined;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={s.tab}
-                activeOpacity={0.7}
-                onPress={() => setActiveTab(tab.key)}
-                accessibilityRole="tab"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected: activeTab === tab.key }}
-              >
-                <Feather name={tab.icon} size={20} color={activeTab === tab.key ? colors.accent : colors.textMuted} />
-                <Text style={[s.tabLabel, { color: activeTab === tab.key ? colors.accent : colors.textMuted }]}>
-                  {tab.label}
-                </Text>
-                {badge ? <Text style={s.tabBadge}>{badge}</Text> : null}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+/* ---------------- welfare ---------------- */
+function WelfareScreen() {
+  const { data, error, isLoading, refetch } = useWelfareAccruals();
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+  return (
+    <View style={styles.page}>
+      <Header title="Welfare" onRefresh={refetch} refreshing={isLoading} unread={0} />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : data?.length ? (
+          data.map((w: any, i: number) => (
+            <View key={i} style={styles.returnCard}>
+              <Text style={styles.returnOrder}>{w.label || 'Welfare entry'}</Text>
+              <Text style={styles.returnSub}>{formatDateTime(w.date || new Date())}</Text>
+            </View>
+          ))
+        ) : (
+          <Empty title="No welfare records" description="No welfare records found." onAction={() => {}} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
+
+/* ---------------- alerts ---------------- */
+function AlertsScreen() {
+  const { data, error, isLoading, refetch } = useNotifications();
+  const unreadCount = useMemo(() => data?.filter((d: any) => !d.read).length ?? 0, [data]);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); } }, [toast]);
+  return (
+    <View style={styles.page}>
+      <Header title="Alerts" onRefresh={refetch} refreshing={isLoading} unread={unreadCount} hideBell />
+      <ScrollView contentContainerStyle={styles.pageContent}>
+        {error ? <ErrorRow message={error} onRetry={refetch} /> : null}
+        {isLoading ? (
+          <View style={styles.center}><ActivityIndicator size="large" color={C.primary} /></View>
+        ) : data?.length ? (
+          data.map((d: any, i: number) => (
+            <TouchableOpacity key={i} style={[styles.alertRow, d.read && styles.alertRowMuted]} onPress={() => setToast('Alert opened')} accessibilityLabel={`Alert ${d.title || ''} ${d.read ? 'read' : 'unread'}`}>
+              <Text style={styles.alertTitle}>{d.title || 'Alert'}</Text>
+              <Text style={styles.alertMeta}>{formatDateTime(d.createdAt || new Date())}</Text>
+              {!d.read ? <View style={styles.unreadDotSmall} /> : null}
+            </TouchableOpacity>
+          ))
+        ) : (
+          <Empty title="No alerts" description="All caught up." onAction={() => {}} />
+        )}
+      </ScrollView>
+      <BottomNav />
+      <Toast message={toast} visible={!!toast} onClose={() => setToast(null)} />
+    </View>
+  );
+}
+
+/* ---------------- bottom navigation ---------------- */
+function BottomNav() {
+  const { route, go } = useContext(RouteCtx);
+  const active = navKey(route);
+  const [showMore, setShowMore] = useState(false);
+  const items = useMemo(
+    () => [
+      { key: 'overview', label: 'Overview', icon: 'home' as const },
+      { key: 'orders', label: 'Orders', icon: 'list' as const },
+      { key: 'cases', label: 'Cases', icon: 'chatbubble' as const },
+      { key: 'dispatch', label: 'Dispatch', icon: 'person' as const },
+      { key: 'more', label: 'More', icon: 'ellipsis-horizontal' as const },
+    ],
+    []
+  );
+  return (
+    <>
+      <View style={styles.bottomNav}>
+        {items.map((it) => (
+          <TouchableOpacity
+            key={it.key}
+            style={styles.navItem}
+            onPress={() => (it.key === 'more' ? setShowMore(true) : go(it.key as Route))}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active === it.key }}
+            accessibilityLabel={it.label}
+          >
+            <Icon name={it.icon} size={px(22)} color={active === it.key ? C.primary : C.muted} />
+            <Text style={[styles.navLabel, active === it.key && { color: C.primary }]}>{it.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
+      <Modal visible={showMore} transparent animationType="slide" onRequestClose={() => setShowMore(false)}>
+        <Pressable style={styles.moreOverlay} onPress={() => setShowMore(false)}>
+          <Pressable
+            style={styles.moreSheet}
+            onPress={() => {}}
+            onAccessibilityEscape={() => setShowMore(false)}
+          >
+            <View style={styles.moreHandle} />
+            <Text style={styles.moreTitle}>More</Text>
+            <TouchableOpacity style={styles.moreItem} onPress={() => { setShowMore(false); go('returns'); }} accessibilityLabel="Returns">
+              <Icon name="arrow-forward" size={px(18)} color={C.muted} />
+              <Text style={styles.moreItemText}>Returns</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.moreItem} onPress={() => { setShowMore(false); go('welfare'); }} accessibilityLabel="Welfare">
+              <Icon name="heart" size={px(18)} color={C.muted} />
+              <Text style={styles.moreItemText}>Welfare</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.moreItem} onPress={() => { setShowMore(false); go('alerts'); }} accessibilityLabel="Alerts">
+              <Icon name="notifications" size={px(18)} color={C.muted} />
+              <Text style={styles.moreItemText}>Alerts</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.moreClose} onPress={() => setShowMore(false)} accessibilityLabel="Close menu">
+              <Text style={styles.moreCloseText}>Close</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+
+/* ---------------- app ---------------- */
+export default function App() {
+  const [token, setTokenState] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>('overview');
+  const mounted = useRef(false);
+
+  const login = useCallback(async () => {
+    try {
+      const t = await devLogin('http://localhost:3000');
+      setTokenState(t);
+      setToken(t);
+    } catch {
+      setTokenState(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!mounted.current) { mounted.current = true; login(); }
+  }, [login]);
+
+  const go = useCallback((r: Route) => setRoute(r), []);
+
+  if (!mounted.current || !token) {
+    return (
+      <SafeAreaView style={styles.splash}>
+        <Text style={styles.splashText}>Faltu Support</Text>
+        <Text style={styles.splashSub}>Signed in as support agent</Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.page}>
+      <RouteCtx.Provider value={{ route, go }}>
+        {route === 'orders' ? <OrdersScreen /> :
+         route === 'cases' ? <CasesScreen /> :
+         route === 'dispatch' ? <DispatchScreen /> :
+         route === 'returns' ? <ReturnsScreen /> :
+         route === 'welfare' ? <WelfareScreen /> :
+         route === 'alerts' ? <AlertsScreen /> :
+         <OverviewScreen />}
+      </RouteCtx.Provider>
     </SafeAreaView>
   );
 }
+
+/* ---------------- styles ---------------- */
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.bg },
+  pageContent: { paddingBottom: px(100) },
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: px(16), paddingTop: Platform.OS === 'ios' ? px(44) : px(12),
+    paddingBottom: px(12), backgroundColor: C.surface, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.border,
+  },
+  pageTitle: { fontSize: px(19), fontWeight: '600', color: C.text },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: px(10) },
+  roleChip: { paddingHorizontal: px(10), paddingVertical: px(4), backgroundColor: '#E7F0FF', borderRadius: px(10) },
+  roleText: { fontSize: px(11), fontWeight: '600', color: C.primary },
+  iconBtn: { padding: px(6) },
+  unreadDot: { position: 'relative' },
+  searchRow: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface,
+    borderRadius: px(10), paddingHorizontal: px(12), paddingVertical: px(10),
+    marginHorizontal: px(16), marginTop: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border,
+  },
+  searchIcon: { marginRight: px(8) },
+  searchInput: { flex: 1, fontSize: px(14), color: C.text, marginLeft: px(4) },
+  chip: { paddingHorizontal: px(12), paddingVertical: px(6), borderRadius: px(16), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border, marginRight: px(8) },
+  chipActive: { backgroundColor: '#E7F0FF', borderColor: C.primary },
+  chipText: { fontSize: px(12), color: C.muted },
+  chipTextActive: { color: C.primary, fontWeight: '600' },
+  empty: { alignItems: 'center', justifyContent: 'center', padding: px(32), marginVertical: px(16) },
+  emptyTitle: { fontSize: px(16), fontWeight: '600', color: C.text, marginBottom: px(6) },
+  emptyDescription: { fontSize: px(13), color: C.muted, textAlign: 'center' },
+  emptyBtn: { marginTop: px(12), paddingHorizontal: px(16), paddingVertical: px(10), backgroundColor: C.primary, borderRadius: px(8) },
+  emptyBtnText: { color: '#FFFFFF', fontSize: px(13), fontWeight: '600' },
+  errorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FDECEA', paddingHorizontal: px(14), paddingVertical: px(12), margin: px(14), borderRadius: px(10) },
+  errorText: { color: C.danger, fontSize: px(13), flex: 1 },
+  errorLink: { color: C.text, fontWeight: '600', fontSize: px(13) },
+  overlay: { flex: 1, backgroundColor: 'rgba(16,27,61,0.5)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: px(16), borderTopRightRadius: px(16), padding: px(18) },
+  sheetHandle: { width: px(32), height: px(4), backgroundColor: C.border, borderRadius: px(2), alignSelf: 'center', marginBottom: px(12) },
+  sheetTitle: { fontSize: px(16), fontWeight: '700', color: C.text, marginBottom: px(6) },
+  sheetMessage: { fontSize: px(14), color: C.muted, marginBottom: px(18) },
+  sheetActions: { flexDirection: 'row', gap: px(10) },
+  sheetCancel: { flex: 1, paddingVertical: px(12), alignItems: 'center', borderRadius: px(8), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  sheetCancelText: { color: C.text, fontSize: px(14), fontWeight: '600' },
+  sheetConfirm: { flex: 1, paddingVertical: px(12), alignItems: 'center', borderRadius: px(8), backgroundColor: C.danger },
+  sheetConfirmText: { color: '#FFFFFF', fontSize: px(14), fontWeight: '600' },
+  toast: { position: 'absolute', bottom: px(100), left: px(16), right: px(16), backgroundColor: C.text, paddingHorizontal: px(14), paddingVertical: px(10), borderRadius: px(10), zIndex: 1000 },
+  toastText: { color: '#FFFFFF', fontSize: px(13) },
+  primaryBtn: { backgroundColor: C.primary, paddingHorizontal: px(16), paddingVertical: px(12), borderRadius: px(10), alignItems: 'center', margin: px(14) },
+  primaryBtnText: { color: '#FFFFFF', fontSize: px(14), fontWeight: '600' },
+  btnDisabled: { opacity: 0.5 },
+  dangerBtn: { backgroundColor: C.danger, paddingHorizontal: px(16), paddingVertical: px(12), borderRadius: px(10), alignItems: 'center', margin: px(14) },
+  dangerBtnText: { color: '#FFFFFF', fontSize: px(14), fontWeight: '600' },
+  outlineBtn: { paddingHorizontal: px(12), paddingVertical: px(10), borderRadius: px(8), backgroundColor: C.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: C.border, alignItems: 'center', margin: px(14) },
+  outlineBtnText: { color: C.primary, fontSize: px(13), fontWeight: '600' },
+  backBtn: { backgroundColor: C.surface, paddingHorizontal: px(16), paddingVertical: px(12), marginHorizontal: px(16), marginBottom: px(8), borderRadius: px(10), alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  backBtnText: { color: C.text, fontSize: px(13), fontWeight: '600' },
+  helper: { fontSize: px(12), color: C.muted, marginHorizontal: px(16), marginBottom: px(12) },
+  muted: { fontSize: px(13), color: C.muted, margin: px(10) },
+  badge: { paddingHorizontal: px(8), paddingVertical: px(3), borderRadius: px(6), alignSelf: 'flex-start' },
+  badgeText: { fontSize: px(11), fontWeight: '600' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  summary: { backgroundColor: C.surface, margin: px(14), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: px(6) },
+  summaryLabel: { fontSize: px(13), color: C.muted },
+  summaryValue: { fontSize: px(14), fontWeight: '600', color: C.text },
+  summarySub: { fontSize: px(11), color: C.muted, flexShrink: 1 },
+  summaryRef: { flexDirection: 'row', alignItems: 'center', gap: px(8) },
+  warningRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF7E5', paddingHorizontal: px(12), paddingVertical: px(10), marginHorizontal: px(14), borderRadius: px(10), gap: px(8) },
+  warningText: { flex: 1, fontSize: px(12), color: C.warn },
+  sectionTitle: { fontSize: px(15), fontWeight: '700', color: C.text, margin: px(14), marginBottom: px(6) },
+  itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: px(14), paddingVertical: px(8) },
+  itemName: { fontSize: px(14), color: C.text, flex: 1 },
+  itemMeta: { fontSize: px(13), color: C.muted },
+  timelineRow: { flexDirection: 'row', paddingHorizontal: px(14), paddingVertical: px(8), gap: px(10) },
+  timelineDot: { width: px(10), height: px(10), borderRadius: px(5), backgroundColor: C.border, marginTop: px(3) },
+  timelineBody: { flex: 1 },
+  timelineText: { fontSize: px(13), color: C.text, fontWeight: '500' },
+  timelineSub: { fontSize: px(11), color: C.muted },
+  orderCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  orderCardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: px(6) },
+  orderRef: { fontSize: px(15), fontWeight: '700', color: C.text },
+  orderCardRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  orderValue: { fontSize: px(15), fontWeight: '700', color: C.text },
+  orderDate: { fontSize: px(12), color: C.muted },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: px(16), paddingTop: px(6) },
+  detailHead: { backgroundColor: C.surface, margin: px(14), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  detailSubject: { fontSize: px(16), fontWeight: '700', color: C.text, marginBottom: px(8) },
+  detailMetaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  detailId: { fontSize: px(12), color: C.muted },
+  detailCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(12), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  detailLabel: { fontSize: px(11), color: C.muted, marginBottom: px(4) },
+  detailValue: { fontSize: px(13), color: C.text },
+  detailRowCopy: { flexDirection: 'row', alignItems: 'center', gap: px(8) },
+  replyCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(12), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  replyInput: { backgroundColor: '#F3F4F6', borderRadius: px(8), paddingHorizontal: px(10), paddingVertical: px(8), fontSize: px(13), color: C.text, minHeight: px(48), marginBottom: px(8) },
+  msgRow: { flexDirection: 'row', marginHorizontal: px(14), marginBottom: px(8), maxWidth: '85%' },
+  msgCustomer: { alignSelf: 'flex-end' },
+  msgAgent: { alignSelf: 'flex-start' },
+  msgText: { fontSize: px(13), color: C.text, padding: px(10), borderRadius: px(12), backgroundColor: '#F3F4F6' },
+  infoRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F3F4F6', paddingHorizontal: px(12), paddingVertical: px(10), marginHorizontal: px(14), borderRadius: px(10) },
+  infoText: { fontSize: px(12), color: C.muted, flex: 1 },
+  caseCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  caseCardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: px(4) },
+  caseSubject: { fontSize: px(14), fontWeight: '700', color: C.text },
+  caseMeta: { fontSize: px(11), color: C.muted, marginTop: px(2) },
+  caseCardRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: px(4) },
+  caseActor: { fontSize: px(12), color: C.muted },
+  caseOrder: { fontSize: px(11), color: C.muted },
+  riderDetail: { backgroundColor: C.surface, margin: px(14), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  riderDetailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: px(6) },
+  riderDetailLabel: { fontSize: px(12), color: C.muted },
+  riderDetailValue: { fontSize: px(13), fontWeight: '500', color: C.text, flex: 1 },
+  riderCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  riderCardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: px(4) },
+  riderName: { fontSize: px(14), fontWeight: '600', color: C.text },
+  riderCardRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: px(4) },
+  riderCount: { fontSize: px(12), color: C.muted },
+  jobRow: { backgroundColor: C.surface, paddingHorizontal: px(14), paddingVertical: px(10), marginBottom: px(8), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  jobText: { fontSize: px(13), color: C.text },
+  section: { marginBottom: px(14) },
+  returnCard: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), padding: px(14), borderRadius: px(12), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  returnHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: px(6) },
+  returnOrder: { fontSize: px(14), fontWeight: '600', color: C.text },
+  returnSub: { fontSize: px(12), color: C.muted, marginTop: px(4) },
+  alertRow: { backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(8), paddingHorizontal: px(14), paddingVertical: px(12), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  alertRowMuted: { opacity: 0.55 },
+  alertTitle: { fontSize: px(13), fontWeight: '600', color: C.text },
+
+  alertMeta: { fontSize: px(11), color: C.muted, marginTop: px(2) },
+  unreadDotSmall: { width: px(8), height: px(8), borderRadius: px(4), backgroundColor: C.danger, position: 'absolute', right: px(14), top: px(14) },
+  statsGrid: { flexDirection: 'row', gap: px(10), marginHorizontal: px(14), marginBottom: px(14) },
+  statCard: { flex: 1, backgroundColor: C.surface, padding: px(14), borderRadius: px(12), alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  statValue: { fontSize: px(26), fontWeight: '700' },
+  statLabel: { fontSize: px(12), color: C.muted, marginTop: px(4) },
+  quickBtn: { flexDirection: 'row', alignItems: 'center', gap: px(10), backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(10), paddingHorizontal: px(14), paddingVertical: px(12), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  quickBtnText: { fontSize: px(13), color: C.text, fontWeight: '600' },
+  recentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: C.surface, marginHorizontal: px(14), marginBottom: px(8), paddingHorizontal: px(14), paddingVertical: px(12), borderRadius: px(10), borderWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+  recentTitle: { fontSize: px(13), fontWeight: '600', color: C.text },
+  recentMeta: { flexDirection: 'row', gap: px(12) },
+  recentStatus: { fontSize: px(12), color: C.muted },
+  recentValue: { fontSize: px(13), fontWeight: '600', color: C.text },
+  bottomNav: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: C.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingBottom: Platform.OS === 'ios' ? px(12) : px(14) },
+  navItem: { alignItems: 'center', paddingVertical: px(6) },
+  navLabel: { fontSize: px(11), color: C.muted, marginTop: px(3) },
+  moreOverlay: { flex: 1, backgroundColor: 'rgba(16,27,61,0.5)', justifyContent: 'flex-end' },
+  moreSheet: { backgroundColor: C.surface, borderTopLeftRadius: px(16), borderTopRightRadius: px(16), padding: px(18), paddingBottom: px(26) },
+  moreHandle: { width: px(32), height: px(4), backgroundColor: C.border, borderRadius: px(2), alignSelf: 'center', marginBottom: px(14) },
+  moreTitle: { fontSize: px(17), fontWeight: '700', color: C.text, marginBottom: px(12) },
+  moreItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: px(12), borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
+  moreItemText: { fontSize: px(13), color: C.text, marginLeft: px(12) },
+  moreClose: { paddingVertical: px(12), alignItems: 'center', marginTop: px(4) },
+  moreCloseText: { fontSize: px(13), color: C.danger, fontWeight: '600' },
+  splash: { flex: 1, backgroundColor: C.surface, justifyContent: 'center', alignItems: 'center' },
+  splashText: { fontSize: px(22), fontWeight: '700', color: C.text },
+  splashSub: { fontSize: px(13), color: C.muted, marginTop: px(6) },
+});

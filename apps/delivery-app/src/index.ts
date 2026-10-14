@@ -26,6 +26,8 @@ export {
   offerSecondsRemaining,
   offerCountdownLabel,
   offerUrgency,
+  mergeOffers,
+  OFFER_GONE_CODES,
 } from './offer-state.js';
 export type { OfferState, OfferPending } from './offer-state.js';
 export {
@@ -37,8 +39,27 @@ export {
   LOCATION_STALE_MS,
 } from './location-state.js';
 export type { LocationState, LocationSignals } from './location-state.js';
-export { MIN_PING_GAP_MS, shouldPingLocation } from './location-cadence.js';
+export { MIN_PING_GAP_MS, IDLE_PING_INTERVAL_MS, shouldPingLocation, pingIntervalMs } from './location-cadence.js';
 export type { PingDecisionInput } from './location-cadence.js';
+export {
+  operationalReduce,
+  operationalLabel,
+  operationalRecovery,
+  isOperationalBlocked,
+  isBusy,
+  isDispatchOnline,
+  OPERATIONAL_INITIAL,
+  READY_FIX_MAX_AGE_MS,
+  AVAILABILITY_REASSERT_MS,
+} from './availability-machine.js';
+export type { OperationalState, OperationalEvent, OperationalSnapshot } from './availability-machine.js';
+export {
+  classifyEarnings,
+  countCompletedInWindow,
+  reconciliationErrors,
+  toSettlementSummary,
+} from './earnings-trust.js';
+export type { SettlementSummary, HistoryRow, EarningsTrust, PayoutSummaryLike } from './earnings-trust.js';
 export {
   IDLE_SYNC,
   beginSync,
@@ -71,3 +92,11 @@ export { EMERGENCY_NUMBER, mapsUrl, shareTripText, sosUrl } from './navigation-l
 export type { MapTarget, ShareTripInput } from './navigation-links.js';
 export { LOCALES, detectLocale, isLocale, t } from './i18n.js';
 export type { Locale } from './i18n.js';
+export {
+  maskPhone,
+  riderDisplayName,
+  shortId,
+  riderInitials,
+  availabilitySummary,
+} from './profile-utils.js';
+export type { AvailabilitySummary } from './profile-utils.js';

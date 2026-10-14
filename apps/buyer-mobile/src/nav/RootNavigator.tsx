@@ -116,6 +116,7 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
                   tabs={tabsWithBadges}
                   activeTab={tabRouteName}
                   accent={config.tint}
+                  accentSoft={config.tintSoft}
                   cartKind={cartKind}
                   onTabPress={(key) => {
                     navRef.current?.navigate(key);

@@ -74,6 +74,7 @@ function discoverPackages() {
       name === 'kitchen-mobile' ||
       name === 'partner-mobile' ||
       name === 'manager-mobile' ||
+      name === 'restaurant-mobile' ||
       name === 'support-mobile' ||
       name === 'supplier-mobile' ||
       name === 'admin-mobile'
@@ -117,6 +118,7 @@ function isClientApp(rel) {
     rel === 'apps/kitchen-mobile' ||
     rel === 'apps/partner-mobile' ||
     rel === 'apps/manager-mobile' ||
+    rel === 'apps/restaurant-mobile' ||
     rel === 'apps/support-mobile' ||
     rel === 'apps/supplier-mobile' ||
     rel === 'apps/admin-mobile'

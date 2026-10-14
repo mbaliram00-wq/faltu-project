@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { actionImpact, shortTarget } from './action-safety';
+
+describe('actionImpact', () => {
+  it('marks money and irreversible actions as danger', () => {
+    expect(actionImpact('CANCEL_ORDER', 'o1').tone).toBe('danger');
+    expect(actionImpact('REFUND_PAYMENT', 'p1').tone).toBe('danger');
+    expect(actionImpact('SETTLE_ORDER', 'o1').tone).toBe('danger');
+  });
+
+  it('marks case close as primary', () => {
+    expect(actionImpact('CLOSE_CASE', 'c1').tone).toBe('primary');
+  });
+
+  it('includes the target in the message', () => {
+    expect(actionImpact('REFUND_PAYMENT', 'pay-123').message).toContain('pay-123');
+  });
+});
+
+describe('shortTarget', () => {
+  it('truncates long ids', () => {
+    expect(shortTarget('1234567890abcdef')).toBe('12345678…');
+  });
+
+  it('leaves short ids alone', () => {
+    expect(shortTarget('abc')).toBe('abc');
+  });
+});

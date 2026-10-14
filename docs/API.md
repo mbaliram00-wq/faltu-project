@@ -486,7 +486,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
-| `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones (REALTIME_OPS_DASHBOARD.md) |
+| `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring (`errors.ratio` null below the sample floor — this process only) (REALTIME_OPS_DASHBOARD.md) |
 | `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
 | `GET` | `/metrics` | No | Prometheus text metrics (in-memory counters/histograms + scrape-time gauges) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
@@ -500,7 +500,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
 | `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
-| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` |
+| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
@@ -665,6 +665,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
 | `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified; rejected → order `REJECTED` terminal, notes become reject reason) |
 | `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution (REJECTED → order `REJECTED` terminal) |
+| `POST` | `/support` | buyer | Body `{ subject, message, orderId? }` → 201 OPEN case + initial buyer message; `intent` from deterministic ticket classifier (routing hint) |
+| `GET` | `/support` | buyer (own) / admin/support | Cases; filter `status`/`limit` |
+| `GET` | `/support/:id` | owner buyer / admin/support | One case with message thread |
+| `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
+| `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |
 | `GET` | `/payouts/settlements` | self; admin/support w/ `payeeId`+`payeeType` | C1.3 settlement list; `?limit=` |

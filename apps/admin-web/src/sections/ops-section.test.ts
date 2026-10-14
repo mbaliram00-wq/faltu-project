@@ -147,6 +147,82 @@ describe('ops-section', () => {
     expect(s.render(new Set())).toContain('monolith ❌ · gateway ✅');
   });
 
+  it('renders incident titles when a breach is present', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [breach(200)] }), // 250 min → CRITICAL
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('Incidents');
+    expect(html).toContain('CRITICAL');
+    expect(html).toContain('Order stuck in PICKING');
+    expect(html).toContain('Open the order timeline');
+  });
+
+  it('renders "no active incidents" when calm', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(okRes({}))
+      .mockResolvedValueOnce(okRes({ status: 'ok' }));
+    vi.stubGlobal('fetch', f);
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.load();
+    await s.pollServiceHealth({ apiBase: 'http://api', wsHttpBase: 'http://ws' });
+    const html = s.render(new Set());
+    expect(html).toContain('no active incidents');
+    expect(html).not.toContain('Order stuck');
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the 5xx error line when the ring has a ratio', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () =>
+        metricsFixture({
+          errors: {
+            windowMinutes: 5,
+            total: 200,
+            serverErrors: 20,
+            ratio: 0.1,
+            top: [{ route: '/orders', count: 15 }],
+            sampledAt: '2026-01-01T00:00:00Z',
+          },
+        }),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('5xx <strong>10.0%</strong> (20/200)');
+    expect(html).toContain('/orders (15)');
+    expect(html).toContain('HIGH'); // http:5xx incident badge
+  });
+
+  it('renders the floor line when ratio is null', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () =>
+        metricsFixture({
+          errors: { windowMinutes: 5, total: 3, serverErrors: 1, ratio: null, top: [], sampledAt: '2026-01-01T00:00:00Z' },
+        }),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('below sample floor');
+    expect(html).not.toContain('HIGH');
+  });
+
+  it('omits the error line entirely when metrics carry no errors', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.load();
+    expect(s.render(new Set())).not.toContain('5xx');
+  });
+
   it('gateway fetch rejection → n/a (null), monolith still reported', async () => {
     const f = vi
       .fn<typeof fetch>()

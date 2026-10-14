@@ -6,7 +6,7 @@
 
 ```bash
 make dev
-pnpm mint-token support
+# monolith needs AUTH_DEV_LOGIN=1 for POST /auth/dev-login
 
 pnpm --filter @faltu/support-mobile start
 # or: make support-mobile
@@ -16,12 +16,23 @@ pnpm --filter @faltu/support-mobile start
 EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/support-mobile start
 ```
 
+## Auth
+
+In-memory JWT only — no paste field, no AsyncStorage. Local builds show **Dev sign in (seed support)** on the auth screen; it mints via `POST /auth/dev-login` (dead in production unless `AUTH_DEV_LOGIN=1`).
+
+## Layout
+
+- Width `>= 900`: sidebar (Overview · Orders · Dispatch · Returns · Cases · Welfare · Alerts) + search
+- Width `< 900`: header + 5-tab bar (Home · Orders · Cases · Dispatch · More)
+
 ## Stage 1 scope
 
-- Paste support JWT
-- Recent orders + lookup by UUID
-- Cancel · refund · cancel+refund
-- Refund advice + order events
-- Global notifications feed (support role)
+- Overview: needs-attention list, KPI cards (navigate to tabs), API health
+- Orders: lookup, cancel/refund with confirm, related cases
+- Cases: status chips, reply, resolve/reopen/close with confirm
+- Dispatch: rider loads + job lookup
+- Returns: approve/reject with confirm
+- Welfare: rider statutory accrual lookup
+- Alerts: mark read / mark all read
 
 Web twin: `apps/support-web`. Full product UX: later phases.

@@ -26,7 +26,7 @@ import {
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
-import { stageOf, type ProgressMap } from '../lib/picking';
+import { progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
@@ -79,9 +79,9 @@ export interface PickerState {
   candidates: { orderId: string; productId: string; items: SubstituteCandidate[]; loading: boolean; error: string | null } | null;
 
   /**
-   * Device-local pick record, per order. The order read carries no per-line
-   * "picked" field, so this is the console's own account of what went in the
-   * bag. It never writes an order status and never leaves the device.
+   * Per-order pick progress, sourced from GET /orders/:id/picklist. The server
+   * owns it; this is a cache of what the server last said, keyed by the same
+   * lineKey the UI renders with.
    */
   pickProgress: Record<string, ProgressMap>;
 
@@ -101,6 +101,13 @@ export interface PickerMutations {
   markPacked: (orderId: string) => Promise<MutationResult>;
   applySubstitute: (orderId: string, productId: string, substituteProductId: string, substituteName: string) => Promise<MutationResult>;
   restock: (productId: string, quantity: number) => Promise<MutationResult>;
+  /**
+   * Write how many units of one line are in the bag. Absolute value, server
+   * clamped to the ordered quantity, so a retry is safe and a duplicate tap
+   * cannot double-count. Returns false when the write failed — the caller must
+   * not advance to the next line.
+   */
+  setPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<boolean>;
 }
 
 export interface PickerActions {
@@ -114,10 +121,13 @@ export interface PickerActions {
   loadOrderEvents: (orderId: string) => Promise<OrderEvent[]>;
   loadCandidates: (orderId: string, productId: string) => void;
   clearCandidates: () => void;
-  /** Record units physically placed in the bag for one line (device-local). */
-  recordPick: (orderId: string, key: string, pickedQty: number) => void;
-  /** Forget this order's local pick record, e.g. after it leaves the queue. */
-  clearPick: (orderId: string) => void;
+  /**
+   * Read the server's per-line pick record for one order. Resolves once it has
+   * landed, so callers can rely on the progress being current.
+   */
+  loadPicklist: (orderId: string) => Promise<void>;
+  /** Resolve a scanned GTIN to a catalogue product in this store. */
+  scanBarcode: (barcode: string) => Promise<StoreProduct | null>;
   markTouched: (orderId: string) => void;
   mutate: PickerMutations;
 }
@@ -133,6 +143,18 @@ function messageOf(e: unknown): string {
 function isUnknownOutcome(e: unknown): boolean {
   const m = messageOf(e).toLowerCase();
   return /timeout|timed out|abort|network request failed|failed to fetch|socket/.test(m);
+}
+
+/** The session is dead — the picker must sign in again, not retry forever. */
+function isUnauthorized(e: unknown): boolean {
+  const status = (e as { status?: number } | null)?.status;
+  if (status === 401) return true;
+  return /\b401\b|unauthorized|not authenticated|token (has )?expired|jwt/i.test(messageOf(e));
+}
+
+/** Roles allowed on the floor console. Owners and buyers belong elsewhere. */
+export function isFloorRole(role: string | null | undefined): boolean {
+  return role === 'picker' || role === 'packer';
 }
 
 export function usePicker(): { state: PickerState; actions: PickerActions } {
@@ -175,6 +197,42 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const wsDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const knownStartable = useRef<Set<string>>(new Set());
   const firstLoadDone = useRef(false);
+  /** Latest order list, so picklist loading can key off the order's own lines. */
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
+
+  /**
+   * Pull the server's picklist for one order into the progress cache.
+   *
+   * The progress map is keyed by the ORDER's line order, so the order's own
+   * items are required — the picklist rows come back in a different order.
+   */
+  const readPicklist = useCallback(
+    async (order: Order) => {
+      const list = await api.getOrderPicklist(String(order.id));
+      return progressFromPicklist(order.items ?? [], list.items ?? []);
+    },
+    [api],
+  );
+
+  const loadPicklistFor = useCallback(
+    async (orderId: string) => {
+      const order = ordersRef.current.find((o) => String(o.id) === orderId);
+      if (!order) return;
+      const map = await readPicklist(order);
+      setPickProgress((prev) => ({ ...prev, [orderId]: map }));
+    },
+    [readPicklist],
+  );
+
+  /** Reload one order's picklist, surfacing a failure instead of swallowing it. */
+  const reloadPicklist = useCallback(
+    (orderId: string) =>
+      loadPicklistFor(orderId).catch((e) => {
+        setOrderErrors((prev) => ({ ...prev, [orderId]: messageOf(e) }));
+      }),
+    [loadPicklistFor],
+  );
 
   const storeId = (me?.storeId as string | undefined) ?? '';
 
@@ -190,6 +248,20 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       if (!opts.silent) setRefreshing(true);
       try {
         const u = await api.me();
+        if (!isFloorRole(u.role)) {
+          // Owner/buyer tokens are valid, just not for this console.
+          setMe(null);
+          setOrders([]);
+          setProducts([]);
+          setInventory([]);
+          setNothingLoaded(false);
+          setLastAttemptFailed(true);
+          setErrors({
+            ...NO_ERRORS,
+            queue: `This app is for store pickers. Your account is signed in as "${u.role}".`,
+          });
+          return;
+        }
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         if (!sid) {
@@ -221,6 +293,22 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setNothingLoaded(false);
         setErrors(NO_ERRORS);
 
+        // Open work carries its pick record, and queue cards show progress per
+        // order — so read it from the order just fetched, not from state that
+        // has not re-rendered yet.
+        void Promise.all(
+          o
+            .filter((x) => stageOf(String(x.status)) === 'PICKING' || stageOf(String(x.status)) === 'TO_START')
+            .map(async (x) => {
+              try {
+                const map = await readPicklist(x);
+                setPickProgress((prev) => ({ ...prev, [String(x.id)]: map }));
+              } catch {
+                /* progress stays absent → PENDING; never guessed */
+              }
+            }),
+        );
+
         // A new order to pick earns a short buzz; the visual state always
         // accompanies it, so a silent device still shows the work.
         const startable = o.filter((x) => stageOf(String(x.status)) === 'TO_START');
@@ -231,6 +319,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         knownStartable.current = new Set(startable.map((x) => String(x.id)));
         firstLoadDone.current = true;
       } catch (e) {
+        // An expired session is not a queue error — keeping the token would
+        // leave the picker staring at a permanently failing screen.
+        if (isUnauthorized(e)) {
+          disconnect();
+          return;
+        }
         setLastAttemptFailed(true);
         setErrors((p) => ({ ...p, queue: messageOf(e) }));
       } finally {
@@ -279,6 +373,21 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       setHydrated(true);
     })();
   }, []);
+
+  // ADR-024: /auth/dev-login always sets an faltu_session cookie, and OkHttp
+  // shares Android's WebView jar — so an ambient cookie makes the NEXT
+  // anonymous dev-login POST fail csrfGuard (cookies.ts:91). Bearer requests
+  // skip the guard, so expire the cookie and leave the JWT as the only
+  // credential. Mirrors buyer-mobile SecureAuthProvider.tsx:67.
+  useEffect(() => {
+    if (!token) return;
+    void fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {
+      // backend unreachable — the cookie survives until the next sign-in
+    });
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -372,8 +481,36 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setInventory(await api.listStoreInventory(storeId).catch(() => [] as InventoryLevel[]));
         return { message: `Restocked +${quantity}.`, reference: `item ${productId.slice(0, 8)}` };
       },
+      setPickedQty: async (orderId, productId, pickedQty) => {
+        // No optimistic write: a stepper tap is cheap to repeat, and a false
+        // "picked" that the server rejected is worse than a spinner.
+        setPendingOrders((prev) => new Set(prev).add(productId));
+        try {
+          await api.setPickItemPickedQty(orderId, productId, pickedQty);
+          // Server is the source of truth; re-read rather than trusting the
+          // value we sent, so a server-side clamp shows up immediately.
+          await reloadPicklist(orderId);
+          setOrderErrors((prev) => {
+            if (!(productId in prev)) return prev;
+            const next = { ...prev };
+            delete next[productId];
+            return next;
+          });
+          return true;
+        } catch (e) {
+          setOrderErrors((prev) => ({ ...prev, [productId]: messageOf(e) }));
+          return false;
+        } finally {
+          setPendingOrders((prev) => {
+            const next = new Set(prev);
+            next.delete(productId);
+            return next;
+          });
+        }
+      },
     }),
-    [api, storeId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, storeId, reloadPicklist],
   );
 
   const request = useCallback(
@@ -452,22 +589,30 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const clearCandidates = useCallback(() => setCandidates(null), []);
 
-  const recordPick = useCallback((orderId: string, key: string, pickedQty: number) => {
-    const qty = Math.max(0, Math.floor(pickedQty));
-    setPickProgress((prev) => ({
-      ...prev,
-      [orderId]: { ...(prev[orderId] ?? {}), [key]: { pickedQty: qty } },
-    }));
-  }, []);
+  const loadPicklist = useCallback(
+    async (orderId: string) => {
+      try {
+        await loadPicklistFor(orderId);
+      } catch (e) {
+        setOrderErrors((prev) => ({ ...prev, [orderId]: messageOf(e) }));
+      }
+    },
+    [loadPicklistFor],
+  );
 
-  const clearPick = useCallback((orderId: string) => {
-    setPickProgress((prev) => {
-      if (!(orderId in prev)) return prev;
-      const next = { ...prev };
-      delete next[orderId];
-      return next;
-    });
-  }, []);
+  /**
+   * Resolve a scanned GTIN. null = not in this store's catalogue, which the
+   * picker must see as "wrong item" rather than a silent pass.
+   */
+  const scanBarcode = useCallback(
+    async (barcode: string) => {
+      if (!storeId) throw new Error('No store on this token');
+      const code = barcode.trim();
+      if (!code) return null;
+      return (await api.scanStoreBarcode(storeId, code).catch(() => null)) ?? null;
+    },
+    [api, storeId],
+  );
 
   const freshness = useMemo(
     () =>
@@ -523,8 +668,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     loadOrderEvents,
     loadCandidates,
     clearCandidates,
-    recordPick,
-    clearPick,
+    loadPicklist,
+    scanBarcode,
     markTouched,
     mutate,
   };

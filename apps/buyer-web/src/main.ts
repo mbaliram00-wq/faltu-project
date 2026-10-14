@@ -1775,7 +1775,7 @@ function orderMapPlaceholder(): string {
     </script>`;
 }
 
-const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED']);
+const CANCELLABLE = new Set(['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']);
 const canCancel = (s: string) => CANCELLABLE.has(s);
 
 function orderCard(order: any): string {
@@ -3128,7 +3128,7 @@ function render() {
         <div style="margin-top:1rem">
           <h3 style="margin:0 0 .5rem;font-size:0.9rem">Contact</h3>
           <div class="row" style="flex-wrap:wrap;gap:.5rem">
-            <a href="mailto:support@faltu.app" style="color:var(--color-accent)">support@faltu.app</a>
+            <a href="mailto:help@faltu.app" style="color:var(--color-accent)">help@faltu.app</a>
           </div>
         </div>
       </section>
@@ -5208,10 +5208,43 @@ function getReactHandlers(): Partial<AppState> {
     },
     reorderOrder: (orderId?: string) => reorderOrder(orderId),
     cancelOrder: async (orderId: string) => {
-      const o = await client().cancelOrder(orderId, { code: 'CHANGED_MIND' });
-      setStatus(`Cancelled · ${statusLabel(o.status)}`);
-      await loadOrders();
-      render();
+      try {
+        const o = await client().cancelOrder(orderId, { code: 'CHANGED_MIND' });
+        setStatus(`Cancelled · ${statusLabel(o.status)}`);
+        await loadOrders();
+        render();
+      } catch (e) {
+        setStatus(friendlyError(e), 'error');
+        render();
+        throw e;
+      }
+    },
+    requestReturn: async (orderId: string, reasonCode: string) => {
+      try {
+        const ret = await client().createReturnRequest({ orderId, reasonCode });
+        setStatus(`Return requested · ${statusLabel(ret.status)} · #${ret.id.slice(0, 8)}`);
+        await loadOrders();
+        render();
+      } catch (e) {
+        setStatus(friendlyError(e), 'error');
+        render();
+        throw e;
+      }
+    },
+    openSupportCase: async (orderId: string, message: string) => {
+      try {
+        const c = await client().createSupportCase({
+          subject: `Order ${orderId.slice(0, 8)} help`,
+          message,
+          orderId,
+        });
+        setStatus(`Support case opened · ${c.intent} · #${c.id.slice(0, 8)}`);
+        render();
+      } catch (e) {
+        setStatus(friendlyError(e), 'error');
+        render();
+        throw e;
+      }
     },
     trackOrder: (orderId: string) => trackOrder(orderId),
     setProductCategory: async (cat: string) => {

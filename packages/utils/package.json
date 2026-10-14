@@ -86,6 +86,11 @@
       "types": "./dist/ops.d.ts",
       "import": "./dist/ops.js",
       "default": "./dist/ops.js"
+    },
+    "./ops-incidents": {
+      "types": "./dist/ops-incidents.d.ts",
+      "import": "./dist/ops-incidents.js",
+      "default": "./dist/ops-incidents.js"
     }
   },
   "files": [

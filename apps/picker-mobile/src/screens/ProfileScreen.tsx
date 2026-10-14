@@ -10,7 +10,7 @@ import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import { availableLookup, type PickerState } from '../hooks/usePicker';
 import { shortId } from '../lib/format';
 import { t } from '../lib/strings';
-import { Notice, SectionHeader, SkeletonList, StatRow } from '../components/ui';
+import { SectionHeader, SkeletonList, StatRow } from '../components/ui';
 
 export function ProfileScreen({ state, theme }: { state: PickerState; theme: FaltuTheme }) {
   const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
@@ -25,6 +25,7 @@ export function ProfileScreen({ state, theme }: { state: PickerState; theme: Fal
   const availableOf = availableLookup(state.inventory);
   const totalStock = state.products.reduce((sum, p) => sum + availableOf(String(p.id)), 0);
   const lowCount = state.products.filter((p) => availableOf(String(p.id)) <= 5).length;
+  const barcodedCount = state.products.filter((p) => p.barcode).length;
 
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -48,9 +49,18 @@ export function ProfileScreen({ state, theme }: { state: PickerState; theme: Fal
         <StatRow label={t('lowStock')} value={String(lowCount)} tone={lowCount > 0 ? 'warning' : undefined} theme={theme} last />
       </View>
 
+      {/*
+          States what this build can actually do, from the catalogue it loaded —
+          not a fixed claim. A store with no barcodes gets the honest answer.
+        */}
       <SectionHeader title="Capabilities" theme={theme} />
-      <Notice icon="slash" title={t('scanUnavailable')} body={t('scanUnavailableSub')} theme={theme} />
-      <Notice icon="map-pin" title={t('locationUnavailable')} body={t('locationUnavailableSub')} theme={theme} />
+      <StatRow
+        label={t('scannableItems')}
+        value={`${barcodedCount}/${state.products.length}`}
+        hint={t('confirmRest')}
+        theme={theme}
+        last
+      />
     </ScrollView>
   );
 }

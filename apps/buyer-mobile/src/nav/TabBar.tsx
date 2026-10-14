@@ -51,13 +51,14 @@ interface TabBarProps {
   activeTab: string;
   onTabPress: (key: string) => void;
   accent: string;
+  accentSoft?: string;
   cartKind?: CartKind;
 }
 
 export const TAB_BAR_HEIGHT = 56;
 export const TAB_BAR_FLOAT_GAP = 10;
 
-export function TabBar({ tabs, activeTab, onTabPress, accent, cartKind = 'empty' }: TabBarProps) {
+export function TabBar({ tabs, activeTab, onTabPress, accent, accentSoft, cartKind = 'empty' }: TabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const padBottom = Math.max(insets.bottom, 8);
@@ -99,6 +100,7 @@ export function TabBar({ tabs, activeTab, onTabPress, accent, cartKind = 'empty'
               <View
                 style={[
                   styles.iconWrap,
+                  isActive && accentSoft ? { backgroundColor: accentSoft } : null,
                 ]}
               >
                 {isCart ? <CartGlyph kind={cartKind} color={color} /> : <Feather name={tab.icon} size={20} color={color} />}

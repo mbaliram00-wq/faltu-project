@@ -70,6 +70,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
 | Dark store | `@faltu/modules/darkstore` | `/darkstore` | [darkstore.md](./darkstore.md) |
+| Support | `@faltu/modules/support` | `/support` | [support.md](./support.md) |
 | ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
 | Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
 | Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |

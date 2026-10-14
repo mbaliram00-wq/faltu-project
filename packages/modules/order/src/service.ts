@@ -1009,6 +1009,10 @@ export interface OrderTimeline {
    * Heuristic from city SLA + status — not live GPS ETA.
    */
   etaMinutes: number | null;
+  /** Stage 13: ETA window bounds — same heuristic, honest range (S1.1). */
+  etaMin: number | null;
+  /** Stage 13: ETA window upper bound; null when terminal. */
+  etaMax: number | null;
   /** Human phase label for UI chips. */
   phase: string;
   /** Stage 17: existing rating if any. */
@@ -1034,6 +1038,28 @@ export interface OrderTimeline {
 const DEFAULT_SLA_MINUTES = 10;
 
 /** Pure Stage 13 ETA heuristic (exported for unit tests). */
+/**
+ * ETA window for the UI (S1.1): the same status/SLA heuristic as the point
+ * estimate, expressed as [etaMin, etaMax]. The min is today's point guess;
+ * the max widens while the order is early (an early promise must not harden
+ * into "10 minutes" the moment it is shown).
+ */
+export function estimateEtaWindowMinutes(
+  status: string,
+  slaMinutes: number = DEFAULT_SLA_MINUTES,
+): { etaMin: number; etaMax: number } | null {
+  const point = estimateEtaMinutes(status, slaMinutes);
+  if (point == null) return null;
+  const sla = Math.max(1, Math.floor(slaMinutes));
+  // Early statuses carry the widest uncertainty; in-transit is GPS-truthful.
+  const pad = ['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED'].includes(status)
+    ? Math.max(2, Math.round(sla / 2))
+    : ['PICKED_UP', 'IN_TRANSIT'].includes(status)
+      ? 1
+      : Math.max(1, Math.round(sla / 4));
+  return { etaMin: point, etaMax: point + pad };
+}
+
 export function estimateEtaMinutes(
   status: string,
   slaMinutes: number = DEFAULT_SLA_MINUTES,
@@ -1189,6 +1215,8 @@ export async function getOrderTimeline(
       canDeleteTip,
     },
     etaMinutes: estimateEtaMinutes(order.status, sla),
+    etaMin: estimateEtaWindowMinutes(order.status, sla)?.etaMin ?? null,
+    etaMax: estimateEtaWindowMinutes(order.status, sla)?.etaMax ?? null,
     phase: orderPhase(order.status),
     rating,
     deliveryNote: formatDeliveryNote(noteMeta),

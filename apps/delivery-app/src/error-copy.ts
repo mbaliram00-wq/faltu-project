@@ -19,6 +19,16 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'Your queue is unchanged.',
     next: 'Return to offers.',
   },
+  OFFER_TAKEN: {
+    title: 'Another rider took it',
+    safe: 'You were not penalised — the offer is gone, not declined by you.',
+    next: 'Wait for the next offer.',
+  },
+  OFFER_DECLINED: {
+    title: 'Offer declined',
+    safe: 'Your queue is unchanged.',
+    next: 'New offers appear automatically.',
+  },
   ORDER_TRANSITION_FAILED: {
     title: 'Update not confirmed',
     safe: 'Your last confirmed step is still saved.',
@@ -53,6 +63,16 @@ const COPY: Record<string, ErrorCopy> = {
     title: 'No connection',
     safe: 'Your current delivery is still on this device.',
     next: 'Retry when back online.',
+  },
+  LOCATION_PERMISSION: {
+    title: 'Location permission needed',
+    safe: 'You are still offline — dispatch cannot see you.',
+    next: 'Allow location access, then try again.',
+  },
+  GPS_DISABLED: {
+    title: 'Turn on GPS',
+    safe: 'You are still offline — dispatch cannot see you.',
+    next: 'Enable device location, then try again.',
   },
 };
 

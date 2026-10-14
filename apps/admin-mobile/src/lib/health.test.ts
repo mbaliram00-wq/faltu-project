@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
 import { buildHealth, deriveIncidents, overallHealth, THRESHOLDS } from './health';
+import type { OpsErrorSnapshot } from '@faltu/utils/ops-incidents';
 
 const NOW = 1_000_000;
 
@@ -20,67 +21,76 @@ function breach(minutes: number): SlaBreach {
 
 const calm = { monolithOk: true, gatewayOk: true, metrics: metrics(), breaches: [] as SlaBreach[] };
 
+/** Structural input for the shared deriveIncidents (fleet/errors, not metrics). */
+const calmInc: Parameters<typeof deriveIncidents>[0] = {
+  monolithOk: true,
+  gatewayOk: true,
+  fleet: metrics().fleet,
+  errors: null,
+  breaches: [],
+};
+
 describe('deriveIncidents', () => {
   it('raises nothing when everything is healthy', () => {
-    expect(deriveIncidents(calm)).toEqual([]);
+    expect(deriveIncidents(calmInc)).toEqual([]);
   });
 
   it('raises a CRITICAL when the API is unreachable', () => {
-    const out = deriveIncidents({ ...calm, monolithOk: false });
+    const out = deriveIncidents({ ...calmInc, monolithOk: false });
     expect(out[0]?.severity).toBe('CRITICAL');
     expect(out[0]?.system).toBe('API');
   });
 
   it('treats an unreachable gateway as HIGH, not CRITICAL', () => {
-    const out = deriveIncidents({ ...calm, gatewayOk: false });
+    const out = deriveIncidents({ ...calmInc, gatewayOk: false });
     expect(out).toHaveLength(1);
     expect(out[0]?.severity).toBe('HIGH');
   });
 
   it('treats an unknown gateway (cross-origin) as no incident', () => {
-    expect(deriveIncidents({ ...calm, gatewayOk: null })).toEqual([]);
+    expect(deriveIncidents({ ...calmInc, gatewayOk: null })).toEqual([]);
   });
 
   it('raises HIGH for a stuck order and escalates to CRITICAL past the threshold', () => {
-    const high = deriveIncidents({ ...calm, breaches: [breach(THRESHOLDS.breachHighMinutes)] });
+    const high = deriveIncidents({ ...calmInc, breaches: [breach(THRESHOLDS.breachHighMinutes)] });
     expect(high[0]?.severity).toBe('HIGH');
-    const crit = deriveIncidents({ ...calm, breaches: [breach(THRESHOLDS.breachCriticalMinutes)] });
+    const crit = deriveIncidents({ ...calmInc, breaches: [breach(THRESHOLDS.breachCriticalMinutes)] });
     expect(crit[0]?.severity).toBe('CRITICAL');
   });
 
   it('links a breach incident back to the order so the admin can act', () => {
-    const out = deriveIncidents({ ...calm, breaches: [breach(60)] });
+    const out = deriveIncidents({ ...calmInc, breaches: [breach(60)] });
     expect(out[0]?.ref).toBe('o1');
     expect(out[0]?.refKind).toBe('order');
   });
 
   it('raises HIGH when the rider pool is non-empty but nothing is idle', () => {
     const out = deriveIncidents({
-      ...calm,
-      metrics: metrics({ fleet: { availableRiders: 0, poolSize: 8, surgeMultiplier: 1 } }),
+      ...calmInc,
+      fleet: { availableRiders: 0, poolSize: 8, surgeMultiplier: 1 },
     });
     expect(out.some((i) => i.id === 'fleet:empty' && i.severity === 'HIGH')).toBe(true);
   });
 
   it('does not raise a fleet incident when the pool itself is empty', () => {
     const out = deriveIncidents({
-      ...calm,
-      metrics: metrics({ fleet: { availableRiders: 0, poolSize: 0, surgeMultiplier: 1 } }),
+      ...calmInc,
+      fleet: { availableRiders: 0, poolSize: 0, surgeMultiplier: 1 },
     });
     expect(out.some((i) => i.id === 'fleet:empty')).toBe(false);
   });
 
   it('raises MEDIUM for surge at or above the warn threshold', () => {
     const out = deriveIncidents({
-      ...calm,
-      metrics: metrics({ fleet: { availableRiders: 2, poolSize: 8, surgeMultiplier: 2 } }),
+      ...calmInc,
+      fleet: { availableRiders: 2, poolSize: 8, surgeMultiplier: 2 },
     });
     expect(out.some((i) => i.id === 'surge:high' && i.severity === 'MEDIUM')).toBe(true);
   });
 
   it('folds orders stuck in the SAME state into one incident with members', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [breach(60), breach(200), breach(90)].map((b, i) => ({ ...b, orderId: `o${i}` })),
     });
     expect(out).toHaveLength(1);
@@ -91,7 +101,7 @@ describe('deriveIncidents', () => {
 
   it('keeps different stuck states as separate incidents', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [
         { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 60 },
         { orderId: 'b', status: 'PACKED', storeId: 's1', minutesStuck: 60 },
@@ -102,7 +112,7 @@ describe('deriveIncidents', () => {
 
   it('takes the severity of the worst member, not the first seen', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [breach(THRESHOLDS.breachHighMinutes), breach(THRESHOLDS.breachCriticalMinutes)],
     });
     expect(out[0]?.severity).toBe('CRITICAL');
@@ -110,7 +120,7 @@ describe('deriveIncidents', () => {
 
   it('orders members worst-first and points ref at the worst one', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [
         { orderId: 'mild', status: 'PICKING', storeId: 's1', minutesStuck: 50 },
         { orderId: 'awful', status: 'PICKING', storeId: 's1', minutesStuck: 900 },
@@ -122,7 +132,7 @@ describe('deriveIncidents', () => {
 
   it('reports the worst wait in the impact line for a group', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [
         { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 70 },
         { orderId: 'b', status: 'PICKING', storeId: 's1', minutesStuck: 310 },
@@ -134,7 +144,7 @@ describe('deriveIncidents', () => {
 
   it('leads with the largest blast radius inside a severity band', () => {
     const out = deriveIncidents({
-      ...calm,
+      ...calmInc,
       breaches: [
         { orderId: 'a', status: 'PICKING', storeId: 's1', minutesStuck: 130 },
         { orderId: 'b', status: 'PACKED', storeId: 's1', minutesStuck: 800 },
@@ -144,7 +154,7 @@ describe('deriveIncidents', () => {
   });
 
   it('gives service incidents no members', () => {
-    const out = deriveIncidents({ ...calm, monolithOk: false });
+    const out = deriveIncidents({ ...calmInc, monolithOk: false });
     expect(out[0]?.members).toEqual([]);
   });
 
@@ -152,10 +162,50 @@ describe('deriveIncidents', () => {
     const out = deriveIncidents({
       monolithOk: true,
       gatewayOk: false,
-      metrics: metrics({ fleet: { availableRiders: 2, poolSize: 8, surgeMultiplier: 3 } }),
+      fleet: { availableRiders: 2, poolSize: 8, surgeMultiplier: 3 },
       breaches: [breach(200)],
     });
     expect(out.map((i) => i.severity)).toEqual(['CRITICAL', 'HIGH', 'MEDIUM']);
+  });
+
+  it('raises HIGH when the 5xx ratio exceeds the warn threshold', () => {
+    const errors: OpsErrorSnapshot = {
+      windowMinutes: 5,
+      total: 100,
+      serverErrors: 10,
+      ratio: 0.1,
+      top: [{ route: '/orders', count: 8 }],
+      sampledAt: '2026-01-01T00:00:00Z',
+    };
+    const out = deriveIncidents({ ...calmInc, errors });
+    const inc = out.find((i) => i.id === 'http:5xx');
+    expect(inc?.severity).toBe('HIGH');
+    expect(inc?.title).toContain('10.0%');
+    expect(inc?.impact).toContain('/orders');
+  });
+
+  it('does not raise a 5xx incident below the warn threshold', () => {
+    const errors: OpsErrorSnapshot = {
+      windowMinutes: 5,
+      total: 1000,
+      serverErrors: 10,
+      ratio: 0.01,
+      top: [],
+      sampledAt: '2026-01-01T00:00:00Z',
+    };
+    expect(deriveIncidents({ ...calmInc, errors }).some((i) => i.id === 'http:5xx')).toBe(false);
+  });
+
+  it('does not raise a 5xx incident when ratio is null (below sample floor)', () => {
+    const errors: OpsErrorSnapshot = {
+      windowMinutes: 5,
+      total: 1,
+      serverErrors: 1,
+      ratio: null,
+      top: [],
+      sampledAt: '2026-01-01T00:00:00Z',
+    };
+    expect(deriveIncidents({ ...calmInc, errors }).some((i) => i.id === 'http:5xx')).toBe(false);
   });
 });
 
@@ -168,12 +218,12 @@ describe('overallHealth', () => {
   });
 
   it('is DEGRADED when only lower-severity incidents exist', () => {
-    const inc = deriveIncidents({ ...calm, gatewayOk: false });
+    const inc = deriveIncidents({ ...calmInc, gatewayOk: false });
     expect(overallHealth(inc, probes('HEALTHY'))).toBe('DEGRADED');
   });
 
   it('is CRITICAL when a critical incident exists', () => {
-    const inc = deriveIncidents({ ...calm, monolithOk: false });
+    const inc = deriveIncidents({ ...calmInc, monolithOk: false });
     expect(overallHealth(inc, probes('HEALTHY'))).toBe('CRITICAL');
   });
 

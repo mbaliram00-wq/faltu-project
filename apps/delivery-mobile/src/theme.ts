@@ -60,8 +60,12 @@ export const GLASS = {
   edgeSoft: 'rgba(255, 255, 255, 0.10)',
   /** Specular top rim — bright catch with a quick falloff, not a flat strip. */
   highlight: ['rgba(255, 255, 255, 0.30)', 'rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0)'] as const,
+  /** Button gloss: softer specular falloff for ActionButton keys. */
+  gloss: ['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)'] as const,
   /** Scroll edge: content fades into the backdrop where it meets chrome. */
   scrollFade: 'rgba(11, 18, 32, 0.92)',
+  /** Transparent end of the scroll-edge gradient (same base colour, 0 alpha). */
+  scrollFadeClear: 'rgba(11, 18, 32, 0)',
   /** Accent-tinted glass for hero surfaces (offers, active delivery). */
   accentFill: 'rgba(45, 212, 191, 0.14)',
   accentEdge: 'rgba(94, 234, 212, 0.35)',

@@ -13,6 +13,13 @@ declare module 'react-native' {
   export const ActivityIndicator: ComponentType<Record<string, unknown>>;
   export const TouchableOpacity: ComponentType<Record<string, unknown>>;
   export const ScrollView: ComponentType<Record<string, unknown>>;
+  export const Modal: ComponentType<
+    Record<string, unknown> & {
+      visible?: boolean;
+      transparent?: boolean;
+      animationType?: 'none' | 'slide' | 'fade';
+    }
+  >;
   export interface AnimatedValue {
     setValue(value: number): void;
     addListener(listener: (state: { value: number }) => void): string;
@@ -79,6 +86,7 @@ declare module 'react-native' {
   export const Linking: {
     openURL(url: string): Promise<unknown>;
     canOpenURL(url: string): Promise<boolean>;
+    openSettings(): void;
   };
   export const BackHandler: {
     addEventListener(
@@ -101,6 +109,7 @@ declare module 'expo-location' {
   export function getCurrentPositionAsync(opts?: {
     accuracy?: number;
   }): Promise<{ coords: { latitude: number; longitude: number } }>;
+  export function hasServicesEnabledAsync(): Promise<boolean>;
 }
 declare module 'expo-secure-store' {
   export function getItemAsync(key: string): Promise<string | null>;

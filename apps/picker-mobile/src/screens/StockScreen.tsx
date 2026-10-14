@@ -132,8 +132,6 @@ export function StockScreen({
             label={t('stock')}
           />
 
-          <Notice icon="info" title={t('scanUnavailable')} body={t('scanUnavailableSub')} theme={theme} />
-
           <SectionHeader title={t('stock')} count={rows.length} theme={theme} />
         </View>
       }

@@ -5,6 +5,7 @@
  */
 import type { OpsMetrics, SlaBreach } from '@faltu/api-client';
 import { escapeHtml, short } from '@faltu/utils/ui';
+import { deriveIncidents, type Incident } from '@faltu/utils/ops-incidents';
 import { STALE_MS, projectRider, pruneStale, type FleetPoint } from '../fleet-map.js';
 
 export type { OpsMetrics, SlaBreach } from '@faltu/api-client';
@@ -16,12 +17,26 @@ export interface OpsSectionDeps {
   fetchAlerts(): Promise<{ slaBreaches: SlaBreach[] }>;
 }
 
+/** Severity → CSS colour for the incident badge. */
+const SEV_COLOR: Record<string, string> = { CRITICAL: '#f87171', HIGH: '#fbbf24', MEDIUM: '#60a5fa' };
+
 export function createOpsSection(deps: OpsSectionDeps) {
   let metrics: OpsMetrics | null = null;
   let breaches: SlaBreach[] = [];
   /** Live rider fixes off the ops:fleet channel (fleet-ops bridge). */
   const fleetPoints = new Map<string, FleetPoint>();
   const serviceHealth: { monolith: boolean; gateway: boolean | null } = { monolith: false, gateway: null };
+
+  /** Derive incidents from the signals we actually have. */
+  function currentIncidents(): Incident[] {
+    return deriveIncidents({
+      monolithOk: serviceHealth.monolith,
+      gatewayOk: serviceHealth.gateway,
+      fleet: metrics?.fleet ?? null,
+      errors: metrics?.errors ?? null,
+      breaches,
+    });
+  }
 
   return {
     /** Fetches metrics + alerts; failures degrade to null / [] exactly like the original try/catch. */
@@ -63,7 +78,7 @@ export function createOpsSection(deps: OpsSectionDeps) {
       fleetPoints.set(fix.riderId, { ...fix, updatedAt: Date.now() });
     },
 
-    /** Ops dashboard card — byte-identical to the original inline main.ts branch. */
+    /** Ops dashboard card — incident titles + metrics + SLA + fleet. */
     render(busyRiderIds: Set<string>): string {
       const pts = pruneStale([...fleetPoints.values()], Date.now());
       const fleetSvg =
@@ -82,14 +97,34 @@ export function createOpsSection(deps: OpsSectionDeps) {
               return `<svg viewBox="0 0 100 100" role="img" aria-label="Live rider positions" style="width:100%;max-width:260px;height:auto;background:#10141f;border:.5px solid #2a3145;border-radius:.5rem">${dots}</svg><p class="muted"><span style="color:#4ade80">●</span> idle <span style="color:#fbbf24">●</span> busy · ${pts.length} on map</p>`;
             })();
 
+      const incidents = currentIncidents();
+      const incidentHtml =
+        incidents.length === 0
+          ? '<p class="muted">no active incidents</p>'
+          : `<ul style="margin:.2rem 0 .5rem;padding-left:1.2rem">${incidents
+              .map(
+                (i) =>
+                  `<li style="margin:.15rem 0"><strong style="color:${SEV_COLOR[i.severity] ?? '#e5e7eb'}">${escapeHtml(i.severity)}</strong> <span class="badge">${escapeHtml(i.system)}</span> ${escapeHtml(i.title)} — <span class="muted">${escapeHtml(i.nextAction)}</span></li>`,
+              )
+              .join('')}</ul>`;
+
+      const err = metrics?.errors ?? null;
+      const errHtml = err
+        ? err.ratio !== null
+          ? `5xx <strong>${(err.ratio * 100).toFixed(1)}%</strong> (${err.serverErrors}/${err.total})${err.top.length ? ` · worst: ${err.top.map((t) => `${escapeHtml(t.route)} (${t.count})`).join(', ')}` : ''}`
+          : `5xx <strong>—</strong> (${err.total} req, below sample floor)`
+        : null;
+
       return `<section class="card">
         <h2 style="margin:0 0 .5rem;font-size:1rem">Ops dashboard</h2>
+        <h3 style="font-size:.9rem;margin:.4rem 0 .3rem">Incidents</h3>
+        ${incidentHtml}
         ${
           metrics
             ? `<p class="muted" style="margin:.2rem 0 .5rem">
                  velocity <strong>${metrics.velocity.perMinute}</strong>/min ·
                  fleet <strong>${metrics.fleet ? `${metrics.fleet.availableRiders}/${metrics.fleet.poolSize}` : '—'}</strong> idle ·
-                 surge ×<strong>${metrics.fleet ? metrics.fleet.surgeMultiplier : '—'}</strong>
+                 surge ×<strong>${metrics.fleet ? metrics.fleet.surgeMultiplier : '—'}</strong>${errHtml ? `<br>${errHtml}` : ''}
                </p>
           <table>
              <thead><tr><th>Open status</th><th>Orders</th></tr></thead>

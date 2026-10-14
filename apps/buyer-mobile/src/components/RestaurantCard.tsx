@@ -73,8 +73,22 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
           </View>
         )}
         {!isOpen ? <View style={styles.closedDim} pointerEvents="none" /> : null}
+        {!isRow && store.freeDeliveryAbovePaisa ? (
+          <View style={[styles.offerRibbon, { backgroundColor: colors.offer }]} pointerEvents="none">
+            <Text style={[styles.ribbonText, { color: colors.textOnAccent }]} numberOfLines={1}>
+              Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
+            </Text>
+          </View>
+        ) : null}
         {etaMin ? (
-          <View style={[styles.etaBadge, { backgroundColor: colors.accentPale }]}>
+          <View
+            style={[
+              styles.etaBadge,
+              !isRow && store.freeDeliveryAbovePaisa ? styles.etaBadgeRight : styles.etaBadgeLeft,
+              { backgroundColor: colors.accentPale },
+            ]}
+            pointerEvents="none"
+          >
             <Feather name="clock" size={10} color={colors.accent} />
             <Text style={[styles.pillText, { color: colors.accent }]}>{etaMin} min</Text>
           </View>
@@ -94,13 +108,29 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
 
         <View style={styles.metaRow}>
           {rating != null && rating > 0 ? (
-            <View style={styles.rating}>
-              <Feather name="star" size={12} color={colors.rating} />
-              <Text style={[styles.ratingText, { color: colors.text }]}>
+            <View
+              style={[
+                styles.rating,
+                rating >= 4 && styles.ratingHigh,
+                rating >= 4 && { backgroundColor: colors.statusSuccess },
+              ]}
+            >
+              <Feather name="star" size={12} color={rating >= 4 ? colors.textOnAccent : colors.rating} />
+              <Text
+                style={[
+                  styles.ratingText,
+                  { color: rating >= 4 ? colors.textOnAccent : colors.text },
+                ]}
+              >
                 {rating.toFixed(1)}
               </Text>
               {ratingCount != null ? (
-                <Text style={[styles.ratingCount, { color: colors.textMuted }]}>
+                <Text
+                  style={[
+                    styles.ratingCount,
+                    { color: rating >= 4 ? colors.textOnAccentMuted : colors.textMuted },
+                  ]}
+                >
                   ({ratingCount})
                 </Text>
               ) : null}
@@ -128,7 +158,9 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
               </Text>
             </View>
           ) : null}
-          {isOpen && store.freeDeliveryAbovePaisa ? (
+          {/* Card layout carries free delivery as the image ribbon — don't
+              stack the same fact twice on one card. */}
+          {isRow && isOpen && store.freeDeliveryAbovePaisa ? (
             <View style={[styles.pill, { backgroundColor: colors.statusSuccessSurface, borderRadius: radius.xs }]}>
               <Text style={[styles.pillText, { color: colors.statusSuccess }]}>
                 Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
@@ -186,7 +218,6 @@ const styles = StyleSheet.create({
   },
   etaBadge: {
     position: 'absolute',
-    left: 8,
     bottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -194,6 +225,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
+  },
+  // Zomato card anatomy: offer ribbon bottom-left, ETA bottom-right.
+  etaBadgeLeft: { left: 8 },
+  etaBadgeRight: { right: 8 },
+  offerRibbon: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  ribbonText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   info: {
     padding: 10,
@@ -221,6 +267,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
+  },
+  ratingHigh: {
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   ratingText: {
     fontWeight: '600',

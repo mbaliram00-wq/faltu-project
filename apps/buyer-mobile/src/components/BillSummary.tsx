@@ -21,6 +21,8 @@ interface BillSummaryProps {
   discountLabel?: string;
   /** Caption under Delivery, e.g. "Add ₹154 more for free delivery". */
   deliveryHint?: string | null;
+  /** 0..1 progress toward the free-delivery threshold; renders a track under the hint. */
+  freeDeliveryProgress?: number | null;
 }
 
 export function BillSummary({
@@ -30,6 +32,7 @@ export function BillSummary({
   discountPaisa = 0,
   discountLabel = 'Discount',
   deliveryHint,
+  freeDeliveryProgress,
 }: BillSummaryProps) {
   const { colors, radius, space } = useTheme();
   const delivery = deliveryPaisa ?? 0;
@@ -67,6 +70,23 @@ export function BillSummary({
         : row('Delivery', 'Calculated at checkout')}
       {deliveryPaisa != null && deliveryHint ? (
         <Text style={[type.caption, { color: colors.textMuted, paddingVertical: 2 }]}>{deliveryHint}</Text>
+      ) : null}
+      {deliveryPaisa != null && freeDeliveryProgress != null && freeDeliveryProgress < 1 ? (
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Free delivery progress"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(Math.min(1, Math.max(0, freeDeliveryProgress)) * 100) }}
+          style={{ height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: 4 }}
+        >
+          <View
+            style={{
+              width: `${Math.round(Math.min(1, Math.max(0, freeDeliveryProgress)) * 100)}%`,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: colors.priceSavings,
+            }}
+          />
+        </View>
       ) : null}
       {discount > 0 ? row(discountLabel, `− ${formatPaisa(discount)}`, colors.priceSavings) : null}
       {savingsPaisa > 0 ? row('Savings', `− ${formatPaisa(savingsPaisa)}`, colors.priceSavings) : null}

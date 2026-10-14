@@ -11,12 +11,15 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { statusLabel } from '../utils/statusLabel';
+import { RETURN_REASON_CODES } from '@faltu/api-client';
 
-const REASONS = ['DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'QUALITY', 'OTHER'] as const;
+const REASONS = RETURN_REASON_CODES;
 const REASON_LABEL: Record<(typeof REASONS)[number], string> = {
   DAMAGED: 'Damaged',
   WRONG_ITEM: 'Wrong item',
   EXPIRED: 'Expired',
+  UNDERWEIGHT: 'Underweight',
+  MISSING: 'Missing item',
   QUALITY: 'Quality',
   OTHER: 'Other',
 };
@@ -33,6 +36,7 @@ export function ReturnsScreen() {
   const [lines, setLines] = useState<{ id: string; name: string; quantity: number }[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -67,9 +71,16 @@ export function ReturnsScreen() {
   useEffect(() => { void load(); }, [load]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  // One open return per order (backend enforces with a unique conflict).
+  const existingPending = items.find(
+    (r: any) => String(r.orderId) === orderId && r.status === 'PENDING',
+  );
+
   const submit = async () => {
+    if (submitting) return;
     if (!orderId.trim()) { toast('info', 'Need an order id'); return; }
     if (lines.length > 0 && picked.size === 0) { toast('info', 'Pick at least one item'); return; }
+    setSubmitting(true);
     try {
       const ids = [...picked];
       await api.requestReturn(orderId.trim(), reason, {
@@ -80,7 +91,15 @@ export function ReturnsScreen() {
       setNote('');
       await load();
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (String((e as { code?: string })?.code ?? '') === 'CONFLICT'
+        || errorMessage(e).toLowerCase().includes('already requested')) {
+        toast('info', 'Return already requested for this order');
+        await load();
+      } else {
+        toast('error', errorMessage(e));
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -99,6 +118,17 @@ export function ReturnsScreen() {
       <ScreenHeader title="Returns" onBack={() => navigation.goBack()} />
 
       {orderId ? (
+        existingPending ? (
+          <View
+            style={[styles.banner, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}
+            accessibilityRole="alert"
+          >
+            <Text style={[type.bodyStrong, { color: colors.text }]}>Return already requested</Text>
+            <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
+              {statusLabel(String(existingPending.status))} · {REASON_LABEL[existingPending.reasonCode as keyof typeof REASON_LABEL] ?? existingPending.reasonCode} · see status below
+            </Text>
+          </View>
+        ) : (
         <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {REASONS.map((r) => (
@@ -149,8 +179,11 @@ export function ReturnsScreen() {
         placeholderTextColor={colors.textMuted}
         accessibilityLabel="Return description"
       />
-      <View style={{ marginTop: 8 }}><AppButton title="Submit return" onPress={() => void submit()} /></View>
+      <View style={{ marginTop: 8 }}>
+        <AppButton title="Submit return" onPress={() => void submit()} disabled={submitting} />
+      </View>
         </>
+        )
       ) : (
         <EmptyStateView kind="returns" onCTA={() => (navigation as any).navigate('orders')} />
       )}
@@ -189,6 +222,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     back: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
     input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 44, marginTop: 8, backgroundColor: colors.surface, color: colors.text },
     chip: { minHeight: 40, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
+    banner: { padding: 12, borderWidth: 1, marginTop: 8 },
     line: { minHeight: MIN_TAP_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   });

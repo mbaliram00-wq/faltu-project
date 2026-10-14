@@ -1,0 +1,44 @@
+appId: app.faltu.delivery
+name: P0 regression — earnings trust, availability gate
+tags:
+  - p0
+---
+- launchApp:
+    permissions:
+      location: deny
+- extendedWaitUntil:
+    visible: "Faltu Rider"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "AVAILABILITY"
+    timeout: 30000
+- assertVisible: "THIS WEEK"
+- assertVisible: "NET EARNED"
+- assertVisible: "Settlement pending"
+- scrollUntilVisible:
+    element: "Enable location"
+    direction: DOWN
+    timeout: 10000
+- swipe:
+    direction: UP
+    distance: 40%
+- tapOn: "Go online"
+- extendedWaitUntil:
+    visible: "Location permission needed"
+    timeout: 15000
+- assertNoDefectsWithAI
+- takeScreenshot: "p0-availability-blocked"
+- tapOn: "Earnings"
+- extendedWaitUntil:
+    visible: "EARNINGS"
+    timeout: 15000
+- assertVisible: "Settlement pending"
+- assertNoDefectsWithAI
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "ACCOUNT"
+    timeout: 15000
+- assertVisible: "Manage availability"
+- assertVisible: "Mobile"
+- assertNoDefectsWithAI
+- takeScreenshot: "p0-profile"

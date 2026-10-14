@@ -55,7 +55,7 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
 | `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
-| `ops-metrics` | GET | `/ops/metrics` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsMetrics` | Dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones |
+| `ops-metrics` | GET | `/ops/metrics` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsMetrics` | Dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring |
 | `ops-alerts` | GET | `/ops/alerts` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsAlerts` | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
 
 ---
@@ -92,7 +92,7 @@ Mount prefix: `/orders`
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
 | `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
-| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA; 17 rating; 20 deliveryNote; 33 canEditNote |
+| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote |
 | `order-rate` | POST | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `rateOrder` | Stage 17 1–5 stars once; Redis |
 | `order-rating-get` | GET | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | same as get | `getOrderRating` | Stage 17 read rating |
 | `order-rating-patch` | PATCH | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderRating` | Stage 51 edit stars/comment |
@@ -308,6 +308,11 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `returns-cancel` | POST | `/returns/:id/cancel` | `packages/modules/returns/src/routes.ts` | buyer (owner) | `cancelReturnRequest` | PENDING only |
 | `returns-inspect` | POST | `/returns/:id/inspect` | `packages/modules/returns/src/routes.ts` | admin/support | `inspectReturnRequest` | verified → refund+restock; rejected → order REJECTED |
 | `returns-resolve` | POST | `/returns/:id/resolve` | `packages/modules/returns/src/routes.ts` | admin | `resolveReturnRequest` | override type/amount/notes; REJECTED → order REJECTED |
+| `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer | `createSupportCase` | initial message + classified intent |
+| `support-list` | GET | `/support` | `packages/modules/support/src/routes.ts` | buyer (own) / admin/support | `listSupportCases` | filters status/limit |
+| `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
+| `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
+| `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 
 ---
 

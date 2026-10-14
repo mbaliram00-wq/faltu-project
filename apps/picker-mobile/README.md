@@ -11,6 +11,11 @@ pnpm --filter @faltu/picker-mobile start
 # or: make picker-mobile
 ```
 
+The login screen has two tabs. **Token** takes a pasted JWT (`pnpm mint-token
+picker`); **Dev** mints a seed-picker token straight from the local monolith via
+`POST /auth/dev-login`, which needs `AUTH_DEV_LOGIN=1` (the docker-compose
+default) and is always dead in production.
+
 Physical device (the ws-gateway URL is derived from the API host on :3001):
 
 ```bash
@@ -22,15 +27,24 @@ EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 pnpm --filter @faltu/picker-mobile star
 This app picks and packs the store's own orders. It does **not** assign riders,
 price orders, set substitution policy, or move an order beyond `PICKING` /
 `PACKED` — the server owns all of that, and the picker role matrix enforces it
-(`PICKER_TO = {PICKING, PACKED}`).
+(`PICKER_TO = {PICKING, PACKING, PACKED}`).
+
+Only `picker` and `packer` tokens are accepted here. A valid token for another
+role is refused with a plain "this app is for store staff" screen rather than
+an empty queue, and a 401 clears the session instead of leaving a permanently
+failing screen.
 
 ## What it does
 
 - **Queue** (home) — a work queue, not a dashboard. Blocked work leads, then the
-  active lane, then what is waiting, then what is done. Four counters, no charts.
-- **Order** — header, per-line status (need / on hand / issue), the blocked
-  summary, the authoritative event history, and one primary action pinned in
-  thumb reach.
+  active lane, then what is waiting, then what is done. Three counters, no
+  charts. The blocked callout is one line pointing at the worst offender, so an
+  order is never counted twice.
+- **Order** — server pick progress, per-line status (need / picked / left / on
+  hand), brand + pack + shelf where the catalogue has them, scan confirm, the
+  blocked summary, the authoritative event history, and one primary action
+  pinned in thumb reach. The line being worked sits first and is accented; the
+  rest of the list stays editable so a miscount can be corrected in place.
 - **Substitute** — replacement candidates with the price delta and live stock,
   applied through the server's substitution endpoint. The sheet shows the delta
   the engine reported and states that the server recalculates the total.
@@ -47,27 +61,48 @@ has not been substituted. The picker can still override — but only through a
 so an order never ships short by accident. The server remains authoritative;
 this is an operator guard, not an order-state decision.
 
-## No scanner, and the app says so
+## Scan confirm
 
-There is **no barcode field anywhere in the catalogue**, so this app does not
-have a scan step. Rather than a decorative scan button that can never match
-anything, the order screen states once: *"Scanning not available — products
-carry no barcode in this catalogue, so items are confirmed from the list."*
+`Product.barcode` (GTIN) and `Product.location` (shelf) are real fields, and
+the catalogue read returns both. A line whose product carries a barcode shows a
+**Scan** action that resolves the code through `GET /stores/:id/scan` and
+compares it to the expected product:
+
+- code equals the expected GTIN, or resolves to the expected product → the
+  quantity is written to the server picklist
+- resolves to a **different** product → "Wrong item", nothing is written
+- resolves to nothing → "Barcode not found in this store", nothing is written
+- the product has **no** barcode → the row has no Scan action, and the line is
+  confirmed from the list. Profile reports `scannable / total` for the store.
+
+Camera is `expo-camera`; a denied or unavailable camera falls back to a typed
+GTIN, which runs the identical check. Sunlight, torn labels and bad print are
+expected, so the typed path is a first-class input, not an error state.
+
+## Pick progress is server-owned
+
+`GET /orders/:id/picklist` is the only progress source;
+`PATCH /orders/:id/picklist/item` writes an **absolute** `pickedQty` clamped to
+the ordered quantity, so a retry is safe and a double tap cannot inflate the
+count. Nothing is stored on the device: a crash, a second handset or a stale
+list cannot disagree with the server.
+
+Progress lines are matched to order lines **by product**, not by list position —
+the picklist rows come back in a different order than `order.items`.
 
 ## Backend-blocked (not faked)
 
 | Gap | Evidence |
 |---|---|
-| Barcode scanning | No barcode/SKU field in `StoreProduct` or the API |
-| Aisle / shelf / bin / zone | No location field; no store-layout data |
-| Picklist / pick route / batch picking | `Picklist` tables exist but **no HTTP endpoint** |
-| Per-line pick progress ("7 of 12") | No `pickedQty`; only the ordered quantity exists |
-| Tote / container assignment | No endpoint |
-| Weighted-item actuals | No capture endpoint |
+| Aisle / route optimisation | Shelf exists per product; no store layout or route |
+| Batch picking, totes / containers | No endpoint |
+| Weighted-item actuals | Whole units only — no capture endpoint for kg |
 | Fresh / chilled / frozen / fragile | No such field |
 | Pack verification / label QR | No endpoint |
 | Handoff, rider arrival | `/dispatch/*` returns 403 for the picker role |
 | Customer substitution policy | No such field on the order — so the app never claims one |
+| Issue reporting / photo upload | No endpoint, so no issue form |
+| Weighted-goods precision | `Product.unit` exists, `pickedQty` is an integer |
 
 `packages/modules/darkstore` is site-recommendation AI for admin/ops, not
 picking, and is unrelated to this app.
@@ -80,5 +115,14 @@ picking, and is unrelated to this app.
   isolated `node_modules`.
 - `typescript` is pinned to `~5.6.3` because `@expo/cli` calls the TypeScript 5
   API (`ts.getCurrentDirectory`), which TypeScript 7 does not expose.
+- `expo-camera` is `~16.0.18` (the Expo SDK 52 line). `apps/partner-mobile` is
+  on SDK 54 and uses `~17`; versions are not interchangeable across SDKs.
+- Web (`expo start --web`) is the cheap way to exercise UI states against the
+  real API. The **camera** path needs a native build (`expo-camera` is a native
+  module) — on web the typed-GTIN fallback is what runs.
+- Native Android autolinking in this pnpm workspace does not resolve
+  `expo-modules-core` for this app, so `expo prebuild` + `gradlew` fails at
+  `compileSdkVersion is not specified`. `apps/partner-mobile` (SDK 54) builds
+  fine. This is an SDK-52 + pnpm autolinking gap, not a picker-app defect.
 
 Web twin: `apps/picker-web`.

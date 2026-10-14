@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
-import { incCounter, observeDuration, renderMetrics, setGauge } from './metrics.js';
+import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
@@ -83,6 +83,8 @@ import {
   getStoreState,
 } from '@faltu/modules/compliance';
 import { createReturnRoutes } from '@faltu/modules/returns';
+import { createSupportRoutes } from '@faltu/modules/support';
+import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
 import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
@@ -494,6 +496,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     const route = req.route?.path ?? req.path;
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
+    recordHttpRequest(route, res.statusCode);
     observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
     logger.info({
       method: req.method,
@@ -1261,6 +1264,15 @@ app.use(
       rejectOrder(orderId, actorId, orderStock, reason),
   }),
 );
+// Support cases: buyer ticket intake; intent from moderation's deterministic
+// classifier (composition-root wiring — modules must not import siblings).
+app.use(
+  '/support',
+  publicLimiter,
+  createSupportRoutes({
+    classify: async (text) => ({ intent: topTicketIntent(classifyTicket(text)) }),
+  }),
+);
 // Seed riders — least-load (+ distance when locations known) auto-assign
 const DISPATCH_RIDER_POOL = [
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -1568,6 +1580,7 @@ app.get(
         ? { availableRiders: fleet.availableRiders, poolSize: fleet.poolSize, surgeMultiplier: fleet.multiplier }
         : null,
       topSurgeZones: surge ? surge.zones.slice(0, 3) : [],
+      errors: httpErrorSnapshot(),
     });
   }),
 );

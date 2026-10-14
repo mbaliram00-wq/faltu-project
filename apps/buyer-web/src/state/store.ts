@@ -97,6 +97,8 @@ export interface AppState {
   selectStore?: (id: string) => Promise<void>;
   reorderOrder?: (orderId?: string) => Promise<void>;
   cancelOrder?: (orderId: string) => Promise<void>;
+  requestReturn?: (orderId: string, reasonCode: string) => Promise<void>;
+  openSupportCase?: (orderId: string, message: string) => Promise<void>;
   trackOrder?: (orderId: string) => Promise<void>;
   setProductCategory?: (cat: string) => Promise<void>;
   setProductSort?: (sort: string) => Promise<void>;

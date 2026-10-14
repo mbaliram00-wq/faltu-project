@@ -2,18 +2,17 @@
  * LineRow — one order line as the picker sees it.
  *
  * Numbers first: how many are needed, how many are in the bag, how many the
- * shelf claims to hold. Stock on hand is the only guidance the backend can
- * actually give — there is no aisle, shelf or bin in this catalogue.
+ * shelf claims to hold, and where on the shelf when the catalogue sets it.
  *
  * The row is NOT one big button. It carries a quantity stepper, and a stepper
  * nested inside a press target fires the wrong control while the picker walks
  * (§12). So the row is a plain container and every control is its own 44pt
  * target.
  */
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
-import type { LineProgress, ResolvedLine } from '../lib/picking';
+import { clampPickedQty, type LineProgress, type ResolvedLine } from '../lib/picking';
 import { shortId } from '../lib/format';
 import { t } from '../lib/strings';
 import { Pill, toneColors, type Tone } from './ui';
@@ -31,18 +30,31 @@ export function LineRow({
   onRecord,
   name,
   category,
+  brand,
+  packSize,
+  location,
+  imageUrl,
   theme,
   canPick,
   canSubstitute,
   busy,
   onSubstitute,
+  onScan,
+  /** Rendered as an accent card — used for the one line being worked. */
+  active,
 }: {
   line: ResolvedLine;
-  /** Units this picker recorded for this line. Absent until they count it. */
+  /** Units the server recorded for this line. Absent until they count it. */
   progress?: LineProgress;
   onRecord?: (pickedQty: number) => void;
   name: string;
   category?: string | null;
+  /** Brand line under the name; pack size sits next to it. */
+  brand?: string | null;
+  packSize?: string | null;
+  /** Shelf location, or null — null says "location unknown", never invents one. */
+  location?: string | null;
+  imageUrl?: string | null;
   theme: FaltuTheme;
   /** The order is PICKING, so units may be recorded. */
   canPick: boolean;
@@ -50,39 +62,68 @@ export function LineRow({
   canSubstitute: boolean;
   busy?: boolean;
   onSubstitute: () => void;
+  onScan?: () => void;
+  /** Marks the active card — the line the picker is on right now. */
+  active?: boolean;
 }) {
   const visual = ISSUE_VISUAL[line.issue];
   const tc = toneColors(visual.tone, theme.colors);
-  const actionable = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK';
+  // Two different problems, both needing a decision before the bag closes:
+//   1. the catalogue said the stock is not there  → SHORT / OUT_OF_STOCK
+//   2. the shelf did not hold what the catalogue promised → the picker
+//      recorded fewer units than ordered
+// The second is the common grocery case, so it must offer substitution too.
+const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK';
 
   const picked = progress?.pickedQty ?? 0;
   const left = Math.max(0, line.quantity - picked);
   // The catalogue said the stock was there, so a short count here is a
   // shelf-vs-system mismatch — the surprising case, so it is called out.
   const mismatch = progress != null && picked < line.quantity && line.issue === 'OK';
+  /** Short in any sense, including a picker-confirmed short pick. */
+  const needsDecision = shortByCatalogue || (picked > 0 && picked < line.quantity);
 
-  const set = (n: number) => onRecord?.(Math.max(0, Math.min(999, n)));
+  // Clamp to what the order actually needs — the server clamps too, but the UI
+  // must never offer a number the order cannot accept.
+  const set = (n: number) => onRecord?.(clampPickedQty(line.quantity, n));
 
   return (
     <View
       style={[
         styles.row,
         {
+          // Active = accent border on the normal surface. Never an accent fill:
+          // green is reserved for "done", and this card is work still to do.
           backgroundColor: theme.colors.surface,
-          borderColor: mismatch ? theme.colors.statusWarning : theme.colors.border,
+          borderColor: active
+            ? theme.colors.accent
+            : mismatch
+              ? theme.colors.statusWarning
+              : theme.colors.border,
+          borderLeftWidth: active ? 4 : 1,
           borderRadius: theme.radius.md,
         },
       ]}
       accessibilityLabel={`${name}, need ${line.quantity}, ${picked} picked, ${line.available} on hand, ${visual.label}${mismatch ? `, ${t('pickedShort')}` : ''}`}
     >
       <View style={styles.top}>
+        {imageUrl ? (
+          <Image source={{ uri: imageUrl }} style={styles.thumb} accessibilityIgnoresInvertColors />
+        ) : null}
         <View style={styles.main}>
           <Text style={[styles.name, { color: theme.colors.text }]} numberOfLines={2}>
             {name}
           </Text>
-          {category ? (
+          {/* Brand + pack size identify the exact SKU; category is orientation only. */}
+          {brand || packSize || category ? (
             <Text style={[styles.category, { color: theme.colors.textMuted }]} numberOfLines={1}>
-              {category}
+              {[brand, packSize, category].filter(Boolean).join(' · ')}
+            </Text>
+          ) : null}
+          {/* Never invent an aisle: no location means saying so. */}
+          {canPick ? (
+            <Text style={[styles.location, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+              {location ? `${t('shelf')} ${location}` : t('locationUnknown')}
             </Text>
           ) : null}
         </View>
@@ -112,7 +153,7 @@ export function LineRow({
       </View>
 
       {line.substituted ? (
-        <Text style={[styles.subOf, { color: theme.colors.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.subOf, { color: theme.colors.textSecondary }]} numberOfLines={1}>
           replaces {shortId(line.substituteOfProductId ?? '')}
         </Text>
       ) : null}
@@ -130,7 +171,14 @@ export function LineRow({
             >
               <Feather name="minus" size={18} color={picked <= 0 ? theme.colors.textMuted : theme.colors.text} />
             </TouchableOpacity>
-            <Text style={[styles.count, { color: theme.colors.text }]} accessibilityLabel={`${picked} picked`}>
+            <Text
+              style={[styles.count, { color: theme.colors.text }]}
+              accessibilityLabel={`${picked} picked`}
+              // The write lands server-side before the number moves, so this is
+              // the only confirmation a screen-reader user gets on the picker's
+              // most frequent action.
+              accessibilityLiveRegion="polite"
+            >
               {picked}
             </Text>
             <TouchableOpacity
@@ -162,7 +210,27 @@ export function LineRow({
             </Text>
           </TouchableOpacity>
 
-          {actionable && canSubstitute ? (
+          {/* Scan is the primary path on the active card; substitution stays secondary. */}
+          {onScan ? (
+            <TouchableOpacity
+              style={[
+                styles.scanBtn,
+                { backgroundColor: busy ? theme.colors.surfaceHigh : theme.colors.accent, borderRadius: theme.radius.sm },
+              ]}
+              onPress={onScan}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !!busy }}
+              accessibilityLabel={t('scanItem')}
+            >
+              <Feather name="maximize" size={14} color={busy ? theme.colors.textMuted : theme.colors.textOnAccent} />
+              <Text style={[styles.subBtnText, { color: busy ? theme.colors.textMuted : theme.colors.textOnAccent }]}>
+                {t('scanItem')}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {needsDecision && canSubstitute ? (
             <TouchableOpacity
               style={[styles.subBtn, { borderColor: theme.colors.accent, borderRadius: theme.radius.sm, opacity: busy ? 0.5 : 1 }]}
               onPress={onSubstitute}
@@ -176,7 +244,7 @@ export function LineRow({
             </TouchableOpacity>
           ) : null}
         </View>
-      ) : actionable ? (
+      ) : needsDecision ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('startPick')}</Text>
       ) : null}
     </View>
@@ -187,14 +255,16 @@ const styles = StyleSheet.create({
   row: { borderWidth: 1, padding: 10, marginBottom: 8 },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   main: { flex: 1, minWidth: 0 },
+  thumb: { width: 44, height: 44, borderRadius: 6, backgroundColor: 'transparent' },
   name: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
   category: { fontSize: 11, marginTop: 1 },
+  location: { fontSize: 12, fontWeight: '700', marginTop: 3 },
   numbers: { flexDirection: 'row', gap: 12, marginTop: 6, flexWrap: 'wrap' },
   need: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   picked: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   left: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   onHand: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  subOf: { fontSize: 10, marginTop: 3, fontVariant: ['tabular-nums'] },
+  subOf: { fontSize: 12, marginTop: 3, fontVariant: ['tabular-nums'] },
   right: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' },
   stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1 },
@@ -220,5 +290,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   subBtnText: { fontSize: 13, fontWeight: '800' },
+  scanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   hint: { fontSize: 11, fontWeight: '600', marginTop: 6 },
 });

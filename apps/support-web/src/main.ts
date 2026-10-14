@@ -12,6 +12,8 @@ import {
   type DispatchQueueItem,
   type RiderLoad,
   type ReturnRequest,
+  type SupportCase,
+  type SupportCaseMessage,
   type WelfareAccrual,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -25,16 +27,19 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-type Tab = 'orders' | 'dispatch' | 'returns' | 'welfare' | 'notifications';
+type Tab = 'orders' | 'dispatch' | 'returns' | 'cases' | 'welfare' | 'notifications';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'orders', label: 'Orders' },
   { id: 'dispatch', label: 'Dispatch' },
   { id: 'returns', label: 'Returns' },
+  { id: 'cases', label: 'Cases' },
   { id: 'welfare', label: 'Welfare' },
   { id: 'notifications', label: 'Notifications' },
 ];
 
-let token = (() => { try { return localStorage.getItem('faltu_support_token') ?? ''; } catch { return ''; } })();
+// Memory only. Drop any previously persisted token (audit: no JWT in localStorage).
+try { localStorage.removeItem('faltu_support_token'); } catch { /* private mode */ }
+let token = '';
 let me: AuthUser | null = null;
 let tab: Tab = 'orders';
 let orderIdInput = '';
@@ -51,6 +56,13 @@ let riderLoads: RiderLoad[] = [];
 let welfare: { riderId: string; totalRides: number; totalPaisa: number; quarters: { quarter: string; rides: number; feePaisa: number }[]; rows: WelfareAccrual[] } | null = null;
 let welfareRiderId = '';
 let returns: ReturnRequest[] = [];
+/** orderId → payment, fetched alongside returns for the status column. */
+let returnPayments: Record<string, Payment | null> = {};
+let cases: SupportCase[] = [];
+let caseFilter = '';
+let selectedCase: SupportCase | null = null;
+let selectedCaseMessages: SupportCaseMessage[] = [];
+let caseReplyBody = '';
 let statusMsg = '';
 let loading = false;
 /** Timestamp of the last successful authoritative load (freshness signal). */
@@ -215,6 +227,18 @@ async function loadRecent() {
     returns = await api.listReturnRequests({ limit: 50 });
   } catch {
     returns = [];
+  }
+  try {
+    cases = await api.listSupportCases(caseFilter ? { status: caseFilter as SupportCase['status'], limit: 50 } : { limit: 50 });
+  } catch {
+    cases = [];
+  }
+  try {
+    const ids = [...new Set(returns.map((r) => r.orderId))];
+    const settled = await Promise.allSettled(ids.map((id) => api.getPaymentByOrder(id)));
+    returnPayments = Object.fromEntries(ids.map((id, i) => [id, settled[i].status === 'fulfilled' ? settled[i].value : null]));
+  } catch {
+    returnPayments = {};
   }
   loadedAt = Date.now();
   render();
@@ -389,13 +413,72 @@ function returnsHtml() {
       </div>
       <p class="muted" style="margin:0 0 .5rem"><code>GET /returns</code> · inspect to refund+restock or reject</p>
       <table>
-        <thead><tr><th>Order</th><th>Reason</th><th>Evidence</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Order</th><th>Reason</th><th>Evidence</th><th>Status</th><th>Payment</th><th></th></tr></thead>
         <tbody>
           ${returns.length
-            ? returns.map((r) => `<tr><td><code title="${escapeHtml(r.orderId)}">${short(r.orderId)}</code></td><td class="muted">${escapeHtml(r.reasonCode)}${r.description ? ` · ${escapeHtml(r.description.slice(0, 40))}` : ''}</td><td>${r.evidenceUrls.length ? r.evidenceUrls.map((u) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(u)}" alt="return evidence" style="width:2.4rem;height:2.4rem;object-fit:cover;border-radius:4px;vertical-align:middle" /></a>`).join(' ') : '<span class="muted">—</span>'}</td><td><span class="badge">${escapeHtml(r.status)}</span>${r.verified === true ? ' ✓' : r.verified === false ? ' ✗' : ''}</td><td>${r.status === 'PENDING' ? `<button type="button" class="ghost" data-approve="${escapeHtml(r.id)}" disabled="${loading}">Approve</button><button type="button" class="ghost" data-reject="${escapeHtml(r.id)}" disabled="${loading}">Reject</button>` : ''}</td></tr>`).join('')
-            : '<tr><td colspan="5" class="muted">No return requests yet</td></tr>'}
+            ? returns.map((r) => {
+                const pay = returnPayments[r.orderId];
+                const payCell = pay
+                  ? `<span class="badge">${escapeHtml(pay.status)}</span>${pay.amountPaisa != null ? ` ${pay.amountPaisa}p` : ''}`
+                  : '<span class="muted">—</span>';
+                return `<tr><td><code title="${escapeHtml(r.orderId)}">${short(r.orderId)}</code></td><td class="muted">${escapeHtml(r.reasonCode)}${r.description ? ` · ${escapeHtml(r.description.slice(0, 40))}` : ''}</td><td>${r.evidenceUrls.length ? r.evidenceUrls.map((u) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(u)}" alt="return evidence" style="width:2.4rem;height:2.4rem;object-fit:cover;border-radius:4px;vertical-align:middle" /></a>`).join(' ') : '<span class="muted">—</span>'}</td><td><span class="badge">${escapeHtml(r.status)}</span>${r.verified === true ? ' ✓' : r.verified === false ? ' ✗' : ''}</td><td>${payCell}</td><td>${r.status === 'PENDING' ? `<button type="button" class="ghost" data-approve="${escapeHtml(r.id)}" disabled="${loading}">Approve</button><button type="button" class="ghost" data-reject="${escapeHtml(r.id)}" disabled="${loading}">Reject</button>` : ''}</td></tr>`;
+              }).join('')
+            : '<tr><td colspan="6" class="muted">No return requests yet</td></tr>'}
         </tbody>
       </table>
+    </section>`;
+}
+
+function casesHtml() {
+  const statusBadge = (s: string) => `<span class="badge">${escapeHtml(s)}</span>`;
+  return `
+    <section class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
+        <h2 style="margin:0;font-size:1rem">Support cases (${cases.length})</h2>
+        <div class="row" style="gap:.4rem;align-items:center">
+          <select id="caseFilter" style="max-width:9rem">
+            <option value=""${caseFilter === '' ? ' selected' : ''}>All statuses</option>
+            <option value="OPEN"${caseFilter === 'OPEN' ? ' selected' : ''}>OPEN</option>
+            <option value="RESOLVED"${caseFilter === 'RESOLVED' ? ' selected' : ''}>RESOLVED</option>
+            <option value="CLOSED"${caseFilter === 'CLOSED' ? ' selected' : ''}>CLOSED</option>
+          </select>
+          <button type="button" id="reloadCases" class="ghost" disabled="${loading}">Refresh</button>
+        </div>
+      </div>
+      <p class="muted" style="margin:0 0 .5rem"><code>GET /support</code> · buyer replies while OPEN; ops reply/status/intent</p>
+      <table>
+        <thead><tr><th>Subject</th><th>Buyer</th><th>Order</th><th>Intent</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          ${cases.length
+            ? cases.map((c) => `<tr><td>${escapeHtml(c.subject)}</td><td><code>${short(c.buyerId)}</code></td><td>${c.orderId ? `<code title="${escapeHtml(c.orderId)}">${short(c.orderId)}</code>` : '<span class="muted">—</span>'}</td><td class="muted">${escapeHtml(c.intent)}</td><td>${statusBadge(c.status)}</td><td><button type="button" class="ghost" data-case-open="${escapeHtml(c.id)}" disabled="${loading}">Open</button></td></tr>`).join('')
+            : '<tr><td colspan="6" class="muted">No cases yet</td></tr>'}
+        </tbody>
+      </table>
+      ${selectedCase ? `
+        <div style="margin-top:1rem;border-top:1px solid var(--border,#ddd);padding-top:.8rem">
+          <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .5rem">
+            <h3 style="margin:0;font-size:.95rem">${escapeHtml(selectedCase.subject)} ${statusBadge(selectedCase.status)} <span class="muted">${escapeHtml(selectedCase.intent)}</span></h3>
+            <div class="row" style="gap:.4rem">
+              ${selectedCase.status !== 'CLOSED' ? `
+                <button type="button" class="ghost" data-case-resolve="${escapeHtml(selectedCase.id)}" disabled="${loading}">${selectedCase.status === 'OPEN' ? 'Resolve' : 'Reopen'}</button>
+                <button type="button" class="ghost" data-case-close="${escapeHtml(selectedCase.id)}" disabled="${loading}">Close</button>
+              ` : ''}
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:.35rem;margin-bottom:.6rem">
+            ${selectedCaseMessages.length
+              ? selectedCaseMessages.map((m) => `<div style="padding:.4rem .6rem;background:${m.authorRole === 'buyer' ? 'var(--bg-subtle,#f4f4f5)' : 'var(--bg-muted,#eef2ff)'};border-radius:6px"><strong>${escapeHtml(m.authorRole)}</strong> <span class="muted">${escapeHtml(m.createdAt)}</span><br/>${escapeHtml(m.body)}</div>`).join('')
+              : '<p class="muted" style="margin:0">No messages loaded</p>'}
+          </div>
+          ${selectedCase.status !== 'CLOSED' ? `
+            <label>Reply</label>
+            <textarea id="caseReply" rows="2" placeholder="Reply to buyer…">${escapeHtml(caseReplyBody)}</textarea>
+            <div class="row" style="margin-top:.4rem">
+              <button type="button" id="caseSendReply" disabled="${loading}">Send reply</button>
+            </div>
+          ` : '<p class="muted">Case closed — no further replies.</p>'}
+        </div>
+      ` : ''}
     </section>`;
 }
 
@@ -436,7 +519,7 @@ function render() {
 
       <section class="card">
         <label>Support JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
+        <textarea id="token" rows="2" placeholder="paste token (not stored in the DOM)" autocomplete="off"></textarea>
         <div class="row">
           <button type="button" id="save" disabled="${loading}">Save & load</button>
           <button type="button" id="reload" class="ghost" disabled="${loading}">Recent orders</button>
@@ -449,6 +532,7 @@ function render() {
       ${tab === 'orders' ? ordersHtml() : ''}
       ${tab === 'dispatch' ? dispatchHtml() : ''}
       ${tab === 'returns' ? returnsHtml() : ''}
+      ${tab === 'cases' ? casesHtml() : ''}
       ${tab === 'welfare' ? welfareHtmlSection() : ''}
       ${tab === 'notifications' ? notificationsHtml() : ''}
 
@@ -459,7 +543,9 @@ function render() {
 
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    localStorage.setItem('faltu_support_token', token);
+    // Memory only — do not persist JWT to localStorage (XSS + shared-machine risk).
+    try { localStorage.removeItem('faltu_support_token'); } catch { /* private mode */ }
+    (document.querySelector('#token') as HTMLTextAreaElement).value = '';
     loading = true; render();
     void client()
       .me()
@@ -629,6 +715,67 @@ function render() {
           void client().inspectReturnRequest(id, { verified: false }).then(() => loadRecent()).then(() => setStatus('Return rejected')).catch((e) => setStatus(String(e))).finally(() => { loading = false; render(); });
         })();
       });
+    });
+  }
+
+  if (tab === 'cases') {
+    bindEvent(document.querySelector('#reloadCases'), 'click', () => {
+      const sel = document.querySelector('#caseFilter') as HTMLSelectElement | null;
+      caseFilter = sel?.value ?? '';
+      loading = true; render();
+      void client().listSupportCases(caseFilter ? { status: caseFilter as SupportCase['status'], limit: 50 } : { limit: 50 })
+        .then((rows) => { cases = rows; selectedCase = null; selectedCaseMessages = []; render(); setStatus(`Cases · ${rows.length}`); })
+        .catch((e) => setStatus(String(e)))
+        .finally(() => { loading = false; render(); });
+    });
+    document.querySelectorAll('[data-case-open]').forEach((btn) => {
+      bindEvent(btn, 'click', () => {
+        const id = (btn as HTMLElement).dataset['caseOpen']!;
+        loading = true; render();
+        void client().getSupportCase(id)
+          .then((c) => { selectedCase = c; selectedCaseMessages = c.messages ?? []; caseReplyBody = ''; })
+          .then(() => setStatus(`Opened case ${short(id)}`))
+          .catch((e) => setStatus(String(e)))
+          .finally(() => { loading = false; render(); });
+      });
+    });
+    document.querySelectorAll('[data-case-resolve]').forEach((btn) => {
+      bindEvent(btn, 'click', () => {
+        const id = (btn as HTMLElement).dataset['caseResolve']!;
+        const next = selectedCase?.status === 'OPEN' ? 'RESOLVED' : 'OPEN';
+        loading = true; render();
+        void client().updateSupportCase(id, { status: next })
+          .then((c) => { selectedCase = c; })
+          .then(() => setStatus(`Case → ${next}`))
+          .catch((e) => setStatus(String(e)))
+          .finally(() => { loading = false; render(); });
+      });
+    });
+    document.querySelectorAll('[data-case-close]').forEach((btn) => {
+      bindEvent(btn, 'click', () => {
+        void (async () => {
+          const id = (btn as HTMLElement).dataset['caseClose']!;
+          if (!(await confirmModal('CLOSE_CASE', id))) return;
+          loading = true; render();
+          void client().updateSupportCase(id, { status: 'CLOSED' })
+            .then((c) => { selectedCase = c; })
+            .then(() => setStatus('Case closed'))
+            .catch((e) => setStatus(String(e)))
+            .finally(() => { loading = false; render(); });
+        })();
+      });
+    });
+    bindEvent(document.querySelector('#caseSendReply'), 'click', () => {
+      const id = selectedCase?.id;
+      if (!id) return;
+      const body = (document.querySelector('#caseReply') as HTMLTextAreaElement | null)?.value.trim() ?? '';
+      if (!body) { setStatus('Reply body required'); return; }
+      loading = true; render();
+      void client().replySupportCase(id, { body })
+        .then((m) => { selectedCaseMessages = [...selectedCaseMessages, m]; caseReplyBody = ''; })
+        .then(() => setStatus('Reply sent'))
+        .catch((e) => setStatus(String(e)))
+        .finally(() => { loading = false; render(); });
     });
   }
 

@@ -16,6 +16,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
@@ -304,7 +305,7 @@ export function Screen({
         }}
       >
         <LinearGradient
-          colors={[GLASS.scrollFade, 'rgba(11, 18, 32, 0)']}
+          colors={[GLASS.scrollFade, GLASS.scrollFadeClear]}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -318,7 +319,7 @@ export function Screen({
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 96 }}
       >
         <LinearGradient
-          colors={['rgba(11, 18, 32, 0)', GLASS.scrollFade]}
+          colors={[GLASS.scrollFadeClear, GLASS.scrollFade]}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -397,16 +398,20 @@ export function IconButton({
   label,
   onPress,
   badge,
+  testID,
 }: {
   icon: React.ComponentProps<typeof Feather>['name'];
   label: string;
   onPress: () => void;
   badge?: number;
+  /** Stable selector for UI automation (RN testID → Android resource-id). */
+  testID?: string;
 }) {
   const t = useAppTheme();
   const { reduceTransparency } = useGlassA11y();
   return (
     <TouchableOpacity
+      testID={testID}
       onPress={onPress}
       activeOpacity={0.9}
       accessibilityRole="button"
@@ -431,8 +436,8 @@ export function IconButton({
             right: 4,
             minWidth: 16,
             height: 16,
-            borderRadius: 8,
-            paddingHorizontal: 4,
+            borderRadius: t.radius.full,
+            paddingHorizontal: t.space['2xs'],
             backgroundColor: t.colors.danger,
             alignItems: 'center',
             justifyContent: 'center',
@@ -729,7 +734,7 @@ export function StatusChip({ label, tone }: { label: string; tone: 'success' | '
           paddingVertical: 5,
         }}
       >
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+        <View style={{ width: 8, height: 8, borderRadius: t.radius.full, backgroundColor: color }} />
         <Text style={{ color, fontSize: TYPE.caption, fontWeight: '700' }}>{label}</Text>
       </View>
     </View>
@@ -780,7 +785,7 @@ export function ActionButton({
             : GLASS.fillStrong
           : t.colors.accent;
   const fg =
-    tone === 'neutral' ? t.colors.text : tone === 'warning' ? '#0f172a' : t.isDark ? '#0f172a' : '#ffffff';
+    tone === 'neutral' ? t.colors.text : tone === 'warning' ? t.colors.bg : t.colors.textOnAccent;
   const blocked = Boolean(disabled) || Boolean(loading);
   const scale = useRef(new Animated.Value(1)).current;
   const press = (to: number) => {
@@ -824,7 +829,7 @@ export function ActionButton({
       {/* Gloss: specular top falloff so the button reads as a physical key. */}
       {tone === 'neutral' || reduceTransparency ? null : (
         <LinearGradient
-          colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
+          colors={[...GLASS.gloss]}
           locations={[0, 0.5]}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
@@ -907,6 +912,7 @@ export function ListRow({
   onPress,
   accessibilityLabel,
   badge,
+  titleLines,
 }: {
   icon?: React.ComponentProps<typeof Feather>['name'];
   title: string;
@@ -918,6 +924,8 @@ export function ListRow({
   accessibilityLabel?: string;
   /** Small unread/new dot on the trailing edge. */
   badge?: boolean;
+  /** Title lines before truncation — default 1; 2 for long status labels. */
+  titleLines?: number;
 }) {
   const t = useAppTheme();
   const tint =
@@ -939,7 +947,7 @@ export function ListRow({
           style={{
             width: 34,
             height: 34,
-            borderRadius: 17,
+            borderRadius: t.radius.full,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: GLASS.fillStrong,
@@ -949,7 +957,7 @@ export function ListRow({
         </View>
       ) : null}
       <View style={{ flex: 1, gap: 1 }}>
-        <Text style={{ color: t.colors.textStrong, fontSize: 14.5, fontWeight: '700' }} numberOfLines={1}>
+        <Text style={{ color: t.colors.textStrong, fontSize: 14.5, fontWeight: '700' }} numberOfLines={titleLines ?? 1}>
           {title}
         </Text>
         {subtitle ? (
@@ -1084,6 +1092,7 @@ export function LabeledInput({
   placeholder,
   secureTextEntry,
   id,
+  testID,
   hint,
 }: {
   label: string;
@@ -1092,6 +1101,8 @@ export function LabeledInput({
   placeholder?: string;
   secureTextEntry?: boolean;
   id?: string;
+  /** Stable selector for UI automation (RN testID → Android resource-id). */
+  testID?: string;
   /** Validation copy, announced with the field instead of floating loose. */
   hint?: string;
 }) {
@@ -1101,6 +1112,7 @@ export function LabeledInput({
       <Text style={{ color: t.colors.textSecondary, fontWeight: '600', fontSize: 13 }}>{label}</Text>
       <TextInput
         nativeID={id}
+        testID={testID}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -1129,4 +1141,200 @@ export function LabeledInput({
 export function Spinner() {
   const t = useAppTheme();
   return <ActivityIndicator color={t.colors.accent} />;
+}
+
+/**
+ * Settings row: label + optional hint + a switch. Touch target is the whole
+ * row (MIN_TAP) so a gloved rider toggles without hunting for the thumb.
+ * Custom track instead of RN Switch: consistent on both platforms.
+ */
+export function SettingsToggle({
+  label,
+  hint,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  const t = useAppTheme();
+  return (
+    <TouchableOpacity
+      onPress={() => !disabled && onChange(!value)}
+      activeOpacity={0.8}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: t.space.sm,
+        minHeight: MIN_TAP,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={{ color: t.colors.textStrong, fontSize: 14.5, fontWeight: '600' }}>{label}</Text>
+        {hint ? (
+          <Text style={{ color: t.colors.textMuted, fontSize: 12.5 }}>{hint}</Text>
+        ) : null}
+      </View>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{
+          width: 46,
+          height: 28,
+          borderRadius: t.radius.full,
+          backgroundColor: value ? t.colors.accent : t.colors.borderStrong,
+          padding: 3,
+          alignItems: value ? 'flex-end' : 'flex-start',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: t.radius.full,
+            backgroundColor: t.colors.textStrong,
+          }}
+        />
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+/** Skeleton block for loading states (no fake data — shape only, no animation). */
+export function Skeleton({ width = '100%', height = 16 }: { width?: number | string; height?: number }) {
+  const t = useAppTheme();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: width as number,
+        height,
+        borderRadius: t.radius.sm,
+        backgroundColor: t.colors.borderStrong,
+      }}
+    />
+  );
+}
+
+/** Screen loading skeleton for Profile: header + section blocks. */
+export function ProfileSkeleton() {
+  const t = useAppTheme();
+  return (
+    <View style={{ gap: t.space.md }} accessibilityRole="progressbar" accessibilityLabel="Loading profile">
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <Skeleton width={52} height={52} />
+          <View style={{ flex: 1, gap: t.space['2xs'] }}>
+            <Skeleton width="60%" height={18} />
+            <Skeleton width="40%" height={14} />
+          </View>
+        </View>
+      </Card>
+      <Card>
+        <View style={{ gap: t.space.xs }}>
+          <Skeleton width="35%" height={12} />
+          <Skeleton height={14} />
+          <Skeleton height={14} />
+        </View>
+      </Card>
+      <Card>
+        <View style={{ gap: t.space.xs }}>
+          <Skeleton width="35%" height={12} />
+          <Skeleton height={14} />
+          <Skeleton height={14} />
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+/**
+ * Accessible confirmation dialog. In-app (not Alert) so it renders in
+ * screenshots and Maestro view hierarchies with stable testIDs.
+ */
+export function ConfirmDialog({
+  visible,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  destructive,
+  onConfirm,
+  onCancel,
+  testID,
+}: {
+  visible: boolean;
+  title: string;
+  message?: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  destructive?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  testID?: string;
+}) {
+  const t = useAppTheme();
+  // Modal (not absolute overlay): a dialog inside a ScrollView would position
+  // against scroll content and render off-screen when the list is scrolled.
+  return (
+    <Modal visible={visible} transparent animationType="fade">
+    <View
+      testID={testID}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        padding: t.space.lg,
+      }}
+    >
+      <View
+        accessibilityRole="alert"
+        accessibilityViewIsModal
+        style={{
+          width: '100%',
+          maxWidth: 340,
+          backgroundColor: t.colors.surfaceHigh,
+          borderRadius: t.radius.lg,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: t.colors.borderStrong,
+          padding: t.space.md,
+          gap: t.space.sm,
+        }}
+      >
+        <Text style={{ color: t.colors.textStrong, fontSize: 16, fontWeight: '800' }}>{title}</Text>
+        {message ? (
+          <Text style={{ color: t.colors.textMuted, fontSize: 13.5 }}>{message}</Text>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: t.space.xs, marginTop: t.space['2xs'] }}>
+          <View style={{ flex: 1 }}>
+            <ActionButton label={cancelLabel} tone="neutral" onPress={onCancel} testID="dialog-cancel" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <ActionButton
+              label={confirmLabel}
+              tone={destructive ? 'danger' : 'primary'}
+              onPress={onConfirm}
+              testID="dialog-confirm"
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+    </Modal>
+  );
 }

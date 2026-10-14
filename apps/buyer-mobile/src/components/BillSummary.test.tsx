@@ -74,6 +74,38 @@ function renderBill(props: Parameters<typeof BillSummary>[0]): string[] {
   return strings(BillSummary(props));
 }
 
+/** Collect the props of every rendered element (same walk, props instead of text). */
+function propsOf(node: unknown, out: Record<string, unknown>[] = []): Record<string, unknown>[] {
+  if (node == null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const child of node) propsOf(child, out);
+    return out;
+  }
+  const el = node as AnyEl;
+  if (!('props' in el)) return out;
+  const props = (el.props ?? {}) as Record<string, unknown>;
+  out.push(props);
+  let type: unknown = el.type;
+  if (type !== null && typeof type === 'object' && 'type' in (type as object)) {
+    type = (type as { type: unknown }).type;
+  }
+  if (typeof type === 'function') {
+    if ((type as { __host?: boolean }).__host) {
+      propsOf(props.children, out);
+      return out;
+    }
+    propsOf((type as (p: unknown) => unknown)(props), out);
+    return out;
+  }
+  propsOf(props.children, out);
+  return out;
+}
+
+function progressProp(props: Parameters<typeof BillSummary>[0]): number | undefined {
+  const bar = propsOf(BillSummary(props)).find((p) => p.accessibilityRole === 'progressbar');
+  return (bar?.accessibilityValue as { now: number } | undefined)?.now;
+}
+
 describe('BillSummary', () => {
   it('To pay = item total + delivery − discount, in paisa', () => {
     const s = renderBill({ subtotalPaisa: 14_000, deliveryPaisa: 2_900, discountPaisa: 5_000 });
@@ -116,5 +148,13 @@ describe('BillSummary', () => {
     expect(s.filter((x) => x === 'Add ₹154 more for free delivery')).toHaveLength(1);
     expect(s.filter((x) => x === '− ₹3')).toHaveLength(1);
     expect(s.some((x) => x.includes('You saved'))).toBe(false); // duplicate footer removed
+  });
+
+  it('free-delivery progress track shows the gap, hides when free/unknown', () => {
+    const half = { subtotalPaisa: 7_700, deliveryPaisa: 2_500, deliveryHint: 'Add ₹77 more for free delivery', freeDeliveryProgress: 0.5 };
+    expect(progressProp(half)).toBe(50);
+    expect(progressProp({ ...half, freeDeliveryProgress: 1 })).toBeUndefined();
+    expect(progressProp({ ...half, freeDeliveryProgress: null })).toBeUndefined();
+    expect(progressProp({ ...half, deliveryPaisa: null })).toBeUndefined();
   });
 });

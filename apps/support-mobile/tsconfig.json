@@ -7,11 +7,23 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "lib": ["ES2022"],
-    "types": ["react"],
+    "lib": [
+      "ES2022"
+    ],
+    "types": [
+      "react"
+    ],
     "paths": {
-      "@faltu/api-client": ["../../packages/api-client/src"]
+      "@faltu/api-client": [
+        "../../packages/api-client/src"
+      ]
     }
   },
-  "include": ["App.tsx", "shims.d.ts"]
+  "include": [
+    "App.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "shims.d.ts"
+  ],
+  "extends": "expo/tsconfig.base"
 }

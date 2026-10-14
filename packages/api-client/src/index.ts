@@ -245,6 +245,10 @@ export interface OrderTimeline {
   };
   /** Stage 13: rough remaining minutes (null when terminal). */
   etaMinutes: number | null;
+  /** Stage 13: ETA window lower bound (same heuristic; null when terminal). */
+  etaMin: number | null;
+  /** Stage 13: ETA window upper bound (null when terminal). */
+  etaMax: number | null;
   /** Stage 13: UI phase chip. */
   phase: string;
   /** Stage 17: existing rating if any. */
@@ -284,6 +288,8 @@ export const RETURN_REASON_CODES = [
   'DAMAGED',
   'WRONG_ITEM',
   'EXPIRED',
+  'UNDERWEIGHT',
+  'MISSING',
   'QUALITY',
   'OTHER',
 ] as const;
@@ -356,7 +362,7 @@ export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
     me: () => Promise<AuthUser>;
-    updateMe: (input: { name?: string; email?: string }) => Promise<AuthUser>;
+    updateMe: (input: { name?: string | null; email?: string | null }) => Promise<AuthUser>;
   listOrders: (opts?: {
     buyerId?: string;
     status?: string;
@@ -482,7 +488,7 @@ export interface FaltuApiClient {
     input: CreateOrderInput,
     opts?: { idempotencyKey?: string },
   ) => Promise<Order>;
-  transitionOrderStatus: (id: string, status: string) => Promise<Order>;
+  transitionOrderStatus: (id: string, status: string, reason?: string) => Promise<Order>;
   getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>;
   setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<any>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
@@ -825,6 +831,32 @@ export interface FaltuApiClient {
 }) => Promise<StoreProduct[]>;
   /** Authoritative single product — PDP deep link / cold start / revalidation. */
   getProduct: (productId: string) => Promise<StoreProduct>;
+  /** Partner catalog write — POST /stores/:storeId/products. */
+  createStoreProduct: (
+    storeId: string,
+    input: {
+      name: string;
+      pricePaisa: number;
+      description?: string | null;
+      category?: string | null;
+      veg?: boolean | null;
+      mrpPaisa?: number | null;
+      images?: string[];
+    },
+  ) => Promise<StoreProduct>;
+  /** Partner catalog write — PATCH /products/:productId. */
+  patchProduct: (
+    productId: string,
+    input: {
+      name?: string;
+      pricePaisa?: number;
+      description?: string | null;
+      category?: string | null;
+      veg?: boolean | null;
+      mrpPaisa?: number | null;
+      images?: string[];
+    },
+  ) => Promise<StoreProduct>;
   listStoreRecommendations: (
     storeId: string,
     opts?: { productId?: string; limit?: number },
@@ -2034,6 +2066,21 @@ export interface FaltuApiClient {
     id: string,
     body: { type: 'REFUND' | 'REPLACEMENT' | 'COUPON' | 'REJECTED'; amountPaisa?: number; notes?: string },
   ) => Promise<ReturnRequest>;
+  createSupportCase: (body: {
+    subject: string;
+    message: string;
+    orderId?: string;
+  }) => Promise<SupportCase>;
+  listSupportCases: (opts?: {
+    status?: SupportCaseStatus;
+    limit?: number;
+  }) => Promise<SupportCase[]>;
+  getSupportCase: (id: string) => Promise<SupportCase>;
+  replySupportCase: (id: string, body: { body: string }) => Promise<SupportCaseMessage>;
+  updateSupportCase: (
+    id: string,
+    body: { status?: SupportCaseStatus; intent?: SupportIntent },
+  ) => Promise<SupportCase>;
 }
 
 /** Ops dashboard snapshot — GET /ops/metrics (REALTIME_OPS_DASHBOARD.md). */
@@ -2042,6 +2089,15 @@ export interface OpsMetrics {
   velocity: { perMinute: number; windowMinutes: number; sampledAt: string };
   fleet: { availableRiders: number; poolSize: number; surgeMultiplier: number } | null;
   topSurgeZones: { cell: string; demand: number; supply: number; multiplier: number }[];
+  /** 5-minute error ring — this process only. null ratio = below sample floor. */
+  errors?: {
+    windowMinutes: number;
+    total: number;
+    serverErrors: number;
+    ratio: number | null;
+    top: { route: string; count: number }[];
+    sampledAt: string;
+  } | null;
 }
 
 /** One stuck order row — GET /ops/alerts. */
@@ -2184,6 +2240,44 @@ export interface ReturnRequest {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+}
+
+export const SUPPORT_CASE_STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
+export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
+
+export const SUPPORT_INTENTS = [
+  'refund',
+  'order_status',
+  'delivery',
+  'payment',
+  'account',
+  'product',
+  'other',
+] as const;
+export type SupportIntent = (typeof SUPPORT_INTENTS)[number];
+
+export interface SupportCaseMessage {
+  id: string;
+  caseId: string;
+  authorId: string;
+  authorRole: 'buyer' | 'rider' | 'support' | 'admin';
+  body: string;
+  createdAt: string;
+}
+
+export interface SupportCase {
+  id: string;
+  buyerId: string | null;
+  riderId: string | null;
+  orderId: string | null;
+  subject: string;
+  status: SupportCaseStatus;
+  intent: SupportIntent;
+  agentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  messages?: SupportCaseMessage[];
 }
 
 export interface CityConfig {  slug: string;
@@ -2379,7 +2473,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     baseUrl,
     health: () => request<HealthResponse>('GET', '/health'),
     me: () => request<AuthUser>('GET', '/me'),
-    updateMe: (input: { name?: string; email?: string }) => request<AuthUser>('PATCH', '/me', input),
+    updateMe: (input: { name?: string | null; email?: string | null }) => request<AuthUser>('PATCH', '/me', input),
     listOrders: (opts) => {
       const params = new URLSearchParams();
       if (opts?.buyerId) params.set('buyerId', opts.buyerId);
@@ -2478,8 +2572,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           ? { 'Idempotency-Key': opts.idempotencyKey }
           : undefined,
       ),
-    transitionOrderStatus: (id, status) =>
-      request<Order>('PATCH', `/orders/${id}/status`, { status }),
+    transitionOrderStatus: (id, status, reason) =>
+      request<Order>('PATCH', `/orders/${id}/status`, reason != null ? { status, reason } : { status }),
     substituteOrderItem: (orderId, body) =>
       request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
     suggestSubstituteCandidates: (orderId, productId) =>
@@ -2732,6 +2826,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<StoreProduct[]>('GET', `/stores/${storeId}/products${q}`);
     },
     getProduct: (productId) => request<StoreProduct>('GET', `/products/${productId}`),
+    createStoreProduct: (storeId, input) =>
+      request<StoreProduct>('POST', `/stores/${storeId}/products`, input),
+    patchProduct: (productId, input) =>
+      request<StoreProduct>('PATCH', `/products/${productId}`, input),
     listStoreRecommendations: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.productId) params.set('productId', opts.productId);
@@ -3631,5 +3729,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<ReturnRequest>('POST', `/returns/${id}/inspect`, body),
     resolveReturnRequest: (id, body) =>
       request<ReturnRequest>('POST', `/returns/${id}/resolve`, body),
+    createSupportCase: (body) => request<SupportCase>('POST', '/support', body),
+    listSupportCases: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<SupportCase[]>('GET', `/support${q}`);
+    },
+    getSupportCase: (id) => request<SupportCase>('GET', `/support/${id}`),
+    replySupportCase: (id, body) =>
+      request<SupportCaseMessage>('POST', `/support/${id}/replies`, body),
+    updateSupportCase: (id, body) =>
+      request<SupportCase>('PATCH', `/support/${id}`, body),
   };
 }

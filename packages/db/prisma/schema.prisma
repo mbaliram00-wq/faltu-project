@@ -467,6 +467,38 @@ model ReturnRequest {
   @@index([status])
 }
 
+model SupportCase {
+  id         String   @id @default(uuid())
+  buyerId    String?
+  riderId    String?
+  orderId    String?
+  subject    String
+  status     String   @default("OPEN") // OPEN | RESOLVED | CLOSED
+  intent     String   @default("other") // TicketIntent routing hint
+  agentId    String? // last-touching support agent
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  resolvedAt DateTime?
+  messages   SupportCaseMessage[]
+
+  @@index([buyerId])
+  @@index([riderId])
+  @@index([status])
+  @@index([orderId])
+}
+
+model SupportCaseMessage {
+  id         String      @id @default(uuid())
+  caseId     String
+  case       SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorRole String // buyer | support | admin
+  body       String
+  createdAt  DateTime    @default(now())
+
+  @@index([caseId])
+}
+
 model FeatureFlag {
   key               String    @id
   description       String?

@@ -20,6 +20,7 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { riderMapsUrl } from '../utils/maps';
 import { statusLabel } from '../utils/statusLabel';
+import { etaRangeLabel } from '@faltu/buyer-app';
 import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
 
 const POLL_MS = 20_000;
@@ -38,12 +39,15 @@ const VEHICLES: Record<string, string> = {
 const vehicleLabel = (v?: string | null): string => (v ? VEHICLES[v] ?? v : 'Delivery partner');
 
 /** One-line headline for the hero card — the sentence a world-class tracker leads with. */
-function headlineFor(status: string, phase: string, etaMinutes: number | null): string {
+function headlineFor(status: string, phase: string, etaMinutes: number | null, etaRange: string | null): string {
   if (status === 'DELIVERED') return 'Delivered';
   if (status === 'CANCELLED' || status === 'REFUNDED') return 'Order cancelled';
   if (phase === 'return') return 'Return in progress';
   if (phase === 'delivery_issue') return 'Delivery issue — we’re on it';
   if (phase === 'out_for_delivery') {
+    // Range wins over the point estimate (S1.1): "8–13 min", never a hard
+    // single number the delivery might contradict.
+    if (etaRange) return `Arriving in ${etaRange}`;
     return etaMinutes != null ? `Arriving in ~${etaMinutes} min` : 'Out for delivery';
   }
   if (phase === 'preparing') {
@@ -136,6 +140,12 @@ export function OrderTrackingScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const phase = tl?.phase ?? 'unknown';
   const eta = tl?.etaMinutes ?? null;
+  // Window from the timeline payload; null until the server sends both bounds
+  // (or on a terminal status) — never fabricated client-side.
+  const etaRange =
+    tl && tl.etaMin != null && tl.etaMax != null
+      ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
+      : null;
   const active = Boolean(tl) && !TERMINAL.has(status);
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
   const timeline = useMemo(
@@ -211,7 +221,7 @@ export function OrderTrackingScreen() {
                 Updated {relTime(tl.updatedAt)}
               </Text>
             </View>
-            <Text style={styles.headline}>{headlineFor(status, phase, eta)}</Text>
+            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange)}</Text>
             {active && eta != null ? (
               <View style={styles.etaRow}>
                 <Text style={styles.etaNum}>{eta}</Text>

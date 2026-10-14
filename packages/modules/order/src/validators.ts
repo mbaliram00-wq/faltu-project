@@ -44,6 +44,12 @@ export const codCollectSchema = z.object({
 
 export const updateStatusSchema = z.object({
   status: z.string().refine(isValidStatus, { message: 'Invalid order status' }),
+  /**
+   * Optional rider-supplied context (e.g. a failed-delivery reason code).
+   * Persisted as the order event note — never parsed, never trusted beyond
+   * its length cap.
+   */
+  reason: z.string().trim().min(1).max(200).optional(),
 });
 
 /** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */

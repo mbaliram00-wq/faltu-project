@@ -29,6 +29,7 @@
     "@faltu/modules/payout-settlement": "workspace:*",
     "@faltu/modules/map-match": "workspace:*",
     "@faltu/modules/returns": "workspace:*",
+    "@faltu/modules/support": "workspace:*",
     "@faltu/modules/risk-engine": "workspace:*",
     "@faltu/modules/webhooks": "workspace:*",
     "@faltu/modules/moderation": "workspace:*",

@@ -33,6 +33,7 @@ import { SectionHeader } from '../components/SectionHeader';
 import { maxContentWidth, productGridColumns } from '../theme/adaptive';
 import { ProductTile } from '../components/ProductTile';
 import { RestaurantCard } from '../components/RestaurantCard';
+import { applyFoodFilters, DEFAULT_FOOD_FILTERS, FOOD_SORT_LABELS, type FoodFilters, type FoodSortKey } from '../utils/foodFilters';
 import { StickyCartBar } from '../components/StickyCartBar';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
@@ -49,6 +50,7 @@ import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../ut
 import { statusLabel } from '../utils/statusLabel';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { logEvent } from '../observability/logger';
+import { contextualChips } from '@faltu/buyer-app';
 
 /**
  * Layout-matched skeletons — one screenful of the shelf each mode is about to
@@ -159,6 +161,13 @@ export function HomeScreen() {
   const cuisines = useMemo(
     () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
     [foodStores],
+  );
+  // Zomato quick filters: rating floor, delivery speed, fee — client-side over
+  // the loaded list (server sends no restaurant filter vocabulary).
+  const [foodFilters, setFoodFilters] = useState<FoodFilters>(DEFAULT_FOOD_FILTERS);
+  const visibleFoodStores = useMemo(
+    () => (serviceMode === 'food' ? applyFoodFilters(foodStores, foodFilters) : foodStores),
+    [foodStores, foodFilters, serviceMode],
   );
 
   useEffect(() => {
@@ -429,6 +438,23 @@ export function HomeScreen() {
               </TouchableOpacity>
             ))}
           </ScrollView>
+        ) : null}
+        {serviceMode === 'grocery' ? (
+          <View style={[styles.chipRow, { gap: space.xs, marginTop: space.xs }]}>
+            {contextualChips(new Date().getHours(), new Date().getDay()).map((c) => (
+              <TouchableOpacity
+                key={c.id}
+                testID={`home-context-${c.id}`}
+                style={[styles.chip, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
+                onPress={() => openSearch(c.label, 'home_contextual')}
+                accessibilityRole="button"
+                accessibilityLabel={`Shop ${c.label}`}
+              >
+                <Feather name="clock" size={12} color={colors.accent} accessible={false} />
+                <Text style={[type.caption, { color: colors.accent }]}>{c.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         ) : null}
         <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
 
@@ -810,27 +836,75 @@ export function HomeScreen() {
           <>
             <SectionHeader
               title="Nearby"
-              subtitle={`${foodStores.length} ${foodStores.length === 1 ? 'store' : 'stores'} delivering`}
+              subtitle={
+                visibleFoodStores.length === foodStores.length
+                  ? `${foodStores.length} ${foodStores.length === 1 ? 'store' : 'stores'} delivering`
+                  : `${visibleFoodStores.length} of ${foodStores.length} match filters`
+              }
+              actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
+              onAction={() => {
+                const order: FoodSortKey[] = ['relevance', 'rating', 'eta'];
+                const next = order[(order.indexOf(foodFilters.sort) + 1) % order.length];
+                setFoodFilters((f) => ({ ...f, sort: next }));
+                logEvent('home.food_sorted', { sort: next, mode: serviceMode });
+              }}
             />
-            <FlatList
-              data={foodStores}
-              scrollEnabled={false}
-              keyExtractor={(s: any) => String(s.id)}
-              ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
-              renderItem={({ item }: { item: any }) => (
-                <RestaurantCard
-                  layout="row"
-                  store={{
-                    ...item,
-                    // Address-zone ETA/openNow beats a store's own stale SLA.
-                    slaMinutes: delivery?.etaMinutes ?? item.slaMinutes,
-                    openNow: delivery?.openNow ?? item.openNow,
+            <View style={[styles.chipRow, { gap: space.xs, marginBottom: space.sm }]}>
+              {(
+                [
+                  ['rating4', 'Rating 4.0+', 'minRating4'],
+                  ['fast', 'Fast delivery', 'fastDelivery'],
+                  ['free', 'Free delivery', 'freeDelivery'],
+                ] as const
+              ).map(([key, label, field]) => (
+                <TouchableOpacity
+                  key={key}
+                  testID={`home-filter-${key}`}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: foodFilters[field] ? colors.accent : colors.surface,
+                      borderColor: foodFilters[field] ? colors.accent : colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setFoodFilters((f) => ({ ...f, [field]: !f[field] }));
+                    logEvent('home.food_filtered', { filter: field, on: !foodFilters[field], mode: serviceMode });
                   }}
-                  imageUrl={item.imageUrl}
-                  onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
-                />
-              )}
-            />
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: foodFilters[field] }}
+                  accessibilityLabel={label}
+                >
+                  <Text style={[type.caption, { color: foodFilters[field] ? colors.textOnAccent : colors.text }]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {visibleFoodStores.length === 0 ? (
+              <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
+                No restaurants match these filters yet.
+              </Text>
+            ) : (
+              <FlatList
+                data={visibleFoodStores}
+                scrollEnabled={false}
+                keyExtractor={(s: any) => String(s.id)}
+                ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+                renderItem={({ item }: { item: any }) => (
+                  <RestaurantCard
+                    layout="row"
+                    store={{
+                      ...item,
+                      // Address-zone ETA/openNow beats a store's own stale SLA.
+                      slaMinutes: delivery?.etaMinutes ?? item.slaMinutes,
+                      openNow: delivery?.openNow ?? item.openNow,
+                    }}
+                    imageUrl={item.imageUrl}
+                    onPress={() => (navigation as any).navigate('restaurant', { storeId: String(item.id) })}
+                  />
+                )}
+              />
+            )}
           </>
         ) : null}
 

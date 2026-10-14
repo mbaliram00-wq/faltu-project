@@ -222,6 +222,12 @@ export function CartScreen() {
   const deliveryPaisa = promo.freeDelivery && configFeePaisa != null ? 0 : configFeePaisa;
   const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa);
   const freeDeliveryGap = freeDeliveryGapPaisa(subtotalPaisa, fee);
+  // Goal-gradient progress toward the free-delivery threshold (Blinkit-style
+  // track under the bill hint). null when there is no gap to close.
+  const freeDeliveryProgress =
+    fee && fee.freeDeliveryAbovePaisa > 0 && freeDeliveryGap > 0
+      ? subtotalPaisa / fee.freeDeliveryAbovePaisa
+      : null;
   // Promo minimum is a real gate too (server 409 PROMO_MIN_SUBTOTAL).
   const needMorePaisa = Math.max(minOrderGapPaisa, promo.missingPaisa);
 
@@ -412,6 +418,7 @@ export function CartScreen() {
             ? `Add ${formatPaisa(freeDeliveryGap)} more for free delivery`
             : null
         }
+        freeDeliveryProgress={freeDeliveryProgress}
       />
 
       <TextInput

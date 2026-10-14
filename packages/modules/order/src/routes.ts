@@ -986,7 +986,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const assignedRiderId = await deps.assignedRiderOf(id);
       if (!riderOwnsAssignment(user, assignedRiderId)) throw forbidden('Not your delivery');
     }
-    const order = await service.transitionOrder(id, req.body.status, user.sub, deps);
+    const order = await service.transitionOrder(id, req.body.status, user.sub, deps, {
+      note: req.body.reason,
+    });
     if (!order) throw notFound('Order');
     res.json(order);
   }));

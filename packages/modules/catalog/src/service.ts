@@ -948,6 +948,11 @@ async function searchPostgres(
       variantGroupId: true,
       variantLabel: true,
       veg: true,
+      // Floor identity: GTIN for scan confirm, shelf for walk guidance. Both
+      // nullable; a null barcode means the picker confirms that line from the
+      // list instead of scanning it.
+      barcode: true,
+      location: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -969,6 +974,8 @@ async function searchPostgres(
     variantGroupId: p.variantGroupId,
     variantLabel: p.variantLabel,
     veg: p.veg,
+    barcode: p.barcode,
+    location: p.location,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)

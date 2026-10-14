@@ -7,10 +7,11 @@
  * TRUTHFULNESS — what the backend actually gives us:
  *   ✓ the order's lines (productId, quantity, substituteOfProductId)
  *   ✓ per-product available stock
- *   ✗ NO per-line "picked" flag, so this module never claims "7 of 12 picked"
- *   ✗ NO barcode, aisle, shelf or bin, so there is no scan or walk guidance
+ *   ✓ Product.barcode (GTIN) + Product.location (shelf) on the catalogue read
+ *   ✓ server per-line pickedQty via GET /orders/:id/picklist
+ *   ✗ no weighted-goods precision, so quantity is whole units only
  *
- * Everything below is derived from those two real inputs. The one judgement it
+ * Everything below is derived from those real inputs. The one judgement it
  * makes — whether an order is safe to pack — is a *guard* for the operator, not
  * an order-state decision: the server stays authoritative, and an override is
  * always available with the shortfall named explicitly.
@@ -219,12 +220,13 @@ export function summarisePick(
   };
 }
 
-// ── Local pick progress (§7, §10) ───────────────────────────────────────────
+// ── Pick progress ───────────────────────────────────────────────────────────
 //
-// The order read carries no per-line "picked" flag, so progress is tracked ON
-// THIS DEVICE: the picker confirms each line and the app remembers it. It is a
-// local record, labelled as such, and it never writes an order status. Its job
-// is to answer "how much is left?" and to feed the pack gate.
+// TRUTHFULNESS (rewired): the server owns per-line progress. `GET
+// /orders/:id/picklist` returns `pickedQty` per line and `PATCH
+// /orders/:id/picklist/item` writes it as an ABSOLUTE value, which makes a retry
+// safe and a duplicate scan idempotent. This device keeps no authoritative
+// counter — it renders what the server said and survives crash/second device.
 
 /** Stable key for a line within an order. */
 export function lineKey(productId: string, index: number): string {
@@ -234,6 +236,55 @@ export function lineKey(productId: string, index: number): string {
 export interface LineProgress {
   /** Units the picker physically placed in the bag. */
   pickedQty: number;
+}
+
+/**
+ * The server's per-line record. `picked` is redundant with `pickedQty > 0` but
+ * the API sends both, so both are read rather than derived.
+ */
+export interface ServerPickItem {
+  id?: string;
+  productId: string;
+  quantity: number;
+  pickedQty: number;
+  picked?: boolean;
+}
+
+/**
+ * Build the per-line progress map from the server picklist.
+ *
+ * `lineOrder` is the order's own item order — the picklist rows come back in
+ * whatever order Postgres returns, NOT the order's, so keying by the picklist
+ * index would attach a count to the wrong line. Each order line claims the
+ * first unconsumed picklist row with its productId, which also handles the same
+ * product appearing on two lines.
+ *
+ * A line with no matching row (added after the picklist was built) is left
+ * absent, so it reads as PENDING rather than as 0 picked with a stale row.
+ */
+export function progressFromPicklist(
+  lineOrder: { productId: string }[],
+  items: ServerPickItem[],
+): ProgressMap {
+  const remaining = [...items];
+  const out: ProgressMap = {};
+  lineOrder.forEach((line, i) => {
+    const at = remaining.findIndex((it) => String(it.productId) === String(line.productId));
+    if (at === -1) return;
+    const [row] = remaining.splice(at, 1);
+    out[lineKey(String(line.productId), i)] = {
+      pickedQty: Math.max(0, Math.floor(Number(row.pickedQty) || 0)),
+    };
+  });
+  return out;
+}
+
+/** Clamp a picker-entered quantity to [0, needed] for one line. */
+export function clampPickedQty(need: number, pickedQty: number): number {
+  const max = Math.max(0, Math.floor(need));
+  const n = Math.floor(Number(pickedQty));
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(max, Math.max(0, n));
 }
 
 export type ProgressMap = Record<string, LineProgress>;
@@ -331,6 +382,49 @@ export function groupByCategory<T extends { productId: string }>(
     .sort((a, b) => b.lines.length - a.lines.length || a.category.localeCompare(b.category));
 }
 
+// ── Scan confirm ────────────────────────────────────────────────────────────
+
+/** Why a scan did or did not confirm the line the picker is on. */
+export type ScanVerdict =
+  /** The scanned code belongs to the expected product. */
+  | 'MATCH'
+  /** The code resolves to a different product in this store. */
+  | 'WRONG_PRODUCT'
+  /** The code resolves to nothing in this store's catalogue. */
+  | 'UNKNOWN'
+  /** The expected product has no barcode, so scanning cannot confirm it. */
+  | 'NO_BARCODE';
+
+/**
+ * Does a scanned code confirm this line?
+ *
+ * The picker may only mark a line picked when the code identifies the product
+ * they were told to pick. Two ways to get there:
+ *   - the code equals the expected product's own GTIN, or
+ *   - the code resolved to a catalogue product whose id is the expected id.
+ * Anything else is WRONG_PRODUCT so the picker is told, not silently charged.
+ */
+export function scanVerdict(
+  scanned: string,
+  expected: { productId: string; barcode?: string | null },
+  resolvedProductId?: string | null,
+): ScanVerdict {
+  if (!expected.barcode) return 'NO_BARCODE';
+  const code = scanned.trim();
+  if (!code) return 'UNKNOWN';
+  if (code === String(expected.barcode).trim()) return 'MATCH';
+  if (resolvedProductId && String(resolvedProductId) === String(expected.productId)) return 'MATCH';
+  return resolvedProductId ? 'WRONG_PRODUCT' : 'UNKNOWN';
+}
+
+/**
+ * Quantity a confirming scan should write for this line: everything requested.
+ * A short pick is a deliberate action afterwards, never a side effect of a scan.
+ */
+export function scannedQty(need: number): number {
+  return Math.max(0, Math.floor(need));
+}
+
 // ── Work queue ──────────────────────────────────────────────────────────────
 
 const STAGE_ORDER: PickerStage[] = ['PICKING', 'TO_START', 'PACKED'];
@@ -391,21 +485,30 @@ export interface Blocker {
 }
 
 /**
- * Orders that cannot be packed as they stand. Only orders already in PICKING
- * are substitutable — the server rejects substitution in any other status.
+ * Orders that cannot be packed as they stand: a catalogue shortfall, a
+ * picker-confirmed short pick, or both. Only orders already in PICKING are
+ * substitutable — the server rejects substitution in any other status.
+ *
+ * `progressOf` supplies the server pick record per order; without it a short
+ * pick is invisible here, which would under-report the work.
  */
-export function deriveBlockers(orders: Order[], availableOf: (productId: string) => number): Blocker[] {
+export function deriveBlockers(
+  orders: Order[],
+  availableOf: (productId: string) => number,
+  progressOf?: (orderId: string) => ProgressMap | undefined,
+): Blocker[] {
   const out: Blocker[] = [];
   for (const o of orders) {
     const stage = stageOf(String(o.status));
     if (stage !== 'PICKING' && stage !== 'TO_START') continue;
-    const s = summarisePick(o, availableOf);
-    if (s.blocked.length === 0) continue;
+    const s = summarisePick(o, availableOf, progressOf?.(String(o.id)));
+    const blockedLines = s.blocked.length + s.shortPickedLines;
+    if (blockedLines === 0) continue;
     out.push({
       orderId: String(o.id),
       orderRef: `#${String(o.id).slice(0, 6).toUpperCase()}`,
-      blockedLines: s.blocked.length,
-      shortfallUnits: s.shortfallUnits,
+      blockedLines,
+      shortfallUnits: s.shortfallUnits + s.shortPickedUnits,
       substitutable: stage === 'PICKING',
     });
   }

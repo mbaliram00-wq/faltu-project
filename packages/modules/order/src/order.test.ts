@@ -108,6 +108,16 @@ describe('updateStatusSchema', () => {
     const result = updateStatusSchema.safeParse({ status: 'INVALID' });
     expect(result.success).toBe(false);
   });
+
+  it('accepts an optional reason (failed-delivery code)', () => {
+    const result = updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: 'CUSTOMER_UNAVAILABLE' });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an empty or oversized reason', () => {
+    expect(updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: '   ' }).success).toBe(false);
+    expect(updateStatusSchema.safeParse({ status: 'FAILED_DELIVERY', reason: 'x'.repeat(201) }).success).toBe(false);
+  });
 });
 
 describe('applyDeliveryFee', () => {
@@ -1584,6 +1594,8 @@ describe('getOrderTimeline', () => {
     );
     expect(tl.phase).toBe('out_for_delivery');
     expect(tl.etaMinutes).toBe(6);
+    expect(tl.etaMin).toBe(6);
+    expect(tl.etaMax).toBe(7); // in-transit: point + 1min pad
   });
 
   it('partner can complete return when RETURN_REQUESTED', async () => {

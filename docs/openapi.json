@@ -70,6 +70,10 @@
     {
       "name": "Returns",
       "description": "Post-delivery return requests with evidence + inspection + resolution"
+    },
+    {
+      "name": "Support",
+      "description": "Buyer support cases with message thread, routing intent, ops status"
     }
   ],
   "security": [],
@@ -695,7 +699,7 @@
           "Health"
         ],
         "summary": "Ops dashboard aggregation snapshot (admin)",
-        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window over Order.createdAt \u2014 proxy for the order.created event stream; single sample, chart is client-side polling), fleet utilization (idle/pool + surge multiplier) and the top 3 surge zones.\n",
+        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window over Order.createdAt \u2014 proxy for the order.created event stream; single sample, chart is client-side polling), fleet utilization (idle/pool + surge multiplier), the top 3 surge zones and the 5-minute error ring for this process (5xx/total ratio, null below the sample floor).\n",
         "operationId": "getOpsMetrics",
         "security": [
           {
@@ -750,6 +754,46 @@
                       "type": "array",
                       "items": {
                         "type": "object"
+                      }
+                    },
+                    "errors": {
+                      "nullable": true,
+                      "type": "object",
+                      "description": "5-minute error ring for this process only.",
+                      "properties": {
+                        "windowMinutes": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "serverErrors": {
+                          "type": "integer"
+                        },
+                        "ratio": {
+                          "nullable": true,
+                          "type": "number",
+                          "description": "serverErrors / total; null when total is below the sample floor (20)."
+                        },
+                        "top": {
+                          "type": "array",
+                          "description": "Top routes by 5xx count, worst first.",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "route": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "sampledAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
                       }
                     }
                   }
@@ -16569,6 +16613,297 @@
         }
       }
     },
+    "/support": {
+      "post": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Open a support case",
+        "description": "Buyer opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory).",
+        "operationId": "createSupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupportCaseBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created support case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "List support cases",
+        "description": "Ops (admin/support): all cases. Buyer: own cases. Filters status/limit.",
+        "operationId": "listSupportCases",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "RESOLVED",
+                "CLOSED"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Support case rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupportCase"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/support/{id}": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Get support case with messages",
+        "description": "Owner buyer or admin/support.",
+        "operationId": "getSupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Support case with message thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Update case status/intent (ops)",
+        "description": "Admin/support only. Status OPEN\u2194RESOLVED; CLOSED is terminal. Intent overrides the routing hint.",
+        "operationId": "updateSupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSupportCaseBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated support case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/support/{id}/replies": {
+      "post": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Reply to a support case",
+        "description": "Buyer (own, OPEN only) or admin/support. Agent replies stamp agentId.",
+        "operationId": "replySupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCaseMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/payouts/weekly": {
       "post": {
         "tags": [
@@ -18288,6 +18623,8 @@
           "events",
           "actions",
           "etaMinutes",
+          "etaMin",
+          "etaMax",
           "phase",
           "rating",
           "deliveryNote",
@@ -18414,6 +18751,16 @@
             "type": "integer",
             "nullable": true,
             "description": "Stage 13 heuristic remaining minutes (null when terminal)"
+          },
+          "etaMin": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Stage 13 ETA window lower bound \u2014 the point estimate (null when terminal)"
+          },
+          "etaMax": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Stage 13 ETA window upper bound \u2014 widens while the order is early (null when terminal)"
           },
           "phase": {
             "type": "string",
@@ -20304,6 +20651,167 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "SupportCase": {
+        "type": "object",
+        "required": [
+          "id",
+          "buyerId",
+          "subject",
+          "status",
+          "intent",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "buyerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "subject": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "refund",
+              "order_status",
+              "delivery",
+              "payment",
+              "account",
+              "product",
+              "other"
+            ]
+          },
+          "agentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportCaseMessage"
+            }
+          }
+        }
+      },
+      "SupportCaseMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "caseId",
+          "authorId",
+          "authorRole",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "authorRole": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "support",
+              "admin"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateSupportCaseBody": {
+        "type": "object",
+        "required": [
+          "subject",
+          "message"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "message": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 2000
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "UpdateSupportCaseBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "refund",
+              "order_status",
+              "delivery",
+              "payment",
+              "account",
+              "product",
+              "other"
+            ]
           }
         }
       },

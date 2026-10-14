@@ -23,6 +23,12 @@ export const WS_BASE =
  */
 export const ENABLE_COD_PROOF = process.env.EXPO_PUBLIC_ENABLE_COD_PROOF !== 'false';
 
+/**
+ * App version shown in Profile → About. Kept in sync with app.json `version`
+ * (no expo-constants dependency for a single string the build owns).
+ */
+export const APP_VERSION = '0.1.0';
+
 const TOKEN_KEY = 'faltu_rider_token';
 const LOCALE_KEY = 'faltu_rider_locale';
 
@@ -45,6 +51,23 @@ export async function devLogin(): Promise<string> {
     | null;
   if (!res.ok || !body?.token) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
   return body.token;
+}
+
+/**
+ * Server-side sign-out. The dev-login response also sets a session cookie in
+ * the device cookie jar; skipping this leaves that cookie behind, and the next
+ * unauthenticated POST (the next dev sign-in) then fails the CSRF guard.
+ * Best-effort: a failed call must not trap the rider on the device.
+ */
+export async function serverLogout(token: string): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    // best-effort — local session clear is the authoritative device action
+  }
 }
 
 /**
@@ -193,4 +216,29 @@ export async function getDevicePosition(opts?: { requestIfDenied?: boolean }): P
   if (status !== 'granted') throw new Error('Location permission denied');
   const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
   return { lat: loc.coords.latitude, lng: loc.coords.longitude };
+}
+
+export interface LocationReadiness {
+  permission: 'granted' | 'denied' | 'undetermined';
+  gpsEnabled: boolean;
+}
+
+/**
+ * Readiness probe used BEFORE going online: permission + GPS switch, no
+ * position request (acquiring a fix is a separate, observable step so the UI
+ * can show "Finding GPS…" instead of a silent spinner).
+ */
+export async function checkLocationReadiness(): Promise<LocationReadiness> {
+  const Location = await import('expo-location');
+  const { status } = await Location.getForegroundPermissionsAsync();
+  const permission: LocationReadiness['permission'] =
+    status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+  let gpsEnabled = true;
+  try {
+    gpsEnabled = await Location.hasServicesEnabledAsync();
+  } catch {
+    // Web has no GPS switch — treat as enabled (browser geolocation applies).
+    gpsEnabled = true;
+  }
+  return { permission, gpsEnabled };
 }

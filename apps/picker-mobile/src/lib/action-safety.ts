@@ -6,6 +6,11 @@
  * they are consistent and testable.
  */
 
+/**
+ * Actions that warrant a confirmation sheet. A per-line quantity change is
+ * deliberately NOT here: confirming every stepper tap would add a dialog to the
+ * picker's highest-frequency action. Order-level and money-touching changes are.
+ */
 export type PickerActionKind = 'START_PICK' | 'PACK_ORDER' | 'PACK_WITH_SHORTFALL' | 'APPLY_SUBSTITUTE' | 'RESTOCK';
 
 export type ActionTone = 'important' | 'destructive';

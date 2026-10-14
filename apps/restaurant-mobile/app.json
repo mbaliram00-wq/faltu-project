@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Faltu Restaurant",
+    "slug": "faltu-restaurant",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.faltu.restaurant"
+    },
+    "android": {
+      "package": "app.faltu.restaurant"
+    }
+  }
+}

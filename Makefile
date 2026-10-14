@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile support-mobile supplier-mobile admin-mobile
+.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web kitchen-web manager-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile kitchen-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -23,6 +23,7 @@ help:
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
 	@echo "  make kitchen-mobile — Expo kitchen shell (pnpm --filter @faltu/kitchen-mobile start)"
 	@echo "  make partner-mobile — Faltu Grocery Store Partner (pnpm --filter @faltu/partner-mobile start)"
+	@echo "  make restaurant-mobile — Faltu Restaurant partner console (pnpm --filter @faltu/restaurant-mobile start)"
 	@echo "  make manager-mobile — Expo manager shell (pnpm --filter @faltu/manager-mobile start)"
 	@echo "  make support-mobile — Expo support CS shell (pnpm --filter @faltu/support-mobile start)"
 	@echo "  make supplier-mobile — Expo supplier restock shell (pnpm --filter @faltu/supplier-mobile start)"
@@ -117,6 +118,9 @@ kitchen-mobile:
 
 partner-mobile:
 	pnpm --filter @faltu/partner-mobile start
+
+restaurant-mobile:
+	pnpm --filter @faltu/restaurant-mobile start
 
 manager-mobile:
 	pnpm --filter @faltu/manager-mobile start

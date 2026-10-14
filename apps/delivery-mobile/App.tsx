@@ -52,6 +52,7 @@ import {
   InboxScreen,
   OffersScreen,
   ProfileScreen,
+  SupportScreen,
 } from './src/screens';
 
 // Legacy architecture is a deliberate SDK 54 choice (the new arch crashed on a
@@ -60,7 +61,7 @@ LogBox.ignoreLogs(['The app is running using the Legacy Architecture']);
 
 type Tab = 'home' | 'offers' | 'earnings' | 'profile';
 /** Contextual full-screen surfaces pushed over the tabs. */
-type Overlay = 'deliver' | 'inbox' | null;
+type Overlay = 'deliver' | 'inbox' | 'support' | null;
 
 const TABS: { key: Tab; labelKey: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'home', labelKey: 'tab.home', icon: 'home' },
@@ -137,6 +138,11 @@ export default function App() {
     return () => sub.remove();
   }, [overlay]);
 
+  // Load support cases when the support overlay opens.
+  useEffect(() => {
+    if (overlay === 'support') void data.refreshSupportCases();
+  }, [overlay, data.refreshSupportCases]);
+
   if (!data.authed) {
     // A stored token is being validated — show that instead of flashing the
     // sign-in form at a rider who is already signed in.
@@ -149,7 +155,7 @@ export default function App() {
             <SafeAreaView style={{ flex: 1 }}>
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <Spinner />
-                <Text style={{ color: t.colors.textMuted, fontSize: 13 }}>Loading your shift…</Text>
+                <Text style={{ color: t.colors.textMuted, fontSize: 13 }}>{data.t('app.loading')}</Text>
               </View>
             </SafeAreaView>
           </View>
@@ -185,7 +191,13 @@ export default function App() {
       case 'earnings':
         return <EarningsScreen data={data} />;
       case 'profile':
-        return <ProfileScreen data={data} />;
+        return (
+          <ProfileScreen
+            data={data}
+            onOpenSupport={() => setOverlay('support')}
+            onNavigate={setTab}
+          />
+        );
       case 'home':
       default:
         return (
@@ -225,6 +237,10 @@ export default function App() {
           ) : overlay === 'inbox' ? (
             <Sheet key="inbox">
               <InboxScreen data={data} onRoute={onRoute} onBack={() => setOverlay(null)} />
+            </Sheet>
+          ) : overlay === 'support' ? (
+            <Sheet key="support">
+              <SupportScreen data={data} onBack={() => setOverlay(null)} />
             </Sheet>
           ) : (
             <>
