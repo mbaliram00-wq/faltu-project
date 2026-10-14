@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Faltu — Eternal-Split Fulfilment Topology",
+    "quality_profile": "showcase",
+    "viewBox": [1150, 520],
+    "repository": {
+      "url": "https://github.com/mbaliram00-wq/faltu-project",
+      "revision": "d2c1f709a3e6a3784d4f0fba65881e3e4e6037d3"
+    }
+  },
+  "components": [
+    { "id": "supplier", "type": "backend", "label": "Supplier", "sublabel": "Hyperpure supply", "pos": [20, 40], "size": [220, 70] },
+    { "id": "modeq", "type": "backend", "label": "Mode Q — Blinkit", "sublabel": "StockSlot SOFT→HARD", "pos": [300, 40], "size": [230, 70], "sources": [{ "path": "packages/modules/inventory/src/service.ts", "label": "reserveLines" }] },
+    { "id": "temporal", "type": "backend", "label": "Temporal Sagas", "sublabel": "refund · fail · split", "pos": [870, 40], "size": [240, 70] },
+    { "id": "clients", "type": "external", "label": "Actor Apps", "sublabel": "buyer · rider · picker", "pos": [20, 180], "size": [220, 56] },
+    { "id": "edge", "type": "cloud", "label": "Monolith Edge", "sublabel": "Express :3000 · ws :3001", "pos": [300, 180], "size": [230, 56], "sources": [{ "path": "apps/backend/monolith/src/server.ts", "label": "composition root" }] },
+    { "id": "spine", "type": "backend", "label": "Order Spine", "sublabel": "order SM · payment · payout", "pos": [590, 180], "size": [230, 58], "sources": [{ "path": "packages/modules/order/src/state-machine.ts", "label": "canTransition" }] },
+    { "id": "dispatch", "type": "backend", "label": "Rider Offer", "sublabel": "matching · eta", "pos": [870, 180], "size": [240, 58], "sources": [{ "path": "packages/modules/dispatch/src/offers.test.ts", "label": "offer lifecycle" }] },
+    { "id": "modef", "type": "backend", "label": "Mode F — Zomato", "sublabel": "menu, no StockSlot", "pos": [590, 310], "size": [230, 70], "sources": [{ "path": "apps/restaurant-mobile/src/labels.ts", "label": "kitchen CTAs" }] },
+    { "id": "store", "type": "database", "label": "Postgres + Redis", "sublabel": "durable SoT + hot path", "pos": [20, 420], "size": [220, 54], "sources": [{ "path": "packages/db/prisma/schema.prisma", "label": "OLTP models" }] },
+    { "id": "bus", "type": "messagebus", "label": "Redpanda Bus", "sublabel": "faltu.events", "pos": [300, 420], "size": [230, 54], "sources": [{ "path": "packages/modules/event-bus/src/index.ts", "label": "fail-open emit" }] },
+    { "id": "flink", "type": "backend", "label": "Flink SQL + Ads", "sublabel": "projection · recon", "pos": [590, 420], "size": [230, 54] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Order spine — one state machine", "wraps": ["edge", "spine", "supplier", "modeq", "modef", "dispatch"], "pad": 16 }
+  ],
+  "connections": [
+    { "id": "client-edge", "from": "clients", "to": "edge", "label": "HTTPS", "variant": "emphasis", "labelDy": 24 },
+    { "id": "edge-spine", "from": "edge", "to": "spine", "label": "modules", "labelDy": 24 },
+    { "id": "spine-q", "from": "spine", "to": "modeq", "label": "cuisine null", "fromSide": "top", "toSide": "bottom", "labelDx": 58, "labelDy": 24 },
+    { "id": "spine-f", "from": "spine", "to": "modef", "label": "cuisine set", "fromSide": "bottom", "toSide": "top", "labelDx": 58, "labelDy": 24 },
+    { "id": "supplier-q", "from": "supplier", "to": "modeq", "label": "receipt", "variant": "dashed", "fromSide": "right", "toSide": "left" },
+    { "id": "q-dispatch", "from": "modeq", "to": "dispatch", "label": "PACKED", "fromSide": "right", "toSide": "left", "via": [[560, 75], [560, 145], [850, 145], [850, 209]], "labelDy": 24 },
+    { "id": "f-dispatch", "from": "modef", "to": "dispatch", "label": "PACKED", "fromSide": "right", "toSide": "bottom", "via": [[850, 345], [850, 280], [990, 280]], "labelDy": 24 },
+    { "id": "spine-store", "from": "spine", "to": "store", "label": "SQL / Redis", "fromSide": "bottom", "toSide": "top", "via": [[705, 270], [130, 270]], "labelAt": [400, 262] },
+    { "id": "store-bus", "from": "store", "to": "bus", "label": "outbox", "variant": "dashed", "labelDy": 24 },
+    { "id": "bus-flink", "from": "bus", "to": "flink", "label": "consume", "variant": "dashed", "labelDy": 24 },
+    { "id": "dispatch-temporal", "from": "dispatch", "to": "temporal", "label": "order sagas", "variant": "security", "fromSide": "top", "toSide": "bottom", "labelAt": [1048, 145] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "One Spine, Two Modes", "items": ["Mode Q reserves StockSlot; Mode F has no retail stock", "Store.cuisine is the fork signal — set means restaurant", "Both modes share the rider offer and the order state machine"] },
+    { "dot": "violet", "title": "Ledger vs Projection", "items": ["Postgres is the only durable order of record", "Redpanda and Flink are downstream mirrors", "Bus emit is fail-open — it never blocks checkout"] },
+    { "dot": "amber", "title": "Copied From Eternal", "items": ["Blinkit inventory-led store fulfilment", "Zomato partner-gate marketplace fulfilment", "Hyperpure supply, split from the consumer path"] }
+  ]
+}
