@@ -98,6 +98,11 @@ export function parseProductWriteBody(body, opts) {
             throw badRequest('veg must be a boolean or null');
         out.veg = b.veg;
     }
+    if (b.listed !== undefined) {
+        if (typeof b.listed !== 'boolean')
+            throw badRequest('listed must be a boolean');
+        out.listed = b.listed;
+    }
     if (opts.requireName && (out.name === undefined || out.pricePaisa === undefined)) {
         throw badRequest('name and pricePaisa are required');
     }

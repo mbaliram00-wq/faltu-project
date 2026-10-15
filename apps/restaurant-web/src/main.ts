@@ -28,7 +28,7 @@ import {
   prepStartFor,
 } from '@faltu/utils/kds';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, canCancel, storeStatusLabel, intakeAction, bucketOf } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf } from './labels.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -183,6 +183,19 @@ function boardOrders(): Order[] {
   return [...orders].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
+/** Merchant reject reasons offered on the board (mirrors merchantRejectOrder). */
+type RejectCode = 'IOOS' | 'KITCHEN_CLOSED' | 'TOO_BUSY' | 'OTHER';
+
+const REJECT_REASONS: { code: RejectCode; label: string; needsItems: boolean }[] = [
+  { code: 'IOOS', label: 'Item unavailable', needsItems: true },
+  { code: 'KITCHEN_CLOSED', label: 'Kitchen closed', needsItems: false },
+  { code: 'TOO_BUSY', label: 'Too busy', needsItems: false },
+  { code: 'OTHER', label: 'Other', needsItems: false },
+];
+
+/** Statuses where the kitchen may still refuse (before it starts moving). */
+const REJECTABLE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED']);
+
 function renderBoard() {
   const shown = boardOrders();
   const rows = shown.length
@@ -196,18 +209,43 @@ function renderBoard() {
             b === 'PREPARING'
               ? ` <span class="badge status-info" data-timer-prep="${id}">—</span>`
               : '';
-          const actions = cta
-            ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>${timer}`
-            : '<span class="muted">waiting for rider</span>';
-          const cancel = canCancel(st)
-            ? `<button type="button" class="danger" data-cancel="${id}"${loading ? ' disabled' : ''}>Decline</button>`
+          // KPT is declared once, on accept; the steward never re-enters it.
+          const accept =
+            cta && cta.to === 'STORE_ACCEPTED'
+              ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="15" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
+              : cta
+                ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>`
+                : '<span class="muted">waiting for rider</span>';
+          const prep =
+            o.prepMinutes != null
+              ? ` <span class="badge">prep ${o.prepMinutes}m</span>`
+              : b === 'PREPARING'
+                ? ''
+                : '';
+          const declines = REJECTABLE.has(st)
+            ? REJECT_REASONS.map((r) => {
+                const items = r.needsItems
+                  ? ` data-reject-items="${id}:${r.code}" data-item="${
+                      (o.items ?? [])
+                        .map((i) => ({ productId: String(i.productId), name: i.name ?? short(String(i.productId)) }))
+                        .map((it) => it.productId)
+                        .join(',')
+                    }"`
+                  : '';
+                return `<button type="button" class="ghost" data-reject="${id}" data-code="${r.code}"${items}${loading ? ' disabled' : ''}>${r.label}</button>`;
+              }).join(' ')
             : '';
+          // Buyer cancel parked by the kitchen's own accept (Zomato MAC).
+          const mac =
+            o.mac === 'PENDING'
+              ? `<button type="button" data-mac="${id}" data-decision="confirm"${loading ? ' disabled' : ''}>Confirm cancel</button> <button type="button" class="ghost" data-mac="${id}" data-decision="deny"${loading ? ' disabled' : ''}>Keep order</button>`
+              : '';
           return `
           <tr>
             <td><code>${short(id)}</code></td>
             <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
-            <td>${(o.items ?? []).length} items</td>
-            <td>${actions} ${cancel}</td>
+            <td>${(o.items ?? []).length} items${prep}</td>
+            <td>${accept}${timer} ${declines}${mac ? ` ${mac}` : ''}</td>
           </tr>`;
         })
         .join('')
@@ -221,6 +259,13 @@ function renderBoard() {
       </table>
       <p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Restaurant orders skip stock reserve — the kitchen owns its own food (Mode F).</p>
     </section>`;
+}
+
+/** KPT the steward typed beside the Accept button (absent on other transitions). */
+function prepMinutesFor(id: string): { prepMinutes?: number } | undefined {
+  const el = document.querySelector(`[data-prep="${id}"]`) as HTMLInputElement | null;
+  const n = Number(el?.value ?? '');
+  return Number.isFinite(n) && n >= 1 && n <= 180 ? { prepMinutes: Math.floor(n) } : undefined;
 }
 
 function renderIntake() {
@@ -321,22 +366,44 @@ function render() {
       loading = true;
       render();
       void client()
-        .transitionOrderStatus(id, to)
+        .transitionOrderStatus(id, to, prepMinutesFor(id))
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Order ${to}`); })
         .catch(actionFailed);
     });
   });
-  document.querySelectorAll('[data-cancel]').forEach((btn) => {
+  document.querySelectorAll('[data-reject]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const id = (btn as HTMLElement).dataset['cancel']!;
-      if (!confirm(`Decline order ${short(id)}?`)) return;
+      const id = (btn as HTMLElement).dataset['reject']!;
+      const code = (btn as HTMLElement).dataset['code']! as RejectCode;
+      const asItems = (btn as HTMLElement).dataset['reject-items']?.split(':') ?? [];
+      const items = asItems[1] ? asItems[1].split(',').filter(Boolean) : [];
+      const needsItems = asItems[1] !== undefined;
+      if (needsItems && items.length === 0) {
+        setStatus('Pick the items you cannot cook first');
+        return;
+      }
+      if (!confirm(`Refuse order ${short(id)} (${code})?`)) return;
       loading = true;
       render();
       void client()
-        .cancelOrder(id, { reason: 'Declined by kitchen' })
+        .merchantRejectOrder(id, needsItems ? { code, productIds: items } : { code })
         .then(() => refresh())
-        .then(() => { loading = false; render(); setStatus(`Declined ${short(id)}`); })
+        .then(() => { loading = false; render(); setStatus(`Refused ${short(id)}`); })
+        .catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-mac]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['mac']!;
+      const decision = (btn as HTMLElement).dataset['decision']! as 'confirm' | 'deny';
+      if (!confirm(`${decision === 'confirm' ? 'Confirm the buyer cancel' : 'Keep the order'} for ${short(id)}?`)) return;
+      loading = true;
+      render();
+      void client()
+        .decideMerchantCancel(id, decision)
+        .then(() => refresh())
+        .then(() => { loading = false; render(); setStatus(decision === 'confirm' ? `Cancelled ${short(id)}` : `Kept ${short(id)}`); })
         .catch(actionFailed);
     });
   });

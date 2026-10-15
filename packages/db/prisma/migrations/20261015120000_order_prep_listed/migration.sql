@@ -1,0 +1,3 @@
+ALTER TABLE "Order" ADD COLUMN "prepMinutes" INTEGER;
+
+ALTER TABLE "Product" ADD COLUMN "listed" BOOLEAN NOT NULL DEFAULT true;

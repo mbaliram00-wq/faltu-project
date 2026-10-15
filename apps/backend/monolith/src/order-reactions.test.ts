@@ -23,6 +23,7 @@ function makeDeps(over: Partial<OrderReactionDeps> = {}) {
     incCounter: vi.fn(),
     logger: { warn: vi.fn() },
     now: () => new Date('2026-08-01T00:00:00.000Z'),
+    offerOnReady: vi.fn().mockResolvedValue(null),
   };
   return Object.assign(deps, over) as typeof deps;
 }
@@ -159,6 +160,104 @@ describe('createOrderStatusReaction', () => {
     expect(deps.accrueDelivery).not.toHaveBeenCalled();
     expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2);
     expect(deps.notifier).toHaveBeenCalledTimes(1);
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Picking your items', body: 'Picking your items' }),
+    );
+  });
+
+  it('dark STORE_ACCEPTED is socket-only (inbox: false) — auto-accept, no buyer push', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(false) });
+    await createOrderStatusReaction(deps)(
+      { id: 'o3', buyerId: 'u1', storeId: 's1', status: 'STORE_ACCEPTED' },
+      'PAYMENT_CONFIRMED',
+    );
+    expect(deps.notifier).toHaveBeenCalledTimes(1);
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: false, title: '', body: '' }),
+    );
+    expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2);
+  });
+
+  it('menu STORE_ACCEPTED pushes "Restaurant accepted" to buyer', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    await createOrderStatusReaction(deps)(
+      { id: 'o4', buyerId: 'u1', storeId: 's1', status: 'STORE_ACCEPTED' },
+      'PAYMENT_CONFIRMED',
+    );
+    expect(deps.notifier).toHaveBeenCalledTimes(1);
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Restaurant accepted', body: 'Restaurant accepted' }),
+    );
+  });
+
+  it('menu PICKING pushes "Preparing your order"', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    await createOrderStatusReaction(deps)(
+      { id: 'o5', buyerId: 'u1', storeId: 's1', status: 'PICKING' },
+      'STORE_ACCEPTED',
+    );
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Preparing your order', body: 'Preparing your order' }),
+    );
+  });
+
+  it('dark PICKING pushes "Picking your items"', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(false) });
+    await createOrderStatusReaction(deps)(
+      { id: 'o6', buyerId: 'u1', storeId: 's1', status: 'PICKING' },
+      'STORE_ACCEPTED',
+    );
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Picking your items', body: 'Picking your items' }),
+    );
+  });
+
+  it('isMenuStore rejection falls back to dark-store copy', async () => {
+    const deps = makeDeps({
+      isMenuStore: vi.fn().mockRejectedValue(new Error('catalog down')),
+    });
+    await createOrderStatusReaction(deps)(
+      { id: 'o7', buyerId: 'u1', storeId: 's1', status: 'PICKING' },
+      'STORE_ACCEPTED',
+    );
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Picking your items', body: 'Picking your items' }),
+    );
+  });
+
+  it('IN_TRANSIT pushes "On the way" in both modes', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    await createOrderStatusReaction(deps)(
+      { id: 'o8', buyerId: 'u1', storeId: 's1', status: 'IN_TRANSIT' },
+      'PICKED_UP',
+    );
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'On the way', body: 'On the way' }),
+    );
+  });
+
+  it('FAILED_DELIVERY increments counter and notifies buyer', async () => {
+    const deps = makeDeps();
+    await createOrderStatusReaction(deps)(
+      { id: 'o9', buyerId: 'u1', storeId: 's1', status: 'FAILED_DELIVERY' },
+      'IN_TRANSIT',
+    );
+    expect(deps.incCounter).toHaveBeenCalledWith('orders_failed_delivery_total', {});
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Delivery failed', body: 'Delivery failed' }),
+    );
+  });
+
+  it('RE_ATTEMPT increments counter and notifies buyer', async () => {
+    const deps = makeDeps();
+    await createOrderStatusReaction(deps)(
+      { id: 'o10', buyerId: 'u1', storeId: 's1', status: 'RE_ATTEMPT' },
+      'FAILED_DELIVERY',
+    );
+    expect(deps.incCounter).toHaveBeenCalledWith('orders_reattempt_total', {});
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Trying again', body: 'Trying again' }),
+    );
   });
 
   it('per-webhook enqueue rejection logs and does not break the loop', async () => {
@@ -172,5 +271,36 @@ describe('createOrderStatusReaction', () => {
       'Webhook enqueue failed',
     );
     expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2); // loop survived
+  });
+
+  it('fires offerOnReady on PACKED transition', async () => {
+    const deps = makeDeps();
+    const react = createOrderStatusReaction(deps);
+    await react({ ...DELIVERED, status: 'PACKED' }, 'PICKING');
+    expect(deps.offerOnReady).toHaveBeenCalledTimes(1);
+    expect(deps.offerOnReady).toHaveBeenCalledWith('o1');
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({ inbox: true, title: 'Packed', body: 'Packed' }),
+    );
+  });
+
+  it('does not fire offerOnReady on PICKING transition', async () => {
+    const deps = makeDeps();
+    const react = createOrderStatusReaction(deps);
+    await react({ ...DELIVERED, status: 'PICKING' }, 'STORE_ACCEPTED');
+    expect(deps.offerOnReady).not.toHaveBeenCalled();
+  });
+
+  it('offerOnReady rejection logs and does not block webhooks', async () => {
+    const deps = makeDeps({
+      offerOnReady: vi.fn().mockRejectedValue(new Error('dispatch down')),
+    });
+    const react = createOrderStatusReaction(deps);
+    await react({ ...DELIVERED, status: 'PACKED' }, 'PICKING');
+    expect(deps.logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error), orderId: 'o1' }),
+      'Ready offer failed',
+    );
+    expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,6 +1,8 @@
 /** Stage 20 lite: delivery notes — Redis `faltu:order:note:{orderId}` + memory fallback. */
 const KEY = (orderId) => `faltu:order:note:${orderId}`;
 const CANCEL_KEY = (orderId) => `faltu:order:cancel-reason:${orderId}`;
+/** Merchant-agreed cancel request (Mode F) — PENDING until the kitchen answers. */
+const MAC_KEY = (orderId) => `faltu:order:mac:${orderId}`;
 const RETURN_KEY = (orderId) => `faltu:order:return-reason:${orderId}`;
 const TIP_EXTRA_KEY = (orderId) => `faltu:order:tip-extra:${orderId}`;
 /** Keep notes for ~30 days (long enough for returns window + disputes). */
@@ -20,6 +22,26 @@ export const CANCEL_REASON_CODES = [
     'DUPLICATE',
     'OTHER',
 ];
+/**
+ * Merchant (restaurant) refusal of a live order. Distinct from buyer cancel
+ * codes: an IOOS reject carries the item ids the kitchen cannot cook.
+ */
+export const MERCHANT_REJECT_CODES = ['IOOS', 'KITCHEN_CLOSED', 'TOO_BUSY', 'OTHER'];
+export function isMerchantRejectCode(raw) {
+    return MERCHANT_REJECT_CODES.includes(raw);
+}
+export function merchantRejectLabel(code) {
+    switch (code) {
+        case 'IOOS':
+            return 'Item unavailable';
+        case 'KITCHEN_CLOSED':
+            return 'Kitchen closed';
+        case 'TOO_BUSY':
+            return 'Too busy';
+        case 'OTHER':
+            return 'Other';
+    }
+}
 /** Stage 32: structured return codes. */
 export const RETURN_REASON_CODES = [
     'DAMAGED',
@@ -299,6 +321,48 @@ export async function saveCancelMeta(orderId, meta, kv) {
 export async function saveCancelReason(orderId, reason, kv) {
     await saveCancelMeta(orderId, { code: null, reason }, kv);
     return reason;
+}
+// ── Merchant-agreed cancel (Mode F) ─────────────────────────────────
+const macMem = new Map();
+/**
+ * Mark a cancel request as waiting on the merchant. Value is the buyer's reason
+ * so the kitchen board can show it. Clearing the key resolves the request.
+ */
+export async function saveMacPending(orderId, reason, kv) {
+    macMem.set(orderId, reason);
+    if (kv) {
+        try {
+            await kv.set(MAC_KEY(orderId), reason, TTL_SEC);
+        }
+        catch {
+            /* memory still holds */
+        }
+    }
+}
+/** The buyer's reason when a merchant-agreed cancel is pending, else null. */
+export async function readMacPending(orderId, kv) {
+    if (kv) {
+        try {
+            const raw = await kv.get(MAC_KEY(orderId));
+            if (raw != null)
+                return raw;
+        }
+        catch {
+            /* fall through */
+        }
+    }
+    return macMem.get(orderId) ?? null;
+}
+export async function clearMacPending(orderId, kv) {
+    macMem.delete(orderId);
+    if (kv?.del) {
+        try {
+            await kv.del(MAC_KEY(orderId));
+        }
+        catch {
+            /* best-effort */
+        }
+    }
 }
 // ── Stage 32 return reason ──────────────────────────────────────────
 export function isReturnReasonCode(raw) {

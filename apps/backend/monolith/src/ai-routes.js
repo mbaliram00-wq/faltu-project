@@ -15,17 +15,8 @@ import { Router } from 'express';
 import { asyncHandler, badRequest } from '@faltu/utils/error';
 import { parseSearchIntent, parseShoppingList, intentSummary, normalizeLexicon, } from '@faltu/buyer-app';
 const MAX_PLAN_LINES = 12;
+/** Maximum quantity per product line. */
 const MAX_QTY = 99;
-/** vegOnly guard: explicit veg=false excludes, veg=true includes, unknown falls
- * back to keywords (same ceiling as buyer-mobile utils/veg.ts). */
-const NON_VEG_RE = /\b(chicken|mutton|fish|egg|prawn|shrimp|meat|keema|kebab|bacon|salami|meatball|pork|beef|sausage|ham)\b/i;
-function asString(v) {
-    return typeof v === 'string' ? v : '';
-}
-function asInt(v) {
-    const n = typeof v === 'number' ? v : Number(v);
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
-}
 /** Greedy deterministic basket: rank order, qty 1, trim to budget. */
 export function deterministicPlan(products, budgetPaisa, opts = {}) {
     const lines = [];
@@ -35,7 +26,7 @@ export function deterministicPlan(products, budgetPaisa, opts = {}) {
             break;
         if (opts.excludeIds?.has(p.id))
             continue;
-        if (opts.vegOnly && (p.veg === false || (p.veg == null && NON_VEG_RE.test(p.name))))
+        if (opts.vegOnly && p.veg === false)
             continue;
         if (budgetPaisa != null && total + p.pricePaisa > budgetPaisa)
             continue;
@@ -72,6 +63,7 @@ export function enforcePlan(raw, products, budgetPaisa) {
     }
     return lines.length > 0 ? { lines, totalPaisa: total } : null;
 }
+/** Voice transcript → structured intent (fire-and-forget from buyer-mobile). */
 function deterministicVoiceIntent(transcript) {
     const normalized = normalizeLexicon(transcript);
     if (!normalized)
@@ -100,8 +92,8 @@ export function createAiRoutes(deps) {
     /** Smart search — catalog results + a summary line (intentSummary, LLM-refined when enabled). */
     router.post('/suggest', asyncHandler(async (req, res) => {
         const body = (req.body ?? {});
-        const query = asString(body.query).trim();
-        if (!query)
+        const query = (req.body ?? {}).query || '';
+        if (!query.trim())
             throw badRequest('query required');
         const storeId = (typeof body.storeId === 'string' && body.storeId.trim()) || (await deps.defaultStoreId());
         const intent = parseSearchIntent(query);
@@ -134,7 +126,7 @@ export function createAiRoutes(deps) {
     /** Voice transcript → structured intent (fire-and-forget from buyer-mobile). */
     router.post('/voice-intent', asyncHandler(async (req, res) => {
         const body = (req.body ?? {});
-        const transcript = asString(body.transcript);
+        const transcript = (body.transcript ?? '');
         if (!transcript.trim())
             throw badRequest('transcript required');
         let result = deterministicVoiceIntent(transcript);
@@ -170,14 +162,14 @@ export function createAssistantRoutes(deps) {
     const router = Router();
     router.post('/plan', asyncHandler(async (req, res) => {
         const body = (req.body ?? {});
-        const query = asString(body.query).trim();
+        const query = (body.query ?? '').trim();
         if (!query)
             throw badRequest('query required');
-        const priorQuery = asString(body.priorQuery) || undefined;
+        const priorQuery = (body.priorQuery ?? '') || undefined;
         const priorLines = Array.isArray(body.priorLines)
             ? body.priorLines
             : [];
-        const explicitBudget = asInt(body.budgetPaisa);
+        const explicitBudget = (body.budgetPaisa !== undefined) ? Number(body.budgetPaisa) : undefined;
         const vegOnly = body.vegOnly === true;
         const stages = [];
         const t0 = Date.now();

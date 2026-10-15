@@ -15,6 +15,8 @@ export interface Order {
   surgeFeePaisa: number;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** Partner-declared kitchen prep minutes, set on STORE_ACCEPTED (null = not declared). */
+  prepMinutes?: number | null;
   /** First picker lock; second picker cannot advance this order. */
   pickerId?: string | null;
   pickerLockedAt?: Date | string | null;

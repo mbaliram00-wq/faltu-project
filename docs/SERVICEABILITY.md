@@ -19,6 +19,8 @@
 
 **Not yet:** CDC/Redpanda pipeline.
 
+**No `storeId` → nearest store with own coords.** When `storeId` is omitted, `checkServiceability` scans all stores with `lat`/`lng` set, ranks by haversine distance to each store's own `radiusKm`, and returns the closest open one (`isOpen && intakeMode === 'OPEN'`). City-anchor scan is the fallback when no store has geo rows. Mirrors Blinkit (nearest dark shelf) and Zomato (nearest open kitchen).
+
 **Implemented:** `require_pin` flag — when on, checkout demands `lat`/`lng` (explicit or saved pin);
 no city-anchor fallback (else the range check would be bypassed). `GET/PUT/DELETE /cart/pin` saved pin is honored.
 

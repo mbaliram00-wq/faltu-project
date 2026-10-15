@@ -24,13 +24,14 @@ function weekToDateRange(week) {
     end.setDate(start.getDate() + 7);
     return { start, end };
 }
+const RIDER_DROP_PAISA = 2500; // ponytail: flat drop fee, replace when ops has a rate card
 /** C1.2: Weekly batch - calculate settlements for all riders and partners with deliveries. */
 export async function calculateWeeklySettlements(week) {
     const targetWeek = week ?? isoWeek(new Date(Date.now() - 7 * 86400000)); // previous week
     const { start: weekStart, end: weekEnd } = weekToDateRange(targetWeek);
     const settlements = [];
     const byPayee = new Map();
-    // Rider leg: delivered orders with totals in the week, grouped in JS.
+    // Rider leg: flat drop fee per delivered order, both modes.
     const riderAssignments = await prisma.dispatchAssignment.findMany({
         where: {
             order: {
@@ -39,35 +40,45 @@ export async function calculateWeeklySettlements(week) {
             },
             riderId: { not: null },
         },
-        select: { riderId: true, order: { select: { id: true, totalPaisa: true } } },
+        select: { riderId: true, order: { select: { id: true } } },
     });
     for (const a of riderAssignments) {
         const riderId = a.riderId;
         if (!riderId)
             continue;
-        const acc = byPayee.get(riderId) ?? { payeeType: 'rider', grossPaisa: 0, orderIds: [] };
-        acc.grossPaisa += a.order.totalPaisa;
+        const key = `rider:${riderId}`;
+        const acc = byPayee.get(key) ?? { payeeType: 'rider', grossPaisa: 0, orderIds: [] };
+        acc.grossPaisa += RIDER_DROP_PAISA;
         acc.orderIds.push(a.order.id);
-        byPayee.set(riderId, acc);
+        byPayee.set(key, acc);
     }
-    // Partner leg: delivered orders at stores owned by a partner (Store.partnerId),
-    // grouped by partner. Same query shape as the rider leg, minus assignment hops.
+    // Partner leg: menu stores only (cuisine set). Dark stores (cuisine null) are
+    // platform-owned inventory — no GMV line. Food gross excludes delivery fee.
     const partnerOrders = await prisma.order.findMany({
         where: {
             status: 'DELIVERED',
             deliveredAt: { gte: weekStart, lt: weekEnd },
             store: { partnerId: { not: null } },
         },
-        select: { id: true, totalPaisa: true, store: { select: { partnerId: true } } },
+        select: {
+            id: true,
+            totalPaisa: true,
+            deliveryFeePaisa: true,
+            store: { select: { partnerId: true, cuisine: true } },
+        },
     });
     for (const o of partnerOrders) {
         const partnerId = o.store.partnerId;
         if (!partnerId)
             continue;
-        const acc = byPayee.get(partnerId) ?? { payeeType: 'partner', grossPaisa: 0, orderIds: [] };
-        acc.grossPaisa += o.totalPaisa;
+        if (o.store.cuisine == null)
+            continue; // dark store — platform owns the stock
+        const food = Math.max(0, o.totalPaisa - (o.deliveryFeePaisa ?? 0));
+        const key = `partner:${partnerId}`;
+        const acc = byPayee.get(key) ?? { payeeType: 'partner', grossPaisa: 0, orderIds: [] };
+        acc.grossPaisa += food;
         acc.orderIds.push(o.id);
-        byPayee.set(partnerId, acc);
+        byPayee.set(key, acc);
     }
     if (byPayee.size === 0)
         return settlements;
@@ -76,11 +87,16 @@ export async function calculateWeeklySettlements(week) {
     const existingByPayee = new Map((await prisma.payoutSettlement.findMany({
         where: {
             week: targetWeek,
-            OR: payees.map(([payeeId, { payeeType }]) => ({ payeeId, payeeType })),
+            OR: payees.map(([key, { payeeType }]) => ({
+                payeeId: key.slice(key.indexOf(':') + 1),
+                payeeType,
+            })),
         },
     })).map((s) => [`${s.payeeId}:${s.payeeType}`, s]));
-    for (const [payeeId, { payeeType, grossPaisa, orderIds }] of byPayee) {
-        const deductionsPaisa = Math.floor((grossPaisa * 15) / 100); // 15% platform fee, integer paisa
+    for (const [key, { payeeType, grossPaisa, orderIds }] of byPayee) {
+        const payeeId = key.slice(key.indexOf(':') + 1);
+        const deductionsPaisa =
+            payeeType === 'rider' ? 0 : Math.floor((grossPaisa * 15) / 100); // 15% platform fee on partner food gross only
         const netPaisa = grossPaisa - deductionsPaisa;
         const existing = existingByPayee.get(`${payeeId}:${payeeType}`);
         if (existing) {

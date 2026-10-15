@@ -31,6 +31,12 @@ export interface NotifyInput {
   wsData?: Record<string, unknown>;
   /** Ops-channel payload — OMIT to skip the ops:orders mirror entirely. */
   opsData?: Record<string, unknown>;
+  /**
+   * Write the durable inbox record + push/SMS/email channels. Default true.
+   * Set false to skip inbox+channels but still broadcast WebSocket mirrors
+   * (buyer app polls the timeline, so a socket-only status is fine).
+   */
+  inbox?: boolean;
   /** Per-call error override; falls back to deps.onError. */
   onError?(err: unknown): void;
 }
@@ -43,31 +49,35 @@ export interface NotifyInput {
 export function createNotifier(deps: NotifierDeps): (input: NotifyInput) => Promise<NotificationRecord | null> {
   return async (input) => {
     try {
-      const notif = await recordNotification(
-        {
-          userId: input.userId,
-          type: input.type,
-          title: input.title,
-          body: input.body,
-          data: input.data,
-        },
-        { busEvents: deps.busEvents },
-      );
-      await deliverChannels(
-        {
-          userId: input.userId,
-          title: notif.title ?? input.title,
-          body: notif.body,
-          data: input.deliverData ?? {},
-          ...(input.priority ? { priority: input.priority } : {}),
-        },
-        await deps.resolveProviders(input.userId),
-        { key: notif.id, kv: { setNx: deps.setNx } },
-      );
+      const inbox = input.inbox !== false;
+      let notif: NotificationRecord | null = null;
+      if (inbox) {
+        notif = await recordNotification(
+          {
+            userId: input.userId,
+            type: input.type,
+            title: input.title,
+            body: input.body,
+            data: input.data,
+          },
+          { busEvents: deps.busEvents },
+        );
+        await deliverChannels(
+          {
+            userId: input.userId,
+            title: notif.title ?? input.title,
+            body: notif.body,
+            data: input.deliverData ?? {},
+            ...(input.priority ? { priority: input.priority } : {}),
+          },
+          await deps.resolveProviders(input.userId),
+          { key: notif.id, kv: { setNx: deps.setNx } },
+        );
+      }
       const wsStart = Date.now();
       await deps.broadcast(userChannel(input.userId), input.event, {
         ...input.wsData,
-        notificationId: notif.id,
+        ...(inbox && notif ? { notificationId: notif.id } : {}),
       });
       if (input.opsData !== undefined) {
         await deps.broadcast(OPS_ORDERS_CHANNEL, input.event, input.opsData);

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { deterministicPlan, enforcePlan, type PlanProduct } from './ai-routes.js';
 
+const MAX_QTY = 99;
+
 const products: PlanProduct[] = [
   { id: 'p1', name: 'Amul Milk 1L', pricePaisa: 6000 },
   { id: 'p2', name: 'Brown Bread', pricePaisa: 4500 },
@@ -25,18 +27,25 @@ describe('deterministicPlan', () => {
     expect(plan.totalPaisa).toBe(1200);
   });
 
-  it('vegOnly drops non-veg by name heuristic; excludeIds skip prior picks', () => {
-    const plan = deterministicPlan(products, null, { vegOnly: true, excludeIds: new Set(['p1']) });
-    expect(plan.lines.map((l) => l.productId)).toEqual(['p2', 'p4']);
+  it('vegOnly drops non-veg when veg flag is explicitly false', () => {
+    const productsWithVeg: PlanProduct[] = [
+      { id: 'p1', name: 'Amul Milk 1L', pricePaisa: 6000, veg: true },
+      { id: 'p2', name: 'Brown Bread', pricePaisa: 4500, veg: true },
+      { id: 'p3', name: 'Chicken Biryani Kit', pricePaisa: 19900, veg: false },
+      { id: 'p4', name: 'Eggs 6 pack', pricePaisa: 6600, veg: false },
+    ];
+    const plan = deterministicPlan(productsWithVeg, null, { vegOnly: true, excludeIds: new Set(['p1']) });
+    expect(plan.lines.map((l) => l.productId)).toEqual(['p2']);
   });
 
-  it('vegOnly honors explicit veg flag over name heuristic', () => {
+  it('vegOnly honors explicit veg flag', () => {
     const flagged: PlanProduct[] = [
       { id: 'f1', name: 'Soup', pricePaisa: 100, veg: false },
-      { id: 'f2', name: 'Chickenless Nugget', pricePaisa: 100, veg: true },
+      { id: 'f2', name: 'Fruit Salad', pricePaisa: 100, veg: true },
       { id: 'f3', name: 'Dal Fry', pricePaisa: 100 },
     ];
     const plan = deterministicPlan(flagged, null, { vegOnly: true });
+    // f3 has no veg property → p.veg === false is false → included
     expect(plan.lines.map((l) => l.productId)).toEqual(['f2', 'f3']);
   });
 });

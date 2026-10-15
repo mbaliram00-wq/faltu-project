@@ -49,7 +49,7 @@ ADR-010.
 | `RETURN_REQUESTED`   | Buyer requested a post-delivery quality return        | No       | Within `RETURN_WINDOW_MS` of DELIVERED              |
 | `REJECTED`           | Return refused by ops; terminal                       | No       | Order stays delivered; no refund                    |
 | `FAILED_DELIVERY`    | Rider could not complete delivery                     | No       | Triggers RE_ATTEMPT or RETURNED                     |
-| `RE_ATTEMPT`         | Second delivery attempt                               | No       | Max 2 retries → RETURNED on 3rd failure             |
+| `RE_ATTEMPT`         | Second delivery attempt                               | No       | Max 2 retries → RETURNED on 3rd failure. Enforced in `PATCH /orders/:id/status`: `reattemptBlocked(countFailedDeliveries(orderId))` blocks `RE_ATTEMPT` at 3 `FAILED_DELIVERY` events with `409 MAX_REATTEMPTS`. `RETURNED` remains open. |
 | `RETURNED`           | Order returned to store/warehouse                     | No       |                                                     |
 | `CANCELLED`          | Order cancelled before rider departure                | No       | Allowed from CREATED through PACKED; → REFUNDED     |
 | `REFUNDED`           | Money returned to buyer                               | No       | Follows CANCELLED when payment occurred             |
@@ -86,6 +86,19 @@ SETTLED            → (terminal)
 Note: `REFUNDED → SETTLEMENT_PENDING` is the implemented direction (refund of a paid cancel
 still leaves rider/vendor payout to settle). `RETURNED` reaches settlement directly; the refund
 for a post-delivery return fires on the `RETURN_REQUESTED → RETURNED` transition.
+
+Mode F (restaurant) partner verbs reuse `CANCELLED` — they add no status:
+
+| Term | Meaning | Owner |
+| --- | --- | --- |
+| **Merchant reject** | Kitchen refuses a live order (`PAYMENT_CONFIRMED` / `STORE_ACCEPTED`) with a reason code (`IOOS`, `KITCHEN_CLOSED`, `TOO_BUSY`, `OTHER`). `IOOS` also sets `Product.listed = false` so the item stops appearing in catalog lists/search. Only on a menu store — a dark store out-of-stock is picker substitution. | `merchantRejectOrder` |
+| **Merchant-agreed cancellation (MAC)** | On a menu store, a *buyer* cancel from `STORE_ACCEPTED` through `PACKED` parks instead of cancelling. The park is Redis `faltu:order:mac:{orderId}`, **never** an order status; the order shape carries `mac: "PENDING" \| null`. The kitchen answers `confirm` (real cancel, refund included) or `deny` (order untouched). Buyer cancel from `CREATED`/`PENDING_PAYMENT`/`PAYMENT_CONFIRMED` still cancels immediately. Support/manager/admin cancels never park. | `requestMerchantCancel` / `decideMerchantCancel` |
+| **Kitchen prep minutes** | Optional `Order.prepMinutes` the partner commits to when accepting (`STORE_ACCEPTED`), 1–180. Display only — never enforced — and never overwritten once set. Prefer this over a target-ready SLA until the backend owns one. | `transitionOrder` |
+| **Acceptance SLA sweep** | Background sweep that cancels **menu-store** orders still at `PAYMENT_CONFIRMED` after `ACCEPT_TIMEOUT_MS` (90 s), via the ordinary `CANCELLED` transition. Dark stores are skipped — they auto-accept, so nothing is ever unaccepted. | `expireUnacceptedOrders` |
+| **Auto-accept (Mode Q)** | A dark store (`Store.cuisine` null) has no human accept step. `advanceToPaymentConfirmed` moves a paid dark-store order straight to `STORE_ACCEPTED` (actor `system:auto-accept`), which also writes the picklist. A menu store still stops at `PAYMENT_CONFIRMED` for the kitchen. | `advanceToPaymentConfirmed` |
+
+`Product.listed` (default `true`) is a catalog-visibility flag, not a stock counter —
+stock lives in `StockSlot` for Mode Q; a menu store has no stock rows at all. Buyer lists on a dark store are shelf-backed — `available === 0` is omitted by default. A menu store is `listed`, not a count.
 
 ### Picklist
 
@@ -335,6 +348,9 @@ _Deprecated aliases:_ `payment transaction`, `financial transaction`
 The calculation and aggregation phase of what is owed to a Rider or Partner. Runs as a weekly batch process. Produces a
 settlement report that feeds into Payout.
 
+- **Rider** (both modes): flat ₹25 per delivered order, no deductions.
+- **Partner** (menu stores only): 15% of `totalPaisa - deliveryFeePaisa`. Dark stores get no partner line.
+
 _Deprecated aliases:_ `Settlement` (ambiguous — use Payout Settlement or Financial Settlement)
 
 ### Financial Settlement
@@ -432,7 +448,7 @@ The word "assignment" is used for two different resource allocations in the syst
 
 | Qualified term        | Meaning                               | Owner                     |
 | --------------------- | ------------------------------------- | ------------------------- |
-| **Rider Assignment**  | Assigning a Rider to a delivery order | Delivery Matching Service |
+| **Rider Assignment**  | Assigning a Rider to a delivery order. Starts when the order is `PACKED` (bag or food ready), not when paid — the composition root fires `createOffers` on the `PACKED` transition; rider accepts → `ASSIGNED`. | Delivery Matching Service |
 | **Picker Assignment** | Assigning a Picker to a picking batch | Picker Service            |
 
 Always qualify with the role prefix. Unqualified "assignment" is ambiguous.

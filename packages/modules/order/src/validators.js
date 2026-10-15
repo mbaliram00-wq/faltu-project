@@ -44,6 +44,11 @@ export const updateStatusSchema = z.object({
      * its length cap.
      */
     reason: z.string().trim().min(1).max(200).optional(),
+    /**
+     * Kitchen prep minutes the restaurant commits to on STORE_ACCEPTED
+     * (Zomato KPT). Displayed, never enforced; ignored on other transitions.
+     */
+    prepMinutes: z.number().int().min(1).max(180).optional(),
 });
 /** Stage 4 lite — add lines after PAYMENT_CONFIRMED (5 min window). */
 export const addItemsSchema = z.object({
@@ -98,6 +103,20 @@ export const cancelOrderSchema = z
         .optional(),
 })
     .default({});
+/**
+ * Merchant refusal of a live order (ETERNAL_SPLIT Mode F).
+ * `productIds` is required for IOOS and must name lines of the order —
+ * those items stop being listed afterwards.
+ */
+export const merchantRejectSchema = z.object({
+    code: z.enum(['IOOS', 'KITCHEN_CLOSED', 'TOO_BUSY', 'OTHER']),
+    reason: z.string().trim().max(200).optional(),
+    productIds: z.array(z.string().trim().min(1)).min(1).max(20).optional(),
+});
+/** Merchant answering a parked buyer cancel (ETERNAL_SPLIT Mode F). */
+export const macDecisionSchema = z.object({
+    decision: z.enum(['confirm', 'deny']),
+});
 /** Stage 33/38 lite — edit delivery note post-place (empty string clears; optional code). */
 export const updateDeliveryNoteSchema = z.object({
     deliveryNote: z.string().max(200).optional().default(''),

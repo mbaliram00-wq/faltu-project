@@ -60,6 +60,20 @@ export function pickFloorBlocked(role: string, menuStore: boolean): boolean {
   return role === 'picker' || role === 'packer';
 }
 
+const KITCHEN_VERBS = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']);
+
+export function kitchenFloorBlocked(role: string, menuStore: boolean, toStatus: string): boolean {
+  if (menuStore) return false;
+  if (role !== 'partner' && role !== 'kitchen') return false;
+  return KITCHEN_VERBS.has(toStatus);
+}
+
+export const MAX_FAILED_DELIVERIES = 3;
+
+export function reattemptBlocked(failedCount: number): boolean {
+  return failedCount >= MAX_FAILED_DELIVERIES;
+}
+
 const PARTNER_TO = new Set([
   'STORE_ACCEPTED',
   'PICKING',

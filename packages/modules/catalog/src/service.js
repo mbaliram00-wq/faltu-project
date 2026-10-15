@@ -553,6 +553,7 @@ async function searchPostgres(storeId, opts) {
     const rows = await prisma.product.findMany({
         where: {
             storeId,
+            listed: true,
             ...(opts.productId ? { id: opts.productId.trim().slice(0, 64) } : {}),
             ...(opts.variantGroupId
                 ? { variantGroupId: opts.variantGroupId.trim().slice(0, 64) }
@@ -784,6 +785,31 @@ function applyInStockFilter(products, inStock) {
     return products.filter((p) => typeof p.available === 'number' && p.available > 0);
 }
 /**
+ * Mode Q (Blinkit shape): a dark-store list never offers a SKU the picker
+ * cannot reach — `available === 0` drops off the shelf by default, without the
+ * caller opting in via `inStock`. Menu stores have no StockSlot rows, so the
+ * fork is what stops this filter from emptying a restaurant menu.
+ *
+ * `available === null` (stock hook threw) stays on the list — never invent a
+ * zero. A missing `isMenuStore` seam means "don't guess" (same rule as order
+ * auto-accept). `inStock=true` keeps its own behaviour on every store.
+ */
+async function hideEmptyShelves(products, inStock, deps) {
+    if (inStock)
+        return applyInStockFilter(products, true);
+    if (!deps.isMenuStore || !deps.getAvailableByProduct)
+        return products;
+    const storeIds = new Set(products.map((p) => p.storeId));
+    const dark = new Set();
+    for (const storeId of storeIds) {
+        if (!(await deps.isMenuStore(storeId)))
+            dark.add(storeId);
+    }
+    if (dark.size === 0)
+        return products;
+    return products.filter((p) => !dark.has(p.storeId) || (typeof p.available === 'number' && p.available > 0));
+}
+/**
  * Authoritative single product — PDP deep link, cold start, revalidation.
  * Returns null when the product id is unknown/deleted (caller maps to 404).
  */
@@ -828,7 +854,7 @@ export async function searchProducts(storeId, opts = {}, deps = {}) {
         if (hits !== null) {
             const withStock = await attachAvailableStock(storeId, hits.products.map((p) => ({ ...p, available: p.available ?? null })), deps);
             // Stage 63/71/75/122/140: sort, price, categoryPrefix, namePrefix, limit in memory
-            let products = sortProductsInMemory(applyInStockFilter(withStock, opts.inStock), opts.sort);
+            let products = sortProductsInMemory(await hideEmptyShelves(withStock, opts.inStock, deps), opts.sort);
             products = applyPriceFilter(products, opts.minPricePaisa, opts.maxPricePaisa);
             if (opts.variantGroupId) {
                 const gid = opts.variantGroupId.trim().slice(0, 64);
@@ -1048,7 +1074,7 @@ export async function searchProducts(storeId, opts = {}, deps = {}) {
     const withStock = await attachAvailableStock(storeId, pgProducts, deps);
     return {
         backend: 'postgres',
-        products: applyInStockFilter(withStock, opts.inStock),
+        products: await hideEmptyShelves(withStock, opts.inStock, deps),
         categories,
     };
 }
@@ -1248,6 +1274,7 @@ export async function searchGlobal(opts = {}, deps = {}) {
     const rows = await prisma.product.findMany({
         where: {
             storeId: { in: storeIds },
+            listed: true,
             ...(q
                 ? {
                     OR: [
@@ -1300,7 +1327,7 @@ export async function searchGlobal(opts = {}, deps = {}) {
         available: null,
     }));
     products = await attachStockByStore(products, deps);
-    products = applyInStockFilter(products, opts.inStock);
+    products = await hideEmptyShelves(products, opts.inStock, deps);
     if (sort === 'relevance')
         products = rankRelevance(products, q);
     const total = products.length;

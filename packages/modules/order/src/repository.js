@@ -80,6 +80,7 @@ function toOrder(row) {
         surgeMultiplier: row.surgeMultiplier ?? 1,
         surgeFeePaisa: row.surgeFeePaisa ?? 0,
         prepStartedAt: row.prepStartedAt ? row.prepStartedAt.toISOString() : null,
+        prepMinutes: row.prepMinutes ?? null,
         pickerId: row.pickerId ?? null,
         pickerLockedAt: row.pickerLockedAt ?? null,
         paymentMethod: row.paymentMethod ?? 'PREPAID',
@@ -371,6 +372,11 @@ export async function findOrderEvents(orderId, opts = {}) {
         createdAt: r.createdAt.toISOString(),
     }));
 }
+export async function countFailedDeliveries(orderId) {
+    return prisma.orderEvent.count({
+        where: { orderId, toStatus: 'FAILED_DELIVERY' },
+    });
+}
 export async function createOrder(input, items, totalPaisa, appliedDeliveryFeePaisa) {
     const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
     const row = await prisma.order.create({
@@ -405,6 +411,9 @@ export async function updateOrderStatus(id, status, actorId, opts = {}) {
         // ETERNAL_SPLIT: opted out by the caller on a menu store. Absent → claimed
         // (stocked store behaviour), so other callers are unchanged.
         const claimPick = status === 'PICKING' && !current.pickerId && opts.claimPicker !== false;
+        // Kitchen prep minutes are declared once, on acceptance. A later
+        // STORE_ACCEPTED (impossible via the machine) cannot overwrite it.
+        const claimPrep = status === 'STORE_ACCEPTED' && current.prepMinutes == null;
         const cas = await tx.order.updateMany({
             where: { id, version: expected, ...(claimPick ? { pickerId: null } : {}) },
             data: {
@@ -412,6 +421,7 @@ export async function updateOrderStatus(id, status, actorId, opts = {}) {
                 version: { increment: 1 },
                 ...(stampDelivered ? { deliveredAt: now } : {}),
                 ...(stampPrep ? { prepStartedAt: now } : {}),
+                ...(claimPrep && opts.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
                 ...(claimPick ? { pickerId: actorId, pickerLockedAt: now } : {}),
             },
         });
@@ -448,6 +458,23 @@ export async function findDeliveredAt(orderId) {
         orderBy: { createdAt: 'asc' },
     });
     return ev?.createdAt ?? null;
+}
+/**
+ * Orders still at PAYMENT_CONFIRMED whose acceptance clock started before
+ * `olderThan` (first PAYMENT_CONFIRMED OrderEvent). The sweep cancels these.
+ * Oldest first so a backlog drains in arrival order.
+ */
+export async function listUnacceptedOrderIds(olderThan, take) {
+    const rows = await prisma.order.findMany({
+        where: {
+            status: 'PAYMENT_CONFIRMED',
+            events: { some: { toStatus: 'PAYMENT_CONFIRMED', createdAt: { lt: olderThan } } },
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+        take,
+    });
+    return rows.map((r) => r.id);
 }
 /**
  * Append or merge line items and bump totalPaisa.

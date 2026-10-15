@@ -188,6 +188,18 @@ describe('catalog service', () => {
     );
   });
 
+  it('Mode F: searchProducts never returns an unlisted product', async () => {
+    // A restaurant rejects an order as IOOS → that item stops being listed.
+    delete process.env['TYPESENSE_URL'];
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    await searchProducts('s1', {});
+    expect(prisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ storeId: 's1', listed: true }),
+      }),
+    );
+  });
+
   it('getStore null when missing', async () => {
     vi.mocked(prisma.store.findUnique).mockResolvedValue(null);
     expect(await getStore('22222222-2222-4222-8222-222222222222')).toBeNull();
@@ -382,6 +394,116 @@ describe('catalog service', () => {
     );
     expect(r.products).toHaveLength(1);
     expect(r.products[0]?.id).toBe('p1');
+  });
+
+  it('Mode Q: dark-store list drops available=0 without inStock flag', async () => {
+    delete process.env['TYPESENSE_URL'];
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: 'dairy',
+      },
+      {
+        id: 'p2',
+        storeId: 's1',
+        name: 'Eggs',
+        description: null,
+        pricePaisa: 50,
+        category: 'dairy',
+      },
+    ] as never);
+    const r = await searchProducts(
+      's1',
+      {},
+      {
+        isMenuStore: async () => false,
+        getAvailableByProduct: async () => ({ p1: 5, p2: 0 }),
+      },
+    );
+    expect(r.products).toHaveLength(1);
+    expect(r.products[0]?.id).toBe('p1');
+  });
+
+  it('Mode F: menu store keeps zero-stock products (no StockSlot rows)', async () => {
+    delete process.env['TYPESENSE_URL'];
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: 'dairy',
+      },
+      {
+        id: 'p2',
+        storeId: 's1',
+        name: 'Eggs',
+        description: null,
+        pricePaisa: 50,
+        category: 'dairy',
+      },
+    ] as never);
+    const r = await searchProducts(
+      's1',
+      {},
+      {
+        isMenuStore: async () => true,
+        getAvailableByProduct: async () => ({ p1: 0, p2: 0 }),
+      },
+    );
+    expect(r.products).toHaveLength(2);
+  });
+
+  it('missing isMenuStore seam does not guess — keeps both products', async () => {
+    delete process.env['TYPESENSE_URL'];
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: 'dairy',
+      },
+      {
+        id: 'p2',
+        storeId: 's1',
+        name: 'Eggs',
+        description: null,
+        pricePaisa: 50,
+        category: 'dairy',
+      },
+    ] as never);
+    const r = await searchProducts(
+      's1',
+      {},
+      {
+        getAvailableByProduct: async () => ({ p1: 0, p2: 0 }),
+      },
+    );
+    expect(r.products).toHaveLength(2);
+  });
+
+  it('getProductById still returns a sold-out dark-store row', async () => {
+    vi.mocked(prisma.product.findUnique).mockResolvedValue({
+      id: 'p1',
+      storeId: 's1',
+      name: 'Milk',
+      description: null,
+      pricePaisa: 100,
+      category: 'dairy',
+    } as never);
+    const p = await getProductById('p1', {
+      isMenuStore: async () => false,
+      getAvailableByProduct: async () => ({ p1: 0 }),
+    });
+    expect(p).not.toBeNull();
+    expect(p?.available).toBe(0);
   });
 
   it('attachAvailableStock defaults missing ids to 0', async () => {

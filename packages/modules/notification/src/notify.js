@@ -9,24 +9,28 @@ import { OPS_ORDERS_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 export function createNotifier(deps) {
     return async (input) => {
         try {
-            const notif = await recordNotification({
-                userId: input.userId,
-                type: input.type,
-                title: input.title,
-                body: input.body,
-                data: input.data,
-            }, { busEvents: deps.busEvents });
-            await deliverChannels({
-                userId: input.userId,
-                title: notif.title ?? input.title,
-                body: notif.body,
-                data: input.deliverData ?? {},
-                ...(input.priority ? { priority: input.priority } : {}),
-            }, await deps.resolveProviders(input.userId), { key: notif.id, kv: { setNx: deps.setNx } });
+            const inbox = input.inbox !== false;
+            let notif = null;
+            if (inbox) {
+                notif = await recordNotification({
+                    userId: input.userId,
+                    type: input.type,
+                    title: input.title,
+                    body: input.body,
+                    data: input.data,
+                }, { busEvents: deps.busEvents });
+                await deliverChannels({
+                    userId: input.userId,
+                    title: notif.title ?? input.title,
+                    body: notif.body,
+                    data: input.deliverData ?? {},
+                    ...(input.priority ? { priority: input.priority } : {}),
+                }, await deps.resolveProviders(input.userId), { key: notif.id, kv: { setNx: deps.setNx } });
+            }
             const wsStart = Date.now();
             await deps.broadcast(userChannel(input.userId), input.event, {
                 ...input.wsData,
-                notificationId: notif.id,
+                ...(inbox && notif ? { notificationId: notif.id } : {}),
             });
             if (input.opsData !== undefined) {
                 await deps.broadcast(OPS_ORDERS_CHANNEL, input.event, input.opsData);

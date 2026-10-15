@@ -12,7 +12,7 @@
 | --- | --- |
 | `GET /stores` | List stores (cap 100); Stage 18 optional `rating` |
 | `GET /stores/:storeId` | Store profile + optional `rating` `{ average, count }` |
-| `GET /stores/:storeId/products` | Products; optional `?q=` / `?category=` / Stage 35 `?inStock=`; Stage 24 `available` |
+| `GET /stores/:storeId/products` | Products; optional `?q=` / `?category=` / Stage 35 `?inStock=`; Stage 24 `available`. Dark store: `available === 0` omitted by default |
 | `GET /stores/:storeId/recommendations` | "You may also like": `?productId=` → co-purchase (buyers of X also bought…) backfilled by popularity; no `productId` → store best-sellers by units sold. `?limit=` 1–20 (default 5) |
 | `GET /catalog/search?storeId=&q=` | Store-scoped search; `{ backend, products, categories }` + stock + Stage 35 `inStock` |
 | `GET /catalog/search/global` | Cross-store search (auth). `?mode=food\|grocery` (pool by `cuisine != null`), `q/category/brand/inStock/sort/minPricePaisa/maxPricePaisa/limit/offset` → `{ backend, total, products (each with storeId), stores (q-scoped, cap 8), categories }`. Relevance: exact > prefix > token > fuzzy, OOS demoted; PG path ranks in-memory over ≤10k-row window (`GLOBAL_PG_WINDOW`) |

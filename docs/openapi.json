@@ -497,6 +497,132 @@
         }
       }
     },
+    "/auth/otp/send": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Send buyer OTP",
+        "description": "Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev). Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether the phone is registered.\n",
+        "operationId": "sendOtp",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "phone"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OTP sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/auth/otp/verify": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify buyer OTP and issue JWT",
+        "description": "Verifies the OTP, finds or creates a buyer User by phone, and issues a 24h buyer JWT (no storeId). Rate-limited per IP and per phone (5/15min). Wrong code is 401. Non-buyer phone is 403.\n",
+        "operationId": "verifyOtp",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "phone",
+                  "code"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Buyer JWT issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token",
+                    "userId",
+                    "role"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "userId": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "OTP_INVALID"
+          },
+          "403": {
+            "description": "NOT_A_BUYER"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/auth/register": {
       "post": {
         "tags": [
@@ -2876,7 +3002,7 @@
           "Orders"
         ],
         "summary": "Cancel order (pre-delivery) + optional auto-refund",
-        "description": "Stage 10 lite \u2014 buyer/ops when ACL allows CANCELLED transition.\nReleases HARD stock. When flag `auto_refund_on_cancel` is on and payment is\nCONFIRMED, ledger-refunds and advances order CANCELLED \u2192 REFUNDED.\nStage 11: with `auto_settle_on_refund`, may end as SETTLED.\nStage 29: optional `{ reason }` free text (max 200).\nStage 31: optional `{ code }` enum (CHANGED_MIND, FOUND_CHEAPER, TOO_SLOW, DUPLICATE, OTHER).\nStored in Redis; returned as `cancelReason` (display) + `cancelCode` and on timeline.\n",
+        "description": "Stage 10 lite \u2014 buyer/ops when ACL allows CANCELLED transition.\nReleases HARD stock. When flag `auto_refund_on_cancel` is on and payment is\nCONFIRMED, ledger-refunds and advances order CANCELLED \u2192 REFUNDED.\nStage 11: with `auto_settle_on_refund`, may end as SETTLED.\nStage 29: optional `{ reason }` free text (max 200).\nStage 31: optional `{ code }` enum (CHANGED_MIND, FOUND_CHEAPER, TOO_SLOW, DUPLICATE, OTHER).\nStored in Redis; returned as `cancelReason` (display) + `cancelCode` and on timeline.\nMode Q (Blinkit shape): on a dark store a buyer cancel at PACKED is refused 409 CANCEL_AFTER_PACK \u2014 the bag is sealed. Support/manager/admin still cancel. On a menu store a buyer cancel from STORE_ACCEPTED through PACKED parks as mac PENDING instead (see POST /orders/{id}/mac).\n",
         "operationId": "cancelOrder",
         "security": [
           {
@@ -2987,6 +3113,196 @@
           },
           "409": {
             "description": "Illegal cancel status"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/orders/{id}/merchant-reject": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Merchant refuses a live order (ETERNAL_SPLIT Mode F)",
+        "description": "Zomato `order/reject` on Faltu's one state machine \u2014 ends in the existing\nCANCELLED status; no new state is added.\n\nAllowed from PAYMENT_CONFIRMED or STORE_ACCEPTED only (before the kitchen\nstarts moving); a later cancel stays on `POST /orders/{id}/cancel`.\n\nRoles: `kitchen`, `partner`, `manager`, `admin` (admin bypasses the store\nmatch). `IOOS` additionally hides the named items from the catalog and\nrequires `productIds` naming lines of this order \u2014 and only on a\nrestaurant (menu) store. A dark-store out-of-stock is the picker's\nsubstitution flow, so `IOOS` is refused there with 400.",
+        "operationId": "merchantRejectOrder",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "IOOS",
+                      "KITCHEN_CLOSED",
+                      "TOO_BUSY",
+                      "OTHER"
+                    ],
+                    "example": "IOOS"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "productIds": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Required for IOOS; must be productIds of lines on this order"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order cancelled (often REFUNDED after pay) + refund meta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Order"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "refund": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "paymentId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "paymentStatus": {
+                              "type": "string",
+                              "example": "REFUNDED"
+                            },
+                            "amountPaisa": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "cancelReason": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "cancelCode": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid code, IOOS without productIds, productIds not on the order, or IOOS on a stocked (non-menu) store"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Order is not in a rejectable status"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/orders/{id}/mac": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Merchant answers a parked buyer cancel (Zomato MAC, Mode F)",
+        "description": "On a restaurant (menu) store, a buyer cancel from STORE_ACCEPTED through\nPACKED parks as `mac: \"PENDING\"` instead of cancelling: the kitchen answers\nit here. `confirm` performs the real cancel (stock release + refund hook);\n`deny` closes the request and leaves the order untouched.\n\nOnly roles `kitchen`, `partner`, `manager`, `admin` may answer (admin\nbypasses the store match). Support/manager cancels never park \u2014 they use\n`POST /orders/{id}/cancel` directly.",
+        "operationId": "decideMerchantCancel",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "confirm",
+                      "deny"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Answer recorded. Same order shape as GET /orders/{id}, with\n`mac: null` because the request is resolved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Order missing, or no cancel request is parked"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -19362,6 +19678,23 @@
               "OTHER",
               null
             ]
+          },
+          "riderFix": {
+            "type": "object",
+            "nullable": true,
+            "description": "Live rider GPS fix \u2014 present from ASSIGNED through IN_TRANSIT; null otherwise",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       },

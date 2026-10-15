@@ -483,6 +483,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
+| `POST` | `/auth/otp/send` | No | Send buyer OTP `{ phone }` → `{ ok: true }`; 5/phone/hour + 10/IP/min |
+| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code }` → `{ token, userId, role: "buyer" }`; 401 `OTP_INVALID`; 403 `NOT_A_BUYER` |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
@@ -500,7 +502,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
 | `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
-| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) |
+| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) · `riderFix` live GPS from ASSIGNED through IN_TRANSIT (null otherwise) |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
@@ -521,7 +523,9 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
 | `POST` | `/orders/:id/return/photo` | owner/ops | D.1 lite: AI forensics verdict on return photo `{ photoUrl }`; verdict persisted to note store |
-| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }` |
+| `POST` | `/orders/:id/cancel` | Buyer/ops (ACL) | Cancel + refund; Stage 29–31 `{ reason?, code? }`. On a menu store from STORE_ACCEPTED→PACKED a **buyer** cancel parks as `mac: "PENDING"` instead |
+| `POST` | `/orders/:id/merchant-reject` | kitchen/partner/manager/admin | Mode F refuse a live order `{ code, reason?, productIds? }`; IOOS unlists the named items |
+| `POST` | `/orders/:id/mac` | kitchen/partner/manager/admin | Mode F answer a parked buyer cancel `{ decision: "confirm" \| "deny" }` |
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
@@ -573,7 +577,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
 | `GET` | `/me/stores` | JWT | Stores owned by this partner. |
 | `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
-| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown) |
+| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
@@ -1675,6 +1679,63 @@ bid-ordered list with all scores 0 — never a 500.
 | 400 | `BAD_REQUEST` | Non-integer/negative `bidPaisa`, bad `type`, missing ids, bad `status` | Fix the body |
 | 401 | `UNAUTHORIZED` | Missing or invalid JWT | Obtain a token |
 | 404 | `NOT_FOUND` | `campaignId` unknown on PATCH | Check the id |
+
+---
+
+### 17.15 Partner order controls (ETERNAL_SPLIT Mode F)
+
+Order management follows the Zomato shape on the **Mode F** (restaurant) store: a
+`Store` with `cuisine` set has no pick floor, so the partner accepts, prepares and
+refuses orders directly. A `cuisine = null` store is **Mode Q** (Blinkit shape):
+platform-owned stock, a picklist, and picker substitution instead of a refusal.
+
+There is one state machine for both (CONTEXT.md §1). These routes add no status:
+
+| Verb | Zomato equivalent | Faltu |
+| --- | --- | --- |
+| New order lands | `orders/relay` webhook | `status: PAYMENT_CONFIRMED` + notification |
+| Kitchen accepts | `order/confirm` | `PATCH /orders/:id/status` → `STORE_ACCEPTED` |
+| Kitchen refuses | `order/reject` | `POST /orders/:id/merchant-reject` |
+| Food ready | `order/ready` | `PATCH /orders/:id/status` → `PACKED` |
+| Prep time | KPT | optional `prepMinutes` on the accept call |
+| Buyer wants a cancel | MAC | `mac: "PENDING"` + `POST /orders/:id/mac` |
+| Rider collects / delivers | `order/pickedup` / `delivered` | `PICKED_UP` / `DELIVERED` |
+
+**`POST /orders/:id/merchant-reject`** — body `{ code, reason?, productIds? }`
+with `code` ∈ `IOOS | KITCHEN_CLOSED | TOO_BUSY | OTHER`. Only from
+`PAYMENT_CONFIRMED` or `STORE_ACCEPTED`; later cancellations use
+`POST /orders/:id/cancel`. `IOOS` requires `productIds` naming lines of the
+order and only works on a menu store — those products become `listed: false` and
+drop out of catalog lists/search. On a dark store `IOOS` is `400` (the picker
+substitutes instead). Roles: `kitchen`, `partner`, `manager`, `admin`.
+
+**`POST /orders/:id/mac`** — body `{ decision: "confirm" | "deny" }`. Answers a
+buyer cancel that parked because the kitchen had already accepted. `confirm`
+performs the real cancel (stock release + refund hook); `deny` closes the request
+and leaves the order untouched. Same roles.
+
+**Acceptance SLA** — a background sweep (15 s) cancels **menu-store** orders still at
+`PAYMENT_CONFIRMED` after 90 s, the SLA documented in ORDER_STATE_MACHINE.md.
+The cancellation is the standard `CANCELLED` transition, so stock release and the
+refund hook behave exactly as they do for a user-initiated cancel.
+
+**Mode Q auto-accept (Blinkit shape)** — a dark store (`Store.cuisine` null) has no
+human accept step. `advanceToPaymentConfirmed` moves a paid dark-store order straight
+to `STORE_ACCEPTED` (actor `system:auto-accept`), which also writes the picklist, so
+a picker starts immediately. A menu store still stops at `PAYMENT_CONFIRMED` for the
+kitchen. The sweep above skips dark stores — nothing is ever "unaccepted" there.
+
+#### Errors
+
+| Status | Code | Cause | Resolution |
+| --- | --- | --- | --- |
+| 400 | `IOOS_NOT_MENU_STORE` | `IOOS` reject on a dark store | Use picker substitution |
+| 400 | `IOOS_PRODUCT_IDS_REQUIRED` | `IOOS` without `productIds` | Send the item ids |
+| 400 | `REJECT_PRODUCT_NOT_ON_ORDER` | `productIds` are not lines of the order | Send line product ids |
+| 403 | `FORBIDDEN` | Not a merchant role, or store mismatch | Check role/store |
+| 404 | `NOT_FOUND` | No cancel request is parked | Only when a buyer cancel parked |
+| 409 | `MERCHANT_REJECT_INVALID_STATUS` | Kitchen already started moving | Use `POST /orders/:id/cancel` |
+| 409 | `CANCEL_AFTER_PACK` | Buyer cancel of a packed dark-store order | Use support, or cancel before `PACKED` |
 
 ---
 

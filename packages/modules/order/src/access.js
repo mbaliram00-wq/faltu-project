@@ -47,6 +47,18 @@ export function pickFloorBlocked(role, menuStore) {
         return false;
     return role === 'picker' || role === 'packer';
 }
+const KITCHEN_VERBS = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']);
+export function kitchenFloorBlocked(role, menuStore, toStatus) {
+    if (menuStore)
+        return false;
+    if (role !== 'partner' && role !== 'kitchen')
+        return false;
+    return KITCHEN_VERBS.has(toStatus);
+}
+export const MAX_FAILED_DELIVERIES = 3;
+export function reattemptBlocked(failedCount) {
+    return failedCount >= MAX_FAILED_DELIVERIES;
+}
 const PARTNER_TO = new Set([
     'STORE_ACCEPTED',
     'PICKING',

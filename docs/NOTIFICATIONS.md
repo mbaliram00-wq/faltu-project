@@ -31,6 +31,8 @@ Define multi-channel notifications for order lifecycle, payments, and ops alerts
 | Rider offer | Rider | Push |
 | SEV ops | On-call | Pager / Slack (ops, not product) |
 
+**Buyer copy is mode-forked.** `buyerCopy(status, menu)` in `order-reactions.ts` maps each status to a buyer-facing title/body. Dark stores use Blinkit language ("Order placed", "Picking your items", "Packed"). Menu stores use Zomato language ("Waiting for the restaurant", "Restaurant accepted", "Preparing your order"). Statuses with no buyer copy (e.g. dark `STORE_ACCEPTED` auto-accept) set `inbox: false` — the durable inbox record and push channels are skipped, but the user + ops WebSocket mirrors still fire so the open app updates live. `FAILED_DELIVERY` → "Delivery failed", `RE_ATTEMPT` → "Trying again" (both modes, inbox on).
+
 ## 4. Requirements
 
 - Idempotent send per `(userId, eventId, channel)`

@@ -6,12 +6,14 @@ import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
 import { noteStore } from './service.js';
-import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment, pickFloorBlocked, } from './access.js';
-import { createOrderSchema, updateStatusSchema, addItemsSchema, requestReturnSchema, rateOrderSchema, cancelOrderSchema, updateDeliveryNoteSchema, addTipExtraSchema, substituteSchema, cxSchema, returnPhotoSchema, deliveryProofSchema, codCollectSchema, } from './validators.js';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, listsAllOrders, riderOwnsAssignment, pickFloorBlocked, kitchenFloorBlocked, reattemptBlocked, } from './access.js';
+import { createOrderSchema, updateStatusSchema, addItemsSchema, requestReturnSchema, rateOrderSchema, cancelOrderSchema, merchantRejectSchema, macDecisionSchema, updateDeliveryNoteSchema, addTipExtraSchema, substituteSchema, cxSchema, returnPhotoSchema, deliveryProofSchema, codCollectSchema, } from './validators.js';
 import { isValidStatus } from './state-machine.js';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
 import { collectCod, failCod, getCod } from './cod.js';
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
+/** Roles allowed to refuse an order or answer a parked buyer cancel. */
+const MERCHANT_ROLES = ['kitchen', 'partner', 'manager', 'admin'];
 export function listFilter(req) {
     const out = {};
     const raw = req.query['status'];
@@ -603,14 +605,17 @@ export function createOrderRoutes(deps = {}) {
         const order = await service.getOrder(id);
         if (!order || !canAccessOrder(user, order, deps.enforce?.(user)))
             throw notFound('Order');
+        // Merchant-agreed cancel state is Redis, not a status (ADR-002/010) — so the
+        // order shape stays stable and this field is PENDING or null.
+        const mac = (await service.readMacPending(id, deps.noteKv)) !== null ? 'PENDING' : null;
         // Stage 111: optional ?includeEvents=true
         const raw = String(req.query['includeEvents'] ?? '').toLowerCase();
         if (raw === 'true' || raw === '1' || raw === 'yes') {
             const events = await service.listOrderEvents(id, { limit: 100 });
-            res.json({ ...order, events });
+            res.json({ ...order, mac, events });
             return;
         }
-        res.json(order);
+        res.json({ ...order, mac });
     }));
     orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
         const user = req.user;
@@ -645,12 +650,68 @@ export function createOrderRoutes(deps = {}) {
             throw forbidden('Not allowed to cancel this order');
         }
         const body = (req.body ?? {});
+        // Merchant-agreed cancel (Mode F, Zomato MAC): once a restaurant has
+        // accepted, the buyer's cancel parks and the kitchen answers it. Support,
+        // ops and manager cancels never wait — they may bypass the kitchen.
+        const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
+        const macPending = user.role === 'buyer' &&
+            menuStore &&
+            service.MAC_PENDING_STATUSES.includes(existing.status);
+        if (macPending) {
+            const parked = await service.requestMerchantCancel(id, body.reason ?? '', deps);
+            if (!parked)
+                throw notFound('Order');
+            res.status(200).json({ ...parked, mac: 'PENDING' });
+            return;
+        }
+        // Mode Q (Blinkit shape): on a dark store the buyer's cancel window closes when
+        // the bag is sealed. The seam must be present — a missing one would otherwise
+        // 409 restaurant cancels that are the kitchen's business.
+        if (user.role === 'buyer' &&
+            existing.status === 'PACKED' &&
+            deps.isMenuStore &&
+            !(await deps.isMenuStore(existing.storeId))) {
+            throw conflict('Cannot cancel after packing', { code: 'CANCEL_AFTER_PACK' });
+        }
         // Buyer may only cancel own orders (canAccessOrder already); ACL edge is CANCELLED
         const order = await service.cancelOrder(id, user.sub, deps, {
             reason: body.reason,
             code: body.code,
         });
         res.status(200).json(order);
+    }));
+    /**
+     * Merchant refusal of a live order (ETERNAL_SPLIT Mode F) — the Zomato
+     * `order/reject` verb. Ends in the existing CANCELLED status.
+     */
+    orderRoutes.post('/:id/merchant-reject', requireAuth, validate(merchantRejectSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (!MERCHANT_ROLES.includes(user.role))
+            throw forbidden('Not a merchant role');
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (user.role !== 'admin' && (!user.storeId || existing.storeId !== user.storeId)) {
+            throw forbidden('Store mismatch');
+        }
+        const order = await service.merchantRejectOrder(id, user.sub, deps, req.body);
+        res.status(200).json({ ...order, mac: null });
+    }));
+    /** Merchant answers a parked buyer cancel; `confirm` performs the cancel. */
+    orderRoutes.post('/:id/mac', requireAuth, validate(macDecisionSchema), asyncHandler(async (req, res) => {
+        const user = req.user;
+        const id = req.params['id'];
+        if (!MERCHANT_ROLES.includes(user.role))
+            throw forbidden('Not a merchant role');
+        const existing = await service.getOrder(id);
+        if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user)))
+            throw notFound('Order');
+        if (user.role !== 'admin' && (!user.storeId || existing.storeId !== user.storeId)) {
+            throw forbidden('Store mismatch');
+        }
+        const order = await service.decideMerchantCancel(id, user.sub, req.body.decision, deps);
+        res.status(200).json({ ...order, mac: null });
     }));
     /** Stage 11 lite: ops settle RETURNED / REFUNDED → SETTLED. */
     orderRoutes.post('/:id/settle', requireAuth, asyncHandler(async (req, res) => {
@@ -682,6 +743,14 @@ export function createOrderRoutes(deps = {}) {
         const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
         if (pickFloorBlocked(user.role, menuStore))
             throw forbidden('Menu store has no pick floor');
+        if (kitchenFloorBlocked(user.role, menuStore, req.body.status))
+            throw forbidden('Dark store has no kitchen accept');
+        if (req.body.status === 'RE_ATTEMPT') {
+            const failed = await repo.countFailedDeliveries(id);
+            if (reattemptBlocked(failed)) {
+                throw conflict('Max delivery attempts reached', { code: 'MAX_REATTEMPTS' });
+            }
+        }
         // Rider may act only on their own active assignment — store scope alone is
         // not ownership (two riders share a store). Fail closed if the seam is absent.
         if (user.role === 'rider') {
@@ -693,6 +762,7 @@ export function createOrderRoutes(deps = {}) {
         }
         const order = await service.transitionOrder(id, req.body.status, user.sub, deps, {
             note: req.body.reason,
+            ...(req.body.prepMinutes != null ? { prepMinutes: req.body.prepMinutes } : {}),
         });
         if (!order)
             throw notFound('Order');

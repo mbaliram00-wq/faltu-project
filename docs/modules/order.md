@@ -1,6 +1,6 @@
 # Order Module
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-10-15
 **Status: Implemented**
 **Package:** `@faltu/modules/order` · **Path:** `packages/modules/order`
 **Mount:** `/orders` on `@faltu/monolith`
@@ -91,7 +91,11 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 2d₇b. **Edit note (Stage 33/38):** `PATCH /orders/:id/note` while CREATED…PACKED; optional `code`; empty clears; `actions.canEditNote`.
 2d₈. **Cancel reason (Stage 29–31):** optional `{ reason?, code? }` on cancel → Redis JSON; timeline `cancelReason` + `cancelCode`.
 2d₉. **Return reason (Stage 32):** optional `{ reason?, code? }` on return → Redis JSON; timeline `returnReason` + `returnCode`.
-2e. **Payment confirm (monolith):** `advanceToPaymentConfirmed` steps CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED.
+2e. **Payment confirm (monolith):** `advanceToPaymentConfirmed` steps CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED. On a dark store it then auto-accepts to STORE_ACCEPTED (actor `system:auto-accept`) and writes the picklist — Mode Q has no human accept step. `kitchenFloorBlocked` in `access.ts` blocks partner/kitchen roles from driving STORE_ACCEPTED/PICKING/PACKING/PACKED on a dark store (they can still cancel).
+2f. **Merchant reject (ETERNAL_SPLIT Mode F):** `merchantRejectOrder` refuses a live order from `PAYMENT_CONFIRMED`/`STORE_ACCEPTED` and lands on `CANCELLED` (no new status). `IOOS` additionally sets `Product.listed = false` through the injected `markProductsUnlisted` seam — one update scoped by `storeId`, so a bad caller cannot unlist another store's SKUs. Refused on a stocked store (`IOOS_NOT_MENU_STORE`): a dark-store out-of-stock is the picker substitution flow.
+2g. **Merchant-agreed cancel (ETERNAL_SPLIT Mode F):** on a menu store a *buyer* cancel from `STORE_ACCEPTED`…`PACKED` parks in Redis `faltu:order:mac:{orderId}` (`requestMerchantCancel`) instead of cancelling; the kitchen answers with `decideMerchantCancel` → `confirm` (real cancel + refund hook) or `deny` (order untouched, event note). No order status, no table.
+2h. **Kitchen prep minutes:** optional `prepMinutes` (1–180) on the `PATCH /:id/status` body, written only when `status === 'STORE_ACCEPTED'` and `repMinutes` is still unset. Display only.
+2i. **Acceptance SLA:** `expireUnacceptedOrders` cancels orders still at `PAYMENT_CONFIRMED` after `ACCEPT_TIMEOUT_MS` (90 s) via the ordinary `CANCELLED` transition; driven by a 15 s timer at the composition root, never on a request path.
 3. **Missing product / wrong store** → **400** `BAD_REQUEST` (`Product not found in store: …`).
 4. **Transitions** only if `canTransition(from, to)` in `state-machine.ts`.
 5. **Illegal transition / missing / wrong owner** → service `null` → HTTP **404** `NOT_FOUND` (not 409).
@@ -175,5 +179,6 @@ Notifications on transition, Temporal saga, multi-store carts — see ROADMAP / 
 
 | Date | Notes |
 | --- | --- |
+| 2026-10-15 | ETERNAL_SPLIT Mode F partner controls: `merchantRejectOrder` (Zomato `order/reject`), `requestMerchantCancel`/`decideMerchantCancel` (MAC, Redis-parked), `expireUnacceptedOrders` (90 s acceptance SLA), `Order.prepMinutes`, `markProductsUnlisted` seam |
 | 2026-08-10 | Return evidence (`evidence`, max 4 × 500, requires code or reason) on `requestReturn`; `REJECTED` terminal order state (`RETURN_REQUESTED → REJECTED`, ops admin/support only) driven via returns module `rejectOrder` dep; `canRejectReturn`/reject endpoint removed (single reject path via `/returns/:id/inspect` + `/returns/:id/resolve`) |
 | 2026-07-25 | Module doc; status PATCH owner-or-admin; refined for Faltu Stage 1 |

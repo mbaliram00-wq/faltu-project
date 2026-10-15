@@ -78,6 +78,12 @@ model Product {
   barcode        String?
   /** Shelf location the picker walks to; null = location unknown. */
   location       String?
+  /**
+   * Catalog visibility. false = item hidden from lists/search (Mode F rejected
+   * it as IOOS). true = visible. Not a stock counter — Mode Q stock lives in
+   * StockSlot and OOS on a dark store is the substitution flow, not this flag.
+   */
+  listed         Boolean      @default(true)
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
   store       Store       @relation(fields: [storeId], references: [id])
@@ -92,7 +98,7 @@ model User {
   id                     String                  @id @default(uuid())
   role                   String                  @default("buyer")
   name                   String?
-  phone                  String?
+  phone                  String?                 @unique
   email                  String?
   accountAgeDays         Int                     @default(0)
   createdAt              DateTime                @default(now())
@@ -132,6 +138,11 @@ model Order {
    * First time the order entered PICKING — server-authoritative prep timer.
    */
   prepStartedAt    DateTime?
+  /**
+   * Partner-set kitchen prep time in minutes (Zomato KPT) — declared on
+   * STORE_ACCEPTED. null = not declared. Declared only, never enforced.
+   */
+  prepMinutes      Int?
   /** First picker lock; second picker cannot advance this order. */
   pickerId         String?
   pickerLockedAt   DateTime?

@@ -134,6 +134,70 @@ describe('Mode F route-level guard', () => {
     return res;
   }
 
+  async function post(path: string, body: unknown, expected: number, role?: string) {
+    if (role) actingAs = role;
+    const res = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(expected);
+    return res;
+  }
+
+  it('lets a kitchen refuse a live order it cannot cook', async () => {
+    const res = await post('/orders/order-1/merchant-reject', { code: 'KITCHEN_CLOSED' }, 200);
+    const body = (await res.json()) as { id: string; mac: string | null };
+    expect(body.id).toBe('order-1');
+    expect(body.mac).toBeNull();
+  }, 15_000);
+
+  it('refuses a picker the merchant reject', async () => {
+    await post('/orders/order-1/merchant-reject', { code: 'TOO_BUSY' }, 403, 'picker');
+    expect(currentStatus).toBe('PAYMENT_CONFIRMED');
+  }, 15_000);
+
+  it('refuses an IOOS reject that names a line the order does not have', async () => {
+    await post(
+      '/orders/order-1/merchant-reject',
+      { code: 'IOOS', productIds: ['not-on-this-order'] },
+      400,
+    );
+    expect(currentStatus).toBe('PAYMENT_CONFIRMED');
+  }, 15_000);
+
+  it('parks a buyer cancel on an accepted menu order instead of cancelling it', async () => {
+    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    const res = await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    const body = (await res.json()) as { status: string; mac: string };
+    expect(body.mac).toBe('PENDING');
+    expect(body.status).toBe('STORE_ACCEPTED');
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it('lets the kitchen confirm a parked cancel', async () => {
+    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    const res = await post('/orders/order-1/mac', { decision: 'confirm' }, 200, 'kitchen');
+    // Answered, so the parked flag is gone from the response shape.
+    expect((await res.json()).mac).toBeNull();
+  }, 15_000);
+
+  it('lets the kitchen refuse a parked cancel, leaving the order live', async () => {
+    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    const res = await post('/orders/order-1/mac', { decision: 'deny' }, 200, 'kitchen');
+    const body = (await res.json()) as { status: string; mac: string | null };
+    expect(body.status).toBe('STORE_ACCEPTED');
+    expect(body.mac).toBeNull();
+  }, 15_000);
+
+  it('refuses a buyer the ability to confirm their own parked cancel', async () => {
+    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    await post('/orders/order-1/mac', { decision: 'confirm' }, 403, 'buyer');
+  }, 15_000);
+
   it('walks a kitchen order accept → prep → ready on a menu store', async () => {
     const res = await patchStatus('STORE_ACCEPTED', 200);
     expect((await res.json()).status).toBe('STORE_ACCEPTED');
@@ -177,4 +241,44 @@ describe('Mode F route-level guard', () => {
     expect(body.items).toEqual([]);
     expect(prisma.picklist.create).not.toHaveBeenCalled();
   }, 15_000);
+
+  // ── Mode Q (Blinkit shape): the buyer cancel window closes at the bag ────
+  // Two harness facts shape these: the loopback app has no JSON error middleware
+  // (an AppError surfaces as the Express default HTML page, so the status code
+  // is the only thing to assert on a rejection), and the mocked repository never
+  // advances `row.status`, so a 200 is the proof a cancel was accepted — the
+  // response body still reports the pre-cancel status.
+  describe('dark-store cancel window', () => {
+    /** Park the mocked repository at a status the sealed bag would have. */
+    function atStatus(status: string) {
+      currentStatus = status;
+      row.status = status;
+    }
+
+    it('409s a buyer cancel once a dark-store order is packed', async () => {
+      isMenuStoreFlag = false;
+      atStatus('PACKED');
+      await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 409, 'buyer');
+    }, 15_000);
+
+    it('still lets a buyer cancel while the bag is open (PICKING)', async () => {
+      isMenuStoreFlag = false;
+      atStatus('PICKING');
+      await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    }, 15_000);
+
+    it('still lets support cancel a packed dark-store order', async () => {
+      isMenuStoreFlag = false;
+      atStatus('PACKED');
+      await post('/orders/order-1/cancel', { reason: 'buyer refused at door' }, 200, 'support');
+    }, 15_000);
+
+    it('keeps the restaurant MAC path — a packed menu order still parks', async () => {
+      atStatus('PACKED');
+      const res = await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+      const body = (await res.json()) as { status: string; mac: string };
+      expect(body.mac).toBe('PENDING');
+      expect(body.status).toBe('PACKED');
+    }, 15_000);
+  });
 });

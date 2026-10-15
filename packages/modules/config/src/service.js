@@ -1188,10 +1188,54 @@ export async function checkServiceability(opts, deps = {}) {
         throw badRequest('lng must be between -180 and 180');
     }
     const now = opts.now ?? new Date();
+    const point = { lat, lng };
     let cities = await listCities(deps);
     if (opts.citySlug?.trim()) {
         const slug = opts.citySlug.trim().toLowerCase();
         cities = cities.filter((c) => c.slug === slug);
+    }
+    // No storeId → nearest store with its own coords, not the city anchor.
+    // Mirrors Blinkit (nearest dark shelf) and Zomato (nearest open kitchen).
+    if (!opts.storeId?.trim()) {
+        const prisma = deps.prisma;
+        if (prisma) {
+            const geoStores = await prisma.store.findMany({
+                where: { lat: { not: null }, lng: { not: null } },
+                select: { id: true, lat: true, lng: true, radiusKm: true, isOpen: true, intakeMode: true },
+            });
+            if (geoStores.length > 0) {
+                const storeHits = [];
+                for (const s of geoStores) {
+                    const distanceKm = Math.round(haversineKm(point, { lat: s.lat, lng: s.lng }) * 1000) / 1000;
+                    const inRange = distanceKm <= (s.radiusKm ?? 0);
+                    const openNow = s.isOpen && s.intakeMode === 'OPEN';
+                    const serviceable = inRange && openNow;
+                    const city = cities.find((c) => c.defaultStoreId === s.id);
+                    storeHits.push({
+                        citySlug: city?.slug ?? '',
+                        cityName: city?.name ?? '',
+                        storeId: s.id,
+                        distanceKm,
+                        radiusKm: s.radiusKm ?? 0,
+                        serviceable,
+                        etaMinutes: serviceable ? (city?.slaMinutes ?? null) : null,
+                        openNow,
+                        openLocal: city?.openLocal ?? '',
+                        closeLocal: city?.closeLocal ?? '',
+                    });
+                }
+                storeHits.sort((a, b) => a.distanceKm - b.distanceKm);
+                const best = storeHits.find((h) => h.serviceable) ?? null;
+                return {
+                    lat,
+                    lng,
+                    serviceable: best != null,
+                    best,
+                    hits: storeHits,
+                };
+            }
+        }
+        // No store-geo rows or no prisma → fall through to city-anchor scan below.
     }
     if (opts.storeId?.trim()) {
         const sid = opts.storeId.trim();
@@ -1212,7 +1256,6 @@ export async function checkServiceability(opts, deps = {}) {
         }
         // Empty index → fail open to full scan (Redis down / not yet rebuilt).
     }
-    const point = { lat, lng };
     const hits = cities.map((c) => {
         const distanceKm = Math.round(haversineKm(point, { lat: c.lat, lng: c.lng }) * 1000) / 1000;
         const inRange = distanceKm <= c.radiusKm;

@@ -5,6 +5,8 @@ import {
   listsStoreOrders,
   riderOwnsAssignment,
   pickFloorBlocked,
+  kitchenFloorBlocked,
+  reattemptBlocked,
 } from './access.js';
 
 describe('pickFloorBlocked', () => {
@@ -22,6 +24,42 @@ describe('pickFloorBlocked', () => {
   it('never blocks a stocked store', () => {
     expect(pickFloorBlocked('picker', false)).toBe(false);
     expect(pickFloorBlocked('packer', false)).toBe(false);
+  });
+});
+
+describe('kitchenFloorBlocked', () => {
+  it('blocks partner and kitchen accept/prep verbs on a dark store', () => {
+    for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
+      expect(kitchenFloorBlocked('partner', false, status)).toBe(true);
+      expect(kitchenFloorBlocked('kitchen', false, status)).toBe(true);
+    }
+  });
+
+  it('allows partner cancel on a dark store', () => {
+    expect(kitchenFloorBlocked('partner', false, 'CANCELLED')).toBe(false);
+  });
+
+  it('never blocks on a menu store', () => {
+    expect(kitchenFloorBlocked('partner', true, 'STORE_ACCEPTED')).toBe(false);
+    expect(kitchenFloorBlocked('kitchen', true, 'PICKING')).toBe(false);
+  });
+
+  it('never blocks picker, packer, rider, or manager', () => {
+    for (const role of ['picker', 'packer', 'rider', 'manager', 'admin']) {
+      expect(kitchenFloorBlocked(role, false, 'STORE_ACCEPTED')).toBe(false);
+    }
+  });
+});
+
+describe('reattemptBlocked', () => {
+  it('allows retry after first and second failure', () => {
+    expect(reattemptBlocked(0)).toBe(false);
+    expect(reattemptBlocked(1)).toBe(false);
+    expect(reattemptBlocked(2)).toBe(false);
+  });
+
+  it('blocks third failure from retrying', () => {
+    expect(reattemptBlocked(3)).toBe(true);
   });
 });
 

@@ -52,6 +52,8 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
+| `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send buyer OTP; code hashed in Redis (5min TTL); 5/phone/hour |
+| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer, issue JWT; 401/403/429 |
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
 | `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
@@ -105,6 +107,8 @@ Mount prefix: `/orders`
 | `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | — (legacy; returns module `/returns` supersedes, no client method) | Stage 6 + 32 `{ reason?, code?, evidence? }` (evidence requires code or reason) |
 | `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
 | `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL | `cancelOrder` | Refund + Stage 29–31 `{ reason?, code? }` |
+| `order-merchant-reject` | POST | `/orders/:id/merchant-reject` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin | `merchantRejectOrder` | Mode F refuse; `{ code, reason?, productIds? }`; IOOS unlists items |
+| `order-mac` | POST | `/orders/:id/mac` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin | `decideMerchantCancel` | Mode F answer a parked buyer cancel `{ decision }` |
 | `order-settle` | POST | `/orders/:id/settle` | `packages/modules/order/src/routes.ts` | admin/support/manager | `settleOrder` | Stage 11 settle to SETTLED |
 
 ### Order validators
@@ -112,7 +116,7 @@ Mount prefix: `/orders`
 | Schema | Fields |
 | --- | --- |
 | Create | `storeId` (uuid), `items[]` min 1 × `{ productId uuid, quantity int > 0 }` |
-| Status | `status` must be a known order status key |
+| Status | `status` must be a known order status key; `reason` optional ≤200; `prepMinutes` optional int 1–180 (stored on STORE_ACCEPTED only) |
 
 State machine source: `packages/modules/order/src/state-machine.ts`. Domain narrative: [ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md).
 
