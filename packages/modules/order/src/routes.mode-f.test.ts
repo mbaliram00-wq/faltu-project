@@ -225,7 +225,7 @@ describe('Mode F route-level guard', () => {
   it('keeps the pick floor open for a picker on a stocked store', async () => {
     // Control: identical actor, identical transition — only the fork differs.
     isMenuStoreFlag = false;
-    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    await patchStatus('STORE_ACCEPTED', 200, 'manager');
     await patchStatus('PICKING', 200, 'picker');
   }, 15_000);
 
