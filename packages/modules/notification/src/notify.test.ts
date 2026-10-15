@@ -202,4 +202,30 @@ describe('createNotifier', () => {
     expect(depsOnError).not.toHaveBeenCalled(); // per-call wins over deps
     expect(deps.broadcast).not.toHaveBeenCalled();
   });
+
+  it('inbox: false skips record + channels but still broadcasts user + ops sockets', async () => {
+    recordNotificationMock.mockClear();
+    const deps = fakeDeps();
+    const notify = createNotifier({ ...deps });
+
+    const result = await notify({
+      ...baseInput,
+      wsData: { orderId: 'o1' },
+      opsData: { orderId: 'o1', from: 'A', to: 'B' },
+      inbox: false,
+    });
+
+    expect(result).toBeNull();
+    expect(recordNotificationMock).not.toHaveBeenCalled();
+    expect(deps.resolveProviders).not.toHaveBeenCalled();
+    expect(deps.broadcast).toHaveBeenCalledTimes(2);
+    expect(deps.broadcast).toHaveBeenNthCalledWith(1, 'user:user-1', 'order.status', {
+      orderId: 'o1',
+    });
+    expect(deps.broadcast).toHaveBeenNthCalledWith(2, 'ops:orders', 'order.status', {
+      orderId: 'o1',
+      from: 'A',
+      to: 'B',
+    });
+  });
 });

@@ -568,7 +568,7 @@ export function useRiderData(): RiderData {
     async (orderId: string, to: string, reason?: string) => {
       setPendingAction(`transition:${to}`);
       try {
-        await client.transitionOrderStatus(orderId, to, reason);
+        await client.transitionOrderStatus(orderId, to, reason != null ? { reason } : undefined);
         await reload();
         if (to === 'PICKED_UP') setArrivedPickup(false);
         if (to === 'DELIVERED' || to === 'RETURNED') {

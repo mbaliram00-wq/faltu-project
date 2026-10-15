@@ -71,6 +71,8 @@ flowchart TB
 | Map-match | `@faltu/modules/map-match` | `/map-match` | [map-match.md](./map-match.md) |
 | Dark store | `@faltu/modules/darkstore` | `/darkstore` | [darkstore.md](./darkstore.md) |
 | Support | `@faltu/modules/support` | `/support` | [support.md](./support.md) |
+| Supplier | `@faltu/modules/supplier` | `/supplier` | [supplier.md](./supplier.md) |
+| Ads | `@faltu/modules/ads` | `/ads` | [ads.md](./ads.md) |
 | ETA | `@faltu/modules/eta` | library | [eta.md](./eta.md) |
 | Risk engine | `@faltu/modules/risk-engine` | library | [risk-engine.md](./risk-engine.md) |
 | Event bus | `@faltu/modules/event-bus` | library | [event-bus.md](./event-bus.md) |
@@ -104,12 +106,15 @@ Or: `pnpm demo:e2e` / `pnpm ws:smoke`. Demo IDs: [../ONBOARDING.md](../ONBOARDIN
 
 ## Beyond the spine (no dedicated doc page — prototypes)
 
-40 packages live under `packages/modules/*`; only the 8 above have full doc pages (Stage 1 spine + config). The rest are
+23 packages live under `packages/modules/*`; only the 10 above have full doc pages (Stage 1 spine + config). The rest are
 🧪 prototypes (in-memory `mem*Kv`, heuristic seams) — mounted only with `ENABLE_PROTOTYPES=true`, documented per-row in
 [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md): `returns`, `compliance`, `payout-settlement`, `eta`,
 `event-bus`, `map-match`, `moderation`, `darkstore`, `trusted-otp`, `webhooks`, `passkey`,
 `risk-engine`, `scim`, `policy`, `shopping-assistant`, `experiments`, `dr`, `pickpath`, `images`,
-`supplier`, `kitchen`, `pharmacy`, `subscriptions`, `gourmet`, `bnpl`, `retail-media`, `private-labels`
+`kitchen`, `pharmacy`, `subscriptions`, `gourmet`, `bnpl`, `private-labels`
+(`supplier` and `ads` are not in this list — ETERNAL_SPLIT supply and retail
+media both went live 2026-10 and have doc pages above; `retail-media` was the
+removed prototype and stays removed)
 (removed 2026-08: `ads`, `partners`, `private-label`, `web-tokens`, `feature-flags`, `mcp-gateway` — zero consumers).
 Do not invent paths for picker / user / search / fraud services — none exist.
 

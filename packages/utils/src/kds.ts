@@ -1,5 +1,6 @@
 /**
- * Kitchen Display System (KDS) rules shared by kitchen-web and kitchen-mobile.
+ * Kitchen Display System (KDS) rules shared by the restaurant partner console
+ * (`apps/restaurant-web`) and the restaurant mobile shell.
  *
  * Pure logic — bucketing, elapsed timing, delay bands, operational sort, and
  * customer-modifier normalization. Kept out of screens so kitchen rules are

@@ -1,0 +1,482 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { assignBodySchema } from './validators.js';
+vi.mock('@faltu/db', () => {
+    const order = { findUnique: vi.fn(), findMany: vi.fn() };
+    const dispatchAssignment = {
+        findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        upsert: vi.fn(),
+        findMany: vi.fn(),
+    };
+    return { prisma: { order, dispatchAssignment } };
+});
+import { prisma } from '@faltu/db';
+import { assignOrder, listQueue, getAssignment, riderAssignedToBuyer, listMyAssignments, listRiderLoads, autoAssignPacked, pickLeastLoaded, updateRiderLocation, getRiderLocation, precomputeZoneSurgeCache, } from './service.js';
+import { haversineKm } from '@faltu/utils/geo';
+import { pickBestRider, scoreRider, clearMemoryLocations, } from './location.js';
+describe('assignBodySchema', () => {
+    it('accepts orderId + optional riderId', () => {
+        expect(assignBodySchema.safeParse({
+            orderId: '22222222-2222-4222-8222-222222222222',
+        }).success).toBe(true);
+        expect(assignBodySchema.safeParse({
+            orderId: '22222222-2222-4222-8222-222222222222',
+            riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        }).success).toBe(true);
+    });
+});
+describe('pickLeastLoaded', () => {
+    it('picks lowest load; ties keep first in pool', () => {
+        const pool = ['r1', 'r2', 'r3'];
+        expect(pickLeastLoaded(pool, { r1: 2, r2: 0, r3: 1 })).toBe('r2');
+        expect(pickLeastLoaded(pool, { r1: 1, r2: 1, r3: 1 })).toBe('r1');
+        expect(pickLeastLoaded(pool, { r1: 5, r2: 5, r3: 2 })).toBe('r3');
+    });
+});
+describe('location scoring', () => {
+    it('haversine is ~0 for same point', () => {
+        expect(haversineKm({ lat: 28.46, lng: 77.03 }, { lat: 28.46, lng: 77.03 })).toBeCloseTo(0, 5);
+    });
+    it('score prefers lower load then nearer', () => {
+        expect(scoreRider({ load: 0, distanceKm: 5 })).toBeLessThan(scoreRider({ load: 1, distanceKm: 0 }));
+        expect(scoreRider({ load: 0, distanceKm: 1 })).toBeLessThan(scoreRider({ load: 0, distanceKm: 10 }));
+    });
+    it('pickBestRider balances load and distance', () => {
+        const pool = ['r1', 'r2'];
+        // same load: nearer wins
+        expect(pickBestRider(pool, { r1: 0, r2: 0 }, { r1: 5, r2: 1 })).toBe('r2');
+        // load difference dominates small distance
+        expect(pickBestRider(pool, { r1: 0, r2: 2 }, { r1: 10, r2: 0 })).toBe('r1');
+    });
+    it('update/get location in memory', async () => {
+        clearMemoryLocations();
+        const saved = await updateRiderLocation('r1', 28.46, 77.03);
+        expect(saved.lat).toBe(28.46);
+        const got = await getRiderLocation('r1');
+        expect(got?.lng).toBe(77.03);
+        clearMemoryLocations();
+    });
+    it('stores and returns vehicleType (Phase 2)', async () => {
+        clearMemoryLocations();
+        await updateRiderLocation('r1', 28.46, 77.03, {}, 'ev-scooter');
+        const got = await getRiderLocation('r1');
+        expect(got?.vehicleType).toBe('ev-scooter');
+        clearMemoryLocations();
+    });
+    it('round-trips optional telemetry fields (speed/heading/accuracy/battery)', async () => {
+        clearMemoryLocations();
+        await updateRiderLocation('r1', 28.46, 77.03, {}, undefined, {
+            speed: 32,
+            heading: 180,
+            accuracy: 8,
+            batteryLevel: 85,
+        });
+        const got = await getRiderLocation('r1');
+        expect(got?.speed).toBe(32);
+        expect(got?.heading).toBe(180);
+        expect(got?.accuracy).toBe(8);
+        expect(got?.batteryLevel).toBe(85);
+        clearMemoryLocations();
+    });
+    it('rejects reported speed > 250 km/h as SPEED_ANOMALY and never stores the point', async () => {
+        clearMemoryLocations();
+        await expect(updateRiderLocation('r1', 28.46, 77.03, {}, undefined, { speed: 300 })).rejects.toMatchObject({ statusCode: 422, code: 'SPEED_ANOMALY' });
+        expect(await getRiderLocation('r1')).toBeNull();
+        clearMemoryLocations();
+    });
+    it('rejects teleporting pings as HEX_JUMP_ANOMALY and keeps the last good fix', async () => {
+        clearMemoryLocations();
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+        await updateRiderLocation('r1', 28.4595, 77.0266);
+        vi.setSystemTime(new Date('2026-08-03T00:00:02Z')); // 2s later
+        // ~111km north in 2s ≈ 200,000 km/h — GPS spoof/teleport
+        await expect(updateRiderLocation('r1', 29.4595, 77.0266)).rejects.toMatchObject({
+            statusCode: 422,
+            code: 'HEX_JUMP_ANOMALY',
+        });
+        const got = await getRiderLocation('r1');
+        expect(got?.lat).toBe(28.4595);
+        vi.useRealTimers();
+        clearMemoryLocations();
+    });
+    it('accepts a legal move between pings', async () => {
+        clearMemoryLocations();
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-08-03T00:00:00Z'));
+        await updateRiderLocation('r1', 28.4595, 77.0266);
+        vi.setSystemTime(new Date('2026-08-03T00:01:00Z')); // 60s later
+        // ~1.1km in 60s ≈ 67 km/h — city rider, fine
+        const saved = await updateRiderLocation('r1', 28.4695, 77.0266);
+        expect(saved.lat).toBe(28.4695);
+        vi.useRealTimers();
+        clearMemoryLocations();
+    });
+});
+describe('assignOrder', () => {
+    const orderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const riderId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const actorId = '88888888-8888-4888-8888-888888888888';
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+    it('upserts assignment and transitions PACKED → ASSIGNED', async () => {
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: orderId,
+            status: 'PACKED',
+            storeId: 's1',
+            buyerId: 'b1',
+            totalPaisa: 100,
+            dispatch: null,
+        });
+        vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+            id: 'd1',
+            orderId,
+            riderId,
+            status: 'ASSIGNED',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const transitionOrder = vi.fn().mockResolvedValue({ id: orderId, status: 'ASSIGNED' });
+        const a = await assignOrder(orderId, riderId, actorId, { transitionOrder });
+        expect(a.riderId).toBe(riderId);
+        expect(transitionOrder).toHaveBeenCalledWith(orderId, 'ASSIGNED', actorId);
+    });
+    it('notifies the rider on fresh PACKED → ASSIGNED (A4.4 push seam)', async () => {
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: orderId,
+            status: 'PACKED',
+            storeId: 's1',
+            buyerId: 'b1',
+            totalPaisa: 100,
+            dispatch: null,
+        });
+        vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+            id: 'd1',
+            orderId,
+            riderId,
+            status: 'ASSIGNED',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+        await assignOrder(orderId, riderId, actorId, {
+            transitionOrder: vi.fn().mockResolvedValue({ id: orderId, status: 'ASSIGNED' }),
+            notifyRiderOnAssign,
+        });
+        expect(notifyRiderOnAssign).toHaveBeenCalledTimes(1);
+        expect(notifyRiderOnAssign).toHaveBeenCalledWith(riderId, orderId);
+    });
+    it('does not notify on re-assign of an already ASSIGNED order', async () => {
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: orderId,
+            status: 'ASSIGNED',
+            storeId: 's1',
+            buyerId: 'b1',
+            totalPaisa: 100,
+            dispatch: null,
+        });
+        vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+            id: 'd1',
+            orderId,
+            riderId,
+            status: 'ASSIGNED',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const notifyRiderOnAssign = vi.fn().mockResolvedValue(undefined);
+        await assignOrder(orderId, riderId, actorId, {
+            transitionOrder: vi.fn().mockResolvedValue({ id: orderId, status: 'ASSIGNED' }),
+            notifyRiderOnAssign,
+        });
+        expect(notifyRiderOnAssign).not.toHaveBeenCalled();
+    });
+    it('rejects wrong status', async () => {
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: orderId,
+            status: 'CREATED',
+            dispatch: null,
+        });
+        await expect(assignOrder(orderId, riderId, actorId)).rejects.toMatchObject({
+            statusCode: 409,
+        });
+    });
+});
+describe('listQueue / getAssignment', () => {
+    beforeEach(() => vi.clearAllMocks());
+    it('maps queue rows', async () => {
+        vi.mocked(prisma.order.findMany).mockResolvedValue([
+            {
+                id: 'o1',
+                storeId: 's1',
+                status: 'PACKED',
+                totalPaisa: 100,
+                buyerId: 'b1',
+                dispatch: null,
+            },
+        ]);
+        const q = await listQueue('s1');
+        expect(q).toHaveLength(1);
+        expect(q[0]?.assignment).toBeNull();
+    });
+    it('getAssignment null when missing', async () => {
+        vi.mocked(prisma.dispatchAssignment.findUnique).mockResolvedValue(null);
+        expect(await getAssignment('x')).toBeNull();
+    });
+    it('riderAssignedToBuyer true only when assignment exists', async () => {
+        vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue({ id: 'd1' });
+        expect(await riderAssignedToBuyer('b1', 'r1')).toBe(true);
+        vi.mocked(prisma.dispatchAssignment.findFirst).mockResolvedValue(null);
+        expect(await riderAssignedToBuyer('b1', 'r1')).toBe(false);
+    });
+    it('listMyAssignments maps active jobs for rider', async () => {
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+            {
+                id: 'd1',
+                orderId: 'o1',
+                riderId: 'r1',
+                status: 'ASSIGNED',
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                order: {
+                    id: 'o1',
+                    storeId: 's1',
+                    status: 'PICKED_UP',
+                    totalPaisa: 100,
+                    buyerId: 'b1',
+                },
+            },
+        ]);
+        const jobs = await listMyAssignments('r1');
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0]?.status).toBe('PICKED_UP');
+        expect(jobs[0]?.assignment?.riderId).toBe('r1');
+    });
+    it('listRiderLoads returns pool with counts', async () => {
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+            { riderId: 'r1' },
+            { riderId: 'r1' },
+        ]);
+        clearMemoryLocations();
+        const loads = await listRiderLoads({ riderPool: ['r1', 'r2'], defaultRiderId: 'r1' });
+        expect(loads).toEqual([
+            { riderId: 'r1', active: 2 },
+            { riderId: 'r2', active: 0 },
+        ]);
+    });
+    it('listRiderLoads includes distance when location known', async () => {
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        clearMemoryLocations();
+        await updateRiderLocation('r1', 28.4595, 77.0266);
+        const loads = await listRiderLoads({
+            riderPool: ['r1', 'r2'],
+            storeAnchor: { lat: 28.4595, lng: 77.0266 },
+        });
+        expect(loads[0]?.distanceKm).toBe(0);
+        expect(loads[0]?.lat).toBe(28.4595);
+        expect(loads[1]?.distanceKm).toBeUndefined();
+        clearMemoryLocations();
+    });
+    it('listRiderLoads includes vehicleType when set', async () => {
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        clearMemoryLocations();
+        await updateRiderLocation('r1', 28.4595, 77.0266, {}, 'ev-bike');
+        const loads = await listRiderLoads({ riderPool: ['r1', 'r2'] });
+        expect(loads[0]?.vehicleType).toBe('ev-bike');
+        expect(loads[1]?.vehicleType).toBeUndefined();
+        clearMemoryLocations();
+    });
+});
+describe('autoAssignPacked', () => {
+    beforeEach(() => vi.clearAllMocks());
+    it('rejects when auto_dispatch flag off', async () => {
+        await expect(autoAssignPacked('s1', 'actor', {
+            isFeatureEnabled: async (k) => k !== 'auto_dispatch',
+            defaultRiderId: 'r1',
+        })).rejects.toMatchObject({
+            statusCode: 409,
+            details: { code: 'FEATURE_DISABLED', flag: 'auto_dispatch' },
+        });
+    });
+    it('assigns each PACKED order', async () => {
+        vi.mocked(prisma.order.findMany).mockResolvedValue([
+            {
+                id: 'o1',
+                storeId: 's1',
+                status: 'PACKED',
+                totalPaisa: 100,
+                buyerId: 'b1',
+                dispatch: null,
+            },
+            {
+                id: 'o2',
+                storeId: 's1',
+                status: 'ASSIGNED',
+                totalPaisa: 50,
+                buyerId: 'b2',
+                dispatch: null,
+            },
+        ]);
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: 'o1',
+            status: 'PACKED',
+            storeId: 's1',
+            buyerId: 'b1',
+            totalPaisa: 100,
+            dispatch: null,
+        });
+        vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+            id: 'd1',
+            orderId: 'o1',
+            riderId: 'r1',
+            status: 'ASSIGNED',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const transitionOrder = vi.fn().mockResolvedValue({ id: 'o1', status: 'ASSIGNED' });
+        const out = await autoAssignPacked('s1', 'actor', {
+            transitionOrder,
+            defaultRiderId: 'r1',
+        });
+        expect(out).toHaveLength(1);
+        expect(transitionOrder).toHaveBeenCalledTimes(1);
+    });
+    it('round-robins least-load across riderPool', async () => {
+        const r1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        const r2 = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
+        vi.mocked(prisma.order.findMany).mockResolvedValue([
+            {
+                id: 'o1',
+                storeId: 's1',
+                status: 'PACKED',
+                totalPaisa: 100,
+                buyerId: 'b1',
+                dispatch: null,
+            },
+            {
+                id: 'o2',
+                storeId: 's1',
+                status: 'PACKED',
+                totalPaisa: 50,
+                buyerId: 'b2',
+                dispatch: null,
+            },
+        ]);
+        // r1 already has one active job
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([
+            { riderId: r1 },
+        ]);
+        let call = 0;
+        vi.mocked(prisma.order.findUnique).mockImplementation(((args) => Promise.resolve({
+            id: args.where.id,
+            status: 'PACKED',
+            storeId: 's1',
+            buyerId: 'b',
+            totalPaisa: 10,
+            dispatch: null,
+        })));
+        vi.mocked(prisma.dispatchAssignment.upsert).mockImplementation(((args) => {
+            call += 1;
+            return Promise.resolve({
+                id: `d${call}`,
+                orderId: args.create.orderId,
+                riderId: args.create.riderId,
+                status: 'ASSIGNED',
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            });
+        }));
+        const transitionOrder = vi.fn().mockResolvedValue({ id: 'x', status: 'ASSIGNED' });
+        const out = await autoAssignPacked('s1', 'actor', {
+            transitionOrder,
+            riderPool: [r1, r2],
+            defaultRiderId: r1,
+        });
+        expect(out).toHaveLength(2);
+        // Start: r1=1, r2=0 → o1 → r2; then r1=1,r2=1 → o2 → r1 (tie, first in pool)
+        expect(out[0]?.riderId).toBe(r2);
+        expect(out[1]?.riderId).toBe(r1);
+    });
+    it('prefers nearer rider when loads equal', async () => {
+        const r1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        const r2 = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
+        const anchor = { lat: 28.4595, lng: 77.0266 };
+        clearMemoryLocations();
+        // r1 far, r2 near store
+        await updateRiderLocation(r1, 28.5, 77.1);
+        await updateRiderLocation(r2, 28.46, 77.027);
+        vi.mocked(prisma.order.findMany).mockResolvedValue([
+            {
+                id: 'o1',
+                storeId: 's1',
+                status: 'PACKED',
+                totalPaisa: 100,
+                buyerId: 'b1',
+                dispatch: null,
+            },
+        ]);
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.order.findUnique).mockResolvedValue({
+            id: 'o1',
+            status: 'PACKED',
+            storeId: 's1',
+            buyerId: 'b1',
+            totalPaisa: 100,
+            dispatch: null,
+        });
+        vi.mocked(prisma.dispatchAssignment.upsert).mockImplementation(((args) => Promise.resolve({
+            id: 'd1',
+            orderId: args.create.orderId,
+            riderId: args.create.riderId,
+            status: 'ASSIGNED',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        })));
+        const out = await autoAssignPacked('s1', 'actor', {
+            transitionOrder: vi.fn().mockResolvedValue({ id: 'o1', status: 'ASSIGNED' }),
+            riderPool: [r1, r2],
+            storeAnchor: anchor,
+        });
+        expect(out).toHaveLength(1);
+        expect(out[0]?.riderId).toBe(r2);
+        clearMemoryLocations();
+    });
+});
+describe('precomputeZoneSurgeCache', () => {
+    beforeEach(() => vi.clearAllMocks());
+    it('writes per-zone multiplier to KV with 5-min TTL', async () => {
+        vi.mocked(prisma.order.findMany).mockResolvedValue([
+            { id: 'o1', storeId: 's1' },
+        ]);
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        const sets = [];
+        const cached = await precomputeZoneSurgeCache({
+            riderPool: ['r1'],
+            locationKv: { get: async () => null, set: async () => { } },
+            getStoreLocation: async (storeId) => storeId === 's1' ? { lat: 28.4595, lng: 77.0266 } : null,
+            surgeCacheKv: {
+                get: async () => null,
+                set: async (k, v, ttl) => {
+                    sets.push([k, v, ttl]);
+                },
+            },
+        }, new Date('2026-08-08T10:00:00Z'));
+        expect(cached).toBe(1);
+        expect(sets).toHaveLength(1);
+        const [key, value, ttl] = sets[0];
+        expect(key).toMatch(/^surge:zone:/);
+        const parsed = JSON.parse(value);
+        expect(parsed.multiplier).toBeGreaterThanOrEqual(1);
+        expect(parsed.demand).toBe(1);
+        expect(parsed.supply).toBe(0);
+        expect(parsed.validUntil).toBe('2026-08-08T10:05:00.000Z');
+        expect(ttl).toBe(300);
+    });
+    it('no-op when surgeCacheKv absent', async () => {
+        vi.mocked(prisma.order.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.dispatchAssignment.findMany).mockResolvedValue([]);
+        await expect(precomputeZoneSurgeCache({}, new Date())).resolves.toBe(0);
+    });
+});
+//# sourceMappingURL=dispatch.test.js.map

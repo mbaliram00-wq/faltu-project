@@ -25,6 +25,10 @@ export {
   canRequestTransition,
   listsStoreOrders,
   listsAllOrders,
+  pickFloorBlocked,
+  kitchenFloorBlocked,
+  reattemptBlocked,
+  MAX_FAILED_DELIVERIES,
 } from './access.js';
 export {
   createOrder,
@@ -32,6 +36,12 @@ export {
   completeReturn,
   rejectOrder,
   cancelOrder,
+  merchantRejectOrder,
+  requestMerchantCancel,
+  decideMerchantCancel,
+  expireUnacceptedOrders,
+  MAC_PENDING_STATUSES,
+  ACCEPT_TIMEOUT_MS,
   getOrder,
   listOrders,
   listOrdersByStore,

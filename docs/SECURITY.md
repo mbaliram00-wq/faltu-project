@@ -467,8 +467,8 @@ Implementation: Token bucket in Redis per key (user_id, rider_id, IP, or global)
 
 | Endpoint | IP-based Limit | User-based Limit | Notes |
 |---|---|---|---|
-| `POST /v1/auth/otp/send` | 5 req/IP/min | 3 req/phone/hour | Phone-based limit prevents SMS bombing |
-| `POST /v1/auth/otp/verify` | 10 req/IP/min | 5 req/phone/15min | OTP brute force prevention |
+| `POST /auth/otp/send` | 10 req/IP/min | 5 req/phone/hour | Phone-based limit prevents SMS bombing |
+| `POST /auth/otp/verify` | 10 req/IP/min | 5 req/phone/15min | OTP brute force prevention |
 | `POST /v1/auth/passkey` | 10 req/IP/min | 10 req/user/15min | Passkey assertion is fast, rate-limit by user |
 | `POST /v1/auth/signup` | 3 req/IP/hour | 1 req/phone/24h | New account creation |
 | `POST /v1/auth/recovery` | 3 req/IP/hour | 3 req/user/hour | Recovery code attempts |

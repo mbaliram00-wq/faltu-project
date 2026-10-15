@@ -34,6 +34,11 @@ import {
   readCancelMeta,
   readDeliveryNoteMeta,
   readReturnMeta,
+  readMacPending,
+  saveMacPending,
+  clearMacPending,
+  isMerchantRejectCode,
+  merchantRejectLabel,
   clearTipExtra,
   readTipExtra,
   saveCancelMeta,
@@ -44,6 +49,7 @@ import {
   type CancelReasonMeta,
   type DeliveryNoteCode,
   type DeliveryNoteMeta,
+  type MerchantRejectCode,
   type NoteKv,
   type ReturnReasonCode,
   type ReturnReasonMeta,
@@ -63,6 +69,7 @@ export {
   MAX_RETURN_REASON_LEN,
   CANCEL_REASON_CODES,
   RETURN_REASON_CODES,
+  MERCHANT_REJECT_CODES,
   DELIVERY_NOTE_CODES,
   NOTE_EDITABLE_STATUSES,
   normalizeDeliveryNote,
@@ -75,13 +82,31 @@ export {
   formatDeliveryNote,
   cancelReasonLabel,
   returnReasonLabel,
+  merchantRejectLabel,
   deliveryNoteLabel,
   isCancelReasonCode,
   isReturnReasonCode,
+  isMerchantRejectCode,
   isDeliveryNoteCode,
   isNoteEditableStatus,
   clearDeliveryNote,
+  readMacPending,
 } from './note.js';
+
+/** Buyer cancel stops waiting on the merchant once the kitchen has started. */
+export const MAC_PENDING_STATUSES = ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'] as const;
+
+/** Faltu's own acceptance SLA (ORDER_STATE_MACHINE.md) — not a Zomato number. */
+export const ACCEPT_TIMEOUT_MS = 90_000;
+/** Orders scanned per sweep tick — keeps one tick bounded during a backlog. */
+const ACCEPT_SWEEP_BATCH = 50;
+/** Sees no cancel reason text — the machine already records the note. */
+const SYSTEM_ACCEPT_TIMEOUT_ACTOR = 'system:accept-timeout';
+/**
+ * Mode Q (Blinkit shape): a dark store has no human accept step, so payment
+ * accepts on the store's behalf. Menu stores keep the human accept + SLA sweep.
+ */
+const SYSTEM_AUTO_ACCEPT_ACTOR = 'system:auto-accept';
 
 /** Injected at composition root (monolith) — keeps order free of inventory package dep. */
 export type StockLines = (
@@ -101,6 +126,21 @@ export interface OrderServiceDeps {
    * (CONSUMED path already closed HARD; restock increments AVAILABLE).
    */
   restockLines?: StockLines;
+  /**
+   * ETERNAL_SPLIT fulfilment fork: true when the store is a restaurant
+   * (`Store.cuisine` set). A menu store has no floor — the order skips the
+   * picklist and no `pickerId` is claimed on prep. Missing → stocked store.
+   * Injected at the composition root (order must not import Prisma Store).
+   */
+  isMenuStore?: (storeId: string) => Promise<boolean>;
+  /**
+   * Merchant reject → IOOS: hide these menu items from the catalog. Injected at
+   * the composition root (order must not import the catalog package). Missing =
+   * reject still cancels the order, the items just stay listed.
+   */
+  markProductsUnlisted?: (storeId: string, productIds: string[]) => Promise<void>;
+  /** Clock seam for the acceptance sweep. Missing = Date.now. */
+  now?: () => Date;
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
   /**
@@ -186,6 +226,12 @@ export interface OrderServiceDeps {
   cxLlm?: (query: string, context: string) => Promise<string>;
   /** D.1: optional LLM-vision seam for return photo forensics (unverifiable when absent). */
   returnVision?: (prompt: string, imageUrl: string) => Promise<string>;
+  /**
+   * Live rider GPS fix for the order timeline. Called only when status is
+   * ASSIGNED | PICKED_UP | IN_TRANSIT. Missing seam / no assignment / no ping → null.
+   * Injected at the composition root (order must not import dispatch).
+   */
+  getRiderFix?: (orderId: string) => Promise<{ lat: number; lng: number; updatedAt: string } | null>;
 }
 
 /** Shared refund meta on cancel / return complete. */
@@ -1033,6 +1079,8 @@ export interface OrderTimeline {
   returnCode: ReturnReasonCode | null;
   /** Stage 6: buyer-supplied evidence URLs if set. */
   returnEvidence: string[];
+  /** Live rider GPS fix — present from ASSIGNED through IN_TRANSIT; null otherwise. */
+  riderFix: { lat: number; lng: number; updatedAt: string } | null;
 }
 
 const DEFAULT_SLA_MINUTES = 10;
@@ -1186,6 +1234,20 @@ export async function getOrderTimeline(
   const cancelMeta = await readCancelMeta(orderId, noteStore(deps));
   const returnMeta = await readReturnMeta(orderId, noteStore(deps));
 
+  // Live rider fix — only while the order is on the move (ASSIGNED → IN_TRANSIT).
+  const TRACKING_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
+  const riderFix =
+    TRACKING_STATUSES.includes(order.status) && deps.getRiderFix
+      ? await deps.getRiderFix(order.id).catch(() => null)
+      : null;
+
+  // Mode Q (Blinkit shape): the buyer loses the self-serve cancel once the bag is
+  // sealed and the rider is being assigned. A missing seam must not close the button.
+  const buyerPackedDarkStore =
+    user.role === 'buyer' &&
+    order.status === 'PACKED' &&
+    (deps.isMenuStore ? await deps.isMenuStore(order.storeId) : undefined) === false;
+
   return {
     orderId: order.id,
     status: order.status,
@@ -1202,12 +1264,12 @@ export async function getOrderTimeline(
       createdAt: e.createdAt,
     })),
     actions: {
-      canCancel: canRequestTransition(user, order.status, 'CANCELLED', order),
-      canReturn: canRequestTransition(user, order.status, 'RETURN_REQUESTED', order),
+    canCancel: canRequestTransition(user, order.status, 'CANCELLED', order) && !buyerPackedDarkStore,
+    canReturn: canRequestTransition(user, order.status, 'RETURN_REQUESTED', order),
       canCompleteReturn: canRequestTransition(user, order.status, 'RETURNED', order),
       canSettle: Boolean(canSettleRole && managerStoreOk && settleStatusOk),
       canRate,
-      canDeleteRating,
+        canDeleteRating,
       canEditRating,
       canEditNote,
       canAddTip,
@@ -1227,6 +1289,7 @@ export async function getOrderTimeline(
     returnReason: formatReturnReason(returnMeta),
     returnCode: returnMeta?.code ?? null,
     returnEvidence: returnMeta?.evidence ?? [],
+    riderFix,
   };
 }
 
@@ -1548,11 +1611,15 @@ export async function transitionOrder(
   status: string,
   actorId: string,
   deps: OrderServiceDeps = {},
-  opts: { note?: string; restockItemIds?: string[] } = {},
+  opts: { note?: string; restockItemIds?: string[]; prepMinutes?: number } = {},
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
   if (!canTransition(current.status, status)) return null;
+
+  // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep
+  // never claims a picker (which would also lock the kitchen out of PACKED).
+  const menuStore = (await deps.isMenuStore?.(current.storeId)) ?? false;
 
   // Lock is claimed inside the status CAS (repository). Packer seals after the picker.
   if (status === 'PACKED' && current.pickerId && actorId !== current.pickerId) {
@@ -1562,9 +1629,15 @@ export async function transitionOrder(
     }
   }
 
-  const updated = await repo.updateOrderStatus(id, status, actorId, opts.note ? { note: opts.note } : {});
+  const updated = await repo.updateOrderStatus(id, status, actorId, {
+    ...(opts.note ? { note: opts.note } : {}),
+    ...(status === 'PICKING' ? { claimPicker: !menuStore } : {}),
+    ...(status === 'STORE_ACCEPTED' && opts.prepMinutes != null
+      ? { prepMinutes: opts.prepMinutes }
+      : {}),
+  });
   if (!updated) return null;
-  if (status === 'STORE_ACCEPTED') {
+  if (status === 'STORE_ACCEPTED' && !menuStore) {
     await repo.createPicklistIfMissing(id, current.storeId, current.items.map((i) => ({ productId: i.productId, quantity: i.quantity })));
   }
 
@@ -1665,6 +1738,16 @@ export async function transitionOrder(
 }
 
 /** CREATED → PENDING_PAYMENT → PAYMENT_CONFIRMED (no-op if already past). */
+/**
+ * CREATED → PENDING_PAYMENT → PAYMENT_CONFIRMED → STORE_ACCEPTED (dark store).
+ *
+ * The last step is Mode Q only: a dark store is Blinkit-shaped — nobody waits to
+ * accept an order that the platform already paid for, and the picklist has to
+ * exist before a picker can start. A menu store still stops at PAYMENT_CONFIRMED
+ * for the kitchen (Mode F: reject / MAC / prepMinutes all hang off that accept).
+ *
+ * A missing `isMenuStore` seam means "don't guess" — the order stays where it is.
+ */
 export async function advanceToPaymentConfirmed(
   orderId: string,
   actorId: string,
@@ -1678,6 +1761,16 @@ export async function advanceToPaymentConfirmed(
   }
   if (order.status === 'PENDING_PAYMENT') {
     order = (await transitionOrder(orderId, 'PAYMENT_CONFIRMED', actorId, deps)) ?? order;
+  }
+  // Payment is done and this store has no human accept step — move it straight
+  // onto the pick floor. A null result means a concurrent actor already moved
+  // the order (stale version CAS); payment must not fail over a lost race.
+  if (order.status === 'PAYMENT_CONFIRMED' && deps.isMenuStore) {
+    const menuStore = await deps.isMenuStore(order.storeId);
+    if (!menuStore) {
+      order =
+        (await transitionOrder(orderId, 'STORE_ACCEPTED', SYSTEM_AUTO_ACCEPT_ACTOR, deps)) ?? order;
+    }
   }
   return order;
 }
@@ -1772,6 +1865,160 @@ export async function settleOrder(
   const updated = await advanceToSettled(orderId, actorId, deps);
   if (!updated) throw notFound('Order');
   return updated;
+}
+
+/** Merchant reject codes carry the kitchen's reason in the cancel note. */
+function merchantRejectReason(code: MerchantRejectCode, reason?: string): string {
+  const base = `Merchant rejected: ${merchantRejectLabel(code)}`;
+  const free = reason?.trim();
+  if (!free) return base;
+  return `${base} — ${free}`.slice(0, MAX_CANCEL_REASON_LEN);
+}
+
+function normalizeRejectProductIds(raw: string[] | undefined): string[] {
+  const ids = (raw ?? []).map((v) => String(v).trim()).filter(Boolean);
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) {
+    throw badRequest('IOOS reject requires productIds', { code: 'IOOS_PRODUCT_IDS_REQUIRED' });
+  }
+  if (unique.length > 20) {
+    throw badRequest('IOOS reject accepts at most 20 products', { code: 'IOOS_TOO_MANY' });
+  }
+  return unique;
+}
+
+function assertProductsOnOrder(order: Order, productIds: string[]): void {
+  const onOrder = new Set(order.items.map((i) => i.productId));
+  const missing = productIds.filter((id) => !onOrder.has(id));
+  if (missing.length > 0) {
+    throw badRequest('productIds must be lines of this order', {
+      code: 'REJECT_PRODUCT_NOT_ON_ORDER',
+      missing,
+    });
+  }
+}
+
+/**
+ * Merchant (restaurant) refusal of a live order — the Zomato `order/reject`
+ * verb on Faltu's machine. Ends in the existing CANCELLED status; no new state.
+ *
+ * Only before the kitchen starts moving: PAYMENT_CONFIRMED (not yet accepted)
+ * or STORE_ACCEPTED. A later cancel stays on `POST /:id/cancel`.
+ *
+ * `IOOS` additionally hides the named items, and only on a menu store — a dark
+ * store out-of-stock is the picker's substitution flow, not a menu hide.
+ */
+export async function merchantRejectOrder(
+  orderId: string,
+  actorId: string,
+  deps: OrderServiceDeps = {},
+  opts: { code: string; reason?: string; productIds?: string[] },
+): Promise<CancelOrderResult> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+
+  const rawCode = String(opts.code ?? '').trim().toUpperCase();
+  if (!isMerchantRejectCode(rawCode)) {
+    throw badRequest('invalid merchant reject code', { code: 'INVALID_MERCHANT_REJECT_CODE' });
+  }
+  const code: MerchantRejectCode = rawCode;
+
+  if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+    throw conflict(`Cannot reject an order in status ${order.status}`, {
+      code: 'MERCHANT_REJECT_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+
+  let productIds: string[] | undefined;
+  if (code === 'IOOS') {
+    productIds = normalizeRejectProductIds(opts.productIds);
+    if (!((await deps.isMenuStore?.(order.storeId)) ?? false)) {
+      throw badRequest('IOOS reject is only valid on a restaurant (menu) store', {
+        code: 'IOOS_NOT_MENU_STORE',
+      });
+    }
+    assertProductsOnOrder(order, productIds);
+  }
+
+  if (productIds && deps.markProductsUnlisted) {
+    try {
+      await deps.markProductsUnlisted(order.storeId, productIds);
+    } catch {
+      /* the cancel is the point; the catalog write is cosmetic and retryable */
+    }
+  }
+
+  return cancelOrder(orderId, actorId, deps, {
+    code: 'OTHER',
+    reason: merchantRejectReason(code, opts.reason),
+  });
+}
+
+/**
+ * Park a buyer cancel until the restaurant answers (Zomato MAC), Mode F only.
+ * The order is left exactly as it was — the caller returns the order with
+ * `mac: 'PENDING'`, not a cancellation.
+ */
+export async function requestMerchantCancel(
+  orderId: string,
+  reason: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order | null> {
+  await saveMacPending(orderId, reason, deps.noteKv);
+  return repo.findOrderById(orderId);
+}
+
+/** Answer a parked cancel. `confirm` runs the real cancel (refund included). */
+export async function decideMerchantCancel(
+  orderId: string,
+  actorId: string,
+  decision: 'confirm' | 'deny',
+  deps: OrderServiceDeps = {},
+): Promise<CancelOrderResult | Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  const pending = await readMacPending(orderId, deps.noteKv);
+  if (pending === null) throw notFound('Cancel request');
+
+  await clearMacPending(orderId, deps.noteKv);
+  if (decision === 'deny') {
+    await repo.recordOrderEvent(orderId, order.status, actorId, 'Merchant refused the cancellation');
+    return (await repo.findOrderById(orderId)) ?? order;
+  }
+  return cancelOrder(orderId, actorId, deps, {
+    code: 'OTHER',
+    reason: pending.trim() ? `Merchant agreed cancel: ${pending}` : 'Merchant agreed cancel',
+  });
+}
+
+/**
+ * Cancel orders the store never accepted (ORDER_STATE_MACHINE.md acceptance
+ * SLA). Runs off the sweeping timer — never on a request path — so a full
+ * backlog costs tick duration, not latency.
+ */
+export async function expireUnacceptedOrders(deps: OrderServiceDeps = {}): Promise<number> {
+  const cutoff = (deps.now?.() ?? new Date()).getTime() - ACCEPT_TIMEOUT_MS;
+  const ids = await repo.listUnacceptedOrderIds(new Date(cutoff), ACCEPT_SWEEP_BATCH);
+  let expired = 0;
+  for (const id of ids) {
+    try {
+      // Mode Q auto-accepts, so a dark store never has an order waiting here. The
+      // seam is optional: without it the sweep keeps cancelling (test seam).
+      if (deps.isMenuStore) {
+        const order = await repo.findOrderById(id);
+        if (order && !(await deps.isMenuStore(order.storeId))) continue;
+      }
+      await cancelOrder(id, SYSTEM_ACCEPT_TIMEOUT_ACTOR, deps, {
+        code: 'TOO_SLOW',
+        reason: 'Store did not accept within 90s',
+      });
+      expired += 1;
+    } catch {
+      /* cancelled or refunded concurrently — the next tick picks up the rest */
+    }
+  }
+  return expired;
 }
 
 /**

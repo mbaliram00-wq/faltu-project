@@ -1,0 +1,38 @@
+/**
+ * Rule-based surge multiplier (docs/DYNAMIC_PRICING.md "Surge Threshold" — the
+ * doc's own pre-ML fallback). Consumed by Delivery Matching via the
+ * `getSurgeMultiplier` seam; a real Dynamic Pricing service replaces the seam,
+ * not this file's callers.
+ *
+ *   multiplier = max(1.0, demand_supply_ratio × time_decay × weather_factor)
+ */
+/** Buyer-outrage hard cap (DYNAMIC_PRICING.md failure modes). */
+export const SURGE_CAP = 3.0;
+// ponytail: doc names bands (lunch/dinner/late_night) but not hours — these are
+// the chosen IST ranges; per-city band VALUES wait on a zone→city mapping
+// (surge zones are H3 cells today), the mechanism is already injectable.
+export const DEFAULT_PEAK_BANDS = [
+    { startHour: 12, endHour: 14, multiplier: 1.2 }, // lunch
+    { startHour: 19, endHour: 23, multiplier: 1.5 }, // dinner
+    { startHour: 23, endHour: 6, multiplier: 1.3 }, // late night (wraps)
+];
+export function peakHourMultiplier(hour, bands = DEFAULT_PEAK_BANDS) {
+    for (const b of bands) {
+        if (b.endHour > b.startHour) {
+            if (hour >= b.startHour && hour < b.endHour)
+                return b.multiplier;
+        }
+        else if (hour >= b.startHour || hour < b.endHour) {
+            return b.multiplier; // midnight wrap
+        }
+    }
+    return 1.0;
+}
+export function computeSurgeMultiplier(input) {
+    const ratio = input.activeOrders / Math.max(input.availableRiders, 1);
+    const weather = (input.rainMm ?? 0) > 10 ? 1.3 : 1.0;
+    const raw = ratio * peakHourMultiplier(input.hour, input.peakBands) * weather;
+    const clamped = Math.min(SURGE_CAP, Math.max(1.0, raw));
+    return Math.round(clamped * 100) / 100;
+}
+//# sourceMappingURL=surge.js.map

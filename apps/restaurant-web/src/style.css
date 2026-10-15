@@ -1,0 +1,30 @@
+:root {
+  line-height: 1.4;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+/* ── Status tone badges (urgency is label + colour, never colour alone) ── */
+.badge.status-warning {
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  border: 1px solid currentColor;
+}
+.badge.status-success {
+  background: var(--color-status-success-surface);
+  color: var(--color-status-success);
+  border: 1px solid currentColor;
+}
+.badge.status-error {
+  background: var(--color-status-error-surface);
+  color: var(--color-status-error);
+  border: 1px solid currentColor;
+}
+.badge.status-info {
+  background: var(--color-status-info-surface);
+  color: var(--color-status-info);
+  border: 1px solid currentColor;
+}

@@ -1,0 +1,132 @@
+import { canTransition } from './state-machine.js';
+/** Store-scoped operational roles (JWT must include storeId). */
+const STORE_STAFF = new Set(['partner', 'picker', 'packer', 'rider', 'kitchen', 'manager']);
+/**
+ * Stage 1: owner, admin, support, or store-scoped staff.
+ * Optional `enforce` (ROADMAP 150): role-matrix gate bound to the actor's
+ * claims. Ownership stays local — order tuple carries buyerId/storeId but no
+ * Store.partnerId, so buyer-own + store-claim matching above is the ReBAC
+ * dimension; the matrix adds the role dimension on top.
+ */
+export function canAccessOrder(user, order, enforce) {
+    const base = user.role === 'admin' ||
+        user.role === 'support' ||
+        order.buyerId === user.sub ||
+        (STORE_STAFF.has(user.role) && user.storeId && user.storeId === order.storeId);
+    if (!base)
+        return false;
+    return enforce ? enforce('order', 'read') : true;
+}
+/**
+ * Delivery-transition ownership. A rider may act only on the delivery assigned
+ * to them — sharing a store with another rider is not ownership. Non-riders pass
+ * through (their role matrix already gates them). `assignedRiderId` is the
+ * server-resolved assignment rider (null when the order has no active assignment).
+ */
+export function riderOwnsAssignment(user, assignedRiderId) {
+    if (user.role !== 'rider')
+        return true;
+    return assignedRiderId !== null && assignedRiderId === user.sub;
+}
+/** Roles that list orders for their JWT storeId. */
+export function listsStoreOrders(role) {
+    return STORE_STAFF.has(role);
+}
+/** Roles that list all orders (optional buyerId filter). */
+export function listsAllOrders(role) {
+    return role === 'admin' || role === 'support';
+}
+/**
+ * ETERNAL_SPLIT: a menu store (`Store.cuisine` set) is a restaurant kitchen —
+ * the partner owns its food, so there is no floor work. Pickers and packers have
+ * no line to play on; kitchen/partner own accept → prep → ready instead.
+ * `menuStore` false (absence included) means the dark-store pick floor is live.
+ */
+export function pickFloorBlocked(role, menuStore) {
+    if (!menuStore)
+        return false;
+    return role === 'picker' || role === 'packer';
+}
+const KITCHEN_VERBS = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']);
+export function kitchenFloorBlocked(role, menuStore, toStatus) {
+    if (menuStore)
+        return false;
+    if (role !== 'partner' && role !== 'kitchen')
+        return false;
+    return KITCHEN_VERBS.has(toStatus);
+}
+export const MAX_FAILED_DELIVERIES = 3;
+export function reattemptBlocked(failedCount) {
+    return failedCount >= MAX_FAILED_DELIVERIES;
+}
+const PARTNER_TO = new Set([
+    'STORE_ACCEPTED',
+    'PICKING',
+    'PACKING',
+    'PACKED',
+    'ASSIGNED',
+    'RETURNED', // Stage 6: complete post-delivery return
+    'CANCELLED', // decline paid order (machine gates legal from-states)
+]);
+const PICKER_TO = new Set(['PICKING', 'PACKING', 'PACKED']);
+/** Pack station only. Starting a pick is the picker's job. */
+const PACKER_TO = new Set(['PACKING', 'PACKED']);
+const RIDER_TO = new Set([
+    'PICKED_UP',
+    'IN_TRANSIT',
+    'DELIVERED',
+    'FAILED_DELIVERY',
+    'RETURNED', // reverse logistics; releases HARD stock
+    'RE_ATTEMPT',
+]);
+const KITCHEN_TO = new Set(['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'CANCELLED']);
+const MANAGER_TO = new Set([
+    'CANCELLED',
+    'STORE_ACCEPTED',
+    'PICKING',
+    'PACKING',
+    'PACKED',
+    'ASSIGNED',
+    'PICKED_UP',
+    'IN_TRANSIT',
+    'DELIVERED',
+    'FAILED_DELIVERY',
+    'RETURNED',
+    'RE_ATTEMPT',
+]);
+/** Support: cancel, refund, complete/reject post-delivery return. */
+const SUPPORT_TO = new Set(['CANCELLED', 'REFUNDED', 'RETURNED', 'REJECTED']);
+/**
+ * Buyers: CANCELLED + RETURN_REQUESTED (post-delivery return).
+ * Support: CANCELLED / REFUNDED / RETURNED when machine allows.
+ * Store staff: role-specific edges when store matches.
+ * Admins: any legal transition.
+ */
+export function canRequestTransition(user, fromStatus, toStatus, order) {
+    if (!canTransition(fromStatus, toStatus))
+        return false;
+    if (user.role === 'admin')
+        return true;
+    if (user.role === 'buyer') {
+        return toStatus === 'CANCELLED' || toStatus === 'RETURN_REQUESTED';
+    }
+    if (user.role === 'support')
+        return SUPPORT_TO.has(toStatus);
+    const storeOk = Boolean(user.storeId && order?.storeId === user.storeId);
+    if (!storeOk)
+        return false;
+    if (user.role === 'partner')
+        return PARTNER_TO.has(toStatus);
+    if (user.role === 'picker')
+        return PICKER_TO.has(toStatus);
+    if (user.role === 'packer')
+        return PACKER_TO.has(toStatus);
+    if (user.role === 'rider')
+        return RIDER_TO.has(toStatus);
+    if (user.role === 'kitchen')
+        return KITCHEN_TO.has(toStatus);
+    if (user.role === 'manager')
+        return MANAGER_TO.has(toStatus);
+    return false;
+}
+//# sourceMappingURL=access.js.map

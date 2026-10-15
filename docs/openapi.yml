@@ -361,6 +361,95 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /auth/otp/send:
+    post:
+      tags:
+      - Auth
+      summary: Send buyer OTP
+      description: 'Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev).
+        Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether
+        the phone is registered.
+
+        '
+      operationId: sendOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - phone
+              properties:
+                phone:
+                  type: string
+      responses:
+        '200':
+          description: OTP sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/otp/verify:
+    post:
+      tags:
+      - Auth
+      summary: Verify buyer OTP and issue JWT
+      description: 'Verifies the OTP, finds or creates a buyer User by phone, and
+        issues a 24h buyer JWT (no storeId). Rate-limited per IP and per phone
+        (5/15min). Wrong code is 401. Non-buyer phone is 403.
+
+        '
+      operationId: verifyOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - phone
+              - code
+              properties:
+                phone:
+                  type: string
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Buyer JWT issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                - userId
+                - role
+                properties:
+                  token:
+                    type: string
+                  userId:
+                    type: string
+                  role:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: OTP_INVALID
+        '403':
+          description: NOT_A_BUYER
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /auth/register:
     post:
       tags:
@@ -2035,6 +2124,11 @@ paths:
 
         Stored in Redis; returned as `cancelReason` (display) + `cancelCode` and on timeline.
 
+        Mode Q (Blinkit shape): on a dark store a buyer cancel at PACKED is refused
+        409 CANCEL_AFTER_PACK — the bag is sealed. Support/manager/admin still cancel.
+        On a menu store a buyer cancel from STORE_ACCEPTED through PACKED parks as
+        mac PENDING instead (see POST /orders/{id}/mac).
+
         '
       operationId: cancelOrder
       security:
@@ -2110,6 +2204,146 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: Illegal cancel status
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /orders/{id}/merchant-reject:
+    post:
+      tags:
+      - Orders
+      summary: Merchant refuses a live order (ETERNAL_SPLIT Mode F)
+      description: |-
+        Zomato `order/reject` on Faltu's one state machine — ends in the existing
+        CANCELLED status; no new state is added.
+
+        Allowed from PAYMENT_CONFIRMED or STORE_ACCEPTED only (before the kitchen
+        starts moving); a later cancel stays on `POST /orders/{id}/cancel`.
+
+        Roles: `kitchen`, `partner`, `manager`, `admin` (admin bypasses the store
+        match). `IOOS` additionally hides the named items from the catalog and
+        requires `productIds` naming lines of this order — and only on a
+        restaurant (menu) store. A dark-store out-of-stock is the picker's
+        substitution flow, so `IOOS` is refused there with 400.
+      operationId: merchantRejectOrder
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+                  enum:
+                  - IOOS
+                  - KITCHEN_CLOSED
+                  - TOO_BUSY
+                  - OTHER
+                  example: IOOS
+                reason:
+                  type: string
+                  maxLength: 200
+                productIds:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: string
+                  description: Required for IOOS; must be productIds of lines on this order
+      responses:
+        '200':
+          description: Order cancelled (often REFUNDED after pay) + refund meta
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Order'
+                - type: object
+                  properties:
+                    refund:
+                      type: object
+                      nullable: true
+                      properties:
+                        paymentId:
+                          type: string
+                          format: uuid
+                        paymentStatus:
+                          type: string
+                          example: REFUNDED
+                        amountPaisa:
+                          type: integer
+                    cancelReason:
+                      type: string
+                      nullable: true
+                    cancelCode:
+                      type: string
+                      nullable: true
+        '400':
+          description: Invalid code, IOOS without productIds, productIds not on the order, or IOOS on a stocked (non-menu) store
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Order is not in a rejectable status
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /orders/{id}/mac:
+    post:
+      tags:
+      - Orders
+      summary: Merchant answers a parked buyer cancel (Zomato MAC, Mode F)
+      description: |-
+        On a restaurant (menu) store, a buyer cancel from STORE_ACCEPTED through
+        PACKED parks as `mac: "PENDING"` instead of cancelling: the kitchen answers
+        it here. `confirm` performs the real cancel (stock release + refund hook);
+        `deny` closes the request and leaves the order untouched.
+
+        Only roles `kitchen`, `partner`, `manager`, `admin` may answer (admin
+        bypasses the store match). Support/manager cancels never park — they use
+        `POST /orders/{id}/cancel` directly.
+      operationId: decideMerchantCancel
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - decision
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - confirm
+                  - deny
+      responses:
+        '200':
+          description: |-
+            Answer recorded. Same order shape as GET /orders/{id}, with
+            `mac: null` because the request is resolved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Order missing, or no cancel request is parked
         '429':
           $ref: '#/components/responses/RateLimited'
   /orders/{id}/settle:
@@ -11738,6 +11972,319 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /supplier/replenishments:
+    get:
+      tags:
+      - Supplier
+      summary: List replenishment requests
+      description: 'ETERNAL_SPLIT supply (Hyperpure-shaped). Filters by storeId and/or status.'
+      operationId: listReplenishments
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [OPEN, RECEIVED, CANCELLED]
+      responses:
+        '200':
+          description: Replenishment requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  replenishments:
+                    type: array
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Supplier
+      summary: Raise a replenishment request
+      description: 'Partner/admin only. The caller supplies the quantity — there is no forecast engine.'
+      operationId: createReplenishment
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeId, productId, quantity]
+              properties:
+                storeId:
+                  type: string
+                  format: uuid
+                productId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        '201':
+          description: Created replenishment request
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /supplier/receipts:
+    post:
+      tags:
+      - Supplier
+      summary: Receive goods against a replenishment request
+      description: 'Idempotent per client-supplied receiptId (defaults to a server UUID). Receiving is the only writer of retail stock. A store with cuisine set is a restaurant (Mode F) — the receipt row is written for audit but no StockSlot is added.'
+      operationId: receiveReplenishment
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, quantity]
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                quantity:
+                  type: integer
+                  minimum: 1
+                coldChain:
+                  type: boolean
+                  default: false
+                receiptId:
+                  type: string
+                  format: uuid
+                  description: Idempotency key; server-generated when omitted
+      responses:
+        '201':
+          description: Receipt recorded
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ads/campaigns:
+    get:
+      tags:
+      - Ads
+      summary: List ad campaigns
+      description: 'ETERNAL_SPLIT retail media. Filters by storeId and/or status.'
+      operationId: listAdCampaigns
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [DRAFT, ACTIVE, PAUSED]
+      responses:
+        '200':
+          description: Campaigns
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaigns:
+                    type: array
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Ads
+      summary: Create an ad campaign
+      description: 'Partner/admin only. The bid is integer paisa (ADR-005).'
+      operationId: createAdCampaign
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeId, productId, bidPaisa]
+              properties:
+                storeId:
+                  type: string
+                  format: uuid
+                productId:
+                  type: string
+                  format: uuid
+                bidPaisa:
+                  type: integer
+                  minimum: 0
+      responses:
+        '201':
+          description: Created campaign
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ads/campaigns/{id}:
+    patch:
+      tags:
+      - Ads
+      summary: Set campaign status
+      description: 'DRAFT → ACTIVE → PAUSED. Only ACTIVE campaigns are ranked.'
+      operationId: setAdCampaignStatus
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [DRAFT, ACTIVE, PAUSED]
+      responses:
+        '200':
+          description: Updated campaign
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ads/events:
+    post:
+      tags:
+      - Ads
+      summary: Ingest an impression or click
+      description: 'Fire-and-forget: the event is emitted onto the `faltu.analytics` topic where the Flink dedupe job (infra/flink/02-ads-dedupe.sql) counts it. A rejected emit never fails the caller.'
+      operationId: ingestAdEvent
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [campaignId, type]
+              properties:
+                campaignId:
+                  type: string
+                  format: uuid
+                type:
+                  type: string
+                  enum: [impression, click]
+                userId:
+                  type: string
+                  format: uuid
+                  description: Dedupe key component; null for anonymous
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /ads/rank:
+    get:
+      tags:
+      - Ads
+      summary: Rank active campaigns for a store
+      description: 'Score = bidPaisa × min(relevance, 1) where relevance is the click share of impressions from Redis. A zero-relevance campaign scores 0 regardless of bid. Redis unreachable degrades to bid-only ordering, never a 500.'
+      operationId: rankAdCampaigns
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Ranked campaigns
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ranked:
+                    type: array
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /payouts/weekly:
     post:
       tags:
@@ -13102,6 +13649,18 @@ components:
           - QUALITY
           - OTHER
           - null
+        riderFix:
+          type: object
+          nullable: true
+          description: Live rider GPS fix — present from ASSIGNED through IN_TRANSIT; null otherwise
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+            updatedAt:
+              type: string
+              format: date-time
     Store:
       type: object
       required:

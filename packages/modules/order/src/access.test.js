@@ -1,0 +1,115 @@
+import { describe, it, expect } from 'vitest';
+import { canAccessOrder, canRequestTransition, listsStoreOrders, riderOwnsAssignment, pickFloorBlocked, } from './access.js';
+describe('pickFloorBlocked', () => {
+    it('blocks picker and packer on a menu store', () => {
+        expect(pickFloorBlocked('picker', true)).toBe(true);
+        expect(pickFloorBlocked('packer', true)).toBe(true);
+    });
+    it('keeps kitchen and partner on a menu store', () => {
+        for (const role of ['kitchen', 'partner', 'manager', 'admin', 'support', 'rider', 'buyer']) {
+            expect(pickFloorBlocked(role, true)).toBe(false);
+        }
+    });
+    it('never blocks a stocked store', () => {
+        expect(pickFloorBlocked('picker', false)).toBe(false);
+        expect(pickFloorBlocked('packer', false)).toBe(false);
+    });
+});
+describe('canAccessOrder', () => {
+    const order = { buyerId: 'buyer-1', storeId: 'store-1' };
+    it('allows the owner, admin, and support', () => {
+        expect(canAccessOrder({ sub: 'buyer-1', role: 'buyer' }, order)).toBe(true);
+        expect(canAccessOrder({ sub: 'admin-1', role: 'admin' }, order)).toBe(true);
+        expect(canAccessOrder({ sub: 's1', role: 'support' }, order)).toBe(true);
+    });
+    it('allows store staff for matching store', () => {
+        for (const role of ['partner', 'picker', 'packer', 'rider', 'kitchen', 'manager']) {
+            expect(canAccessOrder({ sub: 's1', role, storeId: 'store-1' }, order)).toBe(true);
+        }
+    });
+    it('denies wrong store / other buyer', () => {
+        expect(canAccessOrder({ sub: 'buyer-2', role: 'buyer' }, order)).toBe(false);
+        expect(canAccessOrder({ sub: 'p1', role: 'picker', storeId: 'store-2' }, order)).toBe(false);
+    });
+    it('enforce gate: same-store allowed, cross-store denied, policy-deny wins', () => {
+        const allow = () => true;
+        expect(canAccessOrder({ sub: 's1', role: 'picker', storeId: 'store-1' }, order, allow)).toBe(true);
+        expect(canAccessOrder({ sub: 'p1', role: 'picker', storeId: 'store-2' }, order, allow)).toBe(false);
+        expect(canAccessOrder({ sub: 's1', role: 'picker', storeId: 'store-1' }, order, () => false)).toBe(false);
+    });
+});
+describe('listsStoreOrders', () => {
+    it('covers store staff roles', () => {
+        expect(listsStoreOrders('kitchen')).toBe(true);
+        expect(listsStoreOrders('manager')).toBe(true);
+        expect(listsStoreOrders('buyer')).toBe(false);
+    });
+});
+describe('riderOwnsAssignment', () => {
+    it('allows the assigned rider only', () => {
+        expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, 'r1')).toBe(true);
+        expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, 'r2')).toBe(false);
+        expect(riderOwnsAssignment({ sub: 'r1', role: 'rider' }, null)).toBe(false);
+    });
+    it('passes non-riders through (their role matrix gates them)', () => {
+        for (const role of ['admin', 'support', 'partner', 'manager', 'kitchen']) {
+            expect(riderOwnsAssignment({ sub: 'x', role }, null)).toBe(true);
+            expect(riderOwnsAssignment({ sub: 'x', role }, 'someone-else')).toBe(true);
+        }
+    });
+});
+describe('canRequestTransition', () => {
+    const order = { storeId: 'store-1' };
+    it('packer may pack a picking order and may not start a pick', () => {
+        expect(canRequestTransition({ sub: 'pk', role: 'packer', storeId: 'store-1' }, 'PICKING', 'PACKED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 'pk', role: 'packer', storeId: 'store-1' }, 'STORE_ACCEPTED', 'PICKING', order)).toBe(false);
+    });
+    it('kitchen may accept and pack', () => {
+        expect(canRequestTransition({ sub: 'k', role: 'kitchen', storeId: 'store-1' }, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 'k', role: 'kitchen', storeId: 'store-1' }, 'PICKING', 'PACKED', order)).toBe(true);
+    });
+    it('partner and kitchen may decline (cancel) a paid order; machine still gates', () => {
+        for (const role of ['partner', 'kitchen']) {
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-1' }, 'PAYMENT_CONFIRMED', 'CANCELLED', order)).toBe(true);
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-1' }, 'PACKED', 'CANCELLED', order)).toBe(true);
+            // post-assignment cancel stays machine-illegal for everyone but admin/support paths
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-1' }, 'IN_TRANSIT', 'CANCELLED', order)).toBe(false);
+            // wrong store never passes
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-other' }, 'PAYMENT_CONFIRMED', 'CANCELLED', order)).toBe(false);
+        }
+    });
+    it('manager may cancel and deliver', () => {
+        expect(canRequestTransition({ sub: 'm', role: 'manager', storeId: 'store-1' }, 'CREATED', 'CANCELLED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 'm', role: 'manager', storeId: 'store-1' }, 'IN_TRANSIT', 'DELIVERED', order)).toBe(true);
+    });
+    it('rider and manager may mark RETURNED after failed delivery', () => {
+        expect(canRequestTransition({ sub: 'r', role: 'rider', storeId: 'store-1' }, 'FAILED_DELIVERY', 'RETURNED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 'm', role: 'manager', storeId: 'store-1' }, 'FAILED_DELIVERY', 'RETURNED', order)).toBe(true);
+    });
+    it('buyer may request return after DELIVERED', () => {
+        expect(canRequestTransition({ sub: 'b', role: 'buyer' }, 'DELIVERED', 'RETURN_REQUESTED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 'b', role: 'buyer' }, 'RETURN_REQUESTED', 'RETURNED', order)).toBe(false);
+    });
+    it('ops roles (admin/support) may reject a return request; buyer/partner/rider/manager may not', () => {
+        for (const role of ['support', 'admin']) {
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-1' }, 'RETURN_REQUESTED', 'REJECTED', order)).toBe(true);
+        }
+        for (const role of ['partner', 'rider', 'manager']) {
+            expect(canRequestTransition({ sub: role[0], role, storeId: 'store-1' }, 'RETURN_REQUESTED', 'REJECTED', order)).toBe(false);
+        }
+        expect(canRequestTransition({ sub: 'b', role: 'buyer' }, 'RETURN_REQUESTED', 'REJECTED', order)).toBe(false);
+    });
+    it('partner/support may complete post-delivery return', () => {
+        expect(canRequestTransition({ sub: 'p', role: 'partner', storeId: 'store-1' }, 'RETURN_REQUESTED', 'RETURNED', order)).toBe(true);
+        expect(canRequestTransition({ sub: 's', role: 'support' }, 'RETURN_REQUESTED', 'RETURNED', order)).toBe(true);
+    });
+    it('kitchen cannot deliver', () => {
+        expect(canRequestTransition({ sub: 'k', role: 'kitchen', storeId: 'store-1' }, 'IN_TRANSIT', 'DELIVERED', order)).toBe(false);
+    });
+    it('support may cancel and refund status', () => {
+        expect(canRequestTransition({ sub: 's', role: 'support' }, 'CREATED', 'CANCELLED')).toBe(true);
+        expect(canRequestTransition({ sub: 's', role: 'support' }, 'CANCELLED', 'REFUNDED')).toBe(true);
+        expect(canRequestTransition({ sub: 's', role: 'support' }, 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED')).toBe(false);
+    });
+});
+//# sourceMappingURL=access.test.js.map

@@ -13,6 +13,7 @@ import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
+import { whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
@@ -21,6 +22,7 @@ import {
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
+import { bumpPhoneLimit, checkOtp, issueOtp, issueRefreshToken, normalizePhone, OTP_LIMITS, verifyRefreshToken } from './auth-otp.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
@@ -40,6 +42,7 @@ import {
   advanceToRefunded,
   advanceToSettled,
   cancelOrder,
+  expireUnacceptedOrders,
   readStoreRating,
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
@@ -72,10 +75,12 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
+import { createSupplierRoutes } from '@faltu/modules/supplier';
+import { createAdsRoutes } from '@faltu/modules/ads';
 import { createEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
@@ -136,6 +141,13 @@ import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
 import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
+
+function maskPhone(phone: string): string {
+  if (!phone) return phone;
+  const cleaned = phone.replace(/^\+/, '');
+  if (cleaned.length <= 4) return phone;
+  return '+' + cleaned.slice(0, 2) + '****' + cleaned.slice(-2);
+}
 
 const env = getEnv();
 const isProd = env.NODE_ENV === 'production';
@@ -846,17 +858,48 @@ const notifier = createNotifier({
   observeDuration,
 });
 
+/**
+ * Fulfilment fork (ETERNAL_SPLIT): `Store.cuisine` set = restaurant (Mode F,
+ * Zomato shape) — the partner owns its own food and has no StockSlot rows, so
+ * every stock hook is a no-op. `cuisine` null = dark store / kirana (Mode Q,
+ * Blinkit shape) — inventory is platform-owned and SOFT→HARD reserved.
+ */
+async function isMenuStore(storeId: string): Promise<boolean> {
+  // ponytail: one extra read per stock call; add a TTL cache if profiling shows it on the hot path.
+  const row = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
+  return Boolean(row?.cuisine);
+}
+
+/** Mode Q reserve: promote the cart's SOFT hold, else reserve fresh AVAILABLE. */
+async function reserveStoreLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+): Promise<boolean> {
+  const promoted = await promoteLines(storeId, lines);
+  if (promoted) return true;
+  return reserveLines(storeId, lines);
+}
+
+// Late-bound dispatch seam: the reaction closes over this before dispatchDeps
+// exists. The monolith sets readyOffer.run after createDispatchRoutes is built.
+const readyOffer: { run: ((orderId: string) => Promise<unknown>) | null } = { run: null };
+
 const orderStock: OrderServiceDeps = {
-  // SOFT hold at checkout: promote the cart's hold first; fall back to a
-  // fresh AVAILABLE reserve when the line was never cart-held (AI reorder…).
-  reserveLines: async (storeId: string, lines: { productId: string; quantity: number }[]) => {
-    const promoted = await promoteLines(storeId, lines);
-    if (promoted) return true;
-    return reserveLines(storeId, lines);
+  reserveLines: whenStocked(isMenuStore, reserveStoreLines),
+  releaseLines: whenStocked(isMenuStore, releaseLines),
+  consumeLines: whenStocked(isMenuStore, consumeLines),
+  restockLines: whenStocked(isMenuStore, restockLines),
+  isMenuStore,
+  /**
+   * Merchant reject → IOOS: hide the menu items the kitchen cannot cook.
+   * Scoped by storeId so a bad caller cannot unlist another store's products.
+   */
+  markProductsUnlisted: async (storeId, productIds) => {
+    await prisma.product.updateMany({
+      where: { id: { in: productIds }, storeId },
+      data: { listed: false },
+    });
   },
-  releaseLines,
-  consumeLines,
-  restockLines,
   isFeatureEnabled,
   ratingKv,
   pairStatsKv,
@@ -1020,6 +1063,8 @@ const orderStock: OrderServiceDeps = {
     enqueueWebhookDelivery: (wh, payload) => enqueueWebhookDelivery({ prisma }, wh, payload),
     incCounter,
     logger,
+    offerOnReady: (orderId) => Promise.resolve(readyOffer.run?.(orderId) ?? null),
+    isMenuStore,
   }),
 };
 
@@ -1062,9 +1107,21 @@ app.get('/orders', requireAuth, ordersListFork);
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
+  // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
+  // A menu store has no pick floor — no picklist row, no picker claim.
+  isMenuStore,
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
+  getRiderFix: async (orderId: string) => {
+    const a = await prisma.dispatchAssignment.findUnique({
+      where: { orderId },
+      select: { riderId: true },
+    });
+    if (!a?.riderId) return null;
+    const loc = await getRiderLocation(a.riderId, { locationKv: redisTtlKv });
+    return loc ? { lat: loc.lat, lng: loc.lng, updatedAt: loc.updatedAt } : null;
+  },
   // Phase 4: delivery OTP goes to the buyer through the shared notifier.
   notifyDeliveryOtp: async ({ orderId, buyerId, otp }) => {
     await notifier({
@@ -1173,6 +1230,37 @@ app.use(
   }),
 );
 app.use('/inventory', catalogLimiter, inventoryRoutes);
+// ETERNAL_SPLIT supply (Hyperpure-shaped): receiving is the only writer of
+// retail stock, injected as `restockLines` here so the supplier package never
+// imports @faltu/modules/inventory (ADR-013).
+app.use(
+  '/supplier',
+  createSupplierRoutes({
+    applyReceipt: restockLines,
+    isMenuStore,
+  }),
+);
+// ETERNAL_SPLIT retail media (Zomato ads shape). Counters are written by the
+// Flink SQL jobs in infra/flink/ — this route only reads them, and degrades to
+// bid-only ordering when Redis is unreachable.
+app.use(
+  '/ads',
+  createAdsRoutes({
+    counters: async (storeId: string) => {
+      const rows = await prisma.adCampaign.findMany({
+        where: { storeId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      const counts: Record<string, { impression: number; click: number }> = {};
+      for (const { id } of rows) {
+        const [imp, click] = await redis.mget(`faltu:ads:count:${id}:impression`, `faltu:ads:count:${id}:click`);
+        counts[id] = { impression: Number(imp ?? 0), click: Number(click ?? 0) };
+      }
+      return counts;
+    },
+    onAdEvent: busEvents ? (event, data) => busEvents.emit(event, data) : undefined,
+  }),
+);
 app.use('/notifications', createNotificationRoutes());
 app.use('/compliance', createComplianceRoutes());
 app.use('/payouts', adminLimiter, createPayoutSettlementRoutes({
@@ -1197,6 +1285,90 @@ app.post(
       data: { email: email ?? null, phone: phone ?? null, role: 'buyer' },
     });
     res.status(201).json({ userId: user.id, email: user.email, phone: user.phone });
+  }),
+);
+
+const otpKv = {
+  set: (k: string, v: string, ttlSec: number) => redis.set(k, v, 'EX', ttlSec),
+  get: (k: string) => redis.get(k),
+  del: (k: string) => redis.del(k),
+  incr: (k: string) => redis.incr(k),
+  expire: (k: string, ttlSec: number) => redis.expire(k, ttlSec),
+};
+
+app.post(
+  '/auth/otp/send',
+  authLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const phone = normalizePhone((req.body as { phone?: string })?.phone ?? '');
+    if (!phone) throw new AppError(400, 'BAD_REQUEST', 'phone required');
+    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:send:${phone}`, OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const code = await issueOtp(otpKv, phone);
+    if (process.env['SMS_WEBHOOK_URL']) {
+      try {
+        await fetch(process.env['SMS_WEBHOOK_URL'], {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
+          signal: AbortSignal.timeout(3000),
+        });
+      } catch (err) {
+        logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
+      }
+    } else {
+      logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
+    }
+    res.json({ ok: true });
+  }),
+);
+
+app.post(
+  '/auth/otp/verify',
+  authLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { phone: rawPhone, code, role: rawRole } = req.body as { phone?: string; code?: string; role?: string };
+    const phone = normalizePhone(rawPhone ?? '');
+    if (!phone || !code) throw new AppError(400, 'BAD_REQUEST', 'phone and code required');
+    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:verify:${phone}`, OTP_LIMITS.VERIFY_MAX, OTP_LIMITS.VERIFY_TTL_SEC);
+    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP attempts');
+    const ok = await checkOtp(otpKv, phone, code);
+    if (!ok) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired OTP');
+    let user = await prisma.user.findFirst({ where: { phone } });
+    if (!user) user = await prisma.user.create({ data: { phone, role: 'buyer' } });
+    const requestedRole = rawRole?.trim() || 'buyer';
+    if (requestedRole !== user.role) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not a ' + requestedRole + ' account');
+    let storeId: string | undefined;
+    if (user.role === 'partner') {
+      const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
+      storeId = store?.id;
+    }
+    const token = await signToken({ sub: user.id, role: user.role, storeId });
+    const refreshToken = await issueRefreshToken(otpKv, user.id);
+    setAuthCookies(res, token);
+    res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
+  }),
+);
+
+app.post(
+  '/auth/refresh',
+  authLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const refreshToken = (req.body as { token?: string })?.token;
+    if (!refreshToken) throw new AppError(400, 'BAD_REQUEST', 'token required');
+    const userId = await verifyRefreshToken(otpKv, refreshToken);
+    if (!userId) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    let storeId: string | undefined;
+    if (user.role === 'partner') {
+      const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
+      storeId = store?.id;
+    }
+    const token = await signToken({ sub: user.id, role: user.role, storeId });
+    const nextRefresh = await issueRefreshToken(otpKv, user.id);
+    setAuthCookies(res, token);
+    res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
 );
 
@@ -1335,18 +1507,10 @@ const darkStoreDemandByCell = (() => {
     return cache;
   };
 })();
-app.use(
-  '/dispatch',
-  (req, res, next) => {
-    if (req.path.startsWith('/location')) {
-      return locationIngestLimiter(req, res, next);
-    }
-    next();
-  },
-  createDispatchRoutes({
-    defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    riderPool: DISPATCH_RIDER_POOL,
-    // Weather feed for the ops surge status/zones routes (fail-open; see
+const dispatchDeps = {
+  defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  riderPool: DISPATCH_RIDER_POOL,
+  // Weather feed for the ops surge status/zones routes (fail-open; see
     // surgeWeatherAt above). Nested seams below pass it per-call.
     weatherAt: surgeWeatherAt,
     // Stage A4.4: high-priority push to the rider on a fresh assignment —
@@ -1440,7 +1604,7 @@ app.use(
     },
     busEvents,
     isFeatureEnabled,
-    transitionOrder: async (orderId, status, actorId) => {
+    transitionOrder: async (orderId: string, status: string, actorId: string) => {
       if (status === 'ASSIGNED') {
         incCounter('dispatch_assigns_total', {});
         // ponytail: no PACKED_at column — updatedAt is the PACKED write time (orders
@@ -1461,8 +1625,15 @@ app.use(
       if (!o) return null;
       return { id: o.id, status: o.status };
     },
-  }),
-);
+  };
+
+  app.use('/dispatch', (req, res, next) => {
+    if (req.path.startsWith('/location')) {
+      return locationIngestLimiter(req, res, next);
+    }
+    next();
+  }, createDispatchRoutes(dispatchDeps) as never);
+  readyOffer.run = (orderId) => createOffers(orderId, undefined, dispatchDeps);
 
 app.get('/me', requireAuth, asyncHandler(async (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
@@ -1633,6 +1804,7 @@ app.use(
     },
     getAvailableByProduct: storeAvailableMap,
     getStoreFulfillment,
+    isMenuStore,
   }),
 );
 
@@ -1938,6 +2110,11 @@ let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 
+// Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
+// never accepted within 90s. Batched per tick so a backlog cannot stall the loop.
+const ACCEPT_SWEEP_INTERVAL_MS = 15_000;
+let acceptSweepTimer: ReturnType<typeof setInterval> | null = null;
+
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
   surgePrecomputeTimer = setInterval(async () => {
@@ -2084,6 +2261,20 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
+function startAcceptanceSweep() {
+  if (acceptSweepTimer) return;
+  acceptSweepTimer = setInterval(async () => {
+    try {
+      const expired = await expireUnacceptedOrders(orderStock);
+      if (expired > 0) {
+        logger.warn({ expired }, 'Cancelled orders the store never accepted');
+      }
+    } catch (err) {
+      logger.warn({ err }, 'Acceptance SLA sweep failed');
+    }
+  }, ACCEPT_SWEEP_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2104,6 +2295,7 @@ const server = app.listen(env.PORT, () => {
   startStaleRiderSweep();
   startWebhookWorker();
   startOrderEventsBusPublisher();
+  startAcceptanceSweep();
 });
 
 function shutdown(signal: string) {

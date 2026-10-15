@@ -58,6 +58,13 @@ export interface Order {
   updatedAt?: string;
   /** Server-authoritative prep timer start (set on first PICKING transition). */
   prepStartedAt?: string | null;
+  /** Partner-declared kitchen prep minutes (ETERNAL_SPLIT Mode F; null = not declared). */
+  prepMinutes?: number | null;
+  /**
+   * Merchant-agreed cancel state (ETERNAL_SPLIT Mode F). `PENDING` while a buyer
+   * cancel waits on the kitchen; null otherwise. Redis, never an order status.
+   */
+  mac?: 'PENDING' | null;
   /** First picker lock; second picker cannot advance this order. */
   pickerId?: string | null;
   pickerLockedAt?: string | null;
@@ -488,7 +495,29 @@ export interface FaltuApiClient {
     input: CreateOrderInput,
     opts?: { idempotencyKey?: string },
   ) => Promise<Order>;
-  transitionOrderStatus: (id: string, status: string, reason?: string) => Promise<Order>;
+  transitionOrderStatus: (
+    id: string,
+    status: string,
+    opts?: { reason?: string; prepMinutes?: number },
+  ) => Promise<Order>;
+  /**
+   * Merchant refusal of a live order (ETERNAL_SPLIT Mode F). `productIds` is
+   * required for `IOOS` and must name lines of the order — those items stop
+   * being listed afterwards.
+   */
+  merchantRejectOrder: (
+    id: string,
+    body: {
+      code: 'IOOS' | 'KITCHEN_CLOSED' | 'TOO_BUSY' | 'OTHER';
+      reason?: string;
+      productIds?: string[];
+    },
+  ) => Promise<Order>;
+  /** Merchant answers a parked buyer cancel (ETERNAL_SPLIT Mode F). */
+  decideMerchantCancel: (
+    id: string,
+    decision: 'confirm' | 'deny',
+  ) => Promise<Order>;
   getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>;
   setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<any>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
@@ -1471,6 +1500,40 @@ export interface FaltuApiClient {
   >;
   /** Supplier: accept/reject/fulfill a supply order. */
   transitionSupplyOrder: (id: string, to: 'ACCEPTED' | 'REJECTED' | 'FULFILLED') => Promise<unknown>;
+  /** Supplier (ETERNAL_SPLIT supply): replenishment requests. */
+  listReplenishments: (opts?: { storeId?: string; status?: 'OPEN' | 'RECEIVED' | 'CANCELLED' }) => Promise<
+    {
+      id: string;
+      storeId: string;
+      productId: string;
+      quantity: number;
+      status: string;
+      createdAt: string;
+    }[]
+  >;
+  /** Supplier (ETERNAL_SPLIT supply): raise a replenishment request. */
+  createReplenishment: (input: {
+    storeId: string;
+    productId: string;
+    quantity: number;
+  }) => Promise<{ replenishment: { id: string } }>;
+  /** Supplier (ETERNAL_SPLIT supply): receive goods — the only stock writer. */
+  receiveReplenishment: (input: {
+    requestId: string;
+    quantity: number;
+    coldChain?: boolean;
+    receiptId?: string;
+  }) => Promise<{
+    receipt: {
+      id: string;
+      requestId: string;
+      storeId: string;
+      productId: string;
+      quantity: number;
+      coldChain: boolean;
+      receivedAt: string;
+    };
+  }>;
   /** DR: failover controller status. */
   drStatus: () => Promise<{ state: string; failureStreak: number; reason?: string; replayOffset?: string }>;
   /** DR: manual tick. */
@@ -2572,8 +2635,16 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           ? { 'Idempotency-Key': opts.idempotencyKey }
           : undefined,
       ),
-    transitionOrderStatus: (id, status, reason) =>
-      request<Order>('PATCH', `/orders/${id}/status`, reason != null ? { status, reason } : { status }),
+    transitionOrderStatus: (id, status, opts) =>
+      request<Order>('PATCH', `/orders/${id}/status`, {
+        status,
+        ...(opts?.reason != null ? { reason: opts.reason } : {}),
+        ...(opts?.prepMinutes != null ? { prepMinutes: opts.prepMinutes } : {}),
+      }),
+    merchantRejectOrder: (id, body) =>
+      request<Order>('POST', `/orders/${id}/merchant-reject`, body),
+    decideMerchantCancel: (id, decision) =>
+      request<Order>('POST', `/orders/${id}/mac`, { decision }),
     substituteOrderItem: (orderId, body) =>
       request<Order & { substitutionDeltaPaisa: number }>('POST', `/orders/${orderId}/substitute`, body),
     suggestSubstituteCandidates: (orderId, productId) =>
@@ -3318,6 +3389,15 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
+    listReplenishments: (opts) => {
+      const params = new URLSearchParams();
+      if (opts?.storeId) params.set('storeId', opts.storeId);
+      if (opts?.status) params.set('status', opts.status);
+      const qs = params.toString();
+      return request('GET', `/supplier/replenishments${qs ? `?${qs}` : ''}`);
+    },
+    createReplenishment: (input) => request('POST', '/supplier/replenishments', input),
+    receiveReplenishment: (input) => request('POST', '/supplier/receipts', input),
     drStatus: () => request('GET', '/dr/status'),
     drTick: () => request('POST', '/dr/tick'),
     issueInvite: (code, maxUses) => request('POST', '/subscriptions/invites', { code, maxUses }),

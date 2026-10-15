@@ -10,8 +10,8 @@ import {
   type Store,
   type StoreProduct,
 } from '@faltu/api-client';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -21,10 +21,11 @@ const DEMO_STORE = '22222222-2222-4222-8222-222222222222';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
 
-type Tab = 'stock' | 'orders' | 'pricing' | 'settlements' | 'notifications';
-const TABS: Tab[] = ['stock', 'orders', 'pricing', 'settlements', 'notifications'];
+type Tab = 'stock' | 'replenish' | 'orders' | 'pricing' | 'settlements' | 'notifications';
+const TABS: Tab[] = ['stock', 'replenish', 'orders', 'pricing', 'settlements', 'notifications'];
 const TAB_LABELS: Record<Tab, string> = {
   stock: 'Stock',
+  replenish: 'Replenish',
   orders: 'Orders',
   pricing: 'Pricing',
   settlements: 'Settlements',
@@ -41,6 +42,9 @@ let supplyOrders: { id: string; storeId: string; status: string; grossPaisa: num
 let statements: { id: string; cycleStart: string; cycleEnd: string; grossPaisa: number; commissionPaisa: number; deductionsPaisa: number; netPaisa: number; status: string }[] = [];
 let notifications: Notification[] = [];
 let supplyUnavailable = false;
+let replenishments: { id: string; storeId: string; productId: string; quantity: number; status: string; createdAt: string }[] = [];
+let replenishProductId = '';
+let replenishQty = 10;
 let statusMsg = '';
 let activeTab: Tab = 'stock';
 let loading = false;
@@ -78,6 +82,10 @@ function invFor(productId: string) {
   return inventory.find((i) => i.productId === productId);
 }
 
+function productName(productId: string): string {
+  return products.find((p) => String(p.id) === productId)?.name ?? productId;
+}
+
 function render() {
   root!.innerHTML = `
     <main class="wrap">
@@ -105,6 +113,7 @@ function render() {
       </nav>
 
       ${activeTab === 'stock' ? renderStock() : ''}
+      ${activeTab === 'replenish' ? renderReplenish() : ''}
       ${activeTab === 'orders' ? renderOrders() : ''}
       ${activeTab === 'pricing' ? renderPricing() : ''}
       ${activeTab === 'settlements' ? renderSettlements() : ''}
@@ -167,6 +176,43 @@ function render() {
         .catch((e) => setStatus(String(e)))
         .finally(() => { loading = false; render(); });
     });
+  });
+  bindEvent(document.querySelector('#replen-product'), 'change', () => {
+    replenishProductId = (document.querySelector('#replen-product') as HTMLSelectElement).value;
+    render();
+  });
+  bindEvent(document.querySelector('#replen-qty'), 'input', () => {
+    replenishQty = Number((document.querySelector('#replen-qty') as HTMLInputElement).value) || 1;
+  });
+  document.querySelectorAll('[data-receive]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      if (loading) return;
+      const requestId = (btn as HTMLElement).dataset['receive']!;
+      const qty = Number((btn as HTMLElement).dataset['qty'] ?? '0');
+      loading = true;
+      render();
+      void client()
+        .receiveReplenishment({ requestId, quantity: qty, receiptId: crypto.randomUUID() })
+        .then(() => loadReplenishments())
+        .then(() => setStatus(`Received ${qty} × ${short(requestId)}`))
+        .catch((e) => setStatus(String(e)))
+        .finally(() => { loading = false; render(); });
+    });
+  });
+  bindEvent(document.querySelector('#raise-replenishment'), 'click', () => {
+    if (loading) return;
+    loading = true;
+    render();
+    void client()
+      .createReplenishment({
+        storeId: storeId(),
+        productId: replenishProductId,
+        quantity: replenishQty,
+      })
+      .then(() => loadReplenishments())
+      .then(() => setStatus(`Requested ${replenishQty} × ${productName(replenishProductId)}`))
+      .catch((e) => setStatus(String(e)))
+      .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#search'), 'click', () => {
     if (loading) return;
@@ -331,6 +377,57 @@ function renderNotifications() {
   `;
 }
 
+/** Receiving is the only writer of retail stock (ETERNAL_SPLIT supply). */
+async function loadReplenishments() {
+  try {
+    replenishments = await client().listReplenishments({ storeId: storeId() });
+  } catch {
+    replenishments = [];
+  }
+  render();
+}
+
+function renderReplenish() {
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Raise a replenishment request</h2>
+      <div class="row">
+        <select id="replen-product" style="flex:1">
+          <option value="">Choose a product…</option>
+          ${products.map((p) => `<option value="${p.id}" ${String(p.id) === replenishProductId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+        </select>
+        <input id="replen-qty" type="number" min="1" value="${replenishQty}" style="width:5rem" />
+        <button type="button" id="raise-replenishment" ${loading || !replenishProductId ? 'disabled' : ''}>Request</button>
+      </div>
+      <p class="muted" style="margin:.4rem 0 0">Receiving is the only writer of retail stock — use <strong>Receive</strong> to add inventory.</p>
+    </section>
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Requests (${replenishments.length})</h2>
+      <table>
+        <thead><tr><th>Product</th><th>Qty</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          ${
+            replenishments.length
+              ? replenishments
+                  .map((r) => `<tr>
+              <td>${escapeHtml(productName(r.productId))}<br/><code class="muted">${short(r.productId)}</code></td>
+              <td>${r.quantity}</td>
+              <td><span class="badge">${r.status}</span></td>
+              <td class="row">${
+                r.status === 'OPEN'
+                  ? `<button type="button" data-receive="${r.id}" data-qty="${r.quantity}" ${loading ? 'disabled' : ''}>Receive</button>`
+                  : '<span class="muted">—</span>'
+              }</td>
+            </tr>`)
+                  .join('')
+              : '<tr><td colspan="4" class="muted">No requests</td></tr>'
+          }
+        </tbody>
+      </table>
+    </section>
+  `;
+}
+
 async function loadSupply() {
   try {
     const [orders, stmts, notifs] = await Promise.all([
@@ -353,6 +450,7 @@ render();
 if (token) {
   void refresh().catch((e) => setStatus(String(e)));
   void loadSupply();
+  void loadReplenishments();
 }
 
 // Dark mode default (ops app)

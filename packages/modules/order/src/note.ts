@@ -2,10 +2,17 @@
 
 import type { TtlStringKv } from '@faltu/utils/kv';
 
-export type NoteKv = TtlStringKv;
+/**
+ * Note/cancel/reason store. `del` is optional (rating-shaped adapters omit it):
+ * MAC resolution is the only writer that removes a key, and its in-memory
+ * entry is cleared regardless — Redis keeps the flag until the TTL laps.
+ */
+export type NoteKv = TtlStringKv & { del?: (key: string) => Promise<void> };
 
 const KEY = (orderId: string) => `faltu:order:note:${orderId}`;
 const CANCEL_KEY = (orderId: string) => `faltu:order:cancel-reason:${orderId}`;
+/** Merchant-agreed cancel request (Mode F) — PENDING until the kitchen answers. */
+const MAC_KEY = (orderId: string) => `faltu:order:mac:${orderId}`;
 const RETURN_KEY = (orderId: string) => `faltu:order:return-reason:${orderId}`;
 const TIP_EXTRA_KEY = (orderId: string) => `faltu:order:tip-extra:${orderId}`;
 /** Keep notes for ~30 days (long enough for returns window + disputes). */
@@ -29,6 +36,31 @@ export const CANCEL_REASON_CODES = [
 ] as const;
 
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
+
+/**
+ * Merchant (restaurant) refusal of a live order. Distinct from buyer cancel
+ * codes: an IOOS reject carries the item ids the kitchen cannot cook.
+ */
+export const MERCHANT_REJECT_CODES = ['IOOS', 'KITCHEN_CLOSED', 'TOO_BUSY', 'OTHER'] as const;
+
+export type MerchantRejectCode = (typeof MERCHANT_REJECT_CODES)[number];
+
+export function isMerchantRejectCode(raw: string): raw is MerchantRejectCode {
+  return (MERCHANT_REJECT_CODES as readonly string[]).includes(raw);
+}
+
+export function merchantRejectLabel(code: MerchantRejectCode): string {
+  switch (code) {
+    case 'IOOS':
+      return 'Item unavailable';
+    case 'KITCHEN_CLOSED':
+      return 'Kitchen closed';
+    case 'TOO_BUSY':
+      return 'Too busy';
+    case 'OTHER':
+      return 'Other';
+  }
+}
 
 export interface CancelReasonMeta {
   code: CancelReasonCode | null;
@@ -375,6 +407,53 @@ export async function saveCancelReason(
 ): Promise<string> {
   await saveCancelMeta(orderId, { code: null, reason }, kv);
   return reason;
+}
+
+// ── Merchant-agreed cancel (Mode F) ─────────────────────────────────
+
+const macMem = new Map<string, string>();
+
+/**
+ * Mark a cancel request as waiting on the merchant. Value is the buyer's reason
+ * so the kitchen board can show it. Clearing the key resolves the request.
+ */
+export async function saveMacPending(
+  orderId: string,
+  reason: string,
+  kv?: NoteKv,
+): Promise<void> {
+  macMem.set(orderId, reason);
+  if (kv) {
+    try {
+      await kv.set(MAC_KEY(orderId), reason, TTL_SEC);
+    } catch {
+      /* memory still holds */
+    }
+  }
+}
+
+/** The buyer's reason when a merchant-agreed cancel is pending, else null. */
+export async function readMacPending(orderId: string, kv?: NoteKv): Promise<string | null> {
+  if (kv) {
+    try {
+      const raw = await kv.get(MAC_KEY(orderId));
+      if (raw != null) return raw;
+    } catch {
+      /* fall through */
+    }
+  }
+  return macMem.get(orderId) ?? null;
+}
+
+export async function clearMacPending(orderId: string, kv?: NoteKv): Promise<void> {
+  macMem.delete(orderId);
+  if (kv?.del) {
+    try {
+      await kv.del(MAC_KEY(orderId));
+    } catch {
+      /* best-effort */
+    }
+  }
 }
 
 // ── Stage 32 return reason ──────────────────────────────────────────

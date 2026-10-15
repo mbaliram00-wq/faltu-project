@@ -1,0 +1,238 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import http from 'node:http';
+const BASE = 'http://localhost:3000';
+async function fetchJson(path, init) {
+    const res = await fetch(`${BASE}${path}`, {
+        ...init,
+        headers: { 'content-type': 'application/json', ...init?.headers },
+    });
+    const body = (await res.json());
+    return { status: res.status, body };
+}
+describe('server integration', () => {
+    beforeAll(async () => {
+        for (let i = 0; i < 30; i++) {
+            try {
+                await fetch('http://localhost:3000/health');
+                return;
+            }
+            catch {
+                await new Promise((r) => setTimeout(r, 1000));
+            }
+        }
+        throw new Error('Server did not start in 30s');
+    });
+    it('GET /health returns ok', async () => {
+        const { status, body } = await fetchJson('/health');
+        expect(status).toBe(200);
+        expect(body).toHaveProperty('status', 'ok');
+    });
+    it('GET /healthz is a pure liveness probe', async () => {
+        const { status, body } = await fetchJson('/healthz');
+        expect(status).toBe(200);
+        expect(body).toHaveProperty('status', 'ok');
+    });
+    it('GET /readyz gates on dependencies like /health', async () => {
+        const { status, body } = await fetchJson('/readyz');
+        expect(status).toBe(200);
+        expect(body).toHaveProperty('status', 'ok');
+        expect(body).toHaveProperty('checks.database', 'ok');
+    });
+    it('accepts X-Correlation-ID and echoes it back', async () => {
+        const res = await fetch('http://localhost:3000/healthz', {
+            headers: { 'X-Correlation-ID': 'corr-123' },
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('X-Correlation-ID')).toBe('corr-123');
+    });
+    it('GET /openapi.json returns OpenAPI document', async () => {
+        const { status, body } = await fetchJson('/openapi.json');
+        expect(status).toBe(200);
+        expect(body).toHaveProperty('openapi');
+        expect(body).toHaveProperty('paths');
+    });
+    it('GET /orders requires auth', async () => {
+        const { status } = await fetchJson('/orders');
+        expect(status).toBe(401);
+    });
+    describe('PATCH /me (profile edit)', () => {
+        const userId = '11111111-1111-4111-8111-111111111111';
+        async function devToken() {
+            const { status, body } = await fetchJson('/auth/dev-login', {
+                method: 'POST',
+                body: JSON.stringify({ userId }),
+            });
+            expect(status).toBe(200);
+            return body.token;
+        }
+        it('rejects unauthenticated', async () => {
+            const { status } = await fetchJson('/me', { method: 'PATCH', body: JSON.stringify({ name: 'x' }) });
+            expect(status).toBe(401);
+        });
+        it('rejects invalid email', async () => {
+            const token = await devToken();
+            const { status } = await fetchJson('/me', {
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({ email: 'not-an-email' }),
+            });
+            expect(status).toBe(400);
+        });
+        it('rejects empty body', async () => {
+            const token = await devToken();
+            const { status } = await fetchJson('/me', {
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({}),
+            });
+            expect(status).toBe(400);
+        });
+        it('sets and clears display name', async () => {
+            const token = await devToken();
+            const set = await fetchJson('/me', {
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({ name: 'Profile Test' }),
+            });
+            expect(set.status).toBe(200);
+            expect(set.body.name).toBe('Profile Test');
+            const clear = await fetchJson('/me', {
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({ name: '   ' }),
+            });
+            expect(clear.status).toBe(200);
+            expect(clear.body.name).toBeUndefined();
+        });
+        it('rejects an email already owned by another account', async () => {
+            const email = `taken-${Date.now()}@example.com`;
+            const created = await fetchJson('/auth/register', {
+                method: 'POST',
+                body: JSON.stringify({ email }),
+            });
+            expect(created.status).toBe(201);
+            const token = await devToken();
+            const dup = await fetchJson('/me', {
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({ email }),
+            });
+            expect(dup.status).toBe(409);
+            expect(dup.body.error?.code).toBe('ALREADY_REGISTERED');
+        });
+    });
+    describe('POST /payments/checkout (gateway)', () => {
+        const userId = '11111111-1111-4111-8111-111111111111';
+        async function devToken() {
+            const { status, body } = await fetchJson('/auth/dev-login', {
+                method: 'POST',
+                body: JSON.stringify({ userId }),
+            });
+            expect(status).toBe(200);
+            return body.token;
+        }
+        it('rejects unauthenticated', async () => {
+            const { status } = await fetchJson('/payments/checkout', {
+                method: 'POST',
+                body: JSON.stringify({ orderId: '00000000-0000-4000-8000-000000000000' }),
+            });
+            expect(status).toBe(401);
+        });
+        it('rejects missing orderId', async () => {
+            const token = await devToken();
+            const { status } = await fetchJson('/payments/checkout', {
+                method: 'POST',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({}),
+            });
+            expect(status).toBe(400);
+        });
+        it('rejects a malformed Idempotency-Key', async () => {
+            const token = await devToken();
+            const { status } = await fetchJson('/payments/checkout', {
+                method: 'POST',
+                headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'short' },
+                body: JSON.stringify({ orderId: '00000000-0000-4000-8000-000000000000' }),
+            });
+            expect(status).toBe(400);
+        });
+        it('returns 404 for an unknown order', async () => {
+            const token = await devToken();
+            const { status } = await fetchJson('/payments/checkout', {
+                method: 'POST',
+                headers: { authorization: `Bearer ${token}` },
+                body: JSON.stringify({ orderId: '00000000-0000-4000-8000-000000000000' }),
+            });
+            expect(status).toBe(404);
+        });
+    });
+    describe('POST /payments/webhook (gateway)', () => {
+        // Dev default from .env.example / ENV.md — production boot refuses it.
+        const SECRET = 'dev-webhook-secret-change-me';
+        const validBody = JSON.stringify({
+            paymentId: '00000000-0000-4000-8000-000000000000',
+            gatewayTxId: 'mock_tx_unknown',
+        });
+        it('rejects a malformed body before auth', async () => {
+            const { status } = await fetchJson('/payments/webhook', {
+                method: 'POST',
+                body: JSON.stringify({}),
+            });
+            expect(status).toBe(400);
+        });
+        it('rejects a missing secret', async () => {
+            const { status } = await fetchJson('/payments/webhook', {
+                method: 'POST',
+                body: validBody,
+            });
+            expect(status).toBe(401);
+        });
+        it('rejects a wrong secret', async () => {
+            const { status } = await fetchJson('/payments/webhook', {
+                method: 'POST',
+                headers: { 'x-webhook-secret': 'wrong-secret' },
+                body: validBody,
+            });
+            expect(status).toBe(401);
+        });
+        it('returns 404 for an unknown payment with a valid secret', async () => {
+            const { status } = await fetchJson('/payments/webhook', {
+                method: 'POST',
+                headers: { 'x-webhook-secret': SECRET },
+                body: validBody,
+            });
+            expect(status).toBe(404);
+        });
+    });
+    describe('GET /payments (gateway)', () => {
+        const buyerId = '11111111-1111-4111-8111-111111111111';
+        const adminId = '99999999-9999-4999-8999-999999999999';
+        async function devToken(userId) {
+            const { status, body } = await fetchJson('/auth/dev-login', {
+                method: 'POST',
+                body: JSON.stringify({ userId }),
+            });
+            expect(status).toBe(200);
+            return body.token;
+        }
+        it('rejects unauthenticated', async () => {
+            const { status } = await fetchJson('/payments');
+            expect(status).toBe(401);
+        });
+        it('forbids the buyer role', async () => {
+            const token = await devToken(buyerId);
+            const { status } = await fetchJson('/payments', {
+                headers: { authorization: `Bearer ${token}` },
+            });
+            expect(status).toBe(403);
+        });
+        it('allows the admin role', async () => {
+            const token = await devToken(adminId);
+            const { status } = await fetchJson('/payments', {
+                headers: { authorization: `Bearer ${token}` },
+            });
+            expect(status).toBe(200);
+        });
+    });
+});
+//# sourceMappingURL=server.integration.test.js.map

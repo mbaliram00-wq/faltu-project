@@ -1,0 +1,230 @@
+/**
+ * Outbound channel providers (NOTIFICATIONS.md): push (FCM HTTP v1), SMS and
+ * email via generic webhook endpoints, plus console fallbacks. All providers
+ * are best-effort — delivery failure never breaks order flows.
+ */
+import { createPrivateKey, createSign, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+/** JWT bearer for FCM HTTP v1 (RS256 over the service-account private key). */
+function signJwt(sa, audience) {
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({
+        iss: sa.client_email,
+        scope: audience,
+        aud: 'https://oauth2.googleapis.com/token',
+        iat: now,
+        exp: now + 3600,
+        jti: randomBytes(16).toString('hex'),
+    })).toString('base64url');
+    const signer = createSign('RSA-SHA256');
+    signer.update(`${header}.${payload}`);
+    const key = typeof sa.private_key === 'string' ? createPrivateKey(sa.private_key) : sa.private_key;
+    const sig = signer.sign(key, 'base64url');
+    return `${header}.${payload}.${sig}`;
+}
+/**
+ * Real FCM HTTP v1 client. Bearer minted from the service-account JSON;
+ * message targeted at the user's device token (or the configured mock token).
+ */
+export function fcmPushProvider(opts) {
+    const fetchImpl = opts.fetchImpl ?? fetch;
+    const getToken = opts.getDeviceToken ?? (async () => opts.deviceToken ?? null);
+    const oauthUrl = 'https://oauth2.googleapis.com/token';
+    const fcmUrl = `https://fcm.googleapis.com/v1/projects/${opts.serviceAccount.project_id}/messages:send`;
+    return {
+        channel: 'push',
+        async send({ userId, title, body, data, priority }) {
+            try {
+                const token = await getToken(userId);
+                if (!token) {
+                    return { channel: 'push', ok: false, error: 'no_device_token' };
+                }
+                const tokenRes = await fetchImpl(oauthUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({
+                        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                        assertion: signJwt(opts.serviceAccount, fcmUrl),
+                    }),
+                });
+                if (!tokenRes.ok) {
+                    return { channel: 'push', ok: false, error: `token ${tokenRes.status}` };
+                }
+                const { access_token: accessToken } = (await tokenRes.json());
+                if (!accessToken)
+                    return { channel: 'push', ok: false, error: 'no_access_token' };
+                const msgRes = await fetchImpl(fcmUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${accessToken}`,
+                    },
+                    body: JSON.stringify({
+                        message: {
+                            token,
+                            notification: { title, body },
+                            data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+                            ...(priority ? { android: { priority } } : {}),
+                        },
+                    }),
+                });
+                if (!msgRes.ok) {
+                    return { channel: 'push', ok: false, error: `fcm ${msgRes.status}` };
+                }
+                return { channel: 'push', ok: true };
+            }
+            catch (err) {
+                return { channel: 'push', ok: false, error: String(err) };
+            }
+        },
+    };
+}
+/**
+ * Generic channel via a webhook endpoint (SMS gateway / email provider of
+ * choice). POSTs `{ to, title, body, data }` JSON; ok on 2xx.
+ */
+export function webhookChannelProvider(channel, url, opts = {}) {
+    const fetchImpl = opts.fetchImpl ?? fetch;
+    const timeoutMs = opts.timeoutMs ?? 3000;
+    return {
+        channel,
+        async send({ userId, title, body, data }) {
+            try {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+                try {
+                    const res = await fetchImpl(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ to: userId, title, body, data }),
+                        signal: ctrl.signal,
+                    });
+                    if (!res.ok)
+                        return { channel, ok: false, error: `${channel} ${res.status}` };
+                    return { channel, ok: true };
+                }
+                finally {
+                    clearTimeout(timer);
+                }
+            }
+            catch (err) {
+                return { channel, ok: false, error: String(err) };
+            }
+        },
+    };
+}
+/** Console fallback — logs the payload (dev default when no provider wired). */
+export function consoleChannelProvider(channel) {
+    return {
+        channel,
+        async send({ title, body }) {
+            console.log(`[${channel}] ${title}: ${body}`);
+            return { channel, ok: true };
+        },
+    };
+}
+/**
+ * Quiet-hours check (NOTIFICATION preferences, NOTIFICATIONS.md §4).
+ * `start`/`end` are "HH:MM" wall-clock in the given IANA timezone.
+ * Rules: equal times = no quiet window; start < end = within [start, end);
+ * start > end = overnight window wrapping midnight.
+ */
+export function isQuietHour(start, end, timezone, now = new Date()) {
+    if (!start || !end)
+        return false;
+    const [sh = NaN, sm = NaN] = start.split(':').map((s) => Number(s));
+    const [eh = NaN, em = NaN] = end.split(':').map((s) => Number(s));
+    if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
+        return false;
+    }
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    });
+    const [h = NaN, m = NaN] = fmt.format(now).split(':').map((s) => Number(s));
+    const t = h * 60 + m;
+    const s = sh * 60 + sm;
+    const e = eh * 60 + em;
+    if (s === e)
+        return false;
+    if (s < e)
+        return t >= s && t < e;
+    return t >= s || t < e; // overnight
+}
+/**
+ * Preference filter: drop channels the user disabled + all when in quiet
+ * hours (NOTIFICATIONS.md §4). Pure — prefs resolved by the caller.
+ */
+export function filterChannelsFor(providers, prefs, now = new Date()) {
+    if (isQuietHour(prefs.quietStart, prefs.quietEnd, prefs.timezone, now))
+        return [];
+    return providers.filter((p) => prefs.channels[p.channel] !== false);
+}
+/**
+ * Best-effort fan-out of a notification across all configured channels.
+ * Never throws — the durable in-app inbox is the source of truth.
+ * Optional dedupe: `dedupe.key` marked delivered via SETNX before any send —
+ * a duplicate call for the same notification id is skipped entirely
+ * (duplicate ORDER_STATUS events cannot double-push).
+ */
+export async function deliverChannels(input, providers = [], dedupe) {
+    if (dedupe) {
+        const claimed = await dedupe.kv.setNx(`faltu:notif:delivered:${dedupe.key}`, '1', 24 * 3600);
+        if (!claimed)
+            return [];
+    }
+    const results = [];
+    for (const p of providers) {
+        try {
+            results.push(await p.send(input));
+        }
+        catch (err) {
+            results.push({ channel: p.channel, ok: false, error: String(err) });
+        }
+    }
+    return results;
+}
+/**
+ * Env-driven provider set for the monolith:
+ * - push: FCM_SERVICE_ACCOUNT (JSON path or inline) → real FCM client; else console.
+ * - sms: SMS_WEBHOOK_URL → webhook; else console.
+ * - email: EMAIL_WEBHOOK_URL → webhook; else console.
+ * PUSH_DEVICE_TOKEN (mock device) optional for push tests.
+ */
+export function createChannelProviders(env = process.env, opts = {}) {
+    const providers = [];
+    const saRaw = env['FCM_SERVICE_ACCOUNT'];
+    if (saRaw) {
+        let sa;
+        try {
+            const content = saRaw.startsWith('{') ? saRaw : readFileSync(saRaw, 'utf8');
+            sa = JSON.parse(content);
+            if (!sa.project_id || !sa.client_email || !sa.private_key) {
+                throw new Error('FCM_SERVICE_ACCOUNT missing project_id/client_email/private_key');
+            }
+            providers.push(fcmPushProvider({
+                serviceAccount: sa,
+                deviceToken: env['PUSH_DEVICE_TOKEN'],
+                getDeviceToken: opts.getDeviceToken,
+            }));
+        }
+        catch (err) {
+            console.warn(`[notifications] FCM disabled: ${String(err)}`);
+            providers.push(consoleChannelProvider('push'));
+        }
+    }
+    else {
+        providers.push(consoleChannelProvider('push'));
+    }
+    providers.push(env['SMS_WEBHOOK_URL']
+        ? webhookChannelProvider('sms', env['SMS_WEBHOOK_URL'])
+        : consoleChannelProvider('sms'));
+    providers.push(env['EMAIL_WEBHOOK_URL']
+        ? webhookChannelProvider('email', env['EMAIL_WEBHOOK_URL'])
+        : consoleChannelProvider('email'));
+    return providers;
+}
+//# sourceMappingURL=providers.js.map

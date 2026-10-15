@@ -65,13 +65,11 @@ function discoverPackages() {
       name === 'support-web' ||
       name === 'picker-web' ||
       name === 'rider-web' ||
-      name === 'kitchen-web' ||
       name === 'manager-web' ||
       name === 'supplier-web' ||
       name === 'buyer-mobile' ||
       name === 'delivery-mobile' ||
       name === 'picker-mobile' ||
-      name === 'kitchen-mobile' ||
       name === 'partner-mobile' ||
       name === 'manager-mobile' ||
       name === 'restaurant-mobile' ||
@@ -109,13 +107,11 @@ function isClientApp(rel) {
     rel === 'apps/support-web' ||
     rel === 'apps/picker-web' ||
     rel === 'apps/rider-web' ||
-    rel === 'apps/kitchen-web' ||
     rel === 'apps/manager-web' ||
     rel === 'apps/supplier-web' ||
     rel === 'apps/buyer-mobile' ||
     rel === 'apps/delivery-mobile' ||
     rel === 'apps/picker-mobile' ||
-    rel === 'apps/kitchen-mobile' ||
     rel === 'apps/partner-mobile' ||
     rel === 'apps/manager-mobile' ||
     rel === 'apps/restaurant-mobile' ||

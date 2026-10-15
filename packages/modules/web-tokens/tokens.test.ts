@@ -7,7 +7,7 @@ import { light, dark } from './rn-tokens.js';
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tokensCss = join(repo, 'packages/modules/web-tokens/tokens.css');
 const componentsCss = join(repo, 'packages/modules/web-tokens/components.css');
-const webApps = ['admin-web', 'buyer-web', 'kitchen-web', 'manager-web', 'partner-web', 'picker-web', 'rider-web', 'supplier-web', 'support-web'];
+const webApps = ['admin-web', 'buyer-web', 'manager-web', 'partner-web', 'picker-web', 'rider-web', 'supplier-web', 'support-web'];
 
 const VARS = [
   '--color-bg',
@@ -223,7 +223,7 @@ describe('web design tokens (@faltu/web-tokens)', () => {
   for (const app of webApps) {
     it(`${app}: imports tokens.css and hardcodes no palette hexes`, () => {
       const main = readFileSync(join(repo, `apps/${app}/src/main.ts`), 'utf8');
-      expect(main).toContain('packages/modules/web-tokens/tokens.css');
+      expect(main).toContain('@faltu/web-tokens/tokens.css');
 
       const css = readFileSync(join(repo, `apps/${app}/src/style.css`), 'utf8');
       const lower = css.toLowerCase();

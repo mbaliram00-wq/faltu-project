@@ -1,7 +1,7 @@
 # Dispatch Module
 
 **Last Updated:** 2026-08-03  
-**Status: Partial** — manual + auto-assign (load + optional distance); offer path ranks by weighted multi-factor RiderScore ([DELIVERY_MATCHING.md](../DELIVERY_MATCHING.md)); H3 res-9 hex index + kRing nearest-rider query + Hungarian batch solver live; no Valhalla/map-match, no peak-window collector  
+**Status: Partial** — manual + auto-assign (load + optional distance); offer path ranks by weighted multi-factor RiderScore ([DELIVERY_MATCHING.md](../DELIVERY_MATCHING.md)); H3 res-9 hex index + kRing nearest-rider query + Hungarian batch solver live; peak-window batch collector live; no Valhalla/map-match. The composition root fires `createOffers` on every `PACKED` transition (both modes) — Blinkit/Zomato skip the operator button.
 **Package:** `@faltu/modules/dispatch` · **Path:** `packages/modules/dispatch`  
 **Mount:** `/dispatch` on `@faltu/monolith`
 

@@ -1,0 +1,286 @@
+/**
+ * AI Gateway (Roadmap 2.5) — central LLM access layer.
+ * Core interface < 20 lines; provider abstraction, model routing,
+ * semantic caching (Redis), per-feature cost tracking with hard budgets,
+ * hard timeouts (fail open → degraded), LLM circuit breaker, per-feature
+ * per-user rate limits, observability hook.
+ */
+import { DEGRADED_OUTPUTS } from './degraded.js';
+/** USD→paisa at demo rates: $1 = 1000 tokens ≈ ₹1 (1 paisa per 10 tokens, rounded). */
+export const TOKEN_COST_PAISA = 0.1;
+export class BudgetExceededError extends Error {
+    constructor(feature, spentPaisa, budgetPaisa) {
+        super(`AI budget exceeded for ${feature}: ${spentPaisa}p > ${budgetPaisa}p`);
+        this.name = 'BudgetExceededError';
+    }
+}
+export class RateLimitError extends Error {
+    constructor(key) {
+        super(`AI rate limit exceeded for ${key}`);
+        this.name = 'RateLimitError';
+    }
+}
+export class AiGateway {
+    providers;
+    routing;
+    defaultProviderId;
+    cacheKv;
+    cacheTtlSeconds;
+    budgetPaisa;
+    defaultTimeoutMs;
+    breakerCfg;
+    rateLimit;
+    onCall;
+    /** per-feature running spend (paisa), in-memory; Redis-backed variant is an upgrade path. */
+    spendPaisa = new Map();
+    breakers = new Map();
+    buckets = new Map();
+    constructor(cfg) {
+        this.providers = new Map(cfg.providers.map((p) => [p.id, p]));
+        this.routing = cfg.routing ?? {};
+        this.defaultProviderId = cfg.defaultProviderId ?? cfg.providers[0]?.id ?? 'mock';
+        this.cacheKv = cfg.cacheKv;
+        this.cacheTtlSeconds = cfg.cacheTtlSeconds ?? 3600;
+        this.budgetPaisa = cfg.budgetPaisa ?? {};
+        this.defaultTimeoutMs = cfg.defaultTimeoutMs ?? 8000;
+        this.breakerCfg = {
+            failThreshold: cfg.breaker?.failThreshold ?? 5,
+            cooldownMs: cfg.breaker?.cooldownMs ?? 60_000,
+        };
+        this.rateLimit = cfg.rateLimit && {
+            capacity: cfg.rateLimit.capacity ?? 10,
+            refillPerSec: cfg.rateLimit.refillPerSec ?? 1,
+        };
+        this.onCall = cfg.onCall;
+    }
+    providerFor(feature) {
+        const id = this.routing[feature] ?? this.defaultProviderId;
+        const p = this.providers.get(id);
+        if (!p)
+            throw new Error(`AI provider not registered: ${id}`);
+        return p;
+    }
+    /** normalized cache key: feature + message roles/content (whitespace-stripped). */
+    static normalizeCacheKey(feature, messages) {
+        const body = messages
+            .map((m) => `${m.role}:${m.content.replace(/\s+/g, ' ').trim()}`)
+            .join('|');
+        return `${feature}:${body}`;
+    }
+    breakerState(providerId) {
+        const b = this.breakers.get(providerId);
+        if (!b)
+            return 'CLOSED';
+        if (b.state === 'OPEN' && Date.now() >= b.openUntil)
+            return 'HALF_OPEN';
+        return b.state;
+    }
+    allowCall(providerId) {
+        const b = this.breakers.get(providerId);
+        if (!b || b.state === 'CLOSED')
+            return true;
+        if (b.state === 'OPEN') {
+            if (Date.now() >= b.openUntil)
+                b.state = 'HALF_OPEN';
+            else
+                return false;
+        }
+        if (b.state === 'HALF_OPEN') {
+            if (b.probeInFlight)
+                return false; // one probe at a time
+            b.probeInFlight = true;
+            return true;
+        }
+        return false;
+    }
+    recordFailure(providerId) {
+        const b = this.breakers.get(providerId) ?? {
+            state: 'CLOSED',
+            failures: 0,
+            openUntil: 0,
+            probeInFlight: false,
+        };
+        b.failures += 1;
+        b.probeInFlight = false;
+        if (b.state !== 'CLOSED' || b.failures >= this.breakerCfg.failThreshold) {
+            b.state = 'OPEN';
+            b.openUntil = Date.now() + this.breakerCfg.cooldownMs;
+        }
+        this.breakers.set(providerId, b);
+    }
+    recordSuccess(providerId) {
+        this.breakers.set(providerId, {
+            state: 'CLOSED',
+            failures: 0,
+            openUntil: 0,
+            probeInFlight: false,
+        });
+    }
+    checkRateLimit(feature, userId) {
+        if (!this.rateLimit || !userId)
+            return;
+        const key = `${feature}:${userId}`;
+        const now = Date.now();
+        const b = this.buckets.get(key) ?? { tokens: this.rateLimit.capacity, lastMs: now };
+        const refill = ((now - b.lastMs) / 1000) * this.rateLimit.refillPerSec;
+        b.tokens = Math.min(this.rateLimit.capacity, b.tokens + refill);
+        b.lastMs = now;
+        if (b.tokens < 1) {
+            this.buckets.set(key, b);
+            throw new RateLimitError(key);
+        }
+        b.tokens -= 1;
+        this.buckets.set(key, b);
+    }
+    degraded(feature) {
+        const text = DEGRADED_OUTPUTS[feature] ?? 'fallback unavailable for feature';
+        return {
+            text,
+            provider: 'degraded',
+            costPaisa: 0,
+            cached: false,
+            degraded: true,
+            usage: { inputTokens: 0, outputTokens: 0 },
+        };
+    }
+    async readCache(key) {
+        if (!this.cacheKv)
+            return null;
+        const hit = await this.cacheKv.get(key).catch(() => null);
+        if (hit === null)
+            return null;
+        try {
+            return JSON.parse(hit);
+        }
+        catch {
+            return null; // corrupt entry (schema drift) → treat as miss, fail open
+        }
+    }
+    async generate(input) {
+        const started = Date.now();
+        const provider = this.providerFor(input.feature);
+        const key = input.cacheKey ?? AiGateway.normalizeCacheKey(input.feature, input.messages);
+        const cached = await this.readCache(key);
+        if (cached !== null) {
+            this.onCall?.({
+                feature: input.feature,
+                provider: provider.id,
+                tokens: cached.usage.inputTokens + cached.usage.outputTokens,
+                latencyMs: Date.now() - started,
+                cached: true,
+                degraded: false,
+                costPaisa: cached.costPaisa,
+            });
+            return { ...cached, cached: true };
+        }
+        this.checkRateLimit(input.feature, input.user?.id);
+        if (!this.allowCall(provider.id)) {
+            this.onCall?.({
+                feature: input.feature,
+                provider: provider.id,
+                tokens: 0,
+                latencyMs: Date.now() - started,
+                cached: false,
+                degraded: true,
+                costPaisa: 0,
+            });
+            return this.degraded(input.feature);
+        }
+        const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
+        let out;
+        const probe = provider.complete(input.messages);
+        try {
+            out = await this.withTimeout(probe, timeoutMs);
+            this.recordSuccess(provider.id);
+        }
+        catch {
+            this.recordFailure(provider.id);
+            // late accounting: a timed-out provider that still settles must still
+            // count its cost (observability; budget enforcement stays on the fast path)
+            void probe.then((late) => this.accountLate(input.feature, provider.id, late), () => undefined);
+            const late = await this.readCache(key);
+            if (late !== null) {
+                this.onCall?.({
+                    feature: input.feature,
+                    provider: provider.id,
+                    tokens: late.usage.inputTokens + late.usage.outputTokens,
+                    latencyMs: Date.now() - started,
+                    cached: true,
+                    degraded: false,
+                    costPaisa: late.costPaisa,
+                });
+                return { ...late, cached: true };
+            }
+            this.onCall?.({
+                feature: input.feature,
+                provider: provider.id,
+                tokens: 0,
+                latencyMs: Date.now() - started,
+                cached: false,
+                degraded: true,
+                costPaisa: 0,
+            });
+            return this.degraded(input.feature);
+        }
+        const costPaisa = Math.max(1, Math.round((out.usage.inputTokens + out.usage.outputTokens) * TOKEN_COST_PAISA));
+        const spent = (this.spendPaisa.get(input.feature) ?? 0) + costPaisa;
+        const budget = this.budgetPaisa[input.feature];
+        if (budget !== undefined && spent > budget) {
+            throw new BudgetExceededError(input.feature, spent, budget);
+        }
+        this.spendPaisa.set(input.feature, spent);
+        const result = {
+            text: out.text,
+            provider: provider.id,
+            costPaisa,
+            cached: false,
+            degraded: false,
+            usage: out.usage,
+        };
+        if (this.cacheKv) {
+            await this.cacheKv.set(key, JSON.stringify(result), this.cacheTtlSeconds).catch(() => undefined);
+        }
+        this.onCall?.({
+            feature: input.feature,
+            provider: provider.id,
+            tokens: out.usage.inputTokens + out.usage.outputTokens,
+            latencyMs: Date.now() - started,
+            cached: false,
+            degraded: false,
+            costPaisa,
+        });
+        return result;
+    }
+    /** Counts a timed-out provider's eventual completion toward spend + logs it. */
+    accountLate(feature, providerId, out) {
+        const costPaisa = Math.max(1, Math.round((out.usage.inputTokens + out.usage.outputTokens) * TOKEN_COST_PAISA));
+        this.spendPaisa.set(feature, (this.spendPaisa.get(feature) ?? 0) + costPaisa);
+        this.onCall?.({
+            feature,
+            provider: providerId,
+            tokens: out.usage.inputTokens + out.usage.outputTokens,
+            latencyMs: -1,
+            cached: false,
+            degraded: false,
+            costPaisa,
+        });
+    }
+    withTimeout(promise, ms) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(`ai gateway timeout after ${ms}ms`)), ms);
+            promise.then((v) => {
+                clearTimeout(timer);
+                resolve(v);
+            }, (e) => {
+                clearTimeout(timer);
+                reject(e);
+            });
+        });
+    }
+    spend(feature) {
+        return this.spendPaisa.get(feature) ?? 0;
+    }
+}
+export { MockProvider, OllamaProvider, OpenAiCompatibleProvider } from './providers.js';
+export { DEGRADED_OUTPUTS } from './degraded.js';
+//# sourceMappingURL=index.js.map

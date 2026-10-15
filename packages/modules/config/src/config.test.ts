@@ -626,6 +626,39 @@ describe('serviceability', () => {
     expect(r.best?.citySlug).toBe('gurgaon');
   });
 
+  it('no storeId → nearest store with own coords, not city default', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const findMany = vi.fn().mockResolvedValue([
+      // Close store, in range, open → should win
+      { id: 'store-b', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'OPEN' },
+      // Far store, out of range for this pin
+      { id: 'store-a', lat: 28.5, lng: 77.1, radiusKm: 1, isOpen: true, intakeMode: 'OPEN' },
+    ]);
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: noonUtc },
+      { prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(true);
+    expect(r.best?.storeId).toBe('store-b');
+    expect(r.best?.distanceKm).toBeLessThan(2);
+  });
+
+  it('no storeId → paused store is not serviceable', async () => {
+    const noonUtc = new Date('2026-07-25T12:00:00.000Z');
+    const findMany = vi.fn().mockResolvedValue([
+      { id: 'store-b', lat: 28.461, lng: 77.031, radiusKm: 5, isOpen: true, intakeMode: 'PAUSED' },
+      { id: 'store-a', lat: 28.5, lng: 77.1, radiusKm: 1, isOpen: true, intakeMode: 'OPEN' },
+    ]);
+    const prisma = { store: { findMany, findUnique: vi.fn(), update: vi.fn() } };
+    const r = await checkServiceability(
+      { lat: 28.46, lng: 77.03, now: noonUtc },
+      { prisma: prisma as never },
+    );
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+  });
+
   it('rebuildServiceabilityIndex covers stores with per-store coords', async () => {
     const kv = memStoreGeoKv();
     const findMany = vi.fn().mockResolvedValue([

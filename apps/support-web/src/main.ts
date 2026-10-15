@@ -17,10 +17,10 @@ import {
   type WelfareAccrual,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import '../../../packages/modules/web-tokens/tokens.css';
-import '../../../packages/modules/web-tokens/components.css';
+import '@faltu/web-tokens/tokens.css';
+import '@faltu/web-tokens/components.css';
 import './style.css';
-import { escapeHtml, short, bindEvent } from '@faltu/utils/ui';
+import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
 import { actionImpact, shortTarget, type SupportActionKind } from './lib/action-safety.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -252,23 +252,9 @@ async function loadRecent() {
 function updateConnStatus() {
   const el = document.querySelector('#connStatus');
   if (!el) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    el.textContent = 'Offline — showing last loaded context';
-    el.className = 'muted conn-offline';
-    return;
-  }
-  if (!loadedAt) {
-    el.textContent = '';
-    el.className = 'muted';
-    return;
-  }
-  const ageMs = Date.now() - loadedAt;
-  const stale = ageMs > STALE_MS;
-  const sec = Math.floor(ageMs / 1000);
-  el.textContent = stale
-    ? `Stale — last updated ${Math.floor(sec / 60)}m ago`
-    : `Live — updated ${sec}s ago`;
-  el.className = stale ? 'muted conn-stale' : 'muted';
+  const s = connStatus({ loadedAt: loadedAt || null, staleMs: STALE_MS, offlineLabel: 'Offline — showing last loaded context' });
+  el.textContent = s.text;
+  el.className = s.className;
 }
 
 async function lookupRider(riderId: string) {
