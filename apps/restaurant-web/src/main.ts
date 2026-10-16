@@ -28,7 +28,9 @@ import {
   prepStartFor,
 } from '@faltu/utils/kds';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines } from './labels.js';
+import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { ticketPrintHtml } from './ticket-print.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -45,6 +47,10 @@ const BUCKET_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelled',
 };
 
+const ALERTS_KEY = 'faltu_restaurant_alerts';
+/** Repeat the chime this often while a paid order still waits for acceptance. */
+const CHIME_REPEAT_MS = 20_000;
+
 let token = (() => { try { return localStorage.getItem('faltu_restaurant_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let store: Store | null = null;
@@ -55,7 +61,14 @@ let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
 /** Order ids last seen awaiting acceptance — drives the new-order chime. */
-let seenNew = new Set<string>();
+let seenNew: Set<string> | null = null;
+/** Kitchen tickets the steward has expanded on the board. */
+let expandedIds = new Set<string>();
+/** IOOS picker (P5): the order whose dish list is open + the dishes ticked. */
+let ioosPick: { id: string; selected: Set<string> } | null = null;
+/** Persisted alert mute (P2). */
+let muted = (() => { try { return localStorage.getItem(ALERTS_KEY) === 'off'; } catch { return false; } })();
+let lastChimeAt = 0;
 let timerId: ReturnType<typeof setInterval> | null = null;
 let audioCtx: AudioContext | null = null;
 
@@ -103,6 +116,23 @@ function actionFailed(e: unknown): void {
   setStatus(friendlyError(e));
 }
 
+/**
+ * Print one kitchen ticket through the OS print dialog (P3). No printer SDK:
+ * the browser/OS owns device discovery and paper size. Pop-up blocked → the
+ * user gets a nudge instead of silence.
+ */
+function printTicket(o: Order): void {
+  const w = window.open('', '_blank', 'width=420,height=640');
+  if (!w) {
+    setStatus('Pop-ups are blocked — allow pop-ups to print');
+    return;
+  }
+  w.document.write(ticketPrintHtml(o, { storeName: store?.name }));
+  w.document.close();
+  w.focus();
+  w.print();
+}
+
 /** Tick server-anchored prep clocks in place — never re-render the board. */
 function tickTimers(): void {
   const now = Date.now();
@@ -146,20 +176,29 @@ function playAlert() {
 }
 
 /**
- * Chime once per newly-arrived order. Suppressed on the first pass after login
- * so an existing queue does not fire a burst.
+ * Chime once per newly-arrived order. The first pass after login seeds
+ * silently so an existing queue does not fire a burst.
  */
 function announceNewOrders(): void {
-  const current = new Set(
-    orders.filter((o) => bucketOf(String(o.status)) === 'NEW').map((o) => String(o.id)),
-  );
-  if (seenNew.size === 0 && current.size > 0) {
-    seenNew = current;
-    return;
+  const { fresh, next } = freshIds(seenNew, awaitingIds(orders));
+  if (fresh.length > 0 && !muted) {
+    playAlert();
+    lastChimeAt = Date.now();
   }
-  const fresh = [...current].filter((id) => !seenNew.has(id));
-  if (fresh.length > 0) playAlert();
-  seenNew = current;
+  seenNew = next;
+}
+
+/** Repeat the chime while a paid order still waits — stops once accepted. */
+function chimeTick(): void {
+  if (!shouldChime({
+    hasAwaiting: awaitingIds(orders).length > 0,
+    muted,
+    lastChimeAt,
+    now: Date.now(),
+    repeatMs: CHIME_REPEAT_MS,
+  })) return;
+  playAlert();
+  lastChimeAt = Date.now();
 }
 
 async function refresh() {
@@ -222,31 +261,63 @@ function renderBoard() {
               : b === 'PREPARING'
                 ? ''
                 : '';
-          const declines = REJECTABLE.has(st)
-            ? REJECT_REASONS.map((r) => {
-                const items = r.needsItems
-                  ? ` data-reject-items="${id}:${r.code}" data-item="${
-                      (o.items ?? [])
-                        .map((i) => ({ productId: String(i.productId), name: i.name ?? short(String(i.productId)) }))
-                        .map((it) => it.productId)
-                        .join(',')
-                    }"`
-                  : '';
-                return `<button type="button" class="ghost" data-reject="${id}" data-code="${r.code}"${items}${loading ? ' disabled' : ''}>${r.label}</button>`;
-              }).join(' ')
+          // P5 IOOS: "Item unavailable" opens a per-dish picker; the other
+          // reasons refuse immediately. The backend 86s exactly the ticked lines.
+          const picking = REJECTABLE.has(st) && ioosPick?.id === String(id);
+          const picker = picking
+            ? `<div class="reject-picker" role="group" aria-label="Dishes unavailable in ${short(id)}">${(o.items ?? [])
+                .map((i) => {
+                  const pid = String(i.productId);
+                  return `<label><input type="checkbox" data-ioos-item="${pid}"${
+                    ioosPick?.selected.has(pid) ? ' checked' : ''
+                  }> ${escapeHtml(String(i.name ?? short(pid)))}</label>`;
+                })
+                .join(' ')} <button type="button" data-ioos-go="${id}"${loading ? ' disabled' : ''}>Refuse &amp; 86 selected</button> <button type="button" class="ghost" data-ioos-cancel="${id}">Keep order</button></div>`
             : '';
+          const declines =
+            REJECTABLE.has(st) && !picking
+              ? REJECT_REASONS.map((r) =>
+                  r.needsItems
+                    ? `<button type="button" class="ghost" data-ioos-start="${id}"${loading ? ' disabled' : ''}>${r.label}</button>`
+                    : `<button type="button" class="ghost" data-reject="${id}" data-code="${r.code}"${loading ? ' disabled' : ''}>${r.label}</button>`,
+                ).join(' ')
+              : '';
           // Buyer cancel parked by the kitchen's own accept (Zomato MAC).
           const mac =
             o.mac === 'PENDING'
               ? `<button type="button" data-mac="${id}" data-decision="confirm"${loading ? ' disabled' : ''}>Confirm cancel</button> <button type="button" class="ghost" data-mac="${id}" data-decision="deny"${loading ? ' disabled' : ''}>Keep order</button>`
               : '';
+          const isOpen = expandedIds.has(String(id));
+          const lines = ticketLines(o);
+          const count = lines.length;
+          const detail = isOpen
+            ? `<tr class="ticket-detail"><td colspan="4">
+                ${
+                  count
+                    ? `<ul class="ticket-lines">${lines
+                        .map(
+                          (l) =>
+                            `<li>${
+                              l.veg === null
+                                ? ''
+                                : `<span class="veg-dot ${l.veg ? 'is-veg' : 'is-nonveg'}" role="img" aria-label="${l.veg ? 'Veg' : 'Non-veg'}"></span>`
+                            }<strong>${l.qty}×</strong> ${escapeHtml(l.name ?? short(l.productId))}${
+                              l.mods.length ? `<span class="muted"> — ${escapeHtml(l.mods.join(' · '))}</span>` : ''
+                            }</li>`,
+                        )
+                        .join('')}</ul>`
+                    : '<p class="muted" style="margin:0">No item details on this read</p>'
+                }
+                ${o.deliveryNote ? `<p class="ticket-note"><strong>Delivery note:</strong> ${escapeHtml(String(o.deliveryNote))}</p>` : ''}
+              </td></tr>`
+            : '';
           return `
           <tr>
             <td><code>${short(id)}</code></td>
             <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
-            <td>${(o.items ?? []).length} items${prep}</td>
-            <td>${accept}${timer} ${declines}${mac ? ` ${mac}` : ''}</td>
-          </tr>`;
+            <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
+            <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
+          </tr>${detail}`;
         })
         .join('')
     : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
@@ -315,6 +386,7 @@ function render() {
       <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen</code>
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         <button type="button" class="ghost" id="themeToggle" aria-label="${themeLabel} — toggle theme">${themeLabel}</button>
+        <button type="button" class="ghost" id="alertToggle" aria-pressed="${muted}" aria-label="New-order alert sound">${muted ? 'Alerts muted' : 'Alerts on'}</button>
       </p>
 
       <section class="card">
@@ -359,6 +431,27 @@ function render() {
     try { localStorage.setItem('faltu_restaurant_theme', dark ? 'dark' : 'light'); } catch { /* private mode */ }
     render();
   });
+  bindEvent(document.querySelector('#alertToggle'), 'click', () => {
+    muted = !muted;
+    try { localStorage.setItem(ALERTS_KEY, muted ? 'off' : 'on'); } catch { /* private mode */ }
+    render();
+    setStatus(muted ? 'Order alerts muted' : 'Order alerts on');
+  });
+  document.querySelectorAll('[data-expand]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['expand']!;
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      render();
+    });
+  });
+  document.querySelectorAll('[data-print]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['print']!;
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) printTicket(o);
+    });
+  });
   document.querySelectorAll('[data-cta]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cta']!;
@@ -372,22 +465,54 @@ function render() {
         .catch(actionFailed);
     });
   });
+  document.querySelectorAll('[data-ioos-start]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      ioosPick = { id: (btn as HTMLElement).dataset['ioosStart']!, selected: new Set() };
+      render();
+    });
+  });
+  document.querySelectorAll('[data-ioos-item]').forEach((box) => {
+    bindEvent(box, 'change', () => {
+      if (!ioosPick) return;
+      const pid = (box as HTMLInputElement).dataset['ioosItem']!;
+      if ((box as HTMLInputElement).checked) ioosPick.selected.add(pid);
+      else ioosPick.selected.delete(pid);
+    });
+  });
+  document.querySelectorAll('[data-ioos-cancel]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      ioosPick = null;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-ioos-go]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['ioosGo']!;
+      const items = [...(ioosPick?.selected ?? [])];
+      if (items.length === 0) {
+        setStatus('Tick the dishes you cannot cook first');
+        return;
+      }
+      if (!confirm(`Refuse order ${short(id)} and 86 ${items.length} dish${items.length > 1 ? 'es' : ''}?`)) return;
+      loading = true;
+      ioosPick = null;
+      render();
+      void client()
+        .merchantRejectOrder(id, { code: 'IOOS', productIds: items })
+        .then(() => refresh())
+        .then(() => { loading = false; render(); setStatus(`Refused ${short(id)}`); })
+        .catch(actionFailed);
+    });
+  });
   document.querySelectorAll('[data-reject]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reject']!;
       const code = (btn as HTMLElement).dataset['code']! as RejectCode;
-      const asItems = (btn as HTMLElement).dataset['reject-items']?.split(':') ?? [];
-      const items = asItems[1] ? asItems[1].split(',').filter(Boolean) : [];
-      const needsItems = asItems[1] !== undefined;
-      if (needsItems && items.length === 0) {
-        setStatus('Pick the items you cannot cook first');
-        return;
-      }
       if (!confirm(`Refuse order ${short(id)} (${code})?`)) return;
       loading = true;
       render();
       void client()
-        .merchantRejectOrder(id, needsItems ? { code, productIds: items } : { code })
+        .merchantRejectOrder(id, { code })
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Refused ${short(id)}`); })
         .catch(actionFailed);
@@ -456,3 +581,4 @@ connectOpsSocket({
   },
 });
 setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
+setInterval(chimeTick, 5_000);

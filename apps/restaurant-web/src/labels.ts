@@ -87,3 +87,38 @@ export function intakeAction(
   if (m === 'PAUSED' || m === 'CLOSED') return { to: 'OPEN', label: 'Resume' };
   return { to: 'PAUSED', label: 'Pause' };
 }
+
+/** One kitchen-ticket line (P1): qty × name with a veg marker and mods. */
+export interface TicketLine {
+  qty: number;
+  /** null when the read model has no name — renderers fall back to the id. */
+  name: string | null;
+  productId: string;
+  veg: boolean | null;
+  /** Display-ready `Name: value` strings, mobile parity. */
+  mods: string[];
+}
+
+interface TicketItemInput {
+  productId: string | number;
+  name?: string | null;
+  quantity?: number | null;
+  veg?: boolean | null;
+  customizations?: readonly { name?: string | null; value?: string | null }[] | null;
+}
+
+/** Flatten an order into display-only ticket lines. Never mutates the order. */
+export function ticketLines(order: { items?: readonly TicketItemInput[] | null }): TicketLine[] {
+  return (order.items ?? []).map((it) => ({
+    qty:
+      typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
+        ? Math.floor(it.quantity)
+        : 1,
+    name: it.name ?? null,
+    productId: String(it.productId),
+    veg: it.veg === true || it.veg === false ? it.veg : null,
+    mods: (it.customizations ?? [])
+      .map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || ''))
+      .filter(Boolean),
+  }));
+}

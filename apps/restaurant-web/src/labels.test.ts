@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { bucketOf, primaryCta, canCancel, storeStatusLabel, intakeAction } from './labels.js';
+import { bucketOf, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines } from './labels.js';
 
 describe('restaurant partner bucket', () => {
   it('maps the four live prep states', () => {
@@ -58,5 +58,46 @@ describe('intake control', () => {
   it('pauses an open store and resumes a paused one', () => {
     expect(intakeAction('OPEN')).toEqual({ to: 'PAUSED', label: 'Pause' });
     expect(intakeAction('PAUSED')).toEqual({ to: 'OPEN', label: 'Resume' });
+  });
+});
+
+describe('kitchen ticket lines', () => {
+  it('renders qty × name with display-ready modifiers and the veg marker', () => {
+    expect(
+      ticketLines({
+        items: [
+          {
+            productId: 'p1',
+            name: 'Paneer Tikka',
+            quantity: 2,
+            veg: true,
+            customizations: [
+              { name: 'Spice', value: 'Mild' },
+              { name: 'EXTRA' },
+              { value: 'No onion' },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        qty: 2,
+        name: 'Paneer Tikka',
+        productId: 'p1',
+        veg: true,
+        mods: ['Spice: Mild', 'EXTRA', 'No onion'],
+      },
+    ]);
+  });
+
+  it('defaults a missing quantity to 1 and leaves unknown veg unmarked', () => {
+    expect(ticketLines({ items: [{ productId: 7 }] })).toEqual([
+      { qty: 1, name: null, productId: '7', veg: null, mods: [] },
+    ]);
+  });
+
+  it('null/absent items yield no lines', () => {
+    expect(ticketLines({})).toEqual([]);
+    expect(ticketLines({ items: null })).toEqual([]);
   });
 });

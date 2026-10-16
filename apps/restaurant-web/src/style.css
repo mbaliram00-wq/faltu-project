@@ -28,3 +28,59 @@ h1 {
   color: var(--color-status-info);
   border: 1px solid currentColor;
 }
+
+/* ── Kitchen ticket detail (P1) ── */
+.ticket-toggle {
+  font: inherit;
+  padding: .1rem .3rem;
+}
+.ticket-detail td {
+  background: var(--color-surface-muted, transparent);
+  padding: .5rem .75rem;
+}
+.ticket-lines {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: .2rem;
+}
+.veg-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  margin-right: .35rem;
+  position: relative;
+  vertical-align: -1px;
+}
+.veg-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.veg-dot.is-veg { color: var(--color-status-success); }
+.veg-dot.is-nonveg { color: var(--color-status-error); }
+.ticket-note {
+  margin: .5rem 0 0;
+  padding: .35rem .5rem;
+  border-left: 3px solid var(--color-status-warning);
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  font-size: .85rem;
+}
+/* P5 IOOS picker: tick the dishes the kitchen cannot cook. */
+.reject-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .75rem;
+  align-items: center;
+}
+.reject-picker label {
+  display: inline-flex;
+  gap: .3rem;
+  align-items: center;
+  font-size: .85rem;
+}
