@@ -66,20 +66,6 @@ export function canCancel(status: string): boolean {
   return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING';
 }
 
-export type StockLevel = 'OUT' | 'LOW' | 'IN';
-
-/** Local display guess: 0 = Out, 1–5 = Low, else In stock. Not a server field. */
-export function stockLevel(qty: number | null | undefined): StockLevel {
-  const q = qty ?? 0;
-  if (q <= 0) return 'OUT';
-  if (q <= 5) return 'LOW';
-  return 'IN';
-}
-
-export function stockLabel(level: StockLevel): string {
-  return level === 'OUT' ? 'Out' : level === 'LOW' ? 'Low' : 'In stock';
-}
-
 /** Store intake mode → screen label. No HOURS MISCONFIGURED. */
 export function storeStatusLabel(intakeMode: string | undefined | null, isOpen: boolean | undefined | null): string {
   const m = String(intakeMode || '').toUpperCase();
@@ -123,6 +109,36 @@ export function delayTag(
   return over ? { kind: 'over', label: `SLA +${ageMin - sla}m` } : { kind: 'aging', label: `Aging ${ageMin}m` };
 }
 
+/**
+ * Live CTA timer, Zomato-style: preparing orders count down to the declared
+ * prep target (`prepStartedAt + prepMinutes`), earlier ones to the store SLA
+ * from `createdAt`. Display-only — never enforced. Empty when no source.
+ */
+export function ctaTimer(
+  o: { createdAt?: string | null; prepStartedAt?: string | null; prepMinutes?: number | null },
+  slaMinutes: number | null | undefined,
+  now: number,
+): string {
+  const prepStart = o.prepStartedAt ? Date.parse(o.prepStartedAt) : NaN;
+  const prepMin = typeof o.prepMinutes === 'number' && o.prepMinutes > 0 ? o.prepMinutes : 0;
+  if (Number.isFinite(prepStart) && prepMin > 0) {
+    return fmtRemaining(prepStart + prepMin * 60_000 - now);
+  }
+  const sla = typeof slaMinutes === 'number' && slaMinutes > 0 ? slaMinutes : 0;
+  const created = o.createdAt ? Date.parse(o.createdAt) : NaN;
+  if (sla > 0 && Number.isFinite(created)) {
+    return fmtRemaining(created + sla * 60_000 - now);
+  }
+  return '';
+}
+
+/** `m:ss` left, `+m:ss` when past the target. */
+function fmtRemaining(msLeft: number): string {
+  const total = Math.floor(Math.abs(msLeft) / 1000);
+  const text = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  return msLeft <= 0 ? `+${text}` : text;
+}
+
 /** Priority: oldest New first, else oldest Accepted. null = no live work. */
 export function pickPriority<
   T extends { status: string; createdAt?: string | null },
@@ -150,4 +166,106 @@ export function parsePaisaInput(raw: string): number | null {
   const n = Number(t);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) return null;
   return n;
+}
+
+/** Large-order chip (P4): 5+ plates need a heads-up before accepting. */
+export function isLargeOrder(o: { items?: readonly { quantity?: number | null }[] | null }): boolean {
+  const plates = (o.items ?? []).reduce(
+    (n, it) => n + (typeof it.quantity === 'number' && it.quantity > 0 ? Math.floor(it.quantity) : 1),
+    0,
+  );
+  return plates >= 5;
+}
+
+/**
+ * Rider line for the card (P4), derived from the order lifecycle — the only
+ * rider truth the board actually has. null = the rider stage has not begun;
+ * never fabricate an assignment the data does not show.
+ */
+export function riderStatusLabel(status: string): string | null {
+  switch (String(status)) {
+    case 'PACKED':
+      return 'Waiting for rider';
+    case 'ASSIGNED':
+      return 'Rider assigned';
+    case 'PICKED_UP':
+      return 'Rider picked up';
+    case 'IN_TRANSIT':
+      return 'On the way';
+    default:
+      return null;
+  }
+}
+
+/** buyerId → order count across the loaded board. No extra queries. */
+export function customerOrderCounts(orders: readonly Record<string, unknown>[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const o of orders) {
+    const b = o['buyerId'];
+    if (typeof b === 'string' && b) m.set(b, (m.get(b) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** True when loaded history shows at least one other order from this customer. */
+export function isReturningCustomer(counts: Map<string, number>, buyerId?: string | null): boolean {
+  return !!buyerId && (counts.get(buyerId) ?? 0) >= 2;
+}
+
+/** One kitchen-ticket line (P3 print): qty × name with a veg marker and mods. */
+export interface TicketLine {
+  qty: number;
+  /** null when the read model has no name — renderers fall back to the id. */
+  name: string | null;
+  productId: string;
+  veg: boolean | null;
+  /** Display-ready `Name: value` strings. */
+  mods: string[];
+}
+
+interface TicketItemInput {
+  productId: string | number;
+  name?: string | null;
+  quantity?: number | null;
+  veg?: boolean | null;
+  customizations?: readonly { name?: string | null; value?: string | null }[] | null;
+}
+
+/** Flatten an order into display-only ticket lines. Never mutates the order. */
+export function ticketLines(order: { items?: readonly TicketItemInput[] | null }): TicketLine[] {
+  return (order.items ?? []).map((it) => ({
+    qty:
+      typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
+        ? Math.floor(it.quantity)
+        : 1,
+    name: it.name ?? null,
+    productId: String(it.productId),
+    veg: it.veg === true || it.veg === false ? it.veg : null,
+    mods: (it.customizations ?? [])
+      .map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || ''))
+      .filter(Boolean),
+  }));
+}
+
+/** Merchant refuse codes — mirrors the merchant-reject API contract. */
+export type MerchantRejectCode = 'IOOS' | 'KITCHEN_CLOSED' | 'TOO_BUSY' | 'OTHER';
+
+export const REJECT_REASONS: { code: MerchantRejectCode; label: string; needsItems: boolean }[] = [
+  { code: 'IOOS', label: 'Item unavailable', needsItems: true },
+  { code: 'KITCHEN_CLOSED', label: 'Kitchen closed', needsItems: false },
+  { code: 'TOO_BUSY', label: 'Too busy', needsItems: false },
+  { code: 'OTHER', label: 'Other', needsItems: false },
+];
+
+/** The kitchen may still refuse only before it starts moving (server-enforced). */
+export function canReject(status: string): boolean {
+  const s = String(status);
+  return s === 'PAYMENT_CONFIRMED' || s === 'STORE_ACCEPTED';
+}
+
+/** Restock plan (P5): ids of 86'd dishes, in menu order. */
+export function restockIds(
+  products: readonly { id: string | number; listed?: boolean | null }[],
+): string[] {
+  return products.filter((p) => p.listed === false).map((p) => String(p.id));
 }
