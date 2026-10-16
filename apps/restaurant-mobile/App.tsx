@@ -109,6 +109,11 @@ const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather
 const LIVE_BUCKETS: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY'];
 const NEEDS_ACTION: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING'];
 
+/** Roles this app drives; anyone else gets a notice instead of a board of their own orders. */
+const RESTAURANT_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
+/** Owner-ish menu/intake/report reads — kitchen 403s them. */
+const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
+
 /** Payout settlement week labels/tones (mirror payout-settlement statuses). */
 const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], string> = {
   CALCULATING: 'Calculating',
@@ -355,7 +360,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           }
         }
         const all = await api.listOrders();
-        setOrders(all);
+        // Foreign roles get a notice, not a board — their own orders must not drive
+        // the KDS, badges or the ringer.
+        setOrders(RESTAURANT_ROLES.has(String(u.role)) ? all : []);
         if (sid) {
           try {
             setProducts(await api.listStoreProducts(sid, { includeUnlisted: true }));
@@ -367,10 +374,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           } catch {
             setFeedback([]);
           }
-          try {
-            setSettlements(await api.listMySettlements(10));
-          } catch {
-            setSettlements([]);
+          if (u.role === 'partner') {
+            try {
+              setSettlements(await api.listMySettlements(10));
+            } catch {
+              setSettlements([]);
+            }
           }
           try {
             setReport(await api.getStoreReport(sid, reportDaysRef.current));
@@ -644,8 +653,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [orders, now]);
 
   const hiddenCount = useMemo(() => products.filter((p) => p.listed === false).length, [products]);
-  /** Menu/report/ratings/settlements are partner/manager/admin reads — kitchen 403s them (silently empty). */
-  const isOwnerRole = ['partner', 'manager', 'admin'].includes(String(me?.role ?? ''));
+  const role = String(me?.role ?? '');
+  /** Menu/Pause/report/ratings are partner/manager/admin reads — kitchen 403s them (silently empty). */
+  const isOwnerRole = OWNER_ROLES.has(role);
+  const isRestaurantRole = RESTAURANT_ROLES.has(role);
+  /** /payouts/settlements pays the JWT sub — manager 403s, admin 400s without payeeId. */
+  const canSeeStatements = role === 'partner';
+  /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
+  const canSeeOutlets = role === 'partner' || role === 'admin';
 
   const delayedCount = useMemo(() => {
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
@@ -1141,9 +1156,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         <View style={[styles.kpiGrid, { marginTop: 8 }]}>
           <Kpi value={String(delayedCount)} label="Delayed" tone={delayedCount ? 'error' : 'neutral'} />
           <Kpi
-            value={isOwnerRole ? String(hiddenCount) : '—'}
+            value={isOwnerRole && storeId ? String(hiddenCount) : '—'}
             label="86'd items"
-            tone={isOwnerRole && hiddenCount ? 'error' : 'neutral'}
+            tone={isOwnerRole && storeId && hiddenCount ? 'error' : 'neutral'}
           />
           <Kpi value={String(todayStats.count)} label="Today orders" tone="neutral" />
         </View>
@@ -1597,8 +1612,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ListEmptyComponent={
           loading && products.length === 0 ? (
             <SkeletonList rows={4} />
-          ) : (
+          ) : storeId ? (
             <Empty icon="book" title="No dishes" sub="Tap Add to create one" />
+          ) : (
+            <Empty icon="book" title="No outlet selected" sub="Pick one in More → Outlets" />
           )
         }
       />
@@ -1619,7 +1636,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : null}
       </Card>
-      {isOwnerRole ? (
+      {isOwnerRole && store ? (
         <>
           <SectionTitle>Feedback</SectionTitle>
       <Card>
@@ -1641,6 +1658,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </View>
         ))}
       </Card>
+        </>
+      ) : null}
+      {canSeeStatements ? (
+        <>
       <SectionTitle>Statements</SectionTitle>
       <Card>
         {settlements.length === 0 ? (
@@ -1657,6 +1678,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           ))
         )}
       </Card>
+        </>
+      ) : null}
+      {canSeeOutlets ? (
+        <>
       <SectionTitle>Outlets</SectionTitle>
       <Card>
         {myStores.length === 0 ? (
@@ -1748,7 +1773,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     </ScrollView>
   );
 
+  /** Foreign role: the board would show this token's own orders with buttons that 403. */
+  const renderRoleNotice = () => (
+    <ScrollView
+      style={{ flex: 1 }}
+      refreshControl={refreshControl}
+      contentContainerStyle={{ padding: space.md, gap: space.md }}
+    >
+      <SectionTitle>Restaurant staff only</SectionTitle>
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '600' }}>
+          Signed in as {role || 'unknown'}
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+          This app serves kitchen, partner, manager, and admin tokens. Sign out from More to switch
+          accounts.
+        </Text>
+      </Card>
+    </ScrollView>
+  );
+
   const content = () => {
+    if (tab !== 'more' && !isRestaurantRole) return renderRoleNotice();
     switch (tab) {
       case 'home':
         return renderHome();

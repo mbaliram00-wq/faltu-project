@@ -2,7 +2,8 @@
  * Faltu Restaurant — the restaurant partner console (Mode F, Zomato shape).
  * Accept → prepare → ready, plus intake pause/resume. The stock surface is
  * intentionally absent: a cuisine store has no StockSlot rows (ETERNAL_SPLIT),
- * so there is no restock/read path to show. Kitchen role JWT only.
+ * so there is no restock/read path to show. Serves kitchen/partner/manager/admin
+ * JWTs; other roles get a signpost instead of a board (CONSOLE_ROLES).
  */
 import {
   createApiClient,
@@ -108,7 +109,7 @@ function setStatus(msg: string) {
 
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
-  if (/403|forbidden/i.test(msg)) return 'Not permitted for the kitchen role — use a kitchen token';
+  if (/403|forbidden/i.test(msg)) return `Not permitted for the ${String(me?.role ?? 'signed-in')} role`;
   if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
   return msg;
 }
@@ -214,6 +215,15 @@ function chimeTick(): void {
 async function refresh() {
   const api = client();
   me = await api.me();
+  // Wrong-role token: a buyer's own orders must not render as a board, and its
+  // 90 pending rows must not drive the chime. The notice stands in for the board.
+  if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
+    orders = [];
+    notifications = [];
+    store = null;
+    render();
+    return;
+  }
   const sid = String(me?.storeId ?? '');
   orders = await api.listOrders().catch(() => []);
   // The restaurant board only drives orders the kitchen role can still act on.
@@ -358,10 +368,15 @@ function prepMinutesFor(id: string): { prepMinutes?: number } | undefined {
 /** Intake is partner/manager (own store) or admin in the routes — hide the control otherwise. */
 const INTAKE_ROLES = new Set(['partner', 'manager', 'admin']);
 
+/** Roles this console drives. A buyer token lists the buyer's own orders — never a kitchen board. */
+const CONSOLE_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
+
 function renderIntake() {
   const intake = storeStatusLabel(store?.intakeMode, store?.isOpen);
   const action = intakeAction(store?.intakeMode);
-  const canManage = INTAKE_ROLES.has(String(me?.role ?? ''));
+  const role = String(me?.role ?? '');
+  // A store-less admin (no JWT storeId) has no store to PATCH — read-only card.
+  const canManage = INTAKE_ROLES.has(role) && Boolean(me?.storeId);
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
@@ -370,7 +385,7 @@ function renderIntake() {
         ${
           action && canManage
             ? `<button type="button" class="ghost" data-intake="${action.to}"${loading ? ' disabled' : ''}>${action.label}</button>`
-            : action
+            : action && !INTAKE_ROLES.has(role)
               ? '<span class="muted" style="font-size:.8rem">Owner or manager only</span>'
               : ''
         }
@@ -403,20 +418,33 @@ function renderNotifications() {
     </section>`;
 }
 
+/** Not a restaurant role: signpost instead of the board (its buttons would all 403). */
+function renderRoleNotice() {
+  const role = String(me?.role ?? 'unknown');
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Not a restaurant console role</h2>
+      <p class="muted" style="margin:0">
+        Signed in as <span class="badge">${escapeHtml(role)}</span>. This console serves
+        <code>kitchen</code>, <code>partner</code>, <code>manager</code>, and <code>admin</code> tokens.
+      </p>
+    </section>`;
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
     <a class="skip-link" href="#restaurant-main">Skip to content</a>
     <main class="wrap" id="restaurant-main" tabindex="-1" aria-busy="${loading}">
       <h1>Faltu Restaurant</h1>
-      <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen</code>
+      <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen|partner|manager|admin</code>
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         <button type="button" class="ghost" id="themeToggle" aria-label="${themeLabel} — toggle theme">${themeLabel}</button>
         <button type="button" class="ghost" id="alertToggle" aria-pressed="${muted}" aria-label="New-order alert sound">${muted ? 'Alerts muted' : 'Alerts on'}</button>
       </p>
 
       <section class="card">
-        <label for="token">Kitchen JWT</label>
+        <label for="token">Staff JWT</label>
         <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
         <div class="row">
           <button type="button" id="save">Save &amp; load</button>
@@ -425,9 +453,11 @@ function render() {
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>` : ''}
       </section>
 
-      ${renderBoard()}
-      ${renderIntake()}
-      ${renderNotifications()}
+      ${
+        me && !CONSOLE_ROLES.has(String(me.role))
+          ? renderRoleNotice()
+          : renderBoard() + renderIntake() + renderNotifications()
+      }
     </main>
   `;
 
