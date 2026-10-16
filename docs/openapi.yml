@@ -4507,6 +4507,13 @@ paths:
                           type: string
                         name:
                           type: string
+                        isOpen:
+                          type: boolean
+                          description: Manual intake switch (see PATCH /stores/{storeId}/open)
+                        intakeMode:
+                          type: string
+                          enum: [OPEN, BUSY, PAUSED, CLOSED]
+                          description: Intake mode — anything but OPEN/BUSY pauses new orders
         '401':
           $ref: '#/components/responses/Unauthorized'
   /me/switch-store:
@@ -4804,6 +4811,16 @@ paths:
         in: query
         required: false
         description: Stage 35 — when true/1/yes, only products with available > 0
+        schema:
+          type: boolean
+          default: false
+      - name: includeUnlisted
+        in: query
+        required: false
+        description: >-
+          Partner menu read — when true/1/yes, also returns 86'd rows
+          (`Product.listed=false`). Partner/manager (own store) or admin only;
+          buyers never see unlisted rows.
         schema:
           type: boolean
           default: false
@@ -5157,6 +5174,181 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /stores/{storeId}/ratings:
+    get:
+      tags:
+      - Catalog
+      summary: Partner feedback — store rating aggregate + recent order ratings
+      description: >-
+        Partner/manager of the store (or admin/support). Aggregate comes from
+        the order-rating store summary; items are the store's recent rateable
+        orders that carry a rating, newest first. No buyer identity returned.
+      operationId: listStoreOrderRatings
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      responses:
+        '200':
+          description: Store rating aggregate + recent order ratings
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - rating
+                - items
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  rating:
+                    type: object
+                    nullable: true
+                    description: null when the store has no ratings yet
+                    properties:
+                      average:
+                        type: number
+                      count:
+                        type: integer
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        orderId:
+                          type: string
+                          format: uuid
+                        stars:
+                          type: integer
+                          minimum: 1
+                          maximum: 5
+                        comment:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/report:
+    get:
+      tags:
+      - Catalog
+      summary: Partner Owner's Hub — trailing-window sales/order report
+      description: >-
+        Partner/manager of the store (or admin/support). Completed sales and
+        order counts for the trailing `days` window (today included), the same
+        completed counts for the equal-length window before it (deltas), and
+        today's completed sales by local hour. No buyer identity returned.
+      operationId: getStoreReport
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 7
+      responses:
+        '200':
+          description: Sales/order report
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - windowDays
+                - today
+                - window
+                - prevWindow
+                - byHour
+                - byDay
+                - prevByDay
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  windowDays:
+                    type: integer
+                    minimum: 1
+                  today:
+                    $ref: '#/components/schemas/StoreReportBucket'
+                  window:
+                    $ref: '#/components/schemas/StoreReportBucket'
+                  prevWindow:
+                    type: object
+                    description: Completed counts for the equal-length window before `window`
+                    properties:
+                      salesPaisa:
+                        type: integer
+                        minimum: 0
+                      orders:
+                        type: integer
+                        minimum: 0
+                  byHour:
+                    type: array
+                    description: Today's completed sales in paisa per local hour, index 0–23
+                    minItems: 24
+                    maxItems: 24
+                    items:
+                      type: integer
+                      minimum: 0
+                  byDay:
+                    type: array
+                    description: >-
+                      Completed sales in paisa per day of the current window,
+                      oldest → newest (length = windowDays). Refunded orders are
+                      excluded (money back is not sales).
+                    items:
+                      type: integer
+                      minimum: 0
+                  prevByDay:
+                    type: array
+                    description: >-
+                      Same per-day series for the equal-length window before
+                      `window` — the sparkline comparison basis.
+                    items:
+                      type: integer
+                      minimum: 0
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /stores/{storeId}/recommendations:
     get:
       tags:
@@ -13138,6 +13330,25 @@ components:
       - REFUNDED
       - SETTLEMENT_PENDING
       - SETTLED
+    StoreReportBucket:
+      type: object
+      required:
+      - salesPaisa
+      - orders
+      - cancelled
+      properties:
+        salesPaisa:
+          type: integer
+          minimum: 0
+          description: Completed sales in paisa
+        orders:
+          type: integer
+          minimum: 0
+          description: Completed order count
+        cancelled:
+          type: integer
+          minimum: 0
+          description: Orders cancelled by either side
     OrderItem:
       type: object
       required:
@@ -13157,6 +13368,10 @@ components:
           type: string
           nullable: true
           description: Product name hydrated at read time (clients fall back to catalog lookup when absent)
+        veg:
+          type: boolean
+          nullable: true
+          description: Explicit dietary flag hydrated at read time (null = unknown / legacy row)
         quantity:
           type: integer
           minimum: 1
@@ -13952,6 +14167,12 @@ components:
           type: string
           nullable: true
           description: Shelf location the picker walks to; null = unknown.
+        listed:
+          type: boolean
+          description: >-
+            false = 86'd (hidden from buyers). Partner menu reads
+            (`includeUnlisted=true`) round-trip it so hidden dishes can be
+            restored.
     Notification:
       type: object
       required:

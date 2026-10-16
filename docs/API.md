@@ -577,11 +577,13 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
 | `GET` | `/me/stores` | JWT | Stores owned by this partner. |
 | `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
-| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock |
+| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
+| `GET` | `/stores/:storeId/ratings` | partner/manager (own store), admin/support | Partner feedback — aggregate `{ average, count }` (null when none) + `items[]` of recent order ratings `{ orderId, stars, comment, createdAt }` (limit 1–50, default 20). No buyer identity |
+| `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |

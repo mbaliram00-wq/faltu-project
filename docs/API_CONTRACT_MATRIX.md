@@ -257,7 +257,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused |
 | `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED |
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
-| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner |
+| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
 | `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty |
@@ -302,6 +302,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-escalation-resolve` | POST | `/dispatch/escalations/:id/resolve` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `resolveDispatchEscalation` | `{ note? }` ≤500; idempotent |
 | `dispatch-escalation-reassign` | POST | `/dispatch/escalations/:id/reassign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `reassignDispatchEscalation` | `{ riderId, note? }` → 201; closes escalation |
 | `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
+| `catalog-store-ratings` | GET | `/stores/:storeId/ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `listStoreOrderRatings` | store rating aggregate + recent order ratings (no buyer identity); `?limit=` 1–50 |
+| `catalog-store-report` | GET | `/stores/:storeId/report` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `getStoreReport` | Owner's Hub aggregates: trailing `?days=` 1–30 (default 7) completed sales/orders + cancelled, previous equal window for deltas, today's sales by local hour (no buyer identity) |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
 | `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |
