@@ -96,6 +96,18 @@ export {
 /** Buyer cancel stops waiting on the merchant once the kitchen has started. */
 export const MAC_PENDING_STATUSES = ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'] as const;
 
+/** Terminal states where a delivery note is history, not a live instruction. */
+const TERMINAL_NOTE_STATUSES = new Set([
+  'DELIVERED',
+  'SETTLED',
+  'COMPLETED',
+  'CANCELLED',
+  'REFUNDED',
+  'FAILED_DELIVERY',
+  'RETURNED',
+  'REJECTED',
+]);
+
 /** Faltu's own acceptance SLA (ORDER_STATE_MACHINE.md) — not a Zomato number. */
 export const ACCEPT_TIMEOUT_MS = 90_000;
 /** Orders scanned per sweep tick — keeps one tick bounded during a backlog. */
@@ -1001,9 +1013,39 @@ export async function listOrders(buyerId: string | null, filter: ListOrdersFilte
 export async function listOrdersByStore(
   storeId: string,
   filter: ListOrdersFilter = {},
-): Promise<OrderWithReturnWindow[]> {
+  deps: OrderServiceDeps = {},
+): Promise<
+  Array<
+    OrderWithReturnWindow & {
+      /** Live delivery instruction for the kitchen board (terminal orders: null). */
+      deliveryNote: string | null;
+      deliveryNoteCode: DeliveryNoteCode | null;
+    }
+  >
+> {
   const rows = await repo.findOrdersByStore(storeId, filter);
-  return Promise.all(rows.map((o) => withReturnWindow(o)));
+  // Hydrate the buyer's delivery note while the order is still in play — the
+  // store board and partner cards render it. Terminal orders skip the read.
+  // The v2 versioned shim (versioned-handlers) passes no deps: it shows no notes.
+  const kv = noteStore(deps);
+  const noteMeta = new Map<string, DeliveryNoteMeta | null>();
+  await Promise.all(
+    rows
+      .filter((o) => !TERMINAL_NOTE_STATUSES.has(String(o.status)))
+      .map(async (o) => {
+        noteMeta.set(o.id, await readDeliveryNoteMeta(o.id, kv).catch(() => null));
+      }),
+  );
+  return Promise.all(
+    rows.map(async (o) => {
+      const meta = noteMeta.get(o.id) ?? null;
+      return {
+        ...(await withReturnWindow(o)),
+        deliveryNote: formatDeliveryNote(meta),
+        deliveryNoteCode: meta?.code ?? null,
+      };
+    }),
+  );
 }
 
 export async function listOrderEvents(

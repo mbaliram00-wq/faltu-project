@@ -4,8 +4,10 @@ import type {
   ProductSearchResult,
   Store,
   StoreFulfillment,
+  StoreOrderRating,
   StoreProduct,
   StoreRating,
+  StoreReport,
 } from './types.js';
 import {
   getTypesenseConfig,
@@ -51,6 +53,18 @@ export interface CatalogServiceDeps {
    * Missing hook or store without anchor → all-null (no invented promise).
    */
   getStoreFulfillment?: (storeId: string) => Promise<StoreFulfillment | null>;
+  /**
+   * Partner feedback view: recent order ratings for a store, newest first.
+   * Injected at the composition root (reads `faltu:order:rating:{id}` over
+   * the store's recent delivered orders). Missing hook → empty list.
+   */
+  getOrderRatings?: (storeId: string, limit: number) => Promise<StoreOrderRating[]>;
+  /**
+   * Partner Owner's Hub: trailing-window sales/order aggregates for a store.
+   * Injected at the composition root (order module computes them). Missing
+   * hook → zeroed report.
+   */
+  getStoreReport?: (storeId: string, days: number) => Promise<StoreReport>;
 }
 
 /** Store before rating + fulfillment are attached. */
@@ -538,6 +552,11 @@ export interface ProductQuery {
   productId?: string;
   /** Pack-size variant group — returns every sibling row (SKU stays id). */
   variantGroupId?: string;
+  /**
+   * Partner menu read: include rows the store hid (`Product.listed=false`,
+   * the 86 state) so they can be restored. Buyer reads never set this.
+   */
+  includeUnlisted?: boolean;
   /** Stage 288: product id endsWith */
   productIdSuffix?: string;
   /** Stage 308: exclude exact category (case-insensitive; ignored when category set) */
@@ -786,7 +805,8 @@ async function searchPostgres(
   const rows = await prisma.product.findMany({
     where: {
       storeId,
-      listed: true,
+      // Partner menu reads pass includeUnlisted so 86'd rows round-trip.
+      ...(opts.includeUnlisted ? {} : { listed: true }),
       ...(opts.productId ? { id: opts.productId.trim().slice(0, 64) } : {}),
       ...(opts.variantGroupId
         ? { variantGroupId: opts.variantGroupId.trim().slice(0, 64) }
@@ -960,6 +980,9 @@ async function searchPostgres(
       // list instead of scanning it.
       barcode: true,
       location: true,
+      // Partner menu reads surface the 86 flag so the mobile menu can show and
+      // restore hidden dishes (docs/API.md documents `listed` on this route).
+      listed: true,
     },
     orderBy: productOrderBy(opts.sort),
     take: productTake(opts.limit),
@@ -983,6 +1006,7 @@ async function searchPostgres(
     veg: p.veg,
     barcode: p.barcode,
     location: p.location,
+    listed: p.listed,
     available: null,
   }));
   // Stage 75: price bounds (also applied post-stock for typesense path)
@@ -1108,7 +1132,9 @@ export async function searchProducts(
   const typesenseAllowed =
     !deps.isFeatureEnabled || (await deps.isFeatureEnabled('typesense_search'));
 
-  if (cfg && typesenseAllowed) {
+  // Partner reads that must include 86'd rows skip Typesense: unlisted items
+  // are not guaranteed to be indexed there. Postgres is the source.
+  if (cfg && typesenseAllowed && !opts.includeUnlisted) {
     const hits = await searchTypesenseProducts(storeId, opts, cfg);
     if (hits !== null) {
       const withStock = await attachAvailableStock(

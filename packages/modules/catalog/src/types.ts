@@ -4,6 +4,31 @@ export interface StoreRating {
   count: number;
 }
 
+/** One order's buyer feedback, store-scoped (partner feedback view). No buyer identity. */
+export interface StoreOrderRating {
+  orderId: string;
+  stars: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+/** Owner's Hub sales/order aggregate for one bucket (completed + cancelled). */
+export interface StoreReportBucket {
+  salesPaisa: number;
+  orders: number;
+  cancelled: number;
+}
+
+/** Partner Owner's Hub report, injected at composition root (order aggregation). */
+export interface StoreReport {
+  windowDays: number;
+  today: StoreReportBucket;
+  window: StoreReportBucket;
+  prevWindow: { salesPaisa: number; orders: number };
+  /** Today's completed sales in paisa per local hour, index 0–23. */
+  byHour: number[];
+}
+
 /**
  * Fulfillment promise for a store, derived from its city anchor
  * (`CityConfig.defaultStoreId === store.id`). Injected at the composition
@@ -83,6 +108,8 @@ export interface StoreProduct {
   variantLabel?: string | null;
   /** Explicit vegetarian flag; null = unknown (keyword heuristic fallback). */
   veg?: boolean | null;
+  /** false = 86'd (hidden from buyers). Partner menu reads round-trip it. */
+  listed?: boolean;
 }
 
 export interface CategoryFacet {

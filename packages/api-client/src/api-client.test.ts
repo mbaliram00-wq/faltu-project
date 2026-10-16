@@ -251,4 +251,109 @@ describe('createApiClient', () => {
     const init = mockFetch.mock.calls[0]![1] as { headers: Record<string, string> };
     expect(init.headers.Authorization).toBe('Bearer tok');
   });
+
+  it('listMySettlements + listStoreRatings hit the self/partner routes', async () => {
+    const mockFetch = vi.fn(async (_url: string) => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () =>
+        JSON.stringify(
+          String(_url).includes('/payouts/settlements')
+            ? [
+                {
+                  id: 's1',
+                  payeeId: 'p1',
+                  payeeType: 'partner',
+                  week: '2026-W41',
+                  grossPaisa: 100000,
+                  deductionsPaisa: 15000,
+                  netPaisa: 85000,
+                  status: 'READY',
+                  createdAt: '2026-10-12T00:00:00.000Z',
+                  updatedAt: '2026-10-12T00:00:00.000Z',
+                },
+              ]
+            : {
+                storeId: '11111111-1111-4111-8111-111111111111',
+                rating: { average: 4.5, count: 2 },
+                items: [
+                  { orderId: 'o1', stars: 5, comment: 'Great', createdAt: '2026-10-11T00:00:00.000Z' },
+                ],
+              },
+        ),
+    }));
+    const fetchImpl = mockFetch as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok', fetchImpl });
+    const settlements = await client.listMySettlements(5);
+    expect(settlements[0]!.netPaisa).toBe(85000);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/payouts/settlements?limit=5',
+      expect.anything(),
+    );
+    const ratings = await client.listStoreRatings('11111111-1111-4111-8111-111111111111', 10);
+    expect(ratings.rating?.average).toBe(4.5);
+    expect(ratings.items[0]!.stars).toBe(5);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/stores/11111111-1111-4111-8111-111111111111/ratings?limit=10',
+      expect.anything(),
+    );
+  });
+
+  it('getStoreReport hits the Owner\'s Hub route with the day window', async () => {
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () =>
+        JSON.stringify({
+          storeId: 's1',
+          windowDays: 7,
+          today: { salesPaisa: 1000, orders: 1, cancelled: 0 },
+          window: { salesPaisa: 9000, orders: 3, cancelled: 1 },
+          prevWindow: { salesPaisa: 8000, orders: 2 },
+          byHour: Array.from({ length: 24 }, (_, i) => (i === 12 ? 1000 : 0)),
+        }),
+    }));
+    const fetchImpl = mockFetch as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok', fetchImpl });
+    const report = await client.getStoreReport('s1', 7);
+    expect(report.window.orders).toBe(3);
+    expect(report.byHour[12]).toBe(1000);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/stores/s1/report?days=7',
+      expect.anything(),
+    );
+    await client.getStoreReport('s1');
+    expect(fetchImpl).toHaveBeenLastCalledWith(
+      'http://localhost:3000/stores/s1/report?days=7',
+      expect.anything(),
+    );
+  });
+
+  it('patchProduct passes listed; listStoreProducts passes includeUnlisted', async () => {
+    const mockFetch = vi.fn(async (_url: string, init?: { method?: string }) => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () =>
+        JSON.stringify(
+          init?.method === 'PATCH'
+            ? { id: 'p1', storeId: 's1', name: 'Dosa', pricePaisa: 9900, listed: false }
+            : [],
+        ),
+    }));
+    const fetchImpl = mockFetch as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', getToken: () => 'tok', fetchImpl });
+    const product = await client.patchProduct('p1', { listed: false });
+    expect(product.listed).toBe(false);
+    expect(mockFetch.mock.calls[0]![1]).toEqual(
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ listed: false }) }),
+    );
+    await client.listStoreProducts('s1', { includeUnlisted: true });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/stores/s1/products?includeUnlisted=true',
+      expect.anything(),
+    );
+  });
 });

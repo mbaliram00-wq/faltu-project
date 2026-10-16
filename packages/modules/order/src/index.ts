@@ -52,7 +52,11 @@ export {
 } from './service.js';
 export {
   readStoreRating,
+  readRating,
+  RATEABLE_STATUSES,
 } from './rating.js';
+export { buildStoreReport } from './report.js';
+export type { StoreReport, StoreReportBucket } from './report.js';
 export {
   requestDeliveryOtp,
   submitDeliveryProof,

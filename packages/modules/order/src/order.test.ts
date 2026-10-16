@@ -42,6 +42,7 @@ import {
   ADD_ITEMS_WINDOW_MS,
   requestReturn,
   getOrder,
+  listOrdersByStore,
   completeReturn,
   cancelOrder,
   advanceToSettled,
@@ -284,10 +285,11 @@ describe('createOrder (service)', () => {
     vi.mocked(prisma.order.create).mockResolvedValueOnce({
       ...base,
       id: crypto.randomUUID(),
-      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g' } }],
+      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g', veg: true } }],
     } as never);
     const withName = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
     expect(withName.items[0]?.name).toBe('Amul Butter 100g');
+    expect(withName.items[0]?.veg).toBe(true);
 
     vi.mocked(prisma.order.create).mockResolvedValueOnce({
       ...base,
@@ -296,6 +298,7 @@ describe('createOrder (service)', () => {
     } as never);
     const legacy = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
     expect(legacy.items[0]?.name).toBeNull();
+    expect(legacy.items[0]?.veg).toBeNull();
   });
 
   it('prices from Product.pricePaisa for product in store', async () => {
@@ -2533,5 +2536,52 @@ describe('expireUnacceptedOrders (acceptance SLA)', () => {
 
     const expired = await expireUnacceptedOrders({ now: () => new Date(T0) });
     expect(expired).toBe(1);
+  });
+});
+
+describe('listOrdersByStore delivery notes', () => {
+  const noteRow = (over: Record<string, unknown> = {}) => ({
+    id: 'o-note',
+    buyerId: 'u1',
+    storeId: 'st1',
+    status: 'PAYMENT_CONFIRMED',
+    totalPaisa: 1000,
+    createdAt: new Date('2026-10-16T10:00:00.000Z'),
+    updatedAt: new Date('2026-10-16T10:00:00.000Z'),
+    items: [],
+    ...over,
+  });
+
+  beforeEach(() => {
+    clearMemoryNotes();
+    vi.mocked(prisma.order.findMany).mockReset();
+  });
+
+  it('hydrates the live delivery note from the kv store', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow()] as never);
+    const kv = {
+      get: vi.fn().mockResolvedValue(JSON.stringify({ note: 'Ring the bell twice', code: 'CALL_ON_ARRIVAL' })),
+      set: vi.fn().mockResolvedValue(undefined),
+    };
+    const out = await listOrdersByStore('st1', {}, { noteKv: kv as never });
+    expect(kv.get).toHaveBeenCalledTimes(1);
+    expect(out[0]).toMatchObject({
+      deliveryNote: 'Ring the bell twice',
+      deliveryNoteCode: 'CALL_ON_ARRIVAL',
+    });
+  });
+
+  it('skips the kv read and serves null for terminal orders', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow({ status: 'DELIVERED' })] as never);
+    const kv = { get: vi.fn(), set: vi.fn() };
+    const out = await listOrdersByStore('st1', {}, { noteKv: kv as never });
+    expect(kv.get).not.toHaveBeenCalled();
+    expect(out[0]).toMatchObject({ deliveryNote: null, deliveryNoteCode: null });
+  });
+
+  it('no kv and no note → null without throwing', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow()] as never);
+    const out = await listOrdersByStore('st1');
+    expect(out[0]).toMatchObject({ deliveryNote: null, deliveryNoteCode: null });
   });
 });

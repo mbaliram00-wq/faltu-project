@@ -52,7 +52,7 @@ export async function setPickItemPickedQty(itemId: string, pickedQty: number, qu
  */
 const ORDER_INCLUDE = {
   // product name hydrated at read time so line items render as names, not raw UUIDs
-  items: { include: { product: { select: { name: true } } } },
+  items: { include: { product: { select: { name: true, veg: true } } } },
   store: { select: { name: true, lat: true, lng: true } },
 } as const;
 
@@ -104,7 +104,7 @@ function toOrder(row: {
     unitPricePaisa: number;
     substituteOfProductId?: string | null;
     customizations?: unknown;
-    product?: { name: string } | null;
+    product?: { name: string; veg?: boolean | null } | null;
   }[];
 }): Order {
   return {
@@ -134,6 +134,7 @@ function toOrder(row: {
       substituteOfProductId: i.substituteOfProductId,
       customizations: toCustomizations(i.customizations),
       name: i.product?.name ?? null,
+      veg: i.product?.veg ?? null,
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

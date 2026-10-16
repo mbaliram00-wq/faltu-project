@@ -51,6 +51,8 @@ export interface Order {
     substituteOfProductId?: string | null;
     /** Product name hydrated server-side (legacy rows may omit it). */
     name?: string | null;
+    /** Explicit veg flag hydrated server-side (null = unknown / legacy row). */
+    veg?: boolean | null;
     /** Customer food customizations (modifiers / variants / add-ons). */
     customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
   }[];
@@ -122,6 +124,8 @@ export interface StoreProduct {
   location?: string | null;
   /** Stage 24: product image URL. */
   imageUrl?: string | null;
+  /** Catalog visibility: false = hidden from buyer lists/search (the 86 state). */
+  listed?: boolean;
   /** Stage 24: delivery time in minutes. */
   deliveryTime?: number | null;
   /** Stage 24: aggregate rating (0-5). */
@@ -152,6 +156,42 @@ export interface StoreProduct {
 export interface StoreRating {
   average: number;
   count: number;
+}
+
+/** One order's buyer feedback, store-scoped. No buyer identity. */
+export interface StoreOrderRating {
+  orderId: string;
+  stars: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface StoreRatingsResponse {
+  storeId: string;
+  rating: StoreRating | null;
+  items: StoreOrderRating[];
+}
+
+/** Owner's Hub sales/order aggregate for one bucket (completed + cancelled). */
+export interface StoreReportBucket {
+  salesPaisa: number;
+  orders: number;
+  cancelled: number;
+}
+
+/** Partner Owner's Hub report (GET /stores/{storeId}/report). */
+export interface StoreReport {
+  storeId: string;
+  windowDays: number;
+  today: StoreReportBucket;
+  window: StoreReportBucket;
+  prevWindow: { salesPaisa: number; orders: number };
+  /** Today's completed sales in paisa per local hour, index 0–23. */
+  byHour: number[];
+  /** Completed sales per local day of the current window, oldest → newest. */
+  byDay: number[];
+  /** Same for the equal-length window before — the sparkline comparison basis. */
+  prevByDay: number[];
 }
 
 export interface Store {
@@ -795,6 +835,8 @@ export interface FaltuApiClient {
   listStoreProducts: (
     storeId: string,
     opts?: {
+      /** Partner menu read: include 86'd (`listed=false`) rows. Partner/manager/admin, own store only. */
+      includeUnlisted?: boolean;
       q?: string;
       category?: string;
       /** Stage 122 */
@@ -881,6 +923,9 @@ export interface FaltuApiClient {
       pricePaisa?: number;
       description?: string | null;
       category?: string | null;
+      imageUrl?: string | null;
+      /** false = 86 the item (hidden from buyers). */
+      listed?: boolean;
       veg?: boolean | null;
       mrpPaisa?: number | null;
       images?: string[];
@@ -963,10 +1008,16 @@ export interface FaltuApiClient {
     excludeLocation?: string;
 }) => Promise<Store[]>;
   getStore: (storeId: string) => Promise<Store>;
+  /** Partner feedback: store rating aggregate + recent order ratings. */
+  listStoreRatings: (storeId: string, limit?: number) => Promise<StoreRatingsResponse>;
+  /** Partner Owner's Hub: trailing-window sales/orders + today by hour. */
+  getStoreReport: (storeId: string, days?: number) => Promise<StoreReport>;
   setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
   setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
   scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
-  listMyStores: () => Promise<{ stores: { id: string; name: string }[] }>;
+  listMyStores: () => Promise<{
+    stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[];
+  }>;
   switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
@@ -2082,6 +2133,8 @@ export interface FaltuApiClient {
   setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
   /** Rider: own weekly earnings from payout settlement. */
   getMyEarnings: () => Promise<PayoutSummary>;
+  /** Partner/rider: own weekly settlement history, newest week first. */
+  listMySettlements: (limit?: number) => Promise<PayoutSettlement[]>;
   /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
   requestDeliveryOtp: (orderId: string) => Promise<{
     proof: DeliveryProof;
@@ -2209,6 +2262,21 @@ export interface PayoutSummary {
   currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number };
   lastSettledWeek: { week: string; netPaisa: number } | null;
   pendingPayouts: number;
+}
+
+/** One weekly settlement row (partner/rider payout leg). */
+export interface PayoutSettlement {
+  id: string;
+  payeeId: string;
+  payeeType: 'rider' | 'partner';
+  /** ISO week `YYYY-Www`. */
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  status: 'CALCULATING' | 'READY' | 'PAYOUT_CREATED' | 'FAILED';
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** One completed leg of a rider's dispatch history. */
@@ -2849,6 +2917,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listStoreProducts: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
+      if (opts?.includeUnlisted) params.set('includeUnlisted', 'true');
       if (opts?.category) params.set('category', opts.category);
       if (opts?.categoryPrefix) params.set('categoryPrefix', opts.categoryPrefix);
       if (opts?.categorySuffix) params.set('categorySuffix', opts.categorySuffix);
@@ -2941,10 +3010,21 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<Store[]>('GET', `/stores${q}`);
     },
     getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
+    listStoreRatings: (storeId, limit) =>
+      request<StoreRatingsResponse>(
+        'GET',
+        `/stores/${storeId}/ratings${limit !== undefined ? `?limit=${limit}` : ''}`,
+      ),
+    getStoreReport: (storeId, days = 7) =>
+      request<StoreReport>('GET', `/stores/${storeId}/report?days=${days}`),
     setStoreOpen: (storeId, isOpen) => request<Store>('PATCH', `/stores/${storeId}/open`, { isOpen }),
     setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
     scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
-    listMyStores: () => request<{ stores: { id: string; name: string }[] }>('GET', '/me/stores'),
+    listMyStores: () =>
+      request<{ stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[] }>(
+        'GET',
+        '/me/stores',
+      ),
     switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
     getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),
     setPickItemPickedQty: (orderId, productId, pickedQty) => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty }),
@@ -3762,6 +3842,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
     setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
+    listMySettlements: (limit) =>
+      request<PayoutSettlement[]>('GET', `/payouts/settlements${limit !== undefined ? `?limit=${limit}` : ''}`),
     requestDeliveryOtp: (orderId) =>
       request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
         'POST',

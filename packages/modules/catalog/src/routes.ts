@@ -480,7 +480,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const where = user.role === 'admin' ? {} : { partnerId: user.sub };
-      const stores = await prisma.store.findMany({ where, select: { id: true, name: true } });
+      const stores = await prisma.store.findMany({
+        where,
+        select: { id: true, name: true, isOpen: true, intakeMode: true },
+      });
       res.json({ stores });
     }),
   );
@@ -756,6 +759,16 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (sortRaw && !sort) {
         throw badRequest('sort must be name, price_asc, or price_desc');
       }
+      // Partner menu read: hidden (86'd) rows must round-trip so they can be restored.
+      const rawUnlisted = String(req.query['includeUnlisted'] ?? '').toLowerCase();
+      const includeUnlisted = rawUnlisted === 'true' || rawUnlisted === '1' || rawUnlisted === 'yes';
+      if (includeUnlisted) {
+        const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+        const allowed =
+          user.role === 'admin' ||
+          ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+        if (!allowed) throw forbidden('Not allowed to view unlisted items for this store');
+      }
       const pq = parseProductQueryExtras(req);
       res.json(
         await service.listStoreProducts(
@@ -794,10 +807,68 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
             inStock,
             sort,
             ...pq,
+            ...(includeUnlisted ? { includeUnlisted } : {}),
           },
           deps,
         ),
       );
+    }),
+  );
+
+  /** Partner feedback: store rating aggregate + recent order ratings (no buyer identity). */
+  catalogRoutes.get(
+    '/stores/:storeId/ratings',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const limit =
+        req.query['limit'] !== undefined && req.query['limit'] !== ''
+          ? Number(req.query['limit'])
+          : 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw badRequest('limit must be an integer 1–50');
+      }
+      const rating = (await deps.getStoreRating?.(storeId)) ?? null;
+      const items = (await deps.getOrderRatings?.(storeId, limit)) ?? [];
+      res.json({ storeId, rating, items });
+    }),
+  );
+
+  /** Partner Owner's Hub: trailing-window sales/orders + today by hour (no buyer identity). */
+  catalogRoutes.get(
+    '/stores/:storeId/report',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const days =
+        req.query['days'] !== undefined && req.query['days'] !== ''
+          ? Number(req.query['days'])
+          : 7;
+      if (!Number.isInteger(days) || days < 1 || days > 30) {
+        throw badRequest('days must be an integer 1–30');
+      }
+      const report = (await deps.getStoreReport?.(storeId, days)) ?? {
+        windowDays: days,
+        today: { salesPaisa: 0, orders: 0, cancelled: 0 },
+        window: { salesPaisa: 0, orders: 0, cancelled: 0 },
+        prevWindow: { salesPaisa: 0, orders: 0 },
+        byHour: Array.from({ length: 24 }, () => 0),
+      };
+      res.json({ storeId, ...report });
     }),
   );
 

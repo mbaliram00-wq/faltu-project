@@ -55,6 +55,8 @@ export interface OrderItem {
   productId: string;
   /** Product name hydrated at read time (null only if relation missing). */
   name?: string | null;
+  /** Explicit veg flag hydrated at read time (null = unknown / legacy row). */
+  veg?: boolean | null;
   quantity: number;
   unitPricePaisa: number;
   /** Original product id when substituted during picking (null = original). */

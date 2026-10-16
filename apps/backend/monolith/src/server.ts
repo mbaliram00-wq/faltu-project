@@ -44,6 +44,9 @@ import {
   cancelOrder,
   expireUnacceptedOrders,
   readStoreRating,
+  readRating,
+  RATEABLE_STATUSES,
+  buildStoreReport,
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
@@ -1801,6 +1804,52 @@ app.use(
       const s = await readStoreRating(storeId, ratingKv);
       if (!s) return null;
       return { average: s.average, count: s.count };
+    },
+    // Partner feedback view: scan the store's recent rateable orders, keep the
+    // rated ones. Bounded probe (limit × 5, capped) — ratings are sparse.
+    getOrderRatings: async (storeId, limit) => {
+      const rows = await prisma.order.findMany({
+        where: { storeId, status: { in: [...RATEABLE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(limit * 5, 250),
+        select: { id: true },
+      });
+      const items: { orderId: string; stars: number; comment: string | null; createdAt: string }[] = [];
+      for (const row of rows) {
+        const r = await readRating(row.id, ratingKv);
+        if (r) {
+          items.push({ orderId: r.orderId, stars: r.stars, comment: r.comment, createdAt: r.createdAt });
+        }
+        if (items.length >= limit) break;
+      }
+      return items;
+    },
+    // Partner Owner's Hub: one scan covering the window + the equal-length
+    // window before it (deltas). Aggregation math lives in @faltu/modules/order.
+    // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
+    // store's order volume crosses that.
+    getStoreReport: async (storeId, days) => {
+      const nowMs = Date.now();
+      const rows = await prisma.order.findMany({
+        where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
+        select: { id: true, status: true, totalPaisa: true, createdAt: true },
+        take: 20_000,
+      });
+      // Money returned to the buyer is not sales; SETTLED rows hide that, so
+      // check the payment ledger for the settled ones only.
+      const settledIds = rows.filter((r) => r.status === 'SETTLED').map((r) => r.id);
+      const refunded = settledIds.length
+        ? await prisma.payment.findMany({
+            where: { orderId: { in: settledIds }, status: 'REFUNDED' },
+            select: { orderId: true },
+          })
+        : [];
+      return buildStoreReport(
+        rows,
+        nowMs,
+        days,
+        new Set(refunded.map((r) => r.orderId)),
+      );
     },
     getAvailableByProduct: storeAvailableMap,
     getStoreFulfillment,

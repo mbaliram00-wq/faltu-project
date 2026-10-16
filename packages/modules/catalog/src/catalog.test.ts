@@ -339,6 +339,23 @@ describe('catalog service', () => {
     expect(await listStoreProducts('s1')).toHaveLength(1);
   });
 
+  it('listStoreProducts round-trips the 86 flag so hidden dishes can be restored', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: 'dairy',
+        listed: false,
+      },
+    ] as never);
+    const [hidden] = await listStoreProducts('s1', { includeUnlisted: true });
+    expect(hidden?.listed).toBe(false);
+    expect(vi.mocked(prisma.product.findMany).mock.calls.at(-1)?.[0]?.select?.listed).toBe(true);
+  });
+
   it('searchProducts attaches Stage 24 available stock', async () => {
     delete process.env['TYPESENSE_URL'];
     vi.mocked(prisma.product.findMany).mockResolvedValue([

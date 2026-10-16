@@ -930,7 +930,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         res.json([]);
         return;
       }
-      const orders = await service.listOrdersByStore(user.storeId, filter);
+      const orders = await service.listOrdersByStore(user.storeId, filter, deps);
       res.json(orders);
       return;
     }

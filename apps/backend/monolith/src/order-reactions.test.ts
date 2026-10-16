@@ -8,6 +8,7 @@ function makeDeps(over: Partial<OrderReactionDeps> = {}) {
     notifier: vi.fn().mockResolvedValue(null),
     analytics: vi.fn(),
     prisma: {
+      store: { findUnique: vi.fn().mockResolvedValue({ partnerId: 'p1' }) },
       dispatchAssignment: { findUnique: vi.fn().mockResolvedValue({ riderId: 'r1' }) },
       partnerWebhook: {
         findMany: vi.fn().mockResolvedValue([
@@ -302,5 +303,79 @@ describe('createOrderStatusReaction', () => {
       'Ready offer failed',
     );
     expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2);
+  });
+
+  const PAID = { id: 'o20', buyerId: 'u1', storeId: 's1', status: 'PAYMENT_CONFIRMED' };
+
+  const storeCalls = (deps: ReturnType<typeof makeDeps>) =>
+    deps.notifier.mock.calls.filter((c) => c[0].userId === 'p1');
+
+  it('fresh paid order on a menu store alerts the owner with high-priority push', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    await createOrderStatusReaction(deps)(PAID, 'PENDING_PAYMENT');
+
+    expect(deps.prisma.store.findUnique).toHaveBeenCalledWith({ where: { id: 's1' } });
+    expect(storeCalls(deps)).toHaveLength(1);
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'p1',
+        type: 'ORDER_STATUS',
+        title: 'New order',
+        priority: 'high',
+        data: { orderId: 'o20' },
+        deliverData: { orderId: 'o20' },
+      }),
+    );
+    // Ops mirror already carries the buyer leg — the store leg must not duplicate it.
+    expect(storeCalls(deps)[0]![0].opsData).toBeUndefined();
+  });
+
+  it('dark store auto-accepts — no store alert, no store lookup', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(false) });
+    await createOrderStatusReaction(deps)(PAID, 'PENDING_PAYMENT');
+    expect(storeCalls(deps)).toHaveLength(0);
+    expect(deps.prisma.store.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('store leg fires only on the PENDING_PAYMENT→PAYMENT_CONFIRMED pair', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    const react = createOrderStatusReaction(deps);
+    await react({ ...PAID, status: 'STORE_ACCEPTED' }, 'PAYMENT_CONFIRMED');
+    await react({ ...PAID, status: 'PAYMENT_CONFIRMED' }, 'CREATED');
+    expect(storeCalls(deps)).toHaveLength(0);
+  });
+
+  it('each pending paid order alerts once (multiple pending orders)', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    const react = createOrderStatusReaction(deps);
+    await react(PAID, 'PENDING_PAYMENT');
+    await react({ ...PAID, id: 'o21' }, 'PENDING_PAYMENT');
+    expect(storeCalls(deps).map((c) => c[0].data)).toEqual([
+      { orderId: 'o20' },
+      { orderId: 'o21' },
+    ]);
+  });
+
+  it('store lookup failure is isolated — buyer leg and webhooks still run', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    deps.prisma.store.findUnique.mockRejectedValue(new Error('db down'));
+    await createOrderStatusReaction(deps)(PAID, 'PENDING_PAYMENT');
+    expect(deps.logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error), orderId: 'o20' }),
+      'Store new-order notification failed',
+    );
+    expect(deps.notifier).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
+    expect(deps.enqueueWebhookDelivery).toHaveBeenCalledTimes(2);
+  });
+
+  it('store without partnerId gets no alert and no warning', async () => {
+    const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(true) });
+    deps.prisma.store.findUnique.mockResolvedValue(null);
+    await createOrderStatusReaction(deps)(PAID, 'PENDING_PAYMENT');
+    expect(storeCalls(deps)).toHaveLength(0);
+    expect(deps.logger.warn).not.toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: 'o20' }),
+      'Store new-order notification failed',
+    );
   });
 });

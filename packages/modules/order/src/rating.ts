@@ -237,14 +237,16 @@ export async function reverseStoreRating(
 }
 
 /** Statuses where the buyer may rate (post-delivery). */
+export const RATEABLE_STATUSES = [
+  'DELIVERED',
+  'RETURN_REQUESTED',
+  'RETURNED',
+  'SETTLEMENT_PENDING',
+  'SETTLED',
+] as const;
+
 export function isRateableStatus(status: string): boolean {
-  return (
-    status === 'DELIVERED' ||
-    status === 'RETURN_REQUESTED' ||
-    status === 'RETURNED' ||
-    status === 'SETTLEMENT_PENDING' ||
-    status === 'SETTLED'
-  );
+  return (RATEABLE_STATUSES as readonly string[]).includes(status);
 }
 
 /** Test helper. */
