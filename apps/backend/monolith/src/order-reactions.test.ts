@@ -166,6 +166,24 @@ describe('createOrderStatusReaction', () => {
     );
   });
 
+  it('same-status fire (parked/denied buyer cancel) mirrors ops sockets only', async () => {
+    const deps = makeDeps();
+    await createOrderStatusReaction(deps)(
+      { id: 'o4', buyerId: 'u1', storeId: 's1', status: 'PACKED' },
+      'PACKED',
+    );
+    expect(deps.notifier).toHaveBeenCalledTimes(1);
+    expect(deps.notifier).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'order.status',
+        inbox: false, // no duplicate buyer copy
+        opsData: { orderId: 'o4', from: 'PACKED', to: 'PACKED' },
+      }),
+    );
+    expect(deps.offerOnReady).not.toHaveBeenCalled(); // no rider re-offer
+    expect(deps.enqueueWebhookDelivery).not.toHaveBeenCalled(); // no no-op status.changed
+  });
+
   it('dark STORE_ACCEPTED is socket-only (inbox: false) — auto-accept, no buyer push', async () => {
     const deps = makeDeps({ isMenuStore: vi.fn().mockResolvedValue(false) });
     await createOrderStatusReaction(deps)(

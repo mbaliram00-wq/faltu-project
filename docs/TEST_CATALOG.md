@@ -38,7 +38,7 @@
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
-| `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 26 tests |
+| `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 27 tests |
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/rate-limit-keys.test.ts` | monolith | 5 tests |

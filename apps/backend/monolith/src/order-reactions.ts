@@ -124,6 +124,10 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ): Promise<void> => {
+    // A park/deny fires with fromStatus === order.status — not a transition. It
+    // exists so open boards refresh: buyer copy and partner effects must not
+    // re-run, the ops mirror must.
+    const sameStatus = fromStatus === order.status;
     if (fromStatus === 'PENDING_PAYMENT' && order.status === 'PAYMENT_CONFIRMED') {
       deps.analytics('order:placed', { orderId: order.id, storeId: order.storeId });
     }
@@ -143,7 +147,7 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     // durable record + push channels but still broadcasts user + ops sockets.
     try {
       const menu = deps.isMenuStore ? await deps.isMenuStore(order.storeId).catch(() => false) : false;
-      const copy = buyerCopy(order.status, menu);
+      const copy = sameStatus ? null : buyerCopy(order.status, menu);
       await deps.notifier({
         userId: order.buyerId,
         type: 'ORDER_STATUS',
@@ -159,6 +163,9 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     } catch (err) {
       deps.logger.warn({ err, orderId: order.id }, 'Order status notification failed');
     }
+    // Parks/denies stop here: no rider re-offer PACKED would trigger, no
+    // accrual, no partner no-op "status.changed" webhook.
+    if (sameStatus) return;
     // Store leg: a fresh paid order alerts the kitchen owner's registered
     // devices (menu stores only — dark stores auto-accept, no partner action).
     // Transition CAS guarantees one fire per order; replayed events carry the

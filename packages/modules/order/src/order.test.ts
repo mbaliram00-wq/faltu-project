@@ -2393,7 +2393,8 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
 
   it('parks the request without touching the order', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row('PICKING') as never);
-    const parked = await requestMerchantCancel(orderId, 'changed my mind', actorId, {});
+    const onStatusChange = vi.fn();
+    const parked = await requestMerchantCancel(orderId, 'changed my mind', actorId, { onStatusChange });
     expect(parked?.status).toBe('PICKING');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).toHaveBeenCalledWith(
@@ -2401,6 +2402,8 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
         data: expect.objectContaining({ note: 'Buyer requested cancellation' }),
       }),
     );
+    // Same-status fire: the monolith mirrors ops sockets for open boards.
+    expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'PICKING' }), 'PICKING');
   });
 
   it('confirm performs the real cancel (refund hook included)', async () => {
@@ -2436,7 +2439,8 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
       .mockResolvedValueOnce(before as never)
       .mockResolvedValueOnce(before as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
-    const out = await decideMerchantCancel(orderId, actorId, 'deny', {});
+    const onStatusChange = vi.fn();
+    const out = await decideMerchantCancel(orderId, actorId, 'deny', { onStatusChange });
     expect(out).toHaveProperty('status', 'PICKING');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).toHaveBeenCalledWith(
@@ -2444,6 +2448,7 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
         data: expect.objectContaining({ note: 'Merchant refused the cancellation' }),
       }),
     );
+    expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'PICKING' }), 'PICKING');
   });
 
   it('404s when nothing is parked', async () => {

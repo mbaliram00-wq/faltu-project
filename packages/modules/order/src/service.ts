@@ -1998,6 +1998,19 @@ export async function merchantRejectOrder(
 }
 
 /**
+ * Not a transition — the status stays put — but open boards still have to hear
+ * about it. The monolith reaction mirrors ops sockets for same-status fires.
+ */
+async function fireSameStatusChange(order: Order | null, deps: OrderServiceDeps): Promise<void> {
+  if (!order || !deps.onStatusChange) return;
+  try {
+    await deps.onStatusChange(order, order.status);
+  } catch {
+    // realtime must not roll back the park/deny
+  }
+}
+
+/**
  * Park a buyer cancel until the restaurant answers (Zomato MAC), Mode F only.
  * The order is left exactly as it was — the caller returns the order with
  * `mac: 'PENDING'`, not a cancellation.
@@ -2010,11 +2023,10 @@ export async function requestMerchantCancel(
 ): Promise<Order | null> {
   await saveMacPending(orderId, reason, deps.noteKv);
   const order = await repo.findOrderById(orderId);
-  // Board updates ride the order_events outbox — without this row the kitchen
-  // never hears the park until some other event refreshes it.
   if (order) {
     await repo.recordOrderEvent(orderId, order.status, actorId, 'Buyer requested cancellation');
   }
+  await fireSameStatusChange(order, deps);
   return order;
 }
 
@@ -2033,7 +2045,9 @@ export async function decideMerchantCancel(
   await clearMacPending(orderId, deps.noteKv);
   if (decision === 'deny') {
     await repo.recordOrderEvent(orderId, order.status, actorId, 'Merchant refused the cancellation');
-    return (await repo.findOrderById(orderId)) ?? order;
+    const denied = (await repo.findOrderById(orderId)) ?? order;
+    await fireSameStatusChange(denied, deps);
+    return denied;
   }
   return cancelOrder(orderId, actorId, deps, {
     code: 'OTHER',
