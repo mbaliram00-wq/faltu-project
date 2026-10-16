@@ -2005,10 +2005,17 @@ export async function merchantRejectOrder(
 export async function requestMerchantCancel(
   orderId: string,
   reason: string,
+  actorId: string,
   deps: OrderServiceDeps = {},
 ): Promise<Order | null> {
   await saveMacPending(orderId, reason, deps.noteKv);
-  return repo.findOrderById(orderId);
+  const order = await repo.findOrderById(orderId);
+  // Board updates ride the order_events outbox — without this row the kitchen
+  // never hears the park until some other event refreshes it.
+  if (order) {
+    await repo.recordOrderEvent(orderId, order.status, actorId, 'Buyer requested cancellation');
+  }
+  return order;
 }
 
 /** Answer a parked cancel. `confirm` runs the real cancel (refund included). */

@@ -2393,13 +2393,18 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
 
   it('parks the request without touching the order', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row('PICKING') as never);
-    const parked = await requestMerchantCancel(orderId, 'changed my mind', {});
+    const parked = await requestMerchantCancel(orderId, 'changed my mind', actorId, {});
     expect(parked?.status).toBe('PICKING');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ note: 'Buyer requested cancellation' }),
+      }),
+    );
   });
 
   it('confirm performs the real cancel (refund hook included)', async () => {
-    await requestMerchantCancel(orderId, 'kitchen is slow', {});
+    await requestMerchantCancel(orderId, 'kitchen is slow', actorId, {});
     const before = row('PICKING');
     // Reads: decide load, cancel load, transition load, tx current, re-fetch.
     vi.mocked(prisma.order.findUnique)
@@ -2425,7 +2430,7 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
   });
 
   it('deny leaves the order exactly where it was', async () => {
-    await requestMerchantCancel(orderId, '', {});
+    await requestMerchantCancel(orderId, '', actorId, {});
     const before = row('PICKING');
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(before as never)

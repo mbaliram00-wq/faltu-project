@@ -26,6 +26,7 @@ import {
   elapsedSeconds,
   formatElapsed,
   prepStartFor,
+  sortForKitchen,
 } from '@faltu/utils/kds';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines } from './labels.js';
@@ -57,6 +58,8 @@ let store: Store | null = null;
 let orders: Order[] = [];
 let notifications: Notification[] = [];
 let tokenDraft = token;
+/** KPT drafts by order id — a live-board re-render must not discard typing. */
+const prepDrafts = new Map<string, string>();
 let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
@@ -133,18 +136,25 @@ function printTicket(o: Order): void {
   w.print();
 }
 
-/** Tick server-anchored prep clocks in place — never re-render the board. */
+/** Tick server-anchored clocks in place — never re-render the board. */
 function tickTimers(): void {
   const now = Date.now();
   const byId = new Map(orders.map((o) => [String(o.id), o]));
-  document.querySelectorAll<HTMLElement>('[data-timer-prep]').forEach((el) => {
-    const o = byId.get(el.dataset['timerPrep'] ?? '');
-    if (!o) return;
-    const sec = elapsedSeconds(prepStartFor(o), now);
+  const paint = (el: HTMLElement, startIso: string | null | undefined) => {
+    const sec = elapsedSeconds(startIso, now);
     const band = classifyDelay(sec == null ? 0 : Math.floor(sec / 60));
     const label = delayLabel(band);
     el.textContent = `${label ? `${label} ` : ''}${formatElapsed(sec) || '—'}`;
     el.classList.toggle('status-warning', band !== 'NORMAL');
+  };
+  document.querySelectorAll<HTMLElement>('[data-timer-prep]').forEach((el) => {
+    const o = byId.get(el.dataset['timerPrep'] ?? '');
+    if (o) paint(el, prepStartFor(o));
+  });
+  // Waiting-to-accept age: the accept lane needs the same delay bands as prep.
+  document.querySelectorAll<HTMLElement>('[data-timer-new]').forEach((el) => {
+    const o = byId.get(el.dataset['timerNew'] ?? '');
+    if (o) paint(el, o.createdAt);
   });
 }
 
@@ -211,15 +221,18 @@ async function refresh() {
     const b = bucketOf(String(o.status));
     return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING';
   });
+  for (const id of [...prepDrafts.keys()]) {
+    if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
+  }
   try { store = await api.getStore(sid); } catch { store = null; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
   announceNewOrders();
   render();
 }
 
-/** Active orders the partner can still act on, newest first. */
+/** Active orders the partner can still act on (shared KDS order: lane, then oldest first). */
 function boardOrders(): Order[] {
-  return [...orders].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return sortForKitchen(orders);
 }
 
 /** Merchant reject reasons offered on the board (mirrors merchantRejectOrder). */
@@ -247,11 +260,13 @@ function renderBoard() {
           const timer =
             b === 'PREPARING'
               ? ` <span class="badge status-info" data-timer-prep="${id}">—</span>`
-              : '';
+              : b === 'NEW'
+                ? ` <span class="badge status-info" data-timer-new="${id}">—</span>`
+                : '';
           // KPT is declared once, on accept; the steward never re-enters it.
           const accept =
             cta && cta.to === 'STORE_ACCEPTED'
-              ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="15" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
+              ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="${escapeHtml(prepDrafts.get(id) ?? '15')}" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
               : cta
                 ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>`
                 : '<span class="muted">waiting for rider</span>';
@@ -335,19 +350,30 @@ function renderBoard() {
 /** KPT the steward typed beside the Accept button (absent on other transitions). */
 function prepMinutesFor(id: string): { prepMinutes?: number } | undefined {
   const el = document.querySelector(`[data-prep="${id}"]`) as HTMLInputElement | null;
-  const n = Number(el?.value ?? '');
+  const raw = prepDrafts.get(id) ?? el?.value ?? '';
+  const n = Number(raw);
   return Number.isFinite(n) && n >= 1 && n <= 180 ? { prepMinutes: Math.floor(n) } : undefined;
 }
+
+/** Intake is partner/manager (own store) or admin in the routes — hide the control otherwise. */
+const INTAKE_ROLES = new Set(['partner', 'manager', 'admin']);
 
 function renderIntake() {
   const intake = storeStatusLabel(store?.intakeMode, store?.isOpen);
   const action = intakeAction(store?.intakeMode);
+  const canManage = INTAKE_ROLES.has(String(me?.role ?? ''));
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
       <p class="row" style="gap:.5rem;align-items:center">
         <span class="badge ${intake === 'Open' ? 'status-success' : 'status-warning'}">${escapeHtml(intake)}</span>
-        ${action ? `<button type="button" class="ghost" data-intake="${action.to}"${loading ? ' disabled' : ''}>${action.label}</button>` : ''}
+        ${
+          action && canManage
+            ? `<button type="button" class="ghost" data-intake="${action.to}"${loading ? ' disabled' : ''}>${action.label}</button>`
+            : action
+              ? '<span class="muted" style="font-size:.8rem">Owner or manager only</span>'
+              : ''
+        }
       </p>
       <p class="muted" style="margin:0;font-size:.85rem">Pausing stops new orders reaching this kitchen. Existing prep continues.</p>
     </section>`;
@@ -408,6 +434,11 @@ function render() {
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
   });
+  document.querySelectorAll('[data-prep]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      prepDrafts.set((el as HTMLElement).dataset['prep']!, (el as HTMLInputElement).value);
+    });
+  });
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
@@ -456,10 +487,12 @@ function render() {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cta']!;
       const to = (btn as HTMLElement).dataset['to']!;
+      // render() rebuilds the inputs — read the typed KPT before it runs.
+      const prep = prepMinutesFor(id);
       loading = true;
       render();
       void client()
-        .transitionOrderStatus(id, to, prepMinutesFor(id))
+        .transitionOrderStatus(id, to, prep)
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Order ${to}`); })
         .catch(actionFailed);

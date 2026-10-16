@@ -13455,6 +13455,14 @@ components:
           format: date-time
           description: First time the order entered PICKING.
           nullable: true
+        mac:
+          type: string
+          description: >-
+            Mode F merchant-agreed cancel parked for a kitchen answer; null when
+            none is pending. Present on single reads and store-scoped list reads.
+          nullable: true
+          enum:
+          - PENDING
     PicklistItem:
       type: object
       properties:

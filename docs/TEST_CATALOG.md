@@ -192,7 +192,7 @@
 | `packages/modules/order/src/order.test.ts` | order | 130 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 16 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
-| `packages/modules/order/src/routes.mode-f.test.ts` | order | 16 tests |
+| `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 31 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |

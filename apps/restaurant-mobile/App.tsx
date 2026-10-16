@@ -39,6 +39,7 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import { relativeTime } from '@faltu/utils/time';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
+import { sortForKitchen } from '@faltu/utils/kds';
 import {
   Btn,
   Card,
@@ -643,6 +644,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [orders, now]);
 
   const hiddenCount = useMemo(() => products.filter((p) => p.listed === false).length, [products]);
+  /** Menu/report/ratings/settlements are partner/manager/admin reads — kitchen 403s them (silently empty). */
+  const isOwnerRole = ['partner', 'manager', 'admin'].includes(String(me?.role ?? ''));
 
   const delayedCount = useMemo(() => {
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
@@ -716,18 +719,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     switch (orderFilter) {
       case 'action':
-        return list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status)));
+        return sortForKitchen(list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))));
       case 'preparing':
-        return list.filter((o) => bucketOf(o.status) === 'PREPARING');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'PREPARING'));
       case 'ready':
-        return list.filter((o) => bucketOf(o.status) === 'READY');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'READY'));
       case 'done':
         return list.filter((o) => {
           const b = bucketOf(o.status);
           return b === 'HANDED_OFF' || b === 'COMPLETED' || b === 'CANCELLED';
         });
       case 'delayed':
-        return list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over'));
       default:
         return list;
     }
@@ -1117,7 +1120,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             ) : null}
           </View>
         </View>
-        {intakeAction(store?.intakeMode) ? (
+        {isOwnerRole && intakeAction(store?.intakeMode) ? (
           <Btn
             title={intakeAction(store?.intakeMode)?.label ?? ''}
             compact
@@ -1137,7 +1140,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </View>
         <View style={[styles.kpiGrid, { marginTop: 8 }]}>
           <Kpi value={String(delayedCount)} label="Delayed" tone={delayedCount ? 'error' : 'neutral'} />
-          <Kpi value={String(hiddenCount)} label="86'd items" tone={hiddenCount ? 'error' : 'neutral'} />
+          <Kpi
+            value={isOwnerRole ? String(hiddenCount) : '—'}
+            label="86'd items"
+            tone={isOwnerRole && hiddenCount ? 'error' : 'neutral'}
+          />
           <Kpi value={String(todayStats.count)} label="Today orders" tone="neutral" />
         </View>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 8 }}>
@@ -1612,7 +1619,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : null}
       </Card>
-      <SectionTitle>Feedback</SectionTitle>
+      {isOwnerRole ? (
+        <>
+          <SectionTitle>Feedback</SectionTitle>
       <Card>
         {store?.rating ? (
           <Text style={{ color: colors.text, fontWeight: '600' }}>
@@ -1677,6 +1686,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           })
         )}
       </Card>
+        </>
+      ) : null}
       <SectionTitle>Connection</SectionTitle>
       <Card>
         <View style={styles.rowBetween}>
@@ -1744,7 +1755,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       case 'orders':
         return renderOrders();
       case 'menu':
-        return renderMenu();
+        return isOwnerRole ? renderMenu() : renderHome();
       case 'more':
         return renderMore();
     }
@@ -1789,7 +1800,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       <View style={styles.flex}>{content()}</View>
 
       <View style={[styles.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]} accessibilityRole="tablist">
-        {TABS.map((t) => {
+        {TABS.filter((t) => t.key !== 'menu' || isOwnerRole).map((t) => {
           const active = tab === t.key;
           const badge = badges[t.key];
           const showBadge = !active && badge ? badge : 0;

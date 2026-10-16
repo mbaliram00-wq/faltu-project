@@ -931,7 +931,19 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         return;
       }
       const orders = await service.listOrdersByStore(user.storeId, filter, deps);
-      res.json(orders);
+      // MAC is Redis state, not a status (ADR-002/010) — decorate the store list
+      // like GET /:id so the board can render the parked-cancel decision.
+      res.json(
+        await Promise.all(
+          orders.map(async (o) => ({
+            ...o,
+            mac:
+              (await service.readMacPending(String(o.id), deps.noteKv)) !== null
+                ? ('PENDING' as const)
+                : null,
+          })),
+        ),
+      );
       return;
     }
     const buyerId = listsAllOrders(user.role)
@@ -967,7 +979,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         menuStore &&
         (service.MAC_PENDING_STATUSES as readonly string[]).includes(existing.status);
       if (macPending) {
-        const parked = await service.requestMerchantCancel(id, body.reason ?? '', deps);
+        const parked = await service.requestMerchantCancel(id, body.reason ?? '', user.sub, deps);
         if (!parked) throw notFound('Order');
         res.status(200).json({ ...parked, mac: 'PENDING' });
         return;
