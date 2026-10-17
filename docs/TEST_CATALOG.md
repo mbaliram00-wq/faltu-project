@@ -136,6 +136,7 @@
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 16 tests |
+| `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |
