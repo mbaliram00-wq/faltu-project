@@ -609,6 +609,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
+| `GET` | `/stores/:storeId/customer-counts` | partner/manager (own store), admin/support | Real per-buyer order counts (customer ordinals) — `{ storeId, counts: Record<buyerId, number> }` from one order groupBy; `?buyerIds=` comma list UUIDs, max 200 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
@@ -713,6 +714,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/ai/suggest` | none (rate-limited) | Smart search: products + summary line (buyer `useAI`) |
 | `POST` | `/ai/voice-intent` | none (rate-limited) | Voice transcript → structured intent (buyer-mobile seam) |
 | `POST` | `/assistant/plan` | buyer | Shopping-assistant basket plan (buyer-web AI plan button) |
+| `POST` | `/spark/ask` | partner/manager (own store), admin/support | Zomato Spark — grounded partner assistant: `{ storeId, question(≤300) }` → `{ answer, source, facts }`. Answers phrased only from real facts (Owner's-Hub window report, rating aggregate, window bestseller); LLM gloss when `LLM_ENABLED=1`, deterministic stands on degrade/failure. Kitchen → 403 (no KPI signal) |
 
 ---
 
@@ -1882,7 +1884,7 @@ passkey/session/history/subscription/supplier methods are stale, 404 if called).
 
 | Group | Mount | Notable routes |
 | --- | --- | --- |
-| Assistant / AI | `/assistant/*`, `/ai/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) — source `apps/backend/monolith/src/ai-routes.ts` (added 2026-10) |
+| Assistant / AI | `/assistant/*`, `/ai/*`, `/spark/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) · `POST /spark/ask` (`sparkAsk` — partner console assistant over real store facts) — source `apps/backend/monolith/src/ai-routes.ts` + `spark-routes.ts` (added 2026-10) |
 | Images | `/images/*` | `GET /meta/:productId` |
 | Cart | `/cart/*` | `POST /reorder-ai` (AI reorder, added alongside) |
 

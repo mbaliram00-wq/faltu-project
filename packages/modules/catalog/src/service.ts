@@ -75,6 +75,12 @@ export interface CatalogServiceDeps {
    * hook → zeroed report.
    */
   getStoreReport?: (storeId: string, days: number) => Promise<StoreReport>;
+  /**
+   * Partner customer ordinals: real per-buyer order counts for the ticket
+   * list's buyers. Injected at the composition root (order module owns the
+   * data). Missing hook → route serves an empty map.
+   */
+  getCustomerOrderCounts?: (storeId: string, buyerIds: string[]) => Promise<Record<string, number>>;
 }
 
 /** Store before rating + fulfillment are attached. */

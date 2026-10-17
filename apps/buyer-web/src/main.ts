@@ -136,6 +136,9 @@ let productsLoading = false;
 const SEED_BUYER_ID = '11111111-1111-4111-8111-111111111111';
 let stores: Store[] = [];
 let products: StoreProduct[] = [];
+/** ETERNAL_SPLIT retail media: productId → campaignId for placed (score>0) ads. */
+let sponsored = new Map<string, string>();
+const shownAdImpressions = new Set<string>();
 let categories: CatalogCategoryFacet[] = [];
 let cities: CityConfig[] = [];
 let selectedCitySlug = 'gurgaon';
@@ -916,6 +919,28 @@ productsLoading = false;
   products = result.products;
   categories = result.categories ?? [];
   searchBackend = result.backend ?? '';
+  // ETERNAL_SPLIT retail media: sponsored-first feed. Module semantics keep
+  // zero-relevance campaigns out (score 0), so only real placements reorder
+  // and count impressions; anything else leaves the organic order untouched.
+  sponsored = new Map();
+  try {
+    const placed = (await client().rankAds(selectedStoreId))
+      .filter((r) => r.score > 0)
+      .slice(0, 2);
+    sponsored = new Map(placed.map((r) => [r.productId, r.campaignId]));
+    if (sponsored.size) {
+      const reordered = products.filter((p) => sponsored.has(String(p.id)));
+      products = [...reordered, ...products.filter((p) => !sponsored.has(String(p.id)))];
+    }
+    for (const r of placed) {
+      if (!shownAdImpressions.has(r.campaignId)) {
+        shownAdImpressions.add(r.campaignId);
+        void client().trackAdEvent('impression', r.campaignId);
+      }
+    }
+  } catch {
+    // ads down → organic feed untouched
+  }
   // Don't call render() here — callers decide full render vs targeted patch
 }
 
@@ -1685,7 +1710,7 @@ function renderProductRow(p: StoreProduct): string {
     ${p.imageUrl ? `<img class="product-thumb" src="${escapeHtml(API_BASE + p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" width="80" height="80" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />` : ''}
     <div class="product-thumb product-thumb--placeholder" style="${p.imageUrl ? 'display:none' : ''}">${escapeHtml(String(p.name ?? '?')[0] ?? '?')}</div>
                 <button type="button" class="product-info" data-detail="${p.id}" style="cursor:pointer;background:none;border:none;padding:0;text-align:left;width:100%">
-      <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${isBestseller ? ` <span class="badge-bestseller" title="Top rated">${icon('star', 'icon-sm')} Bestseller</span>` : ''}${isPopular ? ` <span class="badge-popular" title="Frequently ordered">${icon('bolt', 'icon-sm')} Popular</span>` : ''}</div>
+      <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${isBestseller ? ` <span class="badge-bestseller" title="Top rated">${icon('star', 'icon-sm')} Bestseller</span>` : ''}${isPopular ? ` <span class="badge-popular" title="Frequently ordered">${icon('bolt', 'icon-sm')} Popular</span>` : ''}${sponsored.has(String(p.id)) ? ` <span class="badge-sponsored" title="Sponsored placement">Sponsored</span>` : ''}</div>
       <div class="product-meta">
         ${originalPrice ? `<span class="product-price-original" aria-label="Original price ${fmtPaisa(originalPrice)}">${fmtPaisa(originalPrice)}</span>` : ''}
         <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>${savings && savings > 0 ? `<span class="product-savings-badge" aria-label="You save ${fmtPaisa(savings)}">${fmtPaisa(savings)} off</span>` : ''}
@@ -4073,7 +4098,9 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
           setTimeout(() => cartIcon.classList.remove('cart-icon--bump'), 350);
         }
       }
-      void addFlow(id);
+      const adCampaign = sponsored.get(String(id));
+    if (adCampaign) void client().trackAdEvent('click', adCampaign);
+    void addFlow(id);
     });
   });
   document.querySelectorAll('[data-fav]').forEach((btn) => {

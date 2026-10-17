@@ -364,6 +364,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setReport(null);
     setTimeline([]);
     setTimelineFor('');
+    setRealCounts(null);
+    setSparkAnswer('');
     say('Signed out');
   }, [say]);
 
@@ -386,7 +388,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const all = await api.listOrders();
         // Foreign roles get a notice, not a board — their own orders must not drive
         // the KDS, badges or the ringer.
-        setOrders(RESTAURANT_ROLES.has(String(u.role)) ? all : []);
+        const inRoles = RESTAURANT_ROLES.has(String(u.role));
+        setOrders(inRoles ? all : []);
+        // Ordinal counts: real per-buyer history; the loaded window stays the
+        // fallback so a failed fetch (kitchen 403, offline) never blanks the pill.
+        if (inRoles && sid) {
+          const buyerIds = [...new Set(all.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
+          if (buyerIds.length) {
+            setRealCounts(await api.customerOrderCounts(sid, buyerIds).catch(() => null));
+          }
+        }
         if (sid) {
           try {
             setProducts(await api.listStoreProducts(sid, { includeUnlisted: true }));
@@ -891,7 +902,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const awaiting = useMemo(() => awaitingIds(orders), [orders]);
   const unacked = useMemo(() => unacknowledgedIds(awaiting, ackedRef.current), [awaiting, ackEpoch]);
-  const custCounts = useMemo(() => customerOrderCounts(orders), [orders]);
+  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
+  const [sparkAnswer, setSparkAnswer] = useState('');
+  const custCounts = useMemo(() => {
+    if (realCounts) return new Map(Object.entries(realCounts));
+    return customerOrderCounts(orders);
+  }, [realCounts, orders]);
 
   // Ringer loop: foreground-only, stops on ack/accept/decline/background.
   useEffect(() => {
@@ -2298,6 +2314,45 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           })
         )}
       </Card>
+      {role !== 'kitchen' ? (
+        <>
+          <SectionTitle>Spark</SectionTitle>
+          <Card>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Ask about your store — sales, ratings, best sellers. Answers use real data only.
+            </Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              value={ownerForm['spark-q'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'spark-q': v }))}
+              placeholder="e.g. how were sales this week?"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Ask Spark"
+            />
+            <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs, alignItems: 'center' }}>
+              <Btn
+                title="Ask"
+                compact
+                loading={busy === 'spark-ask'}
+                disabled={!(ownerForm['spark-q'] ?? '').trim()}
+                onPress={() =>
+                  run('spark-ask', async () => {
+                    const r = await api.sparkAsk(storeId, (ownerForm['spark-q'] ?? '').trim());
+                    setSparkAnswer(r.answer);
+                    return 'Answered below';
+                  })
+                }
+                accessibilityLabel="Ask Spark"
+              />
+              {sparkAnswer ? (
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} accessibilityLiveRegion="polite">
+                  {sparkAnswer}
+                </Text>
+              ) : null}
+            </View>
+          </Card>
+        </>
+      ) : null}
 
           <SectionTitle>Help centre</SectionTitle>
       <Card>

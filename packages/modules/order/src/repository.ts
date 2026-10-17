@@ -652,6 +652,64 @@ export async function findDeliveredAt(orderId: string): Promise<Date | null> {
  * `olderThan` (first PAYMENT_CONFIRMED OrderEvent). The sweep cancels these.
  * Oldest first so a backlog drains in arrival order.
  */
+/**
+ * Real per-buyer order counts for a store (partner ordinals — no window
+ * approximation). One groupBy, so the ticket list stays a single round-trip.
+ */
+export async function buyerOrderCounts(
+  storeId: string,
+  buyerIds: string[],
+): Promise<Record<string, number>> {
+  if (buyerIds.length === 0) return {};
+  const grouped = await prisma.order.groupBy({
+    by: ['buyerId'],
+    where: { storeId, buyerId: { in: buyerIds } },
+    _count: { _all: true },
+  });
+  const out: Record<string, number> = {};
+  for (const row of grouped) out[row.buyerId] = row._count._all;
+  return out;
+}
+
+/**
+ * Window bestsellers for Spark ("what's my top dish?"): summed paid-line
+ * quantities per product, at most `take` rows. Revenue per dish stays out —
+ * prisma groupBy cannot multiply unit×qty; money lives on the report.
+ */
+export async function topProducts(
+  storeId: string,
+  days: number,
+  take: number,
+): Promise<{ productId: string; name: string | null; qty: number }[]> {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const grouped = await prisma.orderItem.groupBy({
+    by: ['productId'],
+    where: {
+      order: {
+        storeId,
+        createdAt: { gte: since },
+        status: { notIn: ['CANCELLED', 'RETURNED', 'PENDING_PAYMENT'] },
+      },
+    },
+    _sum: { quantity: true },
+  });
+  const ranked = grouped
+    .filter((g) => (g._sum.quantity ?? 0) > 0)
+    .sort((a, b) => (b._sum.quantity ?? 0) - (a._sum.quantity ?? 0))
+    .slice(0, take);
+  if (ranked.length === 0) return [];
+  const names = await prisma.product.findMany({
+    where: { id: { in: ranked.map((r) => r.productId) } },
+    select: { id: true, name: true },
+  });
+  const nameById = new Map(names.map((p) => [p.id, p.name]));
+  return ranked.map((r) => ({
+    productId: r.productId,
+    name: nameById.get(r.productId) ?? null,
+    qty: r._sum.quantity ?? 0,
+  }));
+}
+
 export async function listUnacceptedOrderIds(olderThan: Date, take: number): Promise<string[]> {
   const rows = await prisma.order.findMany({
     where: {

@@ -1056,6 +1056,17 @@ export interface FaltuApiClient {
   ) => Promise<StoreOrderRating>;
   /** Partner Owner's Hub: trailing-window sales/orders + today by hour. */
   getStoreReport: (storeId: string, days?: number) => Promise<StoreReport>;
+  /** Zomato parity: real per-buyer order counts for the ticket list (ordinals). */
+  customerOrderCounts: (storeId: string, buyerIds: string[]) => Promise<Record<string, number>>;
+  /** Zomato Spark parity: partner console assistant (grounded facts; LLM-glossed when enabled). */
+  sparkAsk: (
+    storeId: string,
+    question: string,
+  ) => Promise<{
+    answer: string;
+    source: string;
+    facts?: Record<string, unknown>;
+  }>;
   setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
   setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
   scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
@@ -2262,6 +2273,18 @@ export interface FaltuApiClient {
   patchStoreOutletInfo: (storeId: string, input: { fssaiNumber?: string; bankDetails?: unknown; name?: string; location?: string }) => Promise<Store>;
   /** Zomato parity: dish add-ons (Phase 3). */
   listProductAddons: (storeId: string, productId: string) => Promise<Addon[]>;
+  /** ETERNAL_SPLIT retail media: this store's sponsored campaigns, relevance-ranked. */
+  rankAds: (storeId: string) => Promise<
+    {
+      campaignId: string;
+      productId: string;
+      bidPaisa: number;
+      relevance: number;
+      score: number;
+    }[]
+  >;
+  /** Retail media counter ingest — 202 fire-and-forget, swallowed failures. */
+  trackAdEvent: (type: 'impression' | 'click', campaignId: string) => Promise<{ accepted: boolean } | void>;
   /** POST /stores/:storeId/products/:productId/addons — pricePaisa is integer paisa. */
   createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) => Promise<Addon>;
   patchAddon: (addonId: string, input: { name?: string; pricePaisa?: number; active?: boolean }) => Promise<Addon>;
@@ -3116,6 +3139,17 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getStoreReport: (storeId, days = 7) =>
       request<StoreReport>('GET', `/stores/${storeId}/report?days=${days}`),
+    sparkAsk: (storeId, question) =>
+      request<{ answer: string; source: string; facts?: Record<string, unknown> }>(
+        'POST',
+        '/spark/ask',
+        { storeId, question },
+      ),
+    customerOrderCounts: (storeId, buyerIds) =>
+      request<{ counts: Record<string, number> }>(
+        'GET',
+        `/stores/${storeId}/customer-counts?buyerIds=${encodeURIComponent(buyerIds.join(','))}`,
+      ).then((r) => r.counts),
     setStoreOpen: (storeId, isOpen) => request<Store>('PATCH', `/stores/${storeId}/open`, { isOpen }),
     setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
     scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
@@ -4074,6 +4108,23 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'GET',
         `/stores/${encodeURIComponent(storeId)}/products/${encodeURIComponent(productId)}/addons`,
       ),
+    /** ETERNAL_SPLIT retail media: sponsored campaigns for the store's feed. */
+    rankAds: (storeId: string) =>
+      request<{
+        ranked: {
+          campaignId: string;
+          productId: string;
+          bidPaisa: number;
+          relevance: number;
+          score: number;
+        }[];
+      }>('GET', `/ads/rank?storeId=${encodeURIComponent(storeId)}`).then((r) => r.ranked),
+    /** Retail media counter ingest (202 — fire-and-forget from the client). */
+    trackAdEvent: (type: 'impression' | 'click', campaignId: string) =>
+      request<{ accepted: boolean }>('POST', '/ads/events', {
+        type,
+        campaignId,
+      }).catch(() => undefined),
     createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) =>
       request<Addon>(
         'POST',

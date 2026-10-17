@@ -59,6 +59,8 @@ const MONOLITH_DIRECT = new Set([
   'POST /ai/suggest',
   'POST /ai/voice-intent',
   'POST /assistant/plan',
+  // spark-routes.ts — same factory shape as ai-routes, mounted `/spark`.
+  'POST /spark/ask',
 ]);
 
 /** Gated by ENABLE_PROTOTYPES or internal — not Stage 1 public contract. */

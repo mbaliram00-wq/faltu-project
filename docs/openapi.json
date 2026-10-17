@@ -7860,6 +7860,70 @@
         }
       }
     },
+    "/stores/{storeId}/customer-counts": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Real per-buyer order counts (customer ordinals)",
+        "description": "Partner/manager of the store (or admin/support). One groupBy over the store's orders returns the true order count per requested buyer, so the ticket list shows real ordinals instead of a loaded-window guess.",
+        "operationId": "customerOrderCounts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "buyerIds",
+            "in": "query",
+            "required": true,
+            "description": "Comma-separated buyer UUIDs (at most 200).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order counts keyed by buyerId (absent buyer = 0 count)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "storeId",
+                    "counts"
+                  ],
+                  "properties": {
+                    "storeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/stores/{storeId}/report": {
       "get": {
         "tags": [
@@ -20432,6 +20496,74 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/spark/ask": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Spark \u2014 partner console assistant over real store facts",
+        "description": "api-client `sparkAsk`. Partner/manager of the store (or admin/support; kitchen is 403'd \u2014 Spark reads KPI signal). Answers are grounded: the deterministic engine phrases the store's Owner's-Hub report, rating aggregate and window bestseller; when `LLM_ENABLED=1` the LLM may paraphrase the same facts (degraded or failed \u2192 deterministic stands). Never invents numbers.",
+        "operationId": "sparkAsk",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "storeId",
+                  "question"
+                ],
+                "properties": {
+                  "storeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "question": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Grounded answer + the facts it was computed from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "answer",
+                    "source"
+                  ],
+                  "properties": {
+                    "answer": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "`facts` when deterministic stands; LLM gloss returns `llm-or-facts`"
+                    },
+                    "facts": {
+                      "type": "object",
+                      "description": "SparkFacts the answer used (window report, rating aggregate, top dish)"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

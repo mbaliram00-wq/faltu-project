@@ -305,6 +305,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `catalog-store-ratings` | GET | `/stores/:storeId/ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `listStoreOrderRatings` | store rating aggregate + recent order ratings (no buyer identity); `?limit=` 1–50, `?stars=` 1–5, `?q=` text match |
 | `catalog-store-rating-reply` | PATCH | `/stores/:storeId/ratings/:orderId` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `replyStoreRating` | `{ reply }` 1–300 chars → 200 updated rating item; 404 order not in store / no rating |
 | `catalog-store-report` | GET | `/stores/:storeId/report` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `getStoreReport` | Owner's Hub aggregates: trailing `?days=` 1–30 (default 7) completed sales/orders + cancelled, previous equal window for deltas, today's sales by local hour (no buyer identity) |
+| `catalog-store-customer-counts` | GET | `/stores/:storeId/customer-counts` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `customerOrderCounts` | real per-buyer order counts (ordinals): `?buyerIds=` comma UUID list, max 200; one order groupBy at the composition root (`buyerOrderCounts` in order module) |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
 | `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |
@@ -367,6 +368,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `ai-suggest` | POST | `/ai/suggest` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiSuggest` | Smart search: store-scoped hits + summary; LLM feature `search` when `LLM_ENABLED=1`, else deterministic intent summary |
 | `ai-voice-intent` | POST | `/ai/voice-intent` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiVoiceIntent` | Transcript → {search, shopping-list, unsupported}; LLM feature `voice` refined, deterministic parse is fallback |
 | `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | JWT | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
+| `spark-ask` | POST | `/spark/ask` | `apps/backend/monolith/src/spark-routes.ts` | partner/manager (own store); admin/support (kitchen 403) | `sparkAsk` | grounded console assistant: deterministic answers over the Owner's-Hub report + rating aggregate + window bestseller (`topProducts`); LLM feature `assistant` gloss when enabled, deterministic stands on degrade |
 
 ### Zomato Restaurant Partner parity routes (2026-10)
 

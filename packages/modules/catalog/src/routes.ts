@@ -934,6 +934,32 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     }),
   );
 
+  /** Partner customer ordinals: real per-buyer order counts (Zomato #n badge). */
+  catalogRoutes.get(
+    '/stores/:storeId/customer-counts',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const buyerIds = String(req.query['buyerIds'] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (buyerIds.length > 200) throw badRequest('buyerIds must contain at most 200 ids');
+      if (!buyerIds.length || buyerIds.some((id) => !service.isUuid(id))) {
+        throw badRequest('buyerIds must be a comma-separated list of UUIDs');
+      }
+      const counts = (await deps.getCustomerOrderCounts?.(storeId, buyerIds)) ?? {};
+      res.json({ storeId, counts });
+    }),
+  );
+
   /** Explicit search endpoint (Typesense-ready response envelope). */
   catalogRoutes.get(
     '/catalog/search',

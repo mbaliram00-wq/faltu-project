@@ -52,6 +52,14 @@
 - **Prevention rule:** when a composition-root dep reaches a new producer function, add the name to the producer's index.ts in the same edit, before typecheck.
 - **Promoted:** not yet.
 
+### 2026-10-17 — Spark route passed openapi + matrix yet failed `check:api-contract`: "not found in route sources"
+
+- **Symptom:** `pnpm verify` api-contract check failed (`OpenAPI POST /spark/ask not found in route sources`) even though spark-routes.ts, server.ts mount, openapi.yml, API.md and the matrix row all existed.
+- **Root cause:** the checker discovers routes via a `\w+Routes.(get|post)` regex over module route files plus an explicit `MONOLITH_DIRECT` allowlist for monolith factories (ai-routes precedent — router vars are function args the regex cannot see). A new monolith route factory (`spark-routes.ts`) needs itself listed there; docs alone never satisfy the check.
+- **Fix:** added `POST /spark/ask` to `MONOLITH_DIRECT` in `docs/scripts/check-api-contract.mjs`.
+- **Prevention rule:** every new monolith-side route file (factory-injected router) gets THREE edits, not two: docs (openapi/API.md/matrix) + the `MONOLITH_DIRECT` entry in `docs/scripts/check-api-contract.mjs`.
+- **Promoted:** not yet.
+
 ### 2026-10-01 — thin cart lines × grocery-only feed: restaurant cart rows rendered `Item <uuid> ₹0`
 
 - **Symptom:** food journey E2E reached the cart but rows showed `Item 61000000-… ₹0 × 1` instead of `Cheese Burger ₹159`.

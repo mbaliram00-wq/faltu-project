@@ -48,6 +48,9 @@ import {
   saveRating,
   RATEABLE_STATUSES,
   buildStoreReport,
+  buyerOrderCounts,
+  topProducts,
+  type StoreReport,
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
@@ -96,6 +99,7 @@ import { createSupportRoutes } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createSparkRoutes, type SparkDeps } from './spark-routes.js';
 import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
 import {
@@ -1798,6 +1802,34 @@ async function getStoreFulfillment(storeId: string) {
     return null;
   }
 }
+// Partner Owner's Hub: one scan covering the window + the equal-length
+// window before it (deltas). Aggregation math lives in @faltu/modules/order.
+// shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
+// store's order volume crosses that.
+const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> => {
+  const nowMs = Date.now();
+  const rows = await prisma.order.findMany({
+    where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
+    select: { id: true, status: true, totalPaisa: true, createdAt: true },
+    take: 20_000,
+  });
+  // Money returned to the buyer is not sales; SETTLED rows hide that, so
+  // check the payment ledger for the settled ones only.
+  const settledIds = rows.filter((r) => r.status === 'SETTLED').map((r) => r.id);
+  const refunded = settledIds.length
+    ? await prisma.payment.findMany({
+        where: { orderId: { in: settledIds }, status: 'REFUNDED' },
+        select: { orderId: true },
+      })
+    : [];
+  return buildStoreReport(
+    rows,
+    nowMs,
+    days,
+    new Set(refunded.map((r) => r.orderId)),
+  );
+};
+
 app.use(
   createCatalogRoutes({
     isFeatureEnabled,
@@ -1869,29 +1901,9 @@ app.use(
     // window before it (deltas). Aggregation math lives in @faltu/modules/order.
     // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
     // store's order volume crosses that.
-    getStoreReport: async (storeId, days) => {
-      const nowMs = Date.now();
-      const rows = await prisma.order.findMany({
-        where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
-        select: { id: true, status: true, totalPaisa: true, createdAt: true },
-        take: 20_000,
-      });
-      // Money returned to the buyer is not sales; SETTLED rows hide that, so
-      // check the payment ledger for the settled ones only.
-      const settledIds = rows.filter((r) => r.status === 'SETTLED').map((r) => r.id);
-      const refunded = settledIds.length
-        ? await prisma.payment.findMany({
-            where: { orderId: { in: settledIds }, status: 'REFUNDED' },
-            select: { orderId: true },
-          })
-        : [];
-      return buildStoreReport(
-        rows,
-        nowMs,
-        days,
-        new Set(refunded.map((r) => r.orderId)),
-      );
-    },
+    getStoreReport: storeReportFor,
+    getCustomerOrderCounts: async (storeId, buyerIds) =>
+      buyerOrderCounts(storeId, buyerIds),
     getAvailableByProduct: storeAvailableMap,
     getStoreFulfillment,
     isMenuStore,
@@ -2131,6 +2143,16 @@ const aiDeps: AiDeps = {
 };
 app.use('/assistant', aiLimiter, requireAuth, createAssistantRoutes(aiDeps));
 app.use('/ai', aiLimiter, createAiRoutes(aiDeps));
+
+// Spark — partner console assistant over real facts (report/ratings/bestseller).
+const sparkDeps: SparkDeps = {
+  report: storeReportFor,
+  ratingSummary: async (storeId) => readStoreRating(storeId, ratingKv),
+  topDishes: async (storeId, days, take) => topProducts(storeId, days, take),
+  gateway: llmGateway,
+  llmEnabled: env.LLM_ENABLED === '1',
+};
+app.use('/spark', aiLimiter, requireAuth, createSparkRoutes(sparkDeps));
 
 // Stage 19: buyer favorites (Redis `faltu:favorites:{userId}`)
 // Stage 36: attach product names from catalog on list

@@ -103,6 +103,11 @@ let feedbackStars = 0;
 const feedbackReplyDrafts = new Map<string, string>();
 /** buyerId → order count over the store's recent orders (customer ordinal chip). */
 let customerCounts = new Map<string, number>();
+/** Zomato Spark: partner assistant state (question draft + latest answer). */
+let sparkQ = '';
+let sparkBusy = false;
+let sparkAnswer = '';
+let sparkError = '';
 /** Per-dish editor drafts keyed `${pid}:${field}` — a re-render must not discard typing. */
 const menuDrafts = new Map<string, string>();
 /** Fields shown on every open dish editor, in order. */
@@ -268,8 +273,15 @@ async function refresh() {
   }
   const sid = String(me?.storeId ?? '');
   const fetchedOrders = await api.listOrders().catch(() => []);
-  // Ordinal counts need the store's recent history, not just the live queue.
-  customerCounts = customerOrderCounts(fetchedOrders);
+  // Ordinal counts: real per-buyer history beats the loaded-window guess.
+  // A failed fetch (kitchen 403, offline) keeps the window fallback — never blank.
+  const buyerIds = [...new Set(fetchedOrders.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
+  const realCounts = buyerIds.length
+    ? await api.customerOrderCounts(sid, buyerIds).catch(() => null)
+    : null;
+  customerCounts = realCounts
+    ? new Map(Object.entries(realCounts).map(([k, v]) => [k, Number(v)]))
+    : customerOrderCounts(fetchedOrders);
   // The restaurant board only drives orders the kitchen role can still act on.
   orders = fetchedOrders.filter((o) => {
     const b = bucketOf(String(o.status));
@@ -808,6 +820,23 @@ function renderFeedback(): string {
     </section>`;
 }
 
+/** Zomato Spark: grounded partner assistant (real facts, never invented numbers). */
+function renderSpark(): string {
+  // Kitchen reads no KPI signal — hide the card instead of a 403 it cannot use.
+  if (String(me?.role ?? '') === 'kitchen') return '';
+  return `
+    <section class="card" id="spark-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Spark<span class="muted" style="font-weight:400"> · ask about your store</span></h2>
+      <div class="row" style="margin:.4rem 0">
+        <input aria-label="Ask Spark" type="text" id="spark-q" placeholder="e.g. how were sales this week? top dish? rating?" value="${escapeHtml(sparkQ)}" maxlength="300" style="max-width:24rem">
+        <button type="button" id="spark-ask" ${sparkBusy ? 'disabled' : ''}>Ask</button>
+      </div>
+      ${sparkError ? `<p class="status-error" role="alert">${escapeHtml(sparkError)}</p>` : ''}
+      ${sparkAnswer ? `<p style="margin:.3rem 0" aria-live="polite">${escapeHtml(sparkAnswer)}</p>` : ''}
+      <p class="muted" style="margin:.1rem 0 0">Answers only use your store's real data — sales vs the previous week, ratings, and best sellers.</p>
+    </section>`;
+}
+
 function renderNotifications() {
   const unread = notifications.filter((n) => !n.read).length;
   const body = notifications.length
@@ -870,7 +899,7 @@ function render() {
       ${
         me && !CONSOLE_ROLES.has(String(me.role))
           ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderMenu() + renderFeedback() + renderNotifications()
+          : renderBoard() + renderIntake() + renderMenu() + renderFeedback() + renderSpark() + renderNotifications()
       }
     </main>
   `;
@@ -1145,6 +1174,30 @@ function render() {
       feedbackStars = Number((btn as HTMLElement).dataset['fbStar'] ?? 0) || 0;
       render();
     });
+  });
+
+  // Spark wiring: draft persists across re-renders; Ask → POST /spark/ask.
+  bindEvent(document.querySelector('#spark-q'), 'input', () => {
+    sparkQ = (document.querySelector('#spark-q') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#spark-q'), 'change', () => render());
+  bindEvent(document.querySelector('#spark-ask'), 'click', () => {
+    if (sparkBusy || !sparkQ.trim()) return;
+    sparkBusy = true;
+    sparkError = '';
+    render();
+    void client()
+      .sparkAsk(String(me?.storeId ?? ''), sparkQ.trim())
+      .then((r) => {
+        sparkAnswer = r.answer;
+        sparkBusy = false;
+        render();
+      })
+      .catch((e) => {
+        sparkBusy = false;
+        sparkError = friendlyError(e);
+        render();
+      });
   });
   document.querySelectorAll('[data-fb-reply-draft]').forEach((el) => {
     bindEvent(el, 'input', () => {
