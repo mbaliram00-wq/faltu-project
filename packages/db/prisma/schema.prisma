@@ -8,90 +8,231 @@ datasource db {
 }
 
 model Store {
-  id        String           @id @default(uuid())
-  name      String
-  location  String?
-  state     String           @default("KARNATAKA")
+  id                   String                 @id @default(uuid())
+  name                 String
+  location             String?
+  state                String                 @default("KARNATAKA")
   /**
    * Food discovery (FOOD_HOME.md): null = grocery, set = restaurant cuisine.
    */
-  cuisine   String?
-  /** Restaurant cover image path — `/images/{id}` serves an SVG placeholder. */
-  imageUrl  String?
+  cuisine              String?
+  /**
+   * Restaurant cover image path — `/images/{id}` serves an SVG placeholder.
+   */
+  imageUrl             String?
   /**
    * Per-store serviceability (SERVICEABILITY.md) — overrides city anchor when set.
    */
-  lat       Float?
-  lng       Float?
-  radiusKm  Float?
+  lat                  Float?
+  lng                  Float?
+  radiusKm             Float?
   /**
    * Owning partner (User role=partner) — weekly partner payout leg.
    */
-  partnerId String?
-  partner   User?            @relation("StorePartner", fields: [partnerId], references: [id])
+  partnerId            String?
+  partner              User?                  @relation("StorePartner", fields: [partnerId], references: [id])
   /**
    * Partner manual availability switch: false forces `openNow=false` on every
    * store payload regardless of city hours. City open/close windows stay the
    * time-of-day layer.
    */
-  isOpen    Boolean          @default(true)
-  /** Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip. */
-  intakeMode String          @default("OPEN")
-  /** SCHEDULED intake: accept no orders until this instant, then auto-open. */
-  intakeResumeAt DateTime?
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-  products  Product[]
-  orders    Order[]
-  slots     StockSlot[]
-  picklists Picklist[]
-  webhooks  PartnerWebhook[]
-  replenishments ReplenishmentRequest[]
-  adCampaigns    AdCampaign[]
+  isOpen               Boolean                @default(true)
+  /**
+   * Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip.
+   */
+  intakeMode           String                 @default("OPEN")
+  /**
+   * SCHEDULED intake: accept no orders until this instant, then auto-open.
+   */
+  intakeResumeAt       DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  products             Product[]
+  orders               Order[]
+  slots                StockSlot[]
+  picklists            Picklist[]
+  webhooks             PartnerWebhook[]
+  replenishments       ReplenishmentRequest[]
+  adCampaigns          AdCampaign[]
+  categoryConfigs      CategoryConfig[]
+  staff                Staff[]
+  leaveSchedules       LeaveSchedule[]
+  addons               Addon[]
+  supportCases         SupportCase[]
+  /**
+   * FSSAI license number (Zomato outlet management).
+   */
+  fssaiNumber          String?
+  /**
+   * Bank details snapshot for payouts (Zomato outlet management).
+   */
+  bankDetails          Json?
+  /**
+   * Rush hour mode: extends prep time during peak (Zomato rush hour).
+   */
+  rushHourActive       Boolean                @default(false)
+  rushHourExtraMinutes Int                    @default(15)
 }
 
 model Product {
-  id          String      @id @default(uuid())
-  storeId     String
-  name        String
-  description String?
-  pricePaisa  Int
-  category    String?
-  imageUrl    String?
-  /** Grocery identity (PRODUCT_DETAILS.md): brand, pack, unit — display + unit price. */
-  brand       String?
-  /** Pack size as catalogued ("500 g", "1 L", "6 pieces") — never inferred from an image. */
-  packSize    String?
-  /** Base unit of measure: "g" | "ml" | "pieces". null = no unit economics. */
-  unit        String?
-  /** MRP in paisa; null = no discount story. Only shown when > pricePaisa. */
-  mrpPaisa    Int?
-  /** Extra gallery images beyond imageUrl (front/back/nutrition…). Authoritative only. */
-  images      String[]    @default([])
-  /** Variant group: pack-size siblings are separate Product rows sharing this id. */
-  variantGroupId String?
-  /** Chip label for the variant selector ("500 g", "1 kg"). */
-  variantLabel   String?
-  /** Explicit vegetarian flag. null = unknown (clients fall back to keyword heuristic). */
-  veg            Boolean?
-  /** GS1 GTIN for scan confirm; null = no scan for this SKU. */
-  barcode        String?
-  /** Shelf location the picker walks to; null = location unknown. */
-  location       String?
+  id              String      @id @default(uuid())
+  storeId         String
+  name            String
+  description     String?
+  pricePaisa      Int
+  category        String?
+  imageUrl        String?
+  /**
+   * Grocery identity (PRODUCT_DETAILS.md): brand, pack, unit — display + unit price.
+   */
+  brand           String?
+  /**
+   * Pack size as catalogued ("500 g", "1 L", "6 pieces") — never inferred from an image.
+   */
+  packSize        String?
+  /**
+   * Base unit of measure: "g" | "ml" | "pieces". null = no unit economics.
+   */
+  unit            String?
+  /**
+   * MRP in paisa; null = no discount story. Only shown when > pricePaisa.
+   */
+  mrpPaisa        Int?
+  /**
+   * Extra gallery images beyond imageUrl (front/back/nutrition…). Authoritative only.
+   */
+  images          String[]    @default([])
+  /**
+   * Variant group: pack-size siblings are separate Product rows sharing this id.
+   */
+  variantGroupId  String?
+  /**
+   * Chip label for the variant selector ("500 g", "1 kg").
+   */
+  variantLabel    String?
+  /**
+   * Explicit vegetarian flag. null = unknown (clients fall back to keyword heuristic).
+   */
+  veg             Boolean?
+  /**
+   * GS1 GTIN for scan confirm; null = no scan for this SKU.
+   */
+  barcode         String?
+  /**
+   * Shelf location the picker walks to; null = location unknown.
+   */
+  location        String?
   /**
    * Catalog visibility. false = item hidden from lists/search (Mode F rejected
    * it as IOOS). true = visible. Not a stock counter — Mode Q stock lives in
    * StockSlot and OOS on a dark store is the substitution flow, not this flag.
    */
-  listed         Boolean      @default(true)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  store       Store       @relation(fields: [storeId], references: [id])
-  orderItems  OrderItem[]
+  listed          Boolean     @default(true)
+  /**
+   * Nutritional info per serving (Zomato nutritional info).
+   */
+  nutritionalInfo Json?
+  /**
+   * Meat type tag: chicken | mutton | fish | prawn | paneer | egg | other.
+   */
+  meatType        String?
+  /**
+   * Serving info (e.g. "serves 2", "250 g").
+   */
+  servingInfo     String?
+  /**
+   * GST rate percent (item-level bifurcation). Null = no GST.
+   */
+  gstRate         Int?
+  /**
+   * Spice level: mild | medium | hot | extra-hot.
+   */
+  spiceLevel      String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  store           Store       @relation(fields: [storeId], references: [id])
+  orderItems      OrderItem[]
+  addons          Addon[]
 
   @@index([category])
   @@index([storeId, category])
   @@index([variantGroupId])
+}
+
+/**
+ * Per-category configuration: timings (when items are visible), OOS, sort order.
+ */
+model CategoryConfig {
+  id        String   @id @default(uuid())
+  storeId   String
+  name      String
+  listed    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  /**
+   * Time windows when this category is visible. null = always visible.
+   * [{days: [1,2,3,4,5], start: "06:00", end: "11:00"}, ...]
+   * days: 0=Sun … 6=Sat. start/end: HH:MM 24h.
+   */
+  timings   Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id])
+
+  @@unique([storeId, name])
+  @@index([storeId])
+}
+
+/**
+ * Staff member assigned to an outlet (Zomato staff management).
+ */
+model Staff {
+  id        String   @id @default(uuid())
+  storeId   String
+  name      String
+  phone     String?
+  role      String   @default("kitchen") // kitchen | manager | rider
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, active])
+}
+
+/**
+ * Planned store closure / leave (Zomato schedule leaves).
+ */
+model LeaveSchedule {
+  id        String   @id @default(uuid())
+  storeId   String
+  label     String
+  startDate DateTime
+  endDate   DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, startDate])
+}
+
+/**
+ * Add-on item that can be attached to a product (Zomato add-ons).
+ */
+model Addon {
+  id         String   @id @default(uuid())
+  storeId    String
+  productId  String
+  name       String
+  pricePaisa Int
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  store      Store    @relation(fields: [storeId], references: [id])
+  product    Product  @relation(fields: [productId], references: [id])
+
+  @@index([storeId, productId])
+  @@index([productId])
 }
 
 model User {
@@ -115,64 +256,72 @@ model User {
 }
 
 model Order {
-  id               String              @id @default(uuid())
-  buyerId          String
-  storeId          String
-  status           String              @default("CREATED")
-  totalPaisa       Int                 @default(0)
-  /** Optimistic concurrency for status transitions (CAS). */
-  version          Int                 @default(0)
+  id                String              @id @default(uuid())
+  buyerId           String
+  storeId           String
+  status            String              @default("CREATED")
+  totalPaisa        Int                 @default(0)
+  /**
+   * Optimistic concurrency for status transitions (CAS).
+   */
+  version           Int                 @default(0)
   /**
    * Fee itemization (DYNAMIC_PRICING.md) — base city fee × surge, persisted at checkout.
    */
-  deliveryFeePaisa Int                 @default(0)
-  surgeMultiplier  Float               @default(1)
-  surgeFeePaisa    Int                 @default(0)
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
+  deliveryFeePaisa  Int                 @default(0)
+  surgeMultiplier   Float               @default(1)
+  surgeFeePaisa     Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
   /**
    * First time the order reached DELIVERED — weekly settlement keying (payouts).
    */
-  deliveredAt      DateTime?
+  deliveredAt       DateTime?
   /**
    * First time the order entered PICKING — server-authoritative prep timer.
    */
-  prepStartedAt    DateTime?
+  prepStartedAt     DateTime?
   /**
    * Partner-set kitchen prep time in minutes (Zomato KPT) — declared on
    * STORE_ACCEPTED. null = not declared. Declared only, never enforced.
    */
-  prepMinutes      Int?
-  /** First picker lock; second picker cannot advance this order. */
-  pickerId         String?
-  pickerLockedAt   DateTime?
+  prepMinutes       Int?
+  /**
+   * First picker lock; second picker cannot advance this order.
+   */
+  pickerId          String?
+  pickerLockedAt    DateTime?
   /**
    * Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1).
    */
-  deviceId         String?
-  deliveryAddress  String?
+  deviceId          String?
+  deliveryAddress   String?
   /**
    * Payment method at checkout: PREPAID (PSP captured) or COD (cash on delivery).
    */
-  paymentMethod    String              @default("PREPAID")
-  /** COD amount due in paisa (0 for prepaid). */
-  codDuePaisa      Int                 @default(0)
-  /** COD amount actually collected by the rider. */
-  codCollectedPaisa Int                @default(0)
+  paymentMethod     String              @default("PREPAID")
+  /**
+   * COD amount due in paisa (0 for prepaid).
+   */
+  codDuePaisa       Int                 @default(0)
+  /**
+   * COD amount actually collected by the rider.
+   */
+  codCollectedPaisa Int                 @default(0)
   /**
    * COD lifecycle: NONE | UNPAID | PARTIAL | PAID | FAILED |
    * PENDING | RECONCILIATION_REQUIRED.
    */
-  codStatus        String              @default("NONE")
-  buyer            User                @relation(fields: [buyerId], references: [id])
-  store            Store               @relation(fields: [storeId], references: [id])
-  items            OrderItem[]
-  payment          Payment?
-  dispatch         DispatchAssignment?
-  offers           DispatchOffer[]
-  picklist         Picklist?
-  events           OrderEvent[]
-  deliveryProof    DeliveryProof?
+  codStatus         String              @default("NONE")
+  buyer             User                @relation(fields: [buyerId], references: [id])
+  store             Store               @relation(fields: [storeId], references: [id])
+  items             OrderItem[]
+  payment           Payment?
+  dispatch          DispatchAssignment?
+  offers            DispatchOffer[]
+  picklist          Picklist?
+  events            OrderEvent[]
+  deliveryProof     DeliveryProof?
 
   @@index([storeId])
   @@index([status])
@@ -279,11 +428,17 @@ model DeliveryProof {
   id         String    @id @default(uuid())
   orderId    String    @unique
   riderId    String
-  /** OTP | PHOTO | SIGNATURE */
+  /**
+   * OTP | PHOTO | SIGNATURE
+   */
   type       String    @default("OTP")
-  /** PENDING | VERIFIED | FAILED */
+  /**
+   * PENDING | VERIFIED | FAILED
+   */
   status     String    @default("PENDING")
-  /** sha256(orderId + ':' + otp) — the OTP itself is never stored. */
+  /**
+   * sha256(orderId + ':' + otp) — the OTP itself is never stored.
+   */
   otpHash    String?
   photoUrl   String?
   attempts   Int       @default(0)
@@ -383,7 +538,9 @@ model PicklistItem {
   picklistId String
   productId  String
   quantity   Int
-  /** How many have been confirmed picked server-side. 0 may mean not started. */
+  /**
+   * How many have been confirmed picked server-side. 0 may mean not started.
+   */
   pickedQty  Int      @default(0)
   picked     Boolean  @default(false)
   picklist   Picklist @relation(fields: [picklistId], references: [id])
@@ -481,21 +638,25 @@ model ReturnRequest {
 }
 
 model SupportCase {
-  id         String   @id @default(uuid())
+  id         String               @id @default(uuid())
   buyerId    String?
   riderId    String?
   orderId    String?
   subject    String
-  status     String   @default("OPEN") // OPEN | RESOLVED | CLOSED
-  intent     String   @default("other") // TicketIntent routing hint
+  status     String               @default("OPEN") // OPEN | RESOLVED | CLOSED
+  intent     String               @default("other") // TicketIntent routing hint
+  /** Store the ticket belongs to (help centre). null = buyer/rider ticket. */
+  storeId    String?
+  store      Store?               @relation(fields: [storeId], references: [id])
   agentId    String? // last-touching support agent
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
   resolvedAt DateTime?
   messages   SupportCaseMessage[]
 
   @@index([buyerId])
   @@index([riderId])
+  @@index([storeId])
   @@index([status])
   @@index([orderId])
 }
@@ -840,7 +1001,9 @@ model AdCampaign {
   id        String   @id @default(uuid())
   storeId   String
   productId String
-  /** Bid in integer paisa (ADR-005) — never a float. */
+  /**
+   * Bid in integer paisa (ADR-005) — never a float.
+   */
   bidPaisa  Int
   status    String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED
   createdAt DateTime @default(now())
@@ -858,13 +1021,13 @@ model AdCampaign {
  * of retail stock (restockLines → StockSlot AVAILABLE).
  */
 model ReplenishmentRequest {
-  id        String   @id @default(uuid())
+  id        String           @id @default(uuid())
   storeId   String
   productId String
   quantity  Int
-  status    String   @default("OPEN") // OPEN | RECEIVED | CANCELLED
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  status    String           @default("OPEN") // OPEN | RECEIVED | CANCELLED
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
   receipts  InboundReceipt[]
 
   store Store @relation(fields: [storeId], references: [id])
