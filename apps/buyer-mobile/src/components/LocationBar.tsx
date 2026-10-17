@@ -9,14 +9,17 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useLocation } from '../state/LocationContext';
 import { useNavigation } from '@react-navigation/native';
+import { locationSubtitle } from '../utils/locationPromise';
 
 export function LocationBar() {
   const { colors, space } = useTheme();
   const navigation = useNavigation();
-  const { lat, lng, label, citySlug, serviceable, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
+  const { lat, lng, label, citySlug, serviceable, delivery, loading, error, serviceError, requestLocation, recheckServiceability } = useLocation();
 
   const displayLabel =
     label ?? citySlug ?? (lat != null && lng != null ? 'Current location' : null);
+  // The promise belongs here (next to the address), not in a chip below it.
+  const promise = locationSubtitle({ serviceable, serviceError, delivery });
 
   return (
     <TouchableOpacity
@@ -35,7 +38,9 @@ export function LocationBar() {
       }}
       testID="home-location-bar"
       accessibilityRole="button"
-      accessibilityLabel={displayLabel ? `Delivering to ${displayLabel}` : 'Set delivery location'}
+      accessibilityLabel={
+        displayLabel ? `Delivering to ${displayLabel}${promise ? `, ${promise}` : ''}` : 'Set delivery location'
+      }
       accessibilityLiveRegion="polite"
     >
       <Feather name="map-pin" size={16} color={serviceable === false ? colors.danger : colors.accent} />
@@ -53,9 +58,17 @@ export function LocationBar() {
             <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
               Can't check delivery — tap to retry
             </Text>
+          ) : serviceable === false ? (
+            <Text style={[type.caption, { color: colors.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              Not delivering here
+            </Text>
+          ) : promise ? (
+            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              {promise}
+            </Text>
           ) : citySlug ? (
-            <Text style={[type.caption, { color: serviceable === false ? colors.danger : colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
-              {serviceable === false ? 'Not delivering here' : citySlug}
+            <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              {citySlug}
             </Text>
           ) : null}
         </View>

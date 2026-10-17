@@ -3,6 +3,10 @@ import type { Order, Payment } from '@faltu/api-client';
 export interface CheckoutOptions {
   citySlug: string;
   deliveryNote?: string;
+  /** Zomato parity — kitchen instructions passed through to the order. */
+  cookingInstructions?: string;
+  /** Zomato parity — "don't send cutlery". */
+  noCutlery?: boolean;
   promoCode?: string;
   tipPaisa?: number;
   lat?: number;

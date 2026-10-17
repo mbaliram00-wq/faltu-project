@@ -198,6 +198,25 @@ describe('Mode F route-level guard', () => {
     await post('/orders/order-1/mac', { decision: 'confirm' }, 403, 'buyer');
   }, 15_000);
 
+  it('shows a parked cancel on the store order list (the board read)', async () => {
+    await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
+    actingAs = 'kitchen';
+    vi.mocked(prisma.order.findMany).mockResolvedValue([row] as never);
+
+    let res = await fetch(`${base}/orders`);
+    expect(res.status).toBe(200);
+    let list = (await res.json()) as { id: string; mac: string | null }[];
+    expect(list).toHaveLength(1);
+    expect(list[0]!.mac).toBe('PENDING');
+
+    // Answering the request clears the flag off the same read.
+    await post('/orders/order-1/mac', { decision: 'deny' }, 200, 'kitchen');
+    res = await fetch(`${base}/orders`);
+    list = (await res.json()) as { id: string; mac: string | null }[];
+    expect(list[0]!.mac).toBeNull();
+  }, 15_000);
+
   it('walks a kitchen order accept → prep → ready on a menu store', async () => {
     const res = await patchStatus('STORE_ACCEPTED', 200);
     expect((await res.json()).status).toBe('STORE_ACCEPTED');

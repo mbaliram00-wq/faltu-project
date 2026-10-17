@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Faltu Order Lifecycle",
+    "quality_profile": "showcase",
+    "viewBox": [1080, 740],
+    "views": [
+      { "id": "happy-path", "label": "Happy path", "focus": ["created", "pending_payment", "payment_confirmed", "packed", "in_transit", "delivered"], "note": "Rail phases into DELIVERED; notes hold the compressed store and rider states." },
+      { "id": "failed-delivery", "label": "Failed delivery", "focus": ["in_transit", "failed_delivery", "re_attempt", "returned", "settlement_pending", "settled"], "note": "Retry loop, then RETURNED exits into settlement." },
+      { "id": "cancel-refund", "label": "Cancel & refund", "focus": ["created", "packed", "cancelled", "refunded", "settlement_pending", "settled"], "note": "Cancellation up to PACKED; refund never skips settlement." },
+      { "id": "buyer-returns", "label": "Buyer returns", "focus": ["delivered", "return_requested", "returned", "rejected"], "note": "Post-delivery quality return and its ops refusal." }
+    ]
+  },
+  "lanes": [
+    { "id": "main", "label": "Fulfilment rail" },
+    { "id": "exceptions", "label": "Exceptions · returns · money" },
+    { "id": "terminal", "label": "Outcomes" }
+  ],
+  "states": [
+    { "id": "created", "type": "start", "label": "CREATED", "sublabel": "order row written", "lane": "main", "col": 0, "step": "01", "tag": "entry" },
+    { "id": "pending_payment", "type": "waiting", "label": "PENDING_PAYMENT", "sublabel": "PSP session open", "lane": "main", "col": 1, "step": "02", "tag": "awaiting" },
+    { "id": "payment_confirmed", "type": "active", "label": "PAYMENT_CONFIRMED", "sublabel": "HMAC webhook verified", "lane": "main", "col": 2, "step": "03", "tag": "SLA starts" },
+    { "id": "packed", "type": "active", "label": "PACKED", "sublabel": "pick + pack done", "lane": "main", "col": 3, "step": "04", "tag": "offers out" },
+    { "id": "in_transit", "type": "active", "label": "IN_TRANSIT", "sublabel": "rider en route", "lane": "main", "col": 4, "step": "05", "tag": "last mile" },
+
+    { "id": "return_requested", "type": "decision", "label": "RETURN_REQUESTED", "sublabel": "buyer quality claim", "lane": "exceptions", "col": 0, "step": "06", "tag": "window" },
+    { "id": "cancelled", "type": "failure", "label": "CANCELLED", "sublabel": "pre-rider exit", "lane": "exceptions", "col": 1, "step": "07", "tag": "refund due" },
+    { "id": "failed_delivery", "type": "failure", "label": "FAILED_DELIVERY", "sublabel": "customer unreachable", "lane": "exceptions", "col": 2, "step": "08", "tag": "retryable" },
+
+    { "id": "returned", "type": "neutral", "label": "RETURNED", "sublabel": "back at store", "lane": "exceptions", "col": 0, "yOffset": 96, "step": "09", "tag": "return done" },
+    { "id": "refunded", "type": "neutral", "label": "REFUNDED", "sublabel": "money returned to buyer", "lane": "exceptions", "col": 1, "yOffset": 96, "step": "10", "tag": "compensated" },
+    { "id": "re_attempt", "type": "active", "label": "RE_ATTEMPT", "sublabel": "second delivery try", "lane": "exceptions", "col": 2, "yOffset": 96, "step": "11", "tag": "max 2" },
+
+    { "id": "settled", "type": "success", "label": "SETTLED", "sublabel": "rider + vendor paid", "lane": "terminal", "col": 1, "step": "12", "tag": "terminal" },
+
+    { "id": "rejected", "type": "failure", "label": "REJECTED", "sublabel": "ops refuses, no refund", "lane": "terminal", "col": 0, "yOffset": 96, "step": "13", "tag": "terminal" },
+    { "id": "settlement_pending", "type": "waiting", "label": "SETTLEMENT_PENDING", "sublabel": "payout calculation", "lane": "terminal", "col": 1, "yOffset": 96, "step": "14", "tag": "ledger" },
+    { "id": "delivered", "type": "success", "label": "DELIVERED", "sublabel": "return window opens", "lane": "terminal", "col": 2, "yOffset": 96, "step": "15", "tag": "fulfilment done" }
+  ],
+  "transitions": [
+    { "id": "pay-initiated", "from": "created", "to": "pending_payment", "fromSide": "right", "toSide": "left" },
+    { "id": "pay-confirmed", "from": "pending_payment", "to": "payment_confirmed", "variant": "security", "fromSide": "right", "toSide": "left", "note": "HMAC-verified PSP webhook" },
+    { "id": "store-accept", "from": "payment_confirmed", "to": "packed", "fromSide": "right", "toSide": "left", "note": "STORE_ACCEPTED → PICKING → PACKING" },
+    { "id": "rider-pickup", "from": "packed", "to": "in_transit", "fromSide": "right", "toSide": "left", "note": "ASSIGNED → PICKED_UP · offers dispatched on PACKED" },
+    { "id": "cancel-path", "from": "packed", "to": "cancelled", "fromSide": "bottom", "toSide": "top", "note": "cancellation allowed CREATED through PACKED" },
+    { "id": "refund-path", "from": "cancelled", "to": "refunded", "fromSide": "bottom", "toSide": "top" },
+    { "id": "attempt-failed", "from": "in_transit", "to": "failed_delivery", "variant": "security", "fromSide": "bottom", "toSide": "top" },
+    { "id": "retry-start", "from": "failed_delivery", "to": "re_attempt", "fromSide": "bottom", "toSide": "top" },
+    { "id": "retry-loop", "from": "re_attempt", "to": "in_transit", "variant": "emphasis", "fromSide": "right", "toSide": "bottom", "via": [[820, 403], [820, 226], [710, 226]], "note": "max 2 retries · 3rd failure → RETURNED (409 MAX_REATTEMPTS)" },
+    { "id": "delivered-done", "from": "in_transit", "to": "delivered", "variant": "emphasis", "fromSide": "right", "toSide": "right", "via": [[880, 157], [880, 575]], "note": "DELIVERED opens the post-delivery return window" },
+    { "id": "return-window", "from": "delivered", "to": "return_requested", "variant": "dashed", "fromSide": "bottom", "toSide": "left", "via": [[710, 640], [315, 640], [315, 307]], "note": "quality return within the post-delivery window" },
+    { "id": "refund-settle", "from": "refunded", "to": "settlement_pending", "fromSide": "right", "toSide": "right", "via": [[643, 403], [643, 575]] },
+    { "id": "returned-settle", "from": "returned", "to": "settlement_pending", "fromSide": "right", "toSide": "bottom", "via": [[479, 403], [479, 617], [556, 617]] },
+    { "id": "settled-done", "from": "settlement_pending", "to": "settled", "variant": "emphasis", "fromSide": "top", "toSide": "bottom" },
+    { "id": "return-done", "from": "return_requested", "to": "returned", "fromSide": "bottom", "toSide": "top" },
+    { "id": "return-denied", "from": "return_requested", "to": "rejected", "fromSide": "bottom", "toSide": "top", "via": [[402, 355], [325, 355], [325, 438], [402, 438]] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Spine", "items": ["Transitions mirror packages/modules/order/src/state-machine.ts", "Rail edges compress 2–3 real transitions each; notes list them", "20 canonical states, 2 terminals: SETTLED and REJECTED"] },
+    { "dot": "amber", "title": "Deviations", "items": ["Cancellation allowed from CREATED through PACKED", "Max 2 retries, then RETURNED (409 MAX_REATTEMPTS)", "Dark stores auto-accept at payment confirmation"] },
+    { "dot": "rose", "title": "Money", "items": ["REFUNDED never bypasses SETTLEMENT_PENDING", "RETURNED reaches settlement directly", "SLA clock starts at PAYMENT_CONFIRMED"] }
+  ]
+}

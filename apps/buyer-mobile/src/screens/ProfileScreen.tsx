@@ -289,6 +289,14 @@ export function ProfileScreen() {
       </Text>
       <SettingsGroup>
         <SettingsRow
+          icon="help-circle"
+          title={t('profile.help')}
+          interaction="navigation"
+          onPress={() => go('help')}
+          hint="Opens the help center"
+          testID="profile-help"
+        />
+        <SettingsRow
           icon="clipboard"
           title={t('profile.orders')}
           value={orders[0] ? statusLabel(String(orders[0].status)) : undefined}
@@ -404,14 +412,6 @@ export function ProfileScreen() {
         {t('profile.support')}
       </Text>
       <SettingsGroup>
-        <SettingsRow
-          icon="help-circle"
-          title={t('profile.help')}
-          interaction="navigation"
-          onPress={() => go('help')}
-          hint="Opens the help center"
-          testID="profile-help"
-        />
         <SettingsRow
           icon="mail"
           title={t('profile.report')}

@@ -19,6 +19,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { riderMapsUrl } from '../utils/maps';
+import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { statusLabel } from '../utils/statusLabel';
 import { etaRangeLabel } from '@faltu/buyer-app';
 import type { CodView, DeliveryProof, Order, OrderTimeline, RiderLocation } from '@faltu/api-client';
@@ -39,11 +40,20 @@ const VEHICLES: Record<string, string> = {
 const vehicleLabel = (v?: string | null): string => (v ? VEHICLES[v] ?? v : 'Delivery partner');
 
 /** One-line headline for the hero card — the sentence a world-class tracker leads with. */
-function headlineFor(status: string, phase: string, etaMinutes: number | null, etaRange: string | null): string {
+function headlineFor(
+  status: string,
+  phase: string,
+  etaMinutes: number | null,
+  etaRange: string | null,
+  overdue: boolean,
+): string {
   if (status === 'DELIVERED') return 'Delivered';
   if (status === 'CANCELLED' || status === 'REFUNDED') return 'Order cancelled';
   if (phase === 'return') return 'Return in progress';
   if (phase === 'delivery_issue') return 'Delivery issue — we’re on it';
+  // Local countdown passed the server's own point estimate while the order is
+  // still moving — say so instead of parroting a stale "5–6 min" window.
+  if (overdue && (phase === 'out_for_delivery' || phase === 'preparing')) return 'Running late';
   if (phase === 'out_for_delivery') {
     // Range wins over the point estimate (S1.1): "8–13 min", never a hard
     // single number the delivery might contradict.
@@ -147,6 +157,25 @@ export function OrderTrackingScreen() {
       ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
       : null;
   const active = Boolean(tl) && !TERMINAL.has(status);
+  // Live countdown (Blinkit-style). Only phases where the estimate is a real
+  // arrival promise — awaiting payment would tick against an unpaid order.
+  const countdownLive = active && eta != null && (phase === 'preparing' || phase === 'out_for_delivery');
+  const [anchor, setAnchor] = useState<CountdownAnchor | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!countdownLive || eta == null) {
+      setAnchor(null);
+      return;
+    }
+    setAnchor((prev) => anchorCountdown(prev, `${status}:${eta}`, eta, Date.now()));
+  }, [countdownLive, eta, status]);
+  useEffect(() => {
+    if (!anchor) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [anchor]);
+  const cdSeconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
+  const overdue = countdownLive && cdSeconds === 0;
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
   const timeline = useMemo(
     () => trackingTimeline(status, eta != null ? `${eta} min` : '~30 min'),
@@ -221,11 +250,19 @@ export function OrderTrackingScreen() {
                 Updated {relTime(tl.updatedAt)}
               </Text>
             </View>
-            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange)}</Text>
-            {active && eta != null ? (
+            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange, overdue)}</Text>
+            {active && eta != null && !overdue ? (
               <View style={styles.etaRow}>
-                <Text style={styles.etaNum}>{eta}</Text>
-                <Text style={styles.etaUnit}>min</Text>
+                {cdSeconds != null ? (
+                  <Text style={styles.etaNum} testID="eta-countdown">
+                    {formatCountdown(cdSeconds)}
+                  </Text>
+                ) : (
+                  <>
+                    <Text style={styles.etaNum}>{eta}</Text>
+                    <Text style={styles.etaUnit}>min</Text>
+                  </>
+                )}
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
                   estimated arrival
                 </Text>

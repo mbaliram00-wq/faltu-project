@@ -96,6 +96,18 @@ export {
 /** Buyer cancel stops waiting on the merchant once the kitchen has started. */
 export const MAC_PENDING_STATUSES = ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'] as const;
 
+/** Terminal states where a delivery note is history, not a live instruction. */
+const TERMINAL_NOTE_STATUSES = new Set([
+  'DELIVERED',
+  'SETTLED',
+  'COMPLETED',
+  'CANCELLED',
+  'REFUNDED',
+  'FAILED_DELIVERY',
+  'RETURNED',
+  'REJECTED',
+]);
+
 /** Faltu's own acceptance SLA (ORDER_STATE_MACHINE.md) — not a Zomato number. */
 export const ACCEPT_TIMEOUT_MS = 90_000;
 /** Orders scanned per sweep tick — keeps one tick bounded during a backlog. */
@@ -322,7 +334,10 @@ export async function createOrder(
     input.items.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      return { ...item, unitPricePaisa: price };
+      // Priced add-ons ride on the line: unit price = base + Σ customizations
+      // (integer paisa). Keeps cart totals, charge, and partner bill consistent.
+      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+      return { ...item, unitPricePaisa: price + addonPaisa };
     }),
   );
   const storeIntake = await repo.getStoreIntake(input.storeId);
@@ -666,7 +681,11 @@ export type AddItemsResult = Order & {
  */
 export async function addItemsToPaidOrder(
   orderId: string,
-  lines: { productId: string; quantity: number }[],
+  lines: {
+    productId: string;
+    quantity: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[],
   actorId: string,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
@@ -706,7 +725,9 @@ export async function addItemsToPaidOrder(
     lines.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, order.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      return { ...item, unitPricePaisa: price };
+      // Same add-on fold as create — the added lines must charge their extras.
+      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+      return { ...item, unitPricePaisa: price + addonPaisa };
     }),
   );
 
@@ -1001,9 +1022,39 @@ export async function listOrders(buyerId: string | null, filter: ListOrdersFilte
 export async function listOrdersByStore(
   storeId: string,
   filter: ListOrdersFilter = {},
-): Promise<OrderWithReturnWindow[]> {
+  deps: OrderServiceDeps = {},
+): Promise<
+  Array<
+    OrderWithReturnWindow & {
+      /** Live delivery instruction for the kitchen board (terminal orders: null). */
+      deliveryNote: string | null;
+      deliveryNoteCode: DeliveryNoteCode | null;
+    }
+  >
+> {
   const rows = await repo.findOrdersByStore(storeId, filter);
-  return Promise.all(rows.map((o) => withReturnWindow(o)));
+  // Hydrate the buyer's delivery note while the order is still in play — the
+  // store board and partner cards render it. Terminal orders skip the read.
+  // The v2 versioned shim (versioned-handlers) passes no deps: it shows no notes.
+  const kv = noteStore(deps);
+  const noteMeta = new Map<string, DeliveryNoteMeta | null>();
+  await Promise.all(
+    rows
+      .filter((o) => !TERMINAL_NOTE_STATUSES.has(String(o.status)))
+      .map(async (o) => {
+        noteMeta.set(o.id, await readDeliveryNoteMeta(o.id, kv).catch(() => null));
+      }),
+  );
+  return Promise.all(
+    rows.map(async (o) => {
+      const meta = noteMeta.get(o.id) ?? null;
+      return {
+        ...(await withReturnWindow(o)),
+        deliveryNote: formatDeliveryNote(meta),
+        deliveryNoteCode: meta?.code ?? null,
+      };
+    }),
+  );
 }
 
 export async function listOrderEvents(
@@ -1956,6 +2007,19 @@ export async function merchantRejectOrder(
 }
 
 /**
+ * Not a transition — the status stays put — but open boards still have to hear
+ * about it. The monolith reaction mirrors ops sockets for same-status fires.
+ */
+async function fireSameStatusChange(order: Order | null, deps: OrderServiceDeps): Promise<void> {
+  if (!order || !deps.onStatusChange) return;
+  try {
+    await deps.onStatusChange(order, order.status);
+  } catch {
+    // realtime must not roll back the park/deny
+  }
+}
+
+/**
  * Park a buyer cancel until the restaurant answers (Zomato MAC), Mode F only.
  * The order is left exactly as it was — the caller returns the order with
  * `mac: 'PENDING'`, not a cancellation.
@@ -1963,10 +2027,16 @@ export async function merchantRejectOrder(
 export async function requestMerchantCancel(
   orderId: string,
   reason: string,
+  actorId: string,
   deps: OrderServiceDeps = {},
 ): Promise<Order | null> {
   await saveMacPending(orderId, reason, deps.noteKv);
-  return repo.findOrderById(orderId);
+  const order = await repo.findOrderById(orderId);
+  if (order) {
+    await repo.recordOrderEvent(orderId, order.status, actorId, 'Buyer requested cancellation');
+  }
+  await fireSameStatusChange(order, deps);
+  return order;
 }
 
 /** Answer a parked cancel. `confirm` runs the real cancel (refund included). */
@@ -1984,7 +2054,9 @@ export async function decideMerchantCancel(
   await clearMacPending(orderId, deps.noteKv);
   if (decision === 'deny') {
     await repo.recordOrderEvent(orderId, order.status, actorId, 'Merchant refused the cancellation');
-    return (await repo.findOrderById(orderId)) ?? order;
+    const denied = (await repo.findOrderById(orderId)) ?? order;
+    await fireSameStatusChange(denied, deps);
+    return denied;
   }
   return cancelOrder(orderId, actorId, deps, {
     code: 'OTHER',

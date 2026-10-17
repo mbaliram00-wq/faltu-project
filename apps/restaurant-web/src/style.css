@@ -28,3 +28,99 @@ h1 {
   color: var(--color-status-info);
   border: 1px solid currentColor;
 }
+
+/* ── Kitchen ticket detail (P1) ── */
+.ticket-toggle {
+  font: inherit;
+  padding: .1rem .3rem;
+}
+.ticket-detail td {
+  background: var(--color-surface-muted, transparent);
+  padding: .5rem .75rem;
+}
+.ticket-lines {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: .2rem;
+}
+.veg-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  margin-right: .35rem;
+  position: relative;
+  vertical-align: -1px;
+}
+.veg-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.veg-dot.is-veg { color: var(--color-status-success); }
+.veg-dot.is-nonveg { color: var(--color-status-error); }
+.ticket-note {
+  margin: .5rem 0 0;
+  padding: .35rem .5rem;
+  border-left: 3px solid var(--color-status-warning);
+  background: var(--color-status-warning-surface);
+  color: var(--color-status-warning);
+  font-size: .85rem;
+}
+/* P5 IOOS picker: tick the dishes the kitchen cannot cook. */
+.reject-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .75rem;
+  align-items: center;
+}
+.reject-picker label {
+  display: inline-flex;
+  gap: .3rem;
+  align-items: center;
+  font-size: .85rem;
+}
+
+/* Phase 3 dish detail: photo / nutrition / GST editor rows. */
+.dish-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .6rem;
+  align-items: center;
+  border-top: 1px solid var(--color-border);
+  padding: .45rem 0;
+}
+.dish-name { font-weight: 600; }
+.dish-editor {
+  flex: 1 1 100%;
+  display: grid;
+  gap: .4rem;
+  background: var(--color-surface, transparent);
+  padding: .5rem 0;
+}
+
+/* P2 parity: collapsible bill + feedback card. */
+.bill summary { cursor: pointer; color: var(--color-muted, #666); margin: .25rem 0; }
+.bill ul { margin: .2rem 0 .4rem; padding-left: 1rem; list-style: none; max-width: 16rem; }
+.bill li { display: flex; justify-content: space-between; gap: 1rem; padding: .1rem 0; }
+.bill .bill-total { border-top: 1px solid var(--color-border, #ddd); font-weight: 600; margin-top: .15rem; padding-top: .2rem; }
+.fb-star.is-on { font-weight: 700; text-decoration: underline; }
+.fb-list { list-style: none; padding: 0; margin: .2rem 0; }
+.fb-item { border-top: 1px solid var(--color-border, #ddd); padding: .3rem 0; }
+
+/* Zomato lane chips (shot-1): primary board nav with live counts. */
+.lane-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: .6rem; }
+.lane-chip {
+  border: 1px solid var(--color-border, #ddd); border-radius: 999px; padding: 4px 12px;
+  background: transparent; font: inherit; font-size: .85rem; cursor: pointer;
+}
+.lane-chip .lane-count { font-weight: 700; margin-left: 2px; }
+.lane-chip.is-on {
+  background: var(--color-primary, currentColor); border-color: var(--color-primary, currentColor);
+  color: var(--color-on-primary, #fff);
+}
+.spark-chip { font-size: .8rem; }

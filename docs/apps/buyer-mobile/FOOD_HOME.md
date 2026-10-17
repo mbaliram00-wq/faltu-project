@@ -11,12 +11,12 @@ this workstream.
 
 ## Information architecture (food mode, top → bottom)
 
-1. `LocationBar` — picked address.
+1. `LocationBar` — picked address; subtitle carries the city promise (`~N min` open / `Opens HH:MM` closed) once a pin is serviceable.
 2. `ServiceSwitcher` — Food/Grocery pills (`home-service-food`); compact twin
    (`home-compact-switch`) takes over after 120dp of scroll.
 3. Search entry (`home-search-entry`) → Discover screen.
 4. Recent-search chips (max 5).
-5. Delivery context (`home-delivery-context`) — `Delivering in <city> · <n> min`,
+5. Delivery context (`home-delivery-context`) — `Delivering in <city> · <fee>`,
    **city-level** (address zone, not a per-store promise).
 6. Hero banner (`home-hero-<slide-id>`) — ≤3 slides, manual paging:
    top-rated store slide (food only) → mode promo → offers. Hidden over

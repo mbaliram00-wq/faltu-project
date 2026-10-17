@@ -339,6 +339,23 @@ describe('catalog service', () => {
     expect(await listStoreProducts('s1')).toHaveLength(1);
   });
 
+  it('listStoreProducts round-trips the 86 flag so hidden dishes can be restored', async () => {
+    vi.mocked(prisma.product.findMany).mockResolvedValue([
+      {
+        id: 'p1',
+        storeId: 's1',
+        name: 'Milk',
+        description: null,
+        pricePaisa: 100,
+        category: 'dairy',
+        listed: false,
+      },
+    ] as never);
+    const [hidden] = await listStoreProducts('s1', { includeUnlisted: true });
+    expect(hidden?.listed).toBe(false);
+    expect(vi.mocked(prisma.product.findMany).mock.calls.at(-1)?.[0]?.select?.listed).toBe(true);
+  });
+
   it('searchProducts attaches Stage 24 available stock', async () => {
     delete process.env['TYPESENSE_URL'];
     vi.mocked(prisma.product.findMany).mockResolvedValue([
@@ -1005,5 +1022,25 @@ describe('parseProductWriteBody', () => {
   it('allows explicit nulls for optional fields', () => {
     const out = parseProductWriteBody({ description: null, mrpPaisa: null, category: null }, { requireName: false });
     expect(out).toEqual({ description: null, mrpPaisa: null, category: null });
+  });
+
+  it('Phase 3 dish detail: nutrition/GST/spice/meat/serving with Zomato guards', () => {
+    const out = parseProductWriteBody(
+      { nutritionalInfo: { calories: 420, protein: 12 }, gstRate: 5, spiceLevel: 'hot', meatType: 'chicken', servingInfo: 'serves 2' },
+      { requireName: false },
+    );
+    expect(out).toEqual({
+      nutritionalInfo: { calories: 420, protein: 12 },
+      gstRate: 5,
+      spiceLevel: 'hot',
+      meatType: 'chicken',
+      servingInfo: 'serves 2',
+    });
+    expect(() => parseProductWriteBody({ gstRate: 5.5 }, { requireName: false })).toThrow(/gstRate/);
+    expect(() => parseProductWriteBody({ gstRate: 101 }, { requireName: false })).toThrow(/gstRate/);
+    expect(() => parseProductWriteBody({ spiceLevel: 'inferno' }, { requireName: false })).toThrow(/spiceLevel/);
+    expect(() => parseProductWriteBody({ meatType: 'beef' }, { requireName: false })).toThrow(/meatType/);
+    expect(() => parseProductWriteBody({ nutritionalInfo: '420 kcal' }, { requireName: false })).toThrow(/nutritionalInfo/);
+    expect(() => parseProductWriteBody({ servingInfo: 2 }, { requireName: false })).toThrow(/servingInfo/);
   });
 });

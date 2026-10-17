@@ -18,11 +18,13 @@ interface StickyCartBarProps {
   subtotalPaisa?: number;
   /** Real fee gap from city config. Never invent "free". */
   nudge?: string;
+  /** 0–1 progress toward the nudge target (free-delivery bar). Omit when unknown. */
+  progress?: number;
   onPress: () => void;
   aboveTab?: boolean;
 }
 
-export function StickyCartBar({ cartCount, subtotalPaisa, nudge, onPress, aboveTab = true }: StickyCartBarProps) {
+export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPress, aboveTab = true }: StickyCartBarProps) {
   const { colors, radius, space } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -65,6 +67,19 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, onPress, aboveT
             {nudge}
           </Text>
         ) : null}
+        {progress != null ? (
+          <View style={styles.progressTrack} testID="sticky-cart-progress">
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  backgroundColor: colors.textOnAccent,
+                  width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
       </View>
       <View style={styles.cta}>
         <Text style={[type.bodyStrong, { color: colors.textOnAccent }]}>View Cart</Text>
@@ -91,6 +106,19 @@ const styles = StyleSheet.create({
   info: {
     flexShrink: 1,
     gap: 2,
+  },
+  progressTrack: {
+    height: 3,
+    borderRadius: 2,
+    marginTop: 3,
+    alignSelf: 'stretch',
+    overflow: 'hidden',
+    // Translucent white over the accent bar — reads in both themes; no on-accent track token exists.
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 2,
   },
   infoRow: {
     flexDirection: 'row',

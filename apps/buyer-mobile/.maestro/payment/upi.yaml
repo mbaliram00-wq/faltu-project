@@ -3,7 +3,9 @@ name: Payment UPI — PREPAID mock checkout (create + client confirm, no PSP)
 tags:
   - payment
 ---
-# UPI is the default chip → paymentMethod PREPAID → runCheckoutCart does
+# UPI is preselected from storage now, so tap it explicitly — a previous COD
+# run would otherwise leave COD selected and place a COD order.
+# → paymentMethod PREPAID → runCheckoutCart does
 # createPaymentCheckout + confirmPayment (disableClientConfirm=false locally).
 # Wrapper asserts newest order status = PAYMENT_CONFIRMED after this flow.
 - runFlow: ../cart/_prelude.yaml
@@ -28,6 +30,7 @@ tags:
     timeout: 10000
 - assertVisible:
     id: "checkout-payment"
+- tapOn: "UPI"
 - tapOn:
     id: "checkout-place-order"
 - extendedWaitUntil:

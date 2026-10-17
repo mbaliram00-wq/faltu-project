@@ -69,6 +69,19 @@ name: Profile — hub routes open and back
     visible: "Coins|Wallet isn.t live yet.*"
     timeout: 12000
 - back
+# Customer support now sits at the top of the Account group.
+- scrollUntilVisible:
+    element:
+      id: "profile-help"
+    direction: UP
+    centerElement: true
+    timeout: 8000
+- tapOn:
+    id: "profile-help"
+- extendedWaitUntil:
+    visible: "Where is my order?"
+    timeout: 12000
+- back
 # Scroll to a row below the fold so the target clears the floating tab bar;
 # this also asserts profile-settings exists.
 - scrollUntilVisible:
@@ -112,23 +125,15 @@ name: Profile — hub routes open and back
     visible: "Privacy & security"
     timeout: 12000
 - back
-- scrollUntilVisible:
-    element:
-      id: "profile-help"
-    direction: DOWN
-    centerElement: true
-    timeout: 8000
 # Support rows open external apps (email/store/share sheet) — assert they exist,
 # never tap them: a chooser would strand the flow.
+- scrollUntilVisible:
+    element: "Log out"
+    direction: DOWN
+    timeout: 8000
 - assertVisible: "Report an issue"
 - assertVisible: "Rate the app"
 - assertVisible: "Share the app"
-- tapOn:
-    id: "profile-help"
-- extendedWaitUntil:
-    visible: "Where is my order?"
-    timeout: 12000
-- back
 - scrollUntilVisible:
     element:
       id: "profile-notifications"

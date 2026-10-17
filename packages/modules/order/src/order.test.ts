@@ -42,6 +42,7 @@ import {
   ADD_ITEMS_WINDOW_MS,
   requestReturn,
   getOrder,
+  listOrdersByStore,
   completeReturn,
   cancelOrder,
   advanceToSettled,
@@ -284,10 +285,11 @@ describe('createOrder (service)', () => {
     vi.mocked(prisma.order.create).mockResolvedValueOnce({
       ...base,
       id: crypto.randomUUID(),
-      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g' } }],
+      items: [{ id: 'li1', productId, quantity: 1, unitPricePaisa: 4500, product: { name: 'Amul Butter 100g', veg: true } }],
     } as never);
     const withName = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
     expect(withName.items[0]?.name).toBe('Amul Butter 100g');
+    expect(withName.items[0]?.veg).toBe(true);
 
     vi.mocked(prisma.order.create).mockResolvedValueOnce({
       ...base,
@@ -296,6 +298,7 @@ describe('createOrder (service)', () => {
     } as never);
     const legacy = await createOrder({ buyerId, storeId, items: [{ productId, quantity: 1 }] });
     expect(legacy.items[0]?.name).toBeNull();
+    expect(legacy.items[0]?.veg).toBeNull();
   });
 
   it('prices from Product.pricePaisa for product in store', async () => {
@@ -343,6 +346,36 @@ describe('createOrder (service)', () => {
       where: { id: productId, storeId },
       select: { pricePaisa: true },
     });
+  });
+
+  it('folds priced add-on customizations into the line unit price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 12_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 2, unitPricePaisa: 6000 }],
+    } as never);
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [
+        {
+          productId,
+          quantity: 2,
+          customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 1500 }, { name: 'Spice', value: 'Medium' }],
+        },
+      ],
+    });
+    // 4500 base + 1500 add-on = 6000/unit × 2 = 12_000 (unpriced mods fold zero).
+    expect(order.totalPaisa).toBe(12_000);
+    const created = vi.mocked(prisma.order.create).mock.lastCall?.[0] as { data: { items: { create: { unitPricePaisa: number }[] } } };
+    expect(created?.data?.items?.create?.[0]?.unitPricePaisa).toBe(6000);
   });
 
   it('saves Stage 20 delivery note and surfaces on timeline', async () => {
@@ -2390,13 +2423,21 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
 
   it('parks the request without touching the order', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(row('PICKING') as never);
-    const parked = await requestMerchantCancel(orderId, 'changed my mind', {});
+    const onStatusChange = vi.fn();
+    const parked = await requestMerchantCancel(orderId, 'changed my mind', actorId, { onStatusChange });
     expect(parked?.status).toBe('PICKING');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ note: 'Buyer requested cancellation' }),
+      }),
+    );
+    // Same-status fire: the monolith mirrors ops sockets for open boards.
+    expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'PICKING' }), 'PICKING');
   });
 
   it('confirm performs the real cancel (refund hook included)', async () => {
-    await requestMerchantCancel(orderId, 'kitchen is slow', {});
+    await requestMerchantCancel(orderId, 'kitchen is slow', actorId, {});
     const before = row('PICKING');
     // Reads: decide load, cancel load, transition load, tx current, re-fetch.
     vi.mocked(prisma.order.findUnique)
@@ -2422,13 +2463,14 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
   });
 
   it('deny leaves the order exactly where it was', async () => {
-    await requestMerchantCancel(orderId, '', {});
+    await requestMerchantCancel(orderId, '', actorId, {});
     const before = row('PICKING');
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(before as never)
       .mockResolvedValueOnce(before as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
-    const out = await decideMerchantCancel(orderId, actorId, 'deny', {});
+    const onStatusChange = vi.fn();
+    const out = await decideMerchantCancel(orderId, actorId, 'deny', { onStatusChange });
     expect(out).toHaveProperty('status', 'PICKING');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).toHaveBeenCalledWith(
@@ -2436,6 +2478,7 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
         data: expect.objectContaining({ note: 'Merchant refused the cancellation' }),
       }),
     );
+    expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'PICKING' }), 'PICKING');
   });
 
   it('404s when nothing is parked', async () => {
@@ -2533,5 +2576,52 @@ describe('expireUnacceptedOrders (acceptance SLA)', () => {
 
     const expired = await expireUnacceptedOrders({ now: () => new Date(T0) });
     expect(expired).toBe(1);
+  });
+});
+
+describe('listOrdersByStore delivery notes', () => {
+  const noteRow = (over: Record<string, unknown> = {}) => ({
+    id: 'o-note',
+    buyerId: 'u1',
+    storeId: 'st1',
+    status: 'PAYMENT_CONFIRMED',
+    totalPaisa: 1000,
+    createdAt: new Date('2026-10-16T10:00:00.000Z'),
+    updatedAt: new Date('2026-10-16T10:00:00.000Z'),
+    items: [],
+    ...over,
+  });
+
+  beforeEach(() => {
+    clearMemoryNotes();
+    vi.mocked(prisma.order.findMany).mockReset();
+  });
+
+  it('hydrates the live delivery note from the kv store', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow()] as never);
+    const kv = {
+      get: vi.fn().mockResolvedValue(JSON.stringify({ note: 'Ring the bell twice', code: 'CALL_ON_ARRIVAL' })),
+      set: vi.fn().mockResolvedValue(undefined),
+    };
+    const out = await listOrdersByStore('st1', {}, { noteKv: kv as never });
+    expect(kv.get).toHaveBeenCalledTimes(1);
+    expect(out[0]).toMatchObject({
+      deliveryNote: 'Ring the bell twice',
+      deliveryNoteCode: 'CALL_ON_ARRIVAL',
+    });
+  });
+
+  it('skips the kv read and serves null for terminal orders', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow({ status: 'DELIVERED' })] as never);
+    const kv = { get: vi.fn(), set: vi.fn() };
+    const out = await listOrdersByStore('st1', {}, { noteKv: kv as never });
+    expect(kv.get).not.toHaveBeenCalled();
+    expect(out[0]).toMatchObject({ deliveryNote: null, deliveryNoteCode: null });
+  });
+
+  it('no kv and no note → null without throwing', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow()] as never);
+    const out = await listOrdersByStore('st1');
+    expect(out[0]).toMatchObject({ deliveryNote: null, deliveryNoteCode: null });
   });
 });

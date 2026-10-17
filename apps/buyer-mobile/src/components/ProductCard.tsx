@@ -39,6 +39,13 @@ interface ProductCardProps {
    * every single row is noise, and in-stock is the default expectation there.
    */
   showHealthyStock?: boolean;
+  /**
+   * `row` = list row with the stepper at the trailing edge (grocery shelves,
+   * search). `menu` = restaurant-menu anatomy: larger image and the stepper
+   * overlapping the image's bottom edge, so action and photo stay together
+   * (Zomato menu card, V17).
+   */
+  variant?: 'row' | 'menu';
 }
 
 export const ProductCard = React.memo(function ProductCard({
@@ -53,6 +60,7 @@ export const ProductCard = React.memo(function ProductCard({
   loading,
   orderable = true,
   showHealthyStock = true,
+  variant = 'row',
 }: ProductCardProps) {
   const { colors, radius, space, isDark } = useTheme();
   // Placeholder URLs have no photo behind them — fall through to the monogram
@@ -78,6 +86,18 @@ export const ProductCard = React.memo(function ProductCard({
   const a11yLabel =
     `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
     `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
+  const stepper = (
+    <CartStepper
+      cartQty={cartQty}
+      available={product.available}
+      onAdd={onAdd}
+      onDec={onDec}
+      onInc={onInc}
+      disabled={loading || outOfStock || !orderable}
+      productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
+      testIds={productStepTestIds(String(product.id))}
+    />
+  );
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -94,7 +114,11 @@ export const ProductCard = React.memo(function ProductCard({
         {showImg ? (
           <Image
             source={{ uri: apiBaseUrl() + product.imageUrl }}
-            style={[styles.image, { backgroundColor: colors.skeletonBase, borderRadius: radius.md }]}
+            style={[
+              styles.image,
+              variant === 'menu' && styles.imageMenu,
+              { backgroundColor: colors.skeletonBase, borderRadius: radius.md },
+            ]}
             contentFit="cover"
             transition={200}
           />
@@ -102,6 +126,7 @@ export const ProductCard = React.memo(function ProductCard({
           <View
             style={[
               styles.image,
+              variant === 'menu' && styles.imageMenu,
               { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
             ]}
           >
@@ -128,6 +153,12 @@ export const ProductCard = React.memo(function ProductCard({
             />
           </View>
         </TouchableOpacity>
+        {/* Menu anatomy: the stepper rides the image's bottom edge. */}
+        {variant === 'menu' ? (
+          <View style={styles.menuAdd} onStartShouldSetResponder={() => true}>
+            {stepper}
+          </View>
+        ) : null}
       </View>
 
       {/* Info */}
@@ -151,6 +182,12 @@ export const ProductCard = React.memo(function ProductCard({
           <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text>
         ) : null}
 
+        {variant === 'menu' && product.description ? (
+          <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
+            {product.description}
+          </Text>
+        ) : null}
+
         <View style={styles.priceRow}>
           <Text style={[type.bodyStrong, { color: colors.price }]}>
             {formatPaisa(product.pricePaisa)}
@@ -170,19 +207,13 @@ export const ProductCard = React.memo(function ProductCard({
         ) : null}
       </View>
 
-      {/* Quick-add */}
+      {/* Quick-add — row variant keeps it at the trailing edge; the menu
+          variant renders it on the image instead. */}
+      {variant === 'row' ? (
         <View style={styles.addWrap} onStartShouldSetResponder={() => true}>
-          <CartStepper
-          cartQty={cartQty}
-          available={product.available}
-          onAdd={onAdd}
-          onDec={onDec}
-          onInc={onInc}
-          disabled={loading || outOfStock || !orderable}
-          productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
-          testIds={productStepTestIds(String(product.id))}
-        />
-      </View>
+          {stepper}
+        </View>
+      ) : null}
     </TouchableOpacity>
   );
 });
@@ -198,6 +229,10 @@ const styles = StyleSheet.create({
     width: 84,
     height: 84,
     flexShrink: 0,
+  },
+  imageMenu: {
+    width: 100,
+    height: 100,
   },
   offerBadge: {
     position: 'absolute',
@@ -264,5 +299,10 @@ const styles = StyleSheet.create({
   addWrap: {
     alignSelf: 'center',
     flexShrink: 0,
+  },
+  menuAdd: {
+    position: 'absolute',
+    bottom: -8,
+    right: 0,
   },
 });

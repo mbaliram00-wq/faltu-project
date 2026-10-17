@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
@@ -39,6 +40,10 @@ import { checkoutErrorCopy } from '../utils/checkoutError';
 import { pdpDiscount } from '../utils/pdpState';
 
 const METHODS = ['UPI', 'CARD', 'COD'] as const;
+// Tip presets in rupees — '0' clears the field (no tip), custom stays in the
+// input below.
+const TIP_PRESETS = ['0', '10', '20', '30'];
+const PAY_METHOD_KEY = 'faltu_last_pay_method';
 // One-tap presets over free text (Amazon Fresh / DoorDash pattern); tapping a
 // chip writes the note, tapping again clears it — no extra state to sync.
 const INSTRUCTION_CHIPS = ['Leave at the door', 'Call on arrival', 'Hand to guard', 'Ring the bell'];
@@ -79,8 +84,14 @@ export function CheckoutScreen() {
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
   const [deliveryNote, setDeliveryNote] = useState(String(route.params?.deliveryNote ?? ''));
+  // Zomato parity: kitchen note + cutlery preference, sent with checkout.
+  const [cookingNote, setCookingNote] = useState(String(route.params?.cookingNote ?? ''));
+  const [noCutlery, setNoCutlery] = useState(false);
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
   const [method, setMethod] = useState<(typeof METHODS)[number]>('UPI');
+  // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
+  // late hydration must not flip the chip the buyer just chose.
+  const methodChosen = useRef(false);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [pinsLoaded, setPinsLoaded] = useState(false);
   const [eta, setEta] = useState<number | null>(null);
@@ -162,6 +173,14 @@ export function CheckoutScreen() {
   useEffect(() => {
     if (route.params?.promoCode) setPromoCode(String(route.params.promoCode));
   }, [route.params?.promoCode]);
+  // Preselect the method that last placed an order (Blinkit pattern); COD is
+  // never hidden, only pre-tapped.
+  useEffect(() => {
+    void AsyncStorage.getItem(PAY_METHOD_KEY).then((stored) => {
+      if (methodChosen.current) return;
+      if ((METHODS as readonly string[]).includes(stored ?? '')) setMethod(stored as (typeof METHODS)[number]);
+    });
+  }, []);
 
   const pay = useCallback(async () => {
     if (inFlight.current) return;
@@ -191,11 +210,14 @@ export function CheckoutScreen() {
         citySlug: citySlug ?? '',
         paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+        ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
+        ...(noCutlery ? { noCutlery: true } : {}),
         ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         ...(tip > 0 ? { tipPaisa: tip } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
       await loadCart();
+      void AsyncStorage.setItem(PAY_METHOD_KEY, method);
       toast('success', 'Order placed');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
@@ -343,14 +365,57 @@ export function CheckoutScreen() {
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Delivery note"
         />
+        <Text style={styles.section}>Kitchen instructions</Text>
         <TextInput
           style={styles.input}
-          placeholder="Tip ₹"
+          placeholder="Kitchen note — less spicy, no onions…"
+          value={cookingNote}
+          onChangeText={setCookingNote}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Kitchen cooking instructions"
+        />
+        <TouchableOpacity
+          onPress={() => setNoCutlery(!noCutlery)}
+          style={[styles.chip, { alignSelf: 'flex-start', borderColor: noCutlery ? colors.accent : colors.border, backgroundColor: noCutlery ? colors.accentPale : colors.surface, marginTop: 6 }]}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: noCutlery }}
+          accessibilityLabel="Don't send cutlery"
+        >
+          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>Don't send cutlery ♻</Text>
+        </TouchableOpacity>
+        <Text style={styles.section}>Tip your rider</Text>
+        <View style={styles.chipRow} testID="checkout-tip">
+          {TIP_PRESETS.map((t) => {
+            const on = tipRupees === t || (t === '0' && tipRupees === '');
+            return (
+              <TouchableOpacity
+                key={t}
+                onPress={() => setTipRupees(t === '0' ? '' : t)}
+                style={[
+                  styles.chip,
+                  {
+                    borderColor: on ? colors.accent : colors.border,
+                    backgroundColor: on ? colors.accentPale : colors.surface,
+                    borderRadius: radius.full,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`Tip ₹${t}${on ? ', selected' : ''}`}
+              >
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{t}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        <TextInput
+          style={styles.input}
+          placeholder="Custom tip ₹"
           keyboardType="numeric"
           value={tipRupees}
           onChangeText={setTipRupees}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Tip amount in rupees"
+          accessibilityLabel="Custom tip amount in rupees"
         />
 
         <Text style={styles.section}>Pay with</Text>
@@ -358,7 +423,10 @@ export function CheckoutScreen() {
           {METHODS.map((m) => (
             <TouchableOpacity
               key={m}
-              onPress={() => setMethod(m)}
+              onPress={() => {
+                methodChosen.current = true;
+                setMethod(m);
+              }}
               style={[
                 styles.chip,
                 {

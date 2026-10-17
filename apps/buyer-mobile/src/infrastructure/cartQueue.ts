@@ -11,6 +11,8 @@ export interface CartQueueOp {
   storeId?: string;
   productId?: string;
   quantity?: number;
+  /** Zomato parity: add-on lines replay their customization too. */
+  customizations?: { name: string; value: string; pricePaisa?: number }[];
   timestamp: number;
 }
 

@@ -43,7 +43,7 @@ import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { maxContentWidth } from '../theme/adaptive';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
-import type { Store, StoreProduct } from '@faltu/api-client';
+import type { Addon, Store, StoreProduct } from '@faltu/api-client';
 
 export function ProductDetailScreen() {
   const { colors, radius, space, isDark } = useTheme();
@@ -146,6 +146,35 @@ export function ProductDetailScreen() {
     };
   }, [variantGroupId, storeId]);
 
+  // Zomato parity: add-on chips for the dish (EXTRA cheese style). Selection
+  // rides on top of the base price; the add call carries customizations.
+  const [addons, setAddons] = useState<Addon[]>([]);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!storeId || !productId) {
+      setAddons([]);
+      return;
+    }
+    let cancelled = false;
+    setSelectedAddonIds(new Set());
+    getApiClient()
+      .listProductAddons(storeId, productId)
+      .then((rows) => {
+        if (!cancelled) setAddons(rows.filter((a) => a.active));
+      })
+      .catch(() => {
+        /* chips degrade to a plain add */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [productId, storeId]);
+
+  const addonTotalPaisa = addons
+    .filter((a) => selectedAddonIds.has(String(a.id)))
+    .reduce((sum, a) => sum + a.pricePaisa, 0);
+  const stickyPricePaisa = (product?.pricePaisa ?? 0) + addonTotalPaisa;
+
   const currentId = product ? String(product.id) : '';
   useEffect(() => {
     if (!currentId || !storeId) {
@@ -228,9 +257,16 @@ export function ProductDetailScreen() {
 
   const handleAdd = () => {
     if (!product || !cta.enabled) return;
-    void handleAddToCart(String(product.id), (ok) => {
-      if (!ok) logEvent('pdp.add_fail', { productId: String(product.id), reason: 'api' });
-    });
+    const chosen = addons.filter((a) => selectedAddonIds.has(String(a.id)));
+    void handleAddToCart(
+      String(product.id),
+      (ok) => {
+        if (!ok) logEvent('pdp.add_fail', { productId: String(product.id), reason: 'api' });
+        else setSelectedAddonIds(new Set());
+      },
+      undefined,
+      chosen.map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa })),
+    );
   };
 
   const handleDec = async () => {
@@ -453,6 +489,47 @@ export function ProductDetailScreen() {
           {product.description ? (
             <Text style={[type.body, { color: colors.textSecondary, marginTop: space.xs }]}>{product.description}</Text>
           ) : null}
+
+          {addons.length > 0 ? (
+            <View style={{ marginTop: space.sm }}>
+              <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>Add-ons</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+                {addons.map((a) => {
+                  const aid = String(a.id);
+                  const selected = selectedAddonIds.has(aid);
+                  return (
+                    <TouchableOpacity
+                      key={aid}
+                      onPress={() =>
+                        setSelectedAddonIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(aid)) next.delete(aid);
+                          else next.add(aid);
+                          return next;
+                        })
+                      }
+                      testID={`product-addon-${aid}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${a.name} ${formatPaisa(a.pricePaisa)}`}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? colors.accent : colors.border,
+                          backgroundColor: selected ? colors.surfaceLow : colors.surface,
+                          borderRadius: radius.lg,
+                        },
+                      ]}
+                    >
+                      <Text style={[type.label, { color: selected ? colors.accent : colors.text }]}>
+                        {a.name} · {formatPaisa(a.pricePaisa)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
         </View>
 
         {related.length > 0 ? (
@@ -524,9 +601,9 @@ export function ProductDetailScreen() {
         <View style={{ flex: 1 }}>
           <Text
             style={[type.section, { color: colors.price }]}
-            accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}
+            accessibilityLabel={`Price ${formatPaisa(stickyPricePaisa)}${addonTotalPaisa ? ' including add-ons' : ''}`}
           >
-            {formatPaisa(product.pricePaisa)}
+            {formatPaisa(stickyPricePaisa)}
           </Text>
           {cta.hint ? (
             <Text
@@ -545,7 +622,7 @@ export function ProductDetailScreen() {
           onDec={() => void handleDec()}
           onInc={() => void handleInc()}
           disabled={!cta.enabled}
-          productLabel={`${a11yTitle}, ${formatPaisa(product.pricePaisa)}`}
+          productLabel={`${a11yTitle}, ${formatPaisa(stickyPricePaisa)}`}
           testIds={{
             add: 'product-add-to-cart',
             inc: 'product-quantity-increase',

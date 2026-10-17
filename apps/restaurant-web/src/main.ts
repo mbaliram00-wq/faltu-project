@@ -2,14 +2,20 @@
  * Faltu Restaurant — the restaurant partner console (Mode F, Zomato shape).
  * Accept → prepare → ready, plus intake pause/resume. The stock surface is
  * intentionally absent: a cuisine store has no StockSlot rows (ETERNAL_SPLIT),
- * so there is no restock/read path to show. Kitchen role JWT only.
+ * so there is no restock/read path to show. Serves kitchen/partner/manager/admin
+ * JWTs; other roles get a signpost instead of a board (CONSOLE_ROLES).
  */
 import {
   createApiClient,
+  type Addon,
+  type AdCampaign,
   type AuthUser,
+  type CategoryConfig,
   type Notification,
   type Order,
   type Store,
+  type StoreOrderRating,
+  type StoreProduct,
 } from '@faltu/api-client';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
@@ -26,9 +32,13 @@ import {
   elapsedSeconds,
   formatElapsed,
   prepStartFor,
+  sortForKitchen,
 } from '@faltu/utils/kds';
+import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal } from './labels.js';
+import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { ticketPrintHtml } from './ticket-print.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -45,19 +55,83 @@ const BUCKET_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelled',
 };
 
+const ALERTS_KEY = 'faltu_restaurant_alerts';
+/** Repeat the chime this often while a paid order still waits for acceptance. */
+const CHIME_REPEAT_MS = 20_000;
+
 let token = (() => { try { return localStorage.getItem('faltu_restaurant_token') ?? ''; } catch { return ''; } })();
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
 let notifications: Notification[] = [];
 let tokenDraft = token;
+/** KPT drafts by order id — a live-board re-render must not discard typing. */
+const prepDrafts = new Map<string, string>();
 let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
 /** Order ids last seen awaiting acceptance — drives the new-order chime. */
-let seenNew = new Set<string>();
+let seenNew: Set<string> | null = null;
+/** Kitchen tickets the steward has expanded on the board. */
+let expandedIds = new Set<string>();
+/** IOOS picker (P5): the order whose dish list is open + the dishes ticked. */
+let ioosPick: { id: string; selected: Set<string> } | null = null;
+/** Persisted alert mute (P2). */
+let muted = (() => { try { return localStorage.getItem(ALERTS_KEY) === 'off'; } catch { return false; } })();
+let lastChimeAt = 0;
 let timerId: ReturnType<typeof setInterval> | null = null;
 let audioCtx: AudioContext | null = null;
+
+// Zomato dish detail (Phase 3): photos, nutrition, GST, spice, add-ons.
+let menuProducts: StoreProduct[] = [];
+/** '' = denied/empty handled distinctly; populated by friendlyError on 403. */
+let menuLoadError = '';
+let menuSearch = '';
+/** Category configs (listed/timings) for the timings editor — empty on 403. */
+let categoryConfigs: CategoryConfig[] = [];
+/** Product id whose detail editor is open ('' = none). */
+let menuEditId = '';
+/** Addons fetched per product while its editor is open. */
+const menuAddons = new Map<string, Addon[]>();
+/** P2 feedback: aggregate + items, search/star filters applied client-side. */
+let feedbackRating: { average: number; count: number } | null = null;
+let feedback: StoreOrderRating[] = [];
+let feedbackLoadError = '';
+let feedbackActionError = '';
+let feedbackQuery = '';
+/** 0 = all stars; 1–5 filters. */
+let feedbackStars = 0;
+const feedbackReplyDrafts = new Map<string, string>();
+/** buyerId → order count over the store's recent orders (customer ordinal chip). */
+let customerCounts = new Map<string, number>();
+/** Zomato multi-outlet header (shot-1): partner-owned outlets for in-place switching. */
+let myStores: { id: string; name?: string | null }[] = [];
+/** Zomato Grow (shot-5): this store's ad campaigns. */
+let adCampaigns: AdCampaign[] = [];
+/** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
+let dishRatings: { productId: string; name: string | null; avg: number; orders: number }[] = [];
+/** Grow form drafts (survive re-render). */
+let adPid = '';
+let adBid = '';
+/** Zomato Spark: partner assistant state (question draft + latest answer). */
+let sparkQ = '';
+let sparkBusy = false;
+let sparkAnswer = '';
+let sparkError = '';
+/** Per-dish editor drafts keyed `${pid}:${field}` — a re-render must not discard typing. */
+const menuDrafts = new Map<string, string>();
+/** Fields shown on every open dish editor, in order. */
+const MENU_DRAFT_FIELDS = [
+  ['photo', 'Photo URL', 'https://…/dish.jpg'],
+  ['kcal', 'Calories (kcal)', '420'],
+  ['protein', 'Protein (g)', '12'],
+  ['carbs', 'Carbs (g)', '40'],
+  ['fat', 'Fat (g)', '15'],
+  ['gst', 'GST % (blank = none)', '5'],
+  ['serving', 'Serving info', 'serves 2'],
+] as const;
+const SPICE_LEVELS = ['mild', 'medium', 'hot', 'extra-hot'] as const;
+const MEAT_TYPES = ['chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'] as const;
 
 /** 401 on a bearer request: wipe the stored session back to the login card. */
 function sessionExpired(): void {
@@ -92,7 +166,7 @@ function setStatus(msg: string) {
 
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
-  if (/403|forbidden/i.test(msg)) return 'Not permitted for the kitchen role — use a kitchen token';
+  if (/403|forbidden/i.test(msg)) return `Not permitted for the ${String(me?.role ?? 'signed-in')} role`;
   if (/401|unauthor/i.test(msg)) return 'Session expired — sign in again';
   return msg;
 }
@@ -103,18 +177,42 @@ function actionFailed(e: unknown): void {
   setStatus(friendlyError(e));
 }
 
-/** Tick server-anchored prep clocks in place — never re-render the board. */
+/**
+ * Print one kitchen ticket through the OS print dialog (P3). No printer SDK:
+ * the browser/OS owns device discovery and paper size. Pop-up blocked → the
+ * user gets a nudge instead of silence.
+ */
+function printTicket(o: Order): void {
+  const w = window.open('', '_blank', 'width=420,height=640');
+  if (!w) {
+    setStatus('Pop-ups are blocked — allow pop-ups to print');
+    return;
+  }
+  w.document.write(ticketPrintHtml(o, { storeName: store?.name }));
+  w.document.close();
+  w.focus();
+  w.print();
+}
+
+/** Tick server-anchored clocks in place — never re-render the board. */
 function tickTimers(): void {
   const now = Date.now();
   const byId = new Map(orders.map((o) => [String(o.id), o]));
-  document.querySelectorAll<HTMLElement>('[data-timer-prep]').forEach((el) => {
-    const o = byId.get(el.dataset['timerPrep'] ?? '');
-    if (!o) return;
-    const sec = elapsedSeconds(prepStartFor(o), now);
+  const paint = (el: HTMLElement, startIso: string | null | undefined) => {
+    const sec = elapsedSeconds(startIso, now);
     const band = classifyDelay(sec == null ? 0 : Math.floor(sec / 60));
     const label = delayLabel(band);
     el.textContent = `${label ? `${label} ` : ''}${formatElapsed(sec) || '—'}`;
     el.classList.toggle('status-warning', band !== 'NORMAL');
+  };
+  document.querySelectorAll<HTMLElement>('[data-timer-prep]').forEach((el) => {
+    const o = byId.get(el.dataset['timerPrep'] ?? '');
+    if (o) paint(el, prepStartFor(o));
+  });
+  // Waiting-to-accept age: the accept lane needs the same delay bands as prep.
+  document.querySelectorAll<HTMLElement>('[data-timer-new]').forEach((el) => {
+    const o = byId.get(el.dataset['timerNew'] ?? '');
+    if (o) paint(el, o.createdAt);
   });
 }
 
@@ -146,41 +244,465 @@ function playAlert() {
 }
 
 /**
- * Chime once per newly-arrived order. Suppressed on the first pass after login
- * so an existing queue does not fire a burst.
+ * Chime once per newly-arrived order. The first pass after login seeds
+ * silently so an existing queue does not fire a burst.
  */
 function announceNewOrders(): void {
-  const current = new Set(
-    orders.filter((o) => bucketOf(String(o.status)) === 'NEW').map((o) => String(o.id)),
-  );
-  if (seenNew.size === 0 && current.size > 0) {
-    seenNew = current;
-    return;
+  const { fresh, next } = freshIds(seenNew, awaitingIds(orders));
+  if (fresh.length > 0 && !muted) {
+    playAlert();
+    lastChimeAt = Date.now();
   }
-  const fresh = [...current].filter((id) => !seenNew.has(id));
-  if (fresh.length > 0) playAlert();
-  seenNew = current;
+  seenNew = next;
+}
+
+/** Repeat the chime while a paid order still waits — stops once accepted. */
+function chimeTick(): void {
+  if (!shouldChime({
+    hasAwaiting: awaitingIds(orders).length > 0,
+    muted,
+    lastChimeAt,
+    now: Date.now(),
+    repeatMs: CHIME_REPEAT_MS,
+  })) return;
+  playAlert();
+  lastChimeAt = Date.now();
 }
 
 async function refresh() {
   const api = client();
   me = await api.me();
+  // Wrong-role token: a buyer's own orders must not render as a board, and its
+  // 90 pending rows must not drive the chime. The notice stands in for the board.
+  if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
+    orders = [];
+    notifications = [];
+    store = null;
+    render();
+    return;
+  }
   const sid = String(me?.storeId ?? '');
-  orders = await api.listOrders().catch(() => []);
+  const fetchedOrders = await api.listOrders().catch(() => []);
+  // Ordinal counts: real per-buyer history beats the loaded-window guess.
+  // A failed fetch (kitchen 403, offline) keeps the window fallback — never blank.
+  const buyerIds = [...new Set(fetchedOrders.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
+  const realCounts = buyerIds.length
+    ? await api.customerOrderCounts(sid, buyerIds).catch(() => null)
+    : null;
+  customerCounts = realCounts
+    ? new Map(Object.entries(realCounts).map(([k, v]) => [k, Number(v)]))
+    : customerOrderCounts(fetchedOrders);
   // The restaurant board only drives orders the kitchen role can still act on.
-  orders = orders.filter((o) => {
+  // The restaurant board shows every live lane (New/Preparing/Ready/Out for delivery).
+  orders = fetchedOrders.filter((o) => {
     const b = bucketOf(String(o.status));
-    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING';
+    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING' || b === 'READY' || b === 'HANDED_OFF';
   });
+  for (const id of [...prepDrafts.keys()]) {
+    if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
+  }
+  // Rider lines are status-keyed; drop entries for orders that left the board.
+  const liveIds = new Set(orders.map((o) => String(o.id)));
+  for (const key of [...riderLines.keys()]) {
+    if (!liveIds.has(key.split(':')[0])) riderLines.delete(key);
+  }
   try { store = await api.getStore(sid); } catch { store = null; }
+  try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
+  // denial — miss the section, don't render an empty one.
+  if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
+    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
+    if (sid) {
+      try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
+    }
+  } else {
+    myStores = [];
+    adCampaigns = [];
+  }
+  try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
+  // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
+  menuLoadError = '';
+  menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
+    menuLoadError = friendlyError(e);
+    return [];
+  })) as StoreProduct[];
+  if (!menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
+  // P2 feedback: any console role may try; a 403 renders a friendly line, not an empty card.
+  feedbackLoadError = '';
+  feedbackActionError = '';
+  try {
+    const res = await api.listStoreRatings(sid, 50);
+    feedbackRating = res.rating;
+    feedback = res.items;
+  } catch (e) {
+    feedbackRating = null;
+    feedback = [];
+    feedbackLoadError = friendlyError(e);
+  }
   announceNewOrders();
   render();
 }
 
-/** Active orders the partner can still act on, newest first. */
+/** Close the dish editor and drop its drafts (typed values die with the editor). */
+function closeMenuEditor(): void {
+  if (menuEditId) for (const k of [...menuDrafts.keys()]) if (k.startsWith(`${menuEditId}:`)) menuDrafts.delete(k);
+  menuEditId = '';
+}
+
+/** Dish filters by the menu search box. */
+function menuRows(): StoreProduct[] {
+  const q = menuSearch.trim().toLowerCase();
+  if (!q) return menuProducts;
+  return menuProducts.filter((p) => String(p.name).toLowerCase().includes(q));
+}
+
+/** Refetch dishes (and the open editor's add-ons) after a menu write. */
+async function reloadMenu(): Promise<void> {
+  const sid = String(me?.storeId ?? '');
+  menuProducts = (await client()
+    .listStoreProducts(sid, { includeUnlisted: true })
+    .catch(() => [])) as StoreProduct[];
+  if (menuEditId) {
+    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
+  }
+}
+
+/** Price in drafts ≅ rupees → integer paisa (same math as the add-on path). */
+function rupeesToPaisa(raw: string): number | null {
+  const n = Number(raw);
+  if (!raw.trim() || !Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+/** Create a variant row (own price) grouped under this dish — Zomato "2 Variants". */
+async function addVariant(pid: string): Promise<void> {
+  const name = (menuDrafts.get(`${pid}:v-name`) ?? '').trim();
+  const label = (menuDrafts.get(`${pid}:v-label`) ?? '').trim();
+  const paisa = rupeesToPaisa(menuDrafts.get(`${pid}:v-price`) ?? '');
+  if (!name || paisa === null || paisa < 1) {
+    setStatus('Variant needs a name and a price ≥ ₹0.01');
+    return;
+  }
+  loading = true;
+  render();
+  const sid = String(me?.storeId ?? '');
+  await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+  menuDrafts.delete(`${pid}:v-name`);
+  menuDrafts.delete(`${pid}:v-label`);
+  menuDrafts.delete(`${pid}:v-price`);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Variant added · ${name}`);
+}
+
+/** Flip a category's listed state (visible on the buyer menu). */
+async function toggleCategoryListed(cat: string): Promise<void> {
+  const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+  if (!cfg) return;
+  loading = true;
+  render();
+  await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
+  categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
+  loading = false;
+  render();
+  setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+}
+
+/** UPSERT the category's day-window timings from the two time inputs. */
+async function saveCategoryTimings(cat: string): Promise<void> {
+  const from = menuDrafts.get(`cat:${cat}:from`) ?? '';
+  const to = menuDrafts.get(`cat:${cat}:to`) ?? '';
+  const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+  const timings = from || to ? { from: from || null, to: to || null } : null;
+  loading = true;
+  render();
+  categoryConfigs = [
+    await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
+      listed: cfg?.listed ?? true,
+      sortOrder: cfg?.sortOrder ?? 0,
+      timings,
+    }),
+  ].concat(categoryConfigs.filter((c) => String(c.name) !== cat));
+  loading = false;
+  render();
+  setStatus(`Timings saved · ${cat}`);
+}
+
+/** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
+async function saveDish(pid: string): Promise<void> {
+  const p = menuProducts.find((x) => String(x.id) === pid);
+  if (!p) return;
+  const input: {
+    imageUrl?: string | null;
+    nutritionalInfo?: Record<string, unknown> | null;
+    servingInfo?: string | null;
+    gstRate?: number | null;
+    spiceLevel?: string | null;
+    meatType?: string | null;
+  } = {};
+  const photo = menuDrafts.get(`${pid}:photo`);
+  if (photo !== undefined) input.imageUrl = photo.trim() || null;
+  const nutrition: Record<string, number> = {};
+  for (const [field, key] of [['kcal', 'calories'], ['protein', 'protein'], ['carbs', 'carbohydrates'], ['fat', 'fat']] as const) {
+    const raw = menuDrafts.get(`${pid}:${field}`);
+    if (raw === undefined || !raw.trim()) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return setStatus(`${key} must be a number ≥ 0`);
+    nutrition[key] = n;
+  }
+  if (Object.keys(nutrition).length > 0) input.nutritionalInfo = nutrition;
+  const gst = menuDrafts.get(`${pid}:gst`);
+  if (gst !== undefined) {
+    const n = gst.trim() ? Number(gst) : null;
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 100)) return setStatus('GST % must be a whole number 0–100');
+    input.gstRate = n;
+  }
+  const serving = menuDrafts.get(`${pid}:serving`);
+  if (serving !== undefined) input.servingInfo = serving.trim() || null;
+  const spice = menuDrafts.get(`${pid}:spice`);
+  if (spice !== undefined) input.spiceLevel = spice || null;
+  const meat = menuDrafts.get(`${pid}:meat`);
+  if (meat !== undefined) input.meatType = meat || null;
+  if (Object.keys(input).length === 0) return setStatus('No change to save');
+  loading = true;
+  render();
+  await client().patchProduct(pid, input);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Saved · ${String(p.name)}`);
+}
+
+/** Create an add-on from the editor's name + price inputs (money in paisa). */
+async function addAddon(pid: string): Promise<void> {
+  const name = (menuDrafts.get(`${pid}:addon-name`) ?? '').trim();
+  const raw = menuDrafts.get(`${pid}:addon-price`) ?? '';
+  if (!name) return setStatus('Add-on name required');
+  const rupees = Number(raw);
+  if (!raw.trim() || !Number.isFinite(rupees) || rupees < 0) return setStatus('Add-on price in rupees required');
+  const paisa = Math.round(rupees * 100);
+  loading = true;
+  render();
+  await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
+  menuDrafts.delete(`${pid}:addon-name`);
+  menuDrafts.delete(`${pid}:addon-price`);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Add-on added · ${name}`);
+}
+
+/** Zomato dish detail — photo, nutrition, GST, spice, add-ons. */
+function renderMenu() {
+  if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
+  const rows = menuRows();
+  const header = `
+    <section class="card" id="menu-section">
+      <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
+      ${
+        menuLoadError && menuProducts.length === 0
+          ? `<p class="muted">${escapeHtml(menuLoadError)} — menu editing stays hidden.</p></section>`
+          : rows.length === 0
+            ? '<p class="muted">No dishes on the menu yet.</p></section>'
+            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}</section>`
+      }
+  `;
+  return header;
+}
+
+/** Zomato category timings: per-category listed toggle + day window (from/to), PUT-upserted. */
+function categoryTimingsEditor(): string {
+  const cats = [...new Set(menuProducts.map((p) => String(p.category ?? 'uncategorised')))].sort();
+  const rows = cats
+    .map((cat) => {
+      const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+      const timings = (cfg?.timings ?? {}) as Record<string, unknown>;
+      const from = typeof timings.from === 'string' ? timings.from : '';
+      const to = typeof timings.to === 'string' ? timings.to : '';
+      const lb = cfg ? (cfg.listed ? 'On' : 'Off') : 'On';
+      return `<div class="row">
+        <strong>${escapeHtml(cat)}</strong>
+        ${cfg ? `<button type="button" class="ghost${cfg.listed ? ' status-success' : ''}" data-cat-listed="${escapeHtml(cat)}"${loading ? ' disabled' : ''}>${lb}</button>` : ''}
+        <input aria-label="${escapeHtml(cat)} show-from" type="time" data-menu-draft="cat:${escapeHtml(cat)}:from" value="${escapeHtml(from)}" style="max-width:7rem">
+        <input aria-label="${escapeHtml(cat)} show-to" type="time" data-menu-draft="cat:${escapeHtml(cat)}:to" value="${escapeHtml(to)}" style="max-width:7rem">
+        <button type="button" class="ghost" data-cat-timings="${escapeHtml(cat)}"${loading ? ' disabled' : ''}>Save timing</button>
+      </div>`;
+    })
+    .join('');
+  return cats.length ? `<details><summary>Category timings</summary>${rows}</details>` : '';
+}
+
+function menuRowsHtml(rows: StoreProduct[]): string {
+  return rows
+    .map((p) => {
+      const pid = String(p.id);
+      const open = pid === menuEditId;
+      const nutrition = (p.nutritionalInfo ?? {}) as Record<string, unknown>;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+      const str = (v: unknown, fallback = '') => (v == null ? fallback : String(v));
+      const draft = (f: string, fallback = '') => menuDrafts.get(`${pid}:${f}`) ?? fallback;
+      const price = num(p.pricePaisa) ? `₹${(Number(p.pricePaisa) / 100).toFixed(p.pricePaisa % 100 === 0 ? 0 : 2)}` : '—';
+      const detail = open
+        ? `<div class="dish-editor">
+            <div class="row"><input aria-label="Photo URL" type="text" data-menu-draft="${pid}:photo" value="${escapeHtml(draft('photo', str(p.imageUrl)))}" placeholder="Photo URL"></div>
+            <div class="row">
+              ${MENU_DRAFT_FIELDS.slice(1, 6)
+                .map(
+                  ([f, label, ph]) =>
+                    `<input aria-label="${label}" type="text" inputmode="${f === 'gst' || f === 'kcal' || f === 'protein' || f === 'carbs' || f === 'fat' ? 'numeric' : 'text'}" data-menu-draft="${pid}:${f}" value="${escapeHtml(draft(f, f === 'gst' ? num(p.gstRate) : f === 'serving' ? str(p.servingInfo) : num(nutrition[f])))}" placeholder="${ph}" style="max-width:9.5rem">`,
+                )
+                .join('')}
+            </div>
+            <div class="row">
+              <label>Spice
+                <select data-menu-draft="${pid}:spice">
+                  <option value="">—</option>
+                  ${SPICE_LEVELS.map((s) => `<option value="${s}"${draft('spice', str(p.spiceLevel)) === s ? ' selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </label>
+              <label>Meat
+                <select data-menu-draft="${pid}:meat">
+                  <option value="">—</option>
+                  ${MEAT_TYPES.map((m) => `<option value="${m}"${draft('meat', str(p.meatType)) === m ? ' selected' : ''}>${m}</option>`).join('')}
+                </select>
+              </label>
+              <button type="button" class="ghost" data-menu-close="${pid}">Close</button>
+              <button type="button" data-menu-save="${pid}"${loading ? ' disabled' : ''}>Save dish</button>
+            </div>
+            ${variantList(pid, rows)}
+            ${addonList(pid)}
+          </div>`
+        : '';
+      return `<div class="dish-row">
+        <span class="dish-name">${escapeHtml(String(p.name))}</span>
+        <span class="badge${p.listed === false ? '' : ' status-success'}">${p.listed === false ? '86' : 'on'}</span>
+        <span class="muted">${escapeHtml(String(p.category ?? 'uncategorised'))}</span>
+        <span>${price}</span>
+        ${p.gstRate != null ? `<span class="badge">GST ${p.gstRate}%</span>` : ''}
+        <button type="button" class="ghost" data-menu-edit="${pid}">${open ? 'Hide' : 'Detail'}</button>
+        ${detail}
+      </div>`;
+    })
+    .join('');
+}
+
+/** Per-dish add-on editor: list + add + toggle active + delete. */
+function addonList(pid: string): string {
+  const addons = menuAddons.get(pid);
+  if (!addons) return '<p class="muted">Loading add-ons…</p>';
+  const rows = addons.length
+    ? addons
+        .map(
+          (a) => `<div class="row">
+            <span>${escapeHtml(a.name)}</span>
+            <span>₹${(a.pricePaisa / 100).toFixed(a.pricePaisa % 100 === 0 ? 0 : 2)}</span>
+            <button type="button" class="ghost${a.active ? ' status-success' : ''}" data-addon-toggle="${a.id}" data-addon-pid="${pid}"${loading ? ' disabled' : ''}>${a.active ? 'On' : 'Off'}</button>
+            <button type="button" class="ghost" data-addon-del="${a.id}" data-addon-pid="${pid}"${loading ? ' disabled' : ''}>Delete</button>
+          </div>`,
+        )
+        .join('')
+    : '<p class="muted">No add-ons yet.</p>';
+  return `<details open><summary>Add-ons <span class="badge">${addons.length}</span></summary>
+    ${rows}
+    <div class="row">
+      <input aria-label="Add-on name" type="text" data-menu-draft="${pid}:addon-name" value="${escapeHtml(menuDrafts.get(`${pid}:addon-name`) ?? '')}" placeholder="Cheese">
+      <input aria-label="Add-on price in rupees" type="number" min="0" step="0.01" data-menu-draft="${pid}:addon-price" value="${escapeHtml(menuDrafts.get(`${pid}:addon-price`) ?? '')}" placeholder="₹20" style="max-width:6rem">
+      <button type="button" class="ghost" data-addon-add="${pid}"${loading ? ' disabled' : ''}>Add</button>
+    </div>
+  </details>`;
+}
+
+/** Zomato variants: sibling product rows sharing the dish's variantGroupId (dish itself = anchor id). */
+function variantList(pid: string, rows: StoreProduct[]): string {
+  const anchor = menuProducts.find((p) => String(p.id) === pid);
+  if (!anchor || anchor.variantGroupId) return '';
+  const siblings = rows.filter((p) => String(p.variantGroupId ?? '') && String(p.variantGroupId) === pid);
+  const list = siblings.length
+    ? siblings
+        .map((v) => `<div class="row"><span>${escapeHtml(String(v.name))}</span><span>₹${(Number(v.pricePaisa) / 100).toFixed(v.pricePaisa % 100 === 0 ? 0 : 2)}</span><span class="muted">${escapeHtml(String(v.variantLabel ?? ''))}</span><span class="badge${v.listed === false ? '' : ' status-success'}">${v.listed === false ? '86' : 'on'}</span></div>`)
+        .join('')
+    : '<p class="muted">No variants yet — a variant becomes its own price line.</p>';
+  return `<details open><summary>Variants <span class="badge">${siblings.length}</span></summary>
+    ${list}
+    <div class="row">
+      <input aria-label="Variant name" type="text" data-menu-draft="${pid}:v-name" value="${escapeHtml(menuDrafts.get(`${pid}:v-name`) ?? '')}" placeholder="Large Paneer Tikka">
+      <input aria-label="Variant label" type="text" data-menu-draft="${pid}:v-label" value="${escapeHtml(menuDrafts.get(`${pid}:v-label`) ?? '')}" placeholder="500 g" style="max-width:6rem">
+      <input aria-label="Variant price in rupees" type="number" min="0" step="0.01" data-menu-draft="${pid}:v-price" value="${escapeHtml(menuDrafts.get(`${pid}:v-price`) ?? '')}" placeholder="₹240" style="max-width:6rem">
+      <button type="button" class="ghost" data-variant-add="${pid}"${loading ? ' disabled' : ''}>Add</button>
+    </div>
+  </details>`;
+}
+
+/** Active orders the partner can still act on (shared KDS order: lane, then oldest first). */
+/** Zomato lanes (shot-1): the primary board nav, with live counts. */
+type BoardLane = 'new' | 'prep' | 'ready' | 'ofd';
+let boardLane: BoardLane = 'new';
+const LANE_BUCKETS: Record<BoardLane, string[]> = {
+  new: ['NEW'],
+  prep: ['ACCEPTED', 'PREPARING'],
+  ready: ['READY'],
+  ofd: ['HANDED_OFF'],
+};
+const LANE_LABELS: Record<BoardLane, string> = {
+  new: 'New',
+  prep: 'Preparing',
+  ready: 'Ready',
+  ofd: 'Out for delivery',
+};
+
 function boardOrders(): Order[] {
-  return [...orders].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return sortForKitchen(orders.filter((o) => LANE_BUCKETS[boardLane].includes(bucketOf(String(o.status)))));
+}
+
+/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data).
+ * Keyed by order+status: statuses flip under a live socket, so a stale
+ * "assigning one soon" must not survive the pack/rider hand-off. */
+const riderLines = new Map<string, string>();
+async function riderLineFor(o: Order): Promise<void> {
+  const id = String(o.id);
+  const b = bucketOf(String(o.status));
+  if (b !== 'READY' && b !== 'HANDED_OFF' && b !== 'PREPARING') return;
+  const key = `${id}:${b}`;
+  if (riderLines.has(key)) return;
+  try {
+    const a = await client().getDispatchAssignment(id);
+    riderLines.set(
+      key,
+      a.riderId
+        ? b === 'HANDED_OFF'
+          ? `Rider ${short(String(a.riderId))} — on the way`
+          : `Rider ${short(String(a.riderId))} — assigned`
+        : b === 'READY'
+          ? 'Waiting for a rider — assigning one soon'
+          : 'Rider will be assigned near pickup',
+    );
+  } catch {
+    // dispatch down → the board's status copy still shows the state
+    riderLines.set(key, '');
+  }
+  render();
+}
+
+/** Zomato speaker button (shot-1): read the ticket aloud for hands-free prep. */
+function ttsTicket(o: Order): void {
+  if (!('speechSynthesis' in window)) {
+    setStatus('Speech not supported in this browser');
+    return;
+  }
+  const lines = ticketLines(o);
+  const text =
+    `Order ${short(String(o.id))}. ` +
+    lines
+      .map((l) => `${l.qty} ${l.name ?? l.productId}${l.mods.length ? `, ${l.mods.join(', ')}` : ''}`)
+      .join('. ') +
+    (o.cookingInstructions ? `. Kitchen note: ${String(o.cookingInstructions)}` : '') +
+    (o.noCutlery ? '. Do not send cutlery' : '') +
+    `. Bill ${paisa(Number(o.totalPaisa ?? 0))}`;
+  const u = new SpeechSynthesisUtterance(text);
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
 }
 
 /** Merchant reject reasons offered on the board (mirrors merchantRejectOrder). */
@@ -197,6 +719,20 @@ const REJECT_REASONS: { code: RejectCode; label: string; needsItems: boolean }[]
 const REJECTABLE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED']);
 
 function renderBoard() {
+  const counts = { new: 0, prep: 0, ready: 0, ofd: 0 };
+  for (const o of orders) {
+    const b = bucketOf(String(o.status));
+    if (b === 'NEW') counts.new += 1;
+    else if (b === 'ACCEPTED' || b === 'PREPARING') counts.prep += 1;
+    else if (b === 'READY') counts.ready += 1;
+    else if (b === 'HANDED_OFF') counts.ofd += 1;
+  }
+  const laneChips = (['new', 'prep', 'ready', 'ofd'] as const)
+    .map(
+      (lane) =>
+        `<button type="button" class="lane-chip${boardLane === lane ? ' is-on' : ''}" data-lane="${lane}" aria-pressed="${boardLane === lane}">${LANE_LABELS[lane]} <span class="lane-count">${counts[lane]}</span></button>`,
+    )
+    .join(' ');
   const shown = boardOrders();
   const rows = shown.length
     ? shown
@@ -208,51 +744,102 @@ function renderBoard() {
           const timer =
             b === 'PREPARING'
               ? ` <span class="badge status-info" data-timer-prep="${id}">—</span>`
-              : '';
+              : b === 'NEW'
+                ? ` <span class="badge status-info" data-timer-new="${id}">—</span>`
+                : '';
           // KPT is declared once, on accept; the steward never re-enters it.
+          const waitCopy =
+            b === 'READY'
+              ? 'Waiting for a rider — assigning one soon'
+              : b === 'HANDED_OFF'
+                ? 'Rider on the way'
+                : 'waiting for rider';
           const accept =
             cta && cta.to === 'STORE_ACCEPTED'
-              ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="15" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
+              ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="${escapeHtml(prepDrafts.get(id) ?? '15')}" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
               : cta
                 ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>`
-                : '<span class="muted">waiting for rider</span>';
+                : `<span class="muted">${waitCopy}</span>`;
           const prep =
             o.prepMinutes != null
               ? ` <span class="badge">prep ${o.prepMinutes}m</span>`
               : b === 'PREPARING'
                 ? ''
                 : '';
-          const declines = REJECTABLE.has(st)
-            ? REJECT_REASONS.map((r) => {
-                const items = r.needsItems
-                  ? ` data-reject-items="${id}:${r.code}" data-item="${
-                      (o.items ?? [])
-                        .map((i) => ({ productId: String(i.productId), name: i.name ?? short(String(i.productId)) }))
-                        .map((it) => it.productId)
-                        .join(',')
-                    }"`
-                  : '';
-                return `<button type="button" class="ghost" data-reject="${id}" data-code="${r.code}"${items}${loading ? ' disabled' : ''}>${r.label}</button>`;
-              }).join(' ')
+          // P5 IOOS: "Item unavailable" opens a per-dish picker; the other
+          // reasons refuse immediately. The backend 86s exactly the ticked lines.
+          const picking = REJECTABLE.has(st) && ioosPick?.id === String(id);
+          const picker = picking
+            ? `<div class="reject-picker" role="group" aria-label="Dishes unavailable in ${short(id)}">${(o.items ?? [])
+                .map((i) => {
+                  const pid = String(i.productId);
+                  return `<label><input type="checkbox" data-ioos-item="${pid}"${
+                    ioosPick?.selected.has(pid) ? ' checked' : ''
+                  }> ${escapeHtml(String(i.name ?? short(pid)))}</label>`;
+                })
+                .join(' ')} <button type="button" data-ioos-go="${id}"${loading ? ' disabled' : ''}>Refuse &amp; 86 selected</button> <button type="button" class="ghost" data-ioos-cancel="${id}">Keep order</button></div>`
             : '';
+          const declines =
+            REJECTABLE.has(st) && !picking
+              ? REJECT_REASONS.map((r) =>
+                  r.needsItems
+                    ? `<button type="button" class="ghost" data-ioos-start="${id}"${loading ? ' disabled' : ''}>${r.label}</button>`
+                    : `<button type="button" class="ghost" data-reject="${id}" data-code="${r.code}"${loading ? ' disabled' : ''}>${r.label}</button>`,
+                ).join(' ')
+              : '';
           // Buyer cancel parked by the kitchen's own accept (Zomato MAC).
           const mac =
             o.mac === 'PENDING'
               ? `<button type="button" data-mac="${id}" data-decision="confirm"${loading ? ' disabled' : ''}>Confirm cancel</button> <button type="button" class="ghost" data-mac="${id}" data-decision="deny"${loading ? ' disabled' : ''}>Keep order</button>`
               : '';
+          const isOpen = expandedIds.has(String(id));
+          const lines = ticketLines(o);
+          const count = lines.length;
+          const ordinalB = customerCounts.get(String(o.buyerId ?? '')) ?? 0;
+          const bill = billRows(o);
+          const detail = isOpen
+            ? `<tr class="ticket-detail"><td colspan="4">
+                <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span>
+                <button type="button" class="ghost" data-tts="${id}" aria-label="Read this ticket aloud">🔊 Speak</button></p>
+                ${riderLines.get(id) ? `<p class="muted" style="margin:.15rem 0">⛟ ${escapeHtml(riderLines.get(id) ?? '')}</p>` : ''}
+                ${
+                  count
+                    ? `<ul class="ticket-lines">${lines
+                        .map(
+                          (l) =>
+                            `<li>${
+                              l.veg === null
+                                ? ''
+                                : `<span class="veg-dot ${l.veg ? 'is-veg' : 'is-nonveg'}" role="img" aria-label="${l.veg ? 'Veg' : 'Non-veg'}"></span>`
+                            }<strong>${l.qty}×</strong> ${escapeHtml(l.name ?? short(l.productId))}${
+                              l.mods.length ? `<span class="muted"> — ${escapeHtml(l.mods.join(' · '))}</span>` : ''
+                            }</li>`,
+                        )
+                        .join('')}</ul>`
+                    : '<p class="muted" style="margin:0">No item details on this read</p>'
+                }
+                <details class="bill"><summary>Bill · ${paisa(Number(o.totalPaisa ?? 0))}</summary>
+                  <ul>${bill.map((r) => `<li class="${r.label === 'Order Total' ? 'bill-total' : ''}">${escapeHtml(r.label)}<strong>${paisa(r.paisa)}</strong></li>`).join('')}</ul>
+                </details>
+                ${o.deliveryNote ? `<p class="ticket-note"><strong>Delivery note:</strong> ${escapeHtml(String(o.deliveryNote))}</p>` : ''}
+                ${o.noCutlery ? `<p class="ticket-note"><strong>♻ Don't send cutlery</strong></p>` : ''}
+                ${o.cookingInstructions ? `<p class="ticket-note"><strong>Kitchen:</strong> ${escapeHtml(String(o.cookingInstructions))}</p>` : ''}
+              </td></tr>`
+            : '';
           return `
           <tr>
             <td><code>${short(id)}</code></td>
             <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
-            <td>${(o.items ?? []).length} items${prep}</td>
-            <td>${accept}${timer} ${declines}${mac ? ` ${mac}` : ''}</td>
-          </tr>`;
+            <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
+            <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
+          </tr>${detail}`;
         })
         .join('')
     : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
+      <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
       <table>
         <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -264,21 +851,187 @@ function renderBoard() {
 /** KPT the steward typed beside the Accept button (absent on other transitions). */
 function prepMinutesFor(id: string): { prepMinutes?: number } | undefined {
   const el = document.querySelector(`[data-prep="${id}"]`) as HTMLInputElement | null;
-  const n = Number(el?.value ?? '');
+  const raw = prepDrafts.get(id) ?? el?.value ?? '';
+  const n = Number(raw);
   return Number.isFinite(n) && n >= 1 && n <= 180 ? { prepMinutes: Math.floor(n) } : undefined;
 }
+
+/** Intake is partner/manager (own store) or admin in the routes — hide the control otherwise. */
+const INTAKE_ROLES = new Set(['partner', 'manager', 'admin']);
+
+/** Roles this console drives. A buyer token lists the buyer's own orders — never a kitchen board. */
+const CONSOLE_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
 
 function renderIntake() {
   const intake = storeStatusLabel(store?.intakeMode, store?.isOpen);
   const action = intakeAction(store?.intakeMode);
+  const role = String(me?.role ?? '');
+  // A store-less admin (no JWT storeId) has no store to PATCH — read-only card.
+  const canManage = INTAKE_ROLES.has(role) && Boolean(me?.storeId);
+  const rushHourActive = Boolean(store?.rushHourActive);
+  const rushHourExtraMinutes = store?.rushHourExtraMinutes ?? 15;
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
       <p class="row" style="gap:.5rem;align-items:center">
         <span class="badge ${intake === 'Open' ? 'status-success' : 'status-warning'}">${escapeHtml(intake)}</span>
-        ${action ? `<button type="button" class="ghost" data-intake="${action.to}"${loading ? ' disabled' : ''}>${action.label}</button>` : ''}
+        ${
+          action && canManage
+            ? `<button type="button" class="ghost" data-intake="${action.to}"${loading ? ' disabled' : ''}>${action.label}</button>`
+            : action && !INTAKE_ROLES.has(role)
+              ? '<span class="muted" style="font-size:.8rem">Owner or manager only</span>'
+              : ''
+        }
+        ${
+          canManage
+            ? `<button type="button" class="ghost ${rushHourActive ? 'status-success' : ''}" data-rush-hour${loading ? ' disabled' : ''}>${rushHourActive ? `Rush hour ON (+${rushHourExtraMinutes}min)` : 'Rush hour'}</button>`
+            : ''
+        }
       </p>
       <p class="muted" style="margin:0;font-size:.85rem">Pausing stops new orders reaching this kitchen. Existing prep continues.</p>
+    </section>`;
+}
+
+/** Zomato multi-outlet header (shot-1 "All restaurants"): outlets with in-place switch. */
+function renderOutlets(): string {
+  const role = String(me?.role ?? '');
+  if ((role !== 'partner' && role !== 'admin') || myStores.length === 0) return '';
+  const rows = myStores
+    .filter((s) => String(s.id) !== String(me?.storeId ?? ''))
+    .map(
+      (s) => `<p class="row" style="margin:.2rem 0">
+        <span style="flex:1">${escapeHtml(String(s.name ?? short(String(s.id))))}</span>
+        <button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>
+      </p>`,
+    )
+    .join('');
+  // Only this outlet in the list → nothing to switch to.
+  if (!rows) return '';
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${myStores.length})</h2>
+      ${rows}
+      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
+    </section>`;
+}
+
+/** Zomato Grow (shot-5): real ad campaigns — list, pause/activate, create (bid ₹ → paisa). */
+function renderGrow(): string {
+  const role = String(me?.role ?? '');
+  // /ads/campaigns writes are partner/admin only; a manager/kitchen gets no
+  // card at all (they'd 403 on every action — a dead form lies worse than an
+  // absent one).
+  if (role !== 'partner' && role !== 'admin') return '';
+  const rows = adCampaigns
+    .map(
+      (c) => `<li class="fb-item">
+        <span class="dish-name">${escapeHtml(String(menuProducts.find((p) => String(p.id) === c.productId)?.name ?? short(c.productId)))}</span>
+        <span class="muted">· bid ${paisa(c.bidPaisa)} · ${escapeHtml(c.status)}</span>
+        <button type="button" class="ghost" data-ad-toggle="${escapeHtml(c.id)}" data-to="${c.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'}"${loading ? ' disabled' : ''}>${c.status === 'ACTIVE' ? 'Pause' : 'Activate'}</button>
+      </li>`,
+    )
+    .join('');
+  const options = menuProducts
+    .map((p) => `<option value="${escapeHtml(String(p.id))}"${String(p.id) === adPid ? ' selected' : ''}>${escapeHtml(String(p.name))}</option>`)
+    .join('');
+  return `
+    <section class="card" id="grow-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Grow<span class="muted" style="font-weight:400"> · sponsored dishes</span></h2>
+      ${rows ? `<ul class="fb-list">${rows}</ul>` : '<p class="muted" style="margin:.2rem 0">No campaigns yet — sponsor a dish to appear at the top of the buyer feed.</p>'}
+      ${
+        menuProducts.length
+          ? `<div class="row" style="margin:.4rem 0;flex-wrap:wrap">
+              <select id="ad-product" aria-label="Dish to sponsor">${options}</select>
+              <input aria-label="Bid in rupees" type="number" id="ad-bid" min="1" step="1" placeholder="Bid ₹/placement" value="${escapeHtml(adBid)}" style="width:9rem">
+              <button type="button" id="ad-create"${loading ? ' disabled' : ''}>Create campaign</button>
+            </div>
+            <p class="muted" style="margin:.1rem 0 0;font-size:.85rem">Bids are per placement, charged in paisa. Only score&nbsp;&gt;&nbsp;0 campaigns enter the buyer feed.</p>`
+          : ''
+      }
+    </section>`;
+}
+
+/** P2 feedback: Zomato Owner's Hub reviews — aggregate, search, star filter, reply. */
+function renderFeedback(): string {
+  const q = feedbackQuery.trim().toLowerCase();
+  const shown = feedback.filter((f) => {
+    if (feedbackStars && f.stars !== feedbackStars) return false;
+    if (!q) return true;
+    return (
+      String(f.comment ?? '').toLowerCase().includes(q) || String(f.reply ?? '').toLowerCase().includes(q)
+    );
+  });
+  const rows = shown
+    .map((f) => {
+      const draft = feedbackReplyDrafts.get(f.orderId) ?? '';
+      return `<li class="fb-item" data-fb="${escapeHtml(f.orderId)}">
+        <p style="margin:.2rem 0"><strong>★ ${f.stars}</strong> ${escapeHtml(f.comment ?? '')}
+          <span class="muted">· ${escapeHtml(new Date(f.createdAt).toLocaleString())}</span></p>
+        ${f.reply ? `<p class="muted" style="margin:.1rem 0">↩ You: ${escapeHtml(f.reply)}</p>` : `
+        <div class="row">
+          <input aria-label="Reply to rating ${short(f.orderId)}" type="text" data-fb-reply-draft="${escapeHtml(f.orderId)}" value="${escapeHtml(draft)}" maxlength="300" placeholder="Reply to this review…">
+          <button type="button" class="ghost" data-fb-reply="${escapeHtml(f.orderId)}" aria-label="Send reply to ${short(f.orderId)}">Reply</button>
+        </div>`}
+      </li>`;
+    })
+    .join('');
+  return `
+    <section class="card" id="feedback-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Feedback${
+        feedbackRating ? ` · ★ ${feedbackRating.average.toFixed(1)} (${feedbackRating.count})` : ''
+      }</h2>
+      ${feedbackLoadError ? `<p class="muted">${escapeHtml(feedbackLoadError)}</p>` : ''}
+      ${feedbackActionError ? `<p class="status-error" role="alert">${escapeHtml(feedbackActionError)}</p>` : ''}
+      <div class="row" style="margin:.4rem 0">
+        <input aria-label="Search feedback" type="search" id="feedback-q" placeholder="Search comments and replies…" value="${escapeHtml(feedbackQuery)}" style="max-width:16rem">
+        ${[0, 1, 2, 3, 4, 5]
+          .map(
+            (s) =>
+              `<button type="button" class="ghost fb-star${feedbackStars === s ? ' is-on' : ''}" data-fb-star="${s}" aria-pressed="${feedbackStars === s}">${s === 0 ? 'All' : `★${s}`}</button>`,
+          )
+          .join('')}
+      </div>
+      ${shown.length ? `<ul class="fb-list">${rows}</ul>` : '<p class="muted">No feedback matches this filter</p>'}
+      ${
+        dishRatings.length
+          ? `<details class="bill"><summary>Dish ratings · what diners rate per dish</summary>
+              <ul class="fb-list">${dishRatings
+                .map(
+                  (d) =>
+                    `<li><span class="dish-name">${escapeHtml(d.name ?? short(d.productId))}</span><span class="muted">★ ${d.avg.toFixed(1)} · ${d.orders} rated unit${d.orders === 1 ? '' : 's'}</span></li>`,
+                )
+                .join('')}</ul>
+              <p class="muted" style="font-size:.85rem">Derived from recent rated orders — Faltu rates the order, dishes inherit its stars by units.</p>
+            </details>`
+          : ''
+      }
+    </section>`;
+}
+
+/** Suggestion chips (shot-8): one tap → ask. Ordered by partner frequency. */
+const SPARK_SUGGESTIONS = [
+  'How were sales this week?',
+  'What is my best seller?',
+  'How are my ratings?',
+  'Were there many cancellations?',
+];
+
+function renderSpark(): string {
+  // Kitchen reads no KPI signal — hide the card instead of a 403 it cannot use.
+  if (String(me?.role ?? '') === 'kitchen') return '';
+  return `
+    <section class="card" id="spark-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Spark<span class="muted" style="font-weight:400"> · ask about your store</span></h2>
+      <div class="row" style="margin:.4rem 0;flex-wrap:wrap">
+        ${SPARK_SUGGESTIONS.map((s) => `<button type="button" class="ghost spark-chip" data-spark-q="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
+      </div>
+      <div class="row" style="margin:.4rem 0">
+        <input aria-label="Ask Spark" type="text" id="spark-q" placeholder="e.g. how were sales this week? top dish? rating?" value="${escapeHtml(sparkQ)}" maxlength="300" style="max-width:24rem">
+        <button type="button" id="spark-ask" ${sparkBusy ? 'disabled' : ''}>Ask</button>
+      </div>
+      ${sparkError ? `<p class="status-error" role="alert">${escapeHtml(sparkError)}</p>` : ''}
+      ${sparkAnswer ? `<p style="margin:.3rem 0" aria-live="polite">${escapeHtml(sparkAnswer)}</p>` : ''}
+      <p class="muted" style="margin:.1rem 0 0">Answers only use your store's real data — sales vs the previous week, ratings, and best sellers.</p>
     </section>`;
 }
 
@@ -306,19 +1059,33 @@ function renderNotifications() {
     </section>`;
 }
 
+/** Not a restaurant role: signpost instead of the board (its buttons would all 403). */
+function renderRoleNotice() {
+  const role = String(me?.role ?? 'unknown');
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Not a restaurant console role</h2>
+      <p class="muted" style="margin:0">
+        Signed in as <span class="badge">${escapeHtml(role)}</span>. This console serves
+        <code>kitchen</code>, <code>partner</code>, <code>manager</code>, and <code>admin</code> tokens.
+      </p>
+    </section>`;
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
     <a class="skip-link" href="#restaurant-main">Skip to content</a>
     <main class="wrap" id="restaurant-main" tabindex="-1" aria-busy="${loading}">
       <h1>Faltu Restaurant</h1>
-      <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen</code>
+      <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen|partner|manager|admin</code>
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         <button type="button" class="ghost" id="themeToggle" aria-label="${themeLabel} — toggle theme">${themeLabel}</button>
+        <button type="button" class="ghost" id="alertToggle" aria-pressed="${muted}" aria-label="New-order alert sound">${muted ? 'Alerts muted' : 'Alerts on'}</button>
       </p>
 
       <section class="card">
-        <label for="token">Kitchen JWT</label>
+        <label for="token">Staff JWT</label>
         <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
         <div class="row">
           <button type="button" id="save">Save &amp; load</button>
@@ -327,14 +1094,21 @@ function render() {
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>` : ''}
       </section>
 
-      ${renderBoard()}
-      ${renderIntake()}
-      ${renderNotifications()}
+      ${
+        me && !CONSOLE_ROLES.has(String(me.role))
+          ? renderRoleNotice()
+          : renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderFeedback() + renderSpark() + renderNotifications() + renderGrow()
+      }
     </main>
   `;
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
+  });
+  document.querySelectorAll('[data-prep]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      prepDrafts.set((el as HTMLElement).dataset['prep']!, (el as HTMLInputElement).value);
+    });
   });
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
@@ -359,16 +1133,95 @@ function render() {
     try { localStorage.setItem('faltu_restaurant_theme', dark ? 'dark' : 'light'); } catch { /* private mode */ }
     render();
   });
+  bindEvent(document.querySelector('#alertToggle'), 'click', () => {
+    muted = !muted;
+    try { localStorage.setItem(ALERTS_KEY, muted ? 'off' : 'on'); } catch { /* private mode */ }
+    render();
+    setStatus(muted ? 'Order alerts muted' : 'Order alerts on');
+  });
+  document.querySelectorAll('[data-expand]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['expand']!;
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      render();
+      // Zomato rider line (shot-1): resolve the dispatch assignment lazily, only
+      // for an expanded ticket. Cached per session; dispatch down → status copy.
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) void riderLineFor(o);
+    });
+  });
+  document.querySelectorAll('[data-tts]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['tts']!;
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) ttsTicket(o);
+    });
+  });
+  document.querySelectorAll('[data-lane]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      boardLane = ((btn as HTMLElement).dataset['lane'] ?? 'new') as BoardLane;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-print]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['print']!;
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) printTicket(o);
+    });
+  });
   document.querySelectorAll('[data-cta]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['cta']!;
       const to = (btn as HTMLElement).dataset['to']!;
+      // render() rebuilds the inputs — read the typed KPT before it runs.
+      const prep = prepMinutesFor(id);
       loading = true;
       render();
       void client()
-        .transitionOrderStatus(id, to, prepMinutesFor(id))
+        .transitionOrderStatus(id, to, prep)
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Order ${to}`); })
+        .catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-ioos-start]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      ioosPick = { id: (btn as HTMLElement).dataset['ioosStart']!, selected: new Set() };
+      render();
+    });
+  });
+  document.querySelectorAll('[data-ioos-item]').forEach((box) => {
+    bindEvent(box, 'change', () => {
+      if (!ioosPick) return;
+      const pid = (box as HTMLInputElement).dataset['ioosItem']!;
+      if ((box as HTMLInputElement).checked) ioosPick.selected.add(pid);
+      else ioosPick.selected.delete(pid);
+    });
+  });
+  document.querySelectorAll('[data-ioos-cancel]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      ioosPick = null;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-ioos-go]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['ioosGo']!;
+      const items = [...(ioosPick?.selected ?? [])];
+      if (items.length === 0) {
+        setStatus('Tick the dishes you cannot cook first');
+        return;
+      }
+      if (!confirm(`Refuse order ${short(id)} and 86 ${items.length} dish${items.length > 1 ? 'es' : ''}?`)) return;
+      loading = true;
+      ioosPick = null;
+      render();
+      void client()
+        .merchantRejectOrder(id, { code: 'IOOS', productIds: items })
+        .then(() => refresh())
+        .then(() => { loading = false; render(); setStatus(`Refused ${short(id)}`); })
         .catch(actionFailed);
     });
   });
@@ -376,18 +1229,11 @@ function render() {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['reject']!;
       const code = (btn as HTMLElement).dataset['code']! as RejectCode;
-      const asItems = (btn as HTMLElement).dataset['reject-items']?.split(':') ?? [];
-      const items = asItems[1] ? asItems[1].split(',').filter(Boolean) : [];
-      const needsItems = asItems[1] !== undefined;
-      if (needsItems && items.length === 0) {
-        setStatus('Pick the items you cannot cook first');
-        return;
-      }
       if (!confirm(`Refuse order ${short(id)} (${code})?`)) return;
       loading = true;
       render();
       void client()
-        .merchantRejectOrder(id, needsItems ? { code, productIds: items } : { code })
+        .merchantRejectOrder(id, { code })
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Refused ${short(id)}`); })
         .catch(actionFailed);
@@ -421,6 +1267,105 @@ function render() {
         .catch(actionFailed);
     });
   });
+  document.querySelectorAll('[data-rush-hour]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const sid = String(me?.storeId ?? '');
+      if (!sid) { setStatus('No store on token'); return; }
+      loading = true;
+      render();
+      void client()
+        .patchStoreRushHour(sid)
+        .then(() => refresh())
+        .then(() => { loading = false; render(); setStatus('Rush hour toggled'); })
+        .catch(actionFailed);
+    });
+  });
+  // Zomato dish detail (Phase 3) — drafts persist across re-renders.
+  document.querySelectorAll('[data-menu-draft]').forEach((el) => {
+    const saveDraft = () => {
+      const key = (el as HTMLElement).dataset['menuDraft']!;
+      menuDrafts.set(key, (el as HTMLInputElement).value);
+    };
+    bindEvent(el, 'input', saveDraft);
+    if (el instanceof HTMLSelectElement) bindEvent(el, 'change', saveDraft);
+  });
+  bindEvent(document.querySelector('#menu-search'), 'input', () => {
+    menuSearch = (document.querySelector('#menu-search') as HTMLInputElement).value;
+    render();
+  });
+  document.querySelectorAll('[data-menu-edit]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const pid = (btn as HTMLElement).dataset['menuEdit']!;
+      if (pid === menuEditId) { closeMenuEditor(); render(); return; }
+      closeMenuEditor();
+      menuEditId = pid;
+      render();
+      const sid = String(me?.storeId ?? '');
+      void client()
+        .listProductAddons(sid, pid)
+        .then((a) => { if (menuEditId === pid) { menuAddons.set(pid, a); render(); } })
+        .catch((e) => setStatus(friendlyError(e)));
+    });
+  });
+  document.querySelectorAll('[data-menu-close]').forEach((btn) => {
+    bindEvent(btn, 'click', () => { closeMenuEditor(); render(); });
+  });
+  document.querySelectorAll('[data-menu-save]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void saveDish((btn as HTMLElement).dataset['menuSave']!).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-add]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void addAddon((btn as HTMLElement).dataset['addonAdd']!).then(() => {}).catch(actionFailed);
+    });
+  });
+  // Zomato parity: variants + category timings.
+  document.querySelectorAll('[data-variant-add]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const pid = (btn as HTMLElement).dataset['variantAdd']!;
+      void addVariant(pid).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-cat-listed]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const cat = (btn as HTMLElement).dataset['catListed']!;
+      toggleCategoryListed(cat).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-cat-timings]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const cat = (btn as HTMLElement).dataset['catTimings']!;
+      void saveCategoryTimings(cat).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-toggle]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['addonToggle']!;
+      const pid = (btn as HTMLElement).dataset['addonPid']!;
+      const a = menuAddons.get(pid)?.find((x) => x.id === id);
+      if (!a) return;
+      loading = true;
+      render();
+      void client()
+        .patchAddon(id, { active: !a.active })
+        .then(() => reloadMenu())
+        .then(() => { loading = false; render(); setStatus(`Add-on ${a.active ? 'off' : 'on'}`); })
+        .catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-del]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['addonDel']!;
+      loading = true;
+      render();
+      void client()
+        .deleteAddon(id)
+        .then(() => reloadMenu())
+        .then(() => { loading = false; render(); setStatus('Add-on deleted'); })
+        .catch(actionFailed);
+    });
+  });
   document.querySelectorAll('[data-markread]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['markread']!;
@@ -431,6 +1376,140 @@ function render() {
         .then(() => refresh())
         .then(() => { loading = false; render(); })
         .catch(actionFailed);
+    });
+  });
+
+  // P2 feedback wiring: search applies on blur/Enter; stars re-filter; reply PATCHes.
+  bindEvent(document.querySelector('#feedback-q'), 'input', () => {
+    feedbackQuery = (document.querySelector('#feedback-q') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#feedback-q'), 'change', () => render());
+  document.querySelectorAll('[data-fb-star]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      feedbackStars = Number((btn as HTMLElement).dataset['fbStar'] ?? 0) || 0;
+      render();
+    });
+  });
+
+  // Spark wiring: draft persists across re-renders; Ask → POST /spark/ask.
+  const askSpark = () => {
+    if (sparkBusy || !sparkQ.trim()) return;
+    sparkBusy = true;
+    sparkError = '';
+    render();
+    void client()
+      .sparkAsk(String(me?.storeId ?? ''), sparkQ.trim())
+      .then((r) => {
+        sparkAnswer = r.answer;
+        sparkBusy = false;
+        render();
+      })
+      .catch((e) => {
+        sparkBusy = false;
+        sparkError = friendlyError(e);
+        render();
+      });
+  };
+  bindEvent(document.querySelector('#spark-q'), 'input', () => {
+    sparkQ = (document.querySelector('#spark-q') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#spark-q'), 'change', () => render());
+  bindEvent(document.querySelector('#spark-ask'), 'click', askSpark);
+  document.querySelectorAll('[data-spark-q]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      sparkQ = (btn as HTMLElement).dataset['sparkQ'] ?? '';
+      askSpark();
+    });
+  });
+  // Outlets: switch mints a store-scoped token, then the console reloads on it.
+  document.querySelectorAll('[data-switch-store]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['switchStore']!;
+      void client()
+        .switchStore(id)
+        .then(async (r) => {
+          token = r.token;
+          tokenDraft = token;
+          try { localStorage.setItem('faltu_restaurant_token', token); } catch { /* private mode */ }
+          expandedIds.clear();
+          riderLines.clear();
+          prepDrafts.clear();
+          await refresh();
+          setStatus(`Switched · ${r.storeName}`);
+        })
+        .catch((e) => setStatus(friendlyError(e)));
+    });
+  });
+  // Grow: pause/activate + create (₹ → integer paisa, ADR-005). The dish select
+  // persists its choice (`adPid`) — re-renders must not silently reset it.
+  bindEvent(document.querySelector('#ad-product'), 'change', () => {
+    adPid = (document.querySelector('#ad-product') as HTMLSelectElement).value;
+  });
+  document.querySelectorAll('[data-ad-toggle]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['adToggle']!;
+      const to = (btn as HTMLElement).dataset['to'] ?? '';
+      loading = true;
+      render();
+      void client()
+        .setAdCampaignStatus(id, to)
+        .then((c) => {
+          adCampaigns = adCampaigns.map((x) => (x.id === c.id ? c : x));
+        })
+        .catch((e) => setStatus(friendlyError(e)))
+        .finally(() => {
+          loading = false;
+          render();
+        });
+    });
+  });
+  bindEvent(document.querySelector('#ad-bid'), 'input', () => {
+    adBid = (document.querySelector('#ad-bid') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#ad-bid'), 'change', () => render());
+  bindEvent(document.querySelector('#ad-create'), 'click', () => {
+    const sid = String(me?.storeId ?? '');
+    const pid = (document.querySelector('#ad-product') as HTMLSelectElement | null)?.value ?? '';
+    const bid = Number(adBid);
+    if (!pid) return setStatus('Pick a dish to sponsor');
+    if (!Number.isFinite(bid) || Math.round(bid * 100) < 1) return setStatus('Bid must be at least ₹0.01');
+    if (loading) return;
+    loading = true;
+    render();
+    void client()
+      .createAdCampaign({ storeId: sid, productId: pid, bidPaisa: Math.round(bid * 100) })
+      .then((c) => {
+        adCampaigns = [...adCampaigns, c];
+        adBid = '';
+        setStatus('Campaign created');
+      })
+      .catch((e) => setStatus(friendlyError(e)))
+      .finally(() => {
+        loading = false;
+        render();
+      });
+  });
+  document.querySelectorAll('[data-fb-reply-draft]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      const id = (el as HTMLElement).dataset['fbReplyDraft']!;
+      feedbackReplyDrafts.set(id, (el as HTMLInputElement).value);
+    });
+  });
+  document.querySelectorAll('[data-fb-reply]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const orderId = (btn as HTMLElement).dataset['fbReply']!;
+      const reply = (feedbackReplyDrafts.get(orderId) ?? '').trim();
+      if (!reply) return;
+      feedbackActionError = '';
+      void client()
+        .replyStoreRating(String(me?.storeId ?? ''), orderId, reply)
+        .then((updated) => {
+          const idx = feedback.findIndex((f) => f.orderId === orderId);
+          if (idx >= 0) feedback[idx] = updated;
+          feedbackReplyDrafts.delete(orderId);
+        })
+        .catch((e) => { feedbackActionError = friendlyError(e); })
+        .finally(() => render());
     });
   });
 }
@@ -456,3 +1535,4 @@ connectOpsSocket({
   },
 });
 setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
+setInterval(chimeTick, 5_000);

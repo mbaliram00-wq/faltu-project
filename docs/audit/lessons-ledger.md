@@ -36,6 +36,30 @@
 
 ## Entries
 
+### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
+
+- **Symptom:** `pnpm verify` typecheck failed mid-batch — `addItemsToPaidOrder` accepted a field its caller schema stripped (`TS2339: Property 'customizations' does not exist on type '{ productId: string; quantity: number }'`), after the create-path fold worked.
+- **Root cause:** order items gained `customizations` earlier only through the cart chain; the direct `POST /orders` and `POST /orders/:id/items` paths had zod schemas (`createOrderSchema` / `addItemsSchema`) that silently stripped unknown fields, and openapi never modeled the field there — the client type moved ahead of the validation surface.
+- **Fix:** propagated `customizations` into `createOrderSchema`, `addItemsSchema`, `appendOrderItems`, and the openapi bodies; also relaxed cart `value` (empty value = priced add-on) and opened `GET .../addons` to buyers (active-only) so pickers can render.
+- **Prevention rule:** when a request-line field is added to a module, jump all its hops in the same edit: zod schema → cross-typed input on every create path → repo write → openapi body → matrix. Run `pnpm --filter <pkg> build` after touching types, before writing the caller.
+- **Promoted:** not yet.
+
+### 2026-10-17 — monolith dep rejected: `saveRating` not exported from `@faltu/modules/order`
+
+- **Symptom:** `pnpm verify` typecheck failed (`TS2305 … has no exported member 'saveRating'`) after wiring the catalog `replyOrderRating` dep at the composition root.
+- **Root cause:** order module exports a hand-curated name list in `src/index.ts`; `readRating`/`readStoreRating`/`RATEABLE_STATUSES` were already listed but `saveRating` (needed by the new reply dep) was not — cross-module deps added at the composition root must exist in the producer's public surface, not just its source module.
+- **Fix:** added `saveRating` to the order module index export list.
+- **Prevention rule:** when a composition-root dep reaches a new producer function, add the name to the producer's index.ts in the same edit, before typecheck.
+- **Promoted:** not yet.
+
+### 2026-10-17 — Spark route passed openapi + matrix yet failed `check:api-contract`: "not found in route sources"
+
+- **Symptom:** `pnpm verify` api-contract check failed (`OpenAPI POST /spark/ask not found in route sources`) even though spark-routes.ts, server.ts mount, openapi.yml, API.md and the matrix row all existed.
+- **Root cause:** the checker discovers routes via a `\w+Routes.(get|post)` regex over module route files plus an explicit `MONOLITH_DIRECT` allowlist for monolith factories (ai-routes precedent — router vars are function args the regex cannot see). A new monolith route factory (`spark-routes.ts`) needs itself listed there; docs alone never satisfy the check.
+- **Fix:** added `POST /spark/ask` to `MONOLITH_DIRECT` in `docs/scripts/check-api-contract.mjs`.
+- **Prevention rule:** every new monolith-side route file (factory-injected router) gets THREE edits, not two: docs (openapi/API.md/matrix) + the `MONOLITH_DIRECT` entry in `docs/scripts/check-api-contract.mjs`.
+- **Promoted:** not yet.
+
 ### 2026-10-01 — thin cart lines × grocery-only feed: restaurant cart rows rendered `Item <uuid> ₹0`
 
 - **Symptom:** food journey E2E reached the cart but rows showed `Item 61000000-… ₹0 × 1` instead of `Cheese Burger ₹159`.
@@ -433,6 +457,7 @@
 - **Today boundary:** compute local-midnight in `store.timezone` (Intl parts → adjust UTC midnight), fallback device-tz when null/invalid.
 - **Maestro:** `accessibilityLabel` on a View with children is not exposed to Maestro — assert visible child Text instead.
 - **Header "Open profile" icon vs "Profile" row:** Maestro text matching is unanchored; `tapOn: "Profile"` hit the header icon. Use the row's unique hint text.
+- **Tab labels with counts need a wildcard:** `tapOn: "Preparing"` fails against `Preparing (1)` — match the whole string (`Preparing.*`) or tap the tab's coordinates.
 
 ## 2026-10-09 — mock scenarios + catalog write API
 
@@ -441,3 +466,37 @@
 - **adb `input tap` silently misses and queued taps drain late** when the adb daemon cycles (USB reverse drops with it). Verify navigation with a fresh screenshot after every tap; re-run `adb reverse tcp:8081/3000/3001` after any device hiccup. `uiautomator dump` can return a stale file — `rm /sdcard/ui.xml` first and cross-check with a screenshot (More-list scroll position shifts row coordinates; a fixed (x,y) that opened Profile yesterday opens Earnings today).
 - **Raw screencaps are device-pixel (1080×2400)** even though the Read tool renders them scaled — convert display coordinates before tapping (`×1.2` for this phone), and never sample pixel colors at display-space coords.
 - **Mock `AuthUser` must be flat** (`{ sub, role, storeId }`, `packages/api-client/src/index.ts`) — returning `{ user: {...} }` made every screen stuck on "Loading store…". Method-coverage checks against App.tsx must tolerate multiline calls (`api\n.listStoreProducts`).
+
+## 2026-10-16 — `6104b62` re-committed src-side `*.js`/`*.d.ts` tsc litter → coverage collapses to 11% with all tests green
+
+- **Symptom:** `pnpm verify` red at `pnpm test --coverage` — Statements 11.04% / Lines 11.45% (floors 38/40) yet 2139 tests / 0 failures. First full run also showed 11 timer-test failures (`SearchContext.concurrency.test.ts`, `buyer-web retry.test.ts`) + two vitest "Failed to start forks worker" timeouts under parallel load.
+- **Root cause:** commit `6104b62` ("restructure tests") committed ~337 generated artifacts (`*.js`, `*.d.ts`, `*.js.map`) beside their `.ts` sources under `packages/**/src` and `apps/**/src` (e.g. `packages/api-client/src/index.js`). Colocated tests import `./x.js`, so they resolved the stale compiled copy and the real `.ts` never loaded — v8 then reports every source line as 0. Same signature as the 2026-09-29 entry; the timer-test failures were load flakes (both files pass in isolation and in the clean rerun).
+- **Fix:** delete every `src/**` artifact that has a `.ts`/`.tsx` sibling (1347 files including maps/`d.ts`); keep real hand-written `vite-env.d.ts` files (no source sibling). Coverage returns to Lines 42.94% / Statements 40.57%; suite green.
+- **Prevention rule:** any commit claiming a test/workspace "restructure" gets `find packages apps -path '*/src/*' -name '*.js' -not -path '*/node_modules/*' -not -path '*/dist/*'` in review — non-empty output is garbage. Promote: fold that find into `pnpm check:workspace` so litter fails the gate mechanically instead of by memory.
+- **Promoted:** candidate for `check:workspace`.
+
+## 2026-10-16 — restaurant parity: three defects only live verification caught
+
+- **Docs + types promised a field the projection dropped:** `GET /stores/:id/products?includeUnlisted=true` documented `listed` (`API.md` §products, api-client `StoreProduct`), but the Prisma `select` never fetched it — partner menu reads could not show or restore 86'd dishes. Mock-based tests stayed green. Rule: when a response field drives a UI affordance, assert it through the real service mapping.
+- **Terminal status ≠ money outcome:** Owner's Hub counted `SETTLED` as completed sales, but `CANCELLED → REFUNDED → SETTLEMENT_PENDING → SETTLED` is also the refund path — merchant-rejected orders inflated reported revenue (live before fix: ₹159 sales / 0 cancelled for a refunded order; after: 0 / 1). Rule: bucket revenue by the payment outcome (refunded?), not the order status name.
+- **Dead DOM contract:** web `data-reject-items` was read as `dataset['reject-items']` (never present — camelCase required) and the item list was split out of the code string, so IOOS rejects always 400'd (`IOOS_PRODUCT_IDS_REQUIRED`) while the confirm dialog suggested success. Rule: every dataset-driven action gets one live click-through in the parity checklist.
+
+## 2026-10-16 — kitchen-console pass: typed KPT discarded, `mac` invisible on the board, KDS order unwired
+
+- **Typed prep minutes were discarded (web):** the accept handler called `render()` — which rebuilds the KPT input back to its `15` default — *before* reading `prepMinutesFor(id)`, so every accept stored 15; a WS refresh landing mid-typing also wiped the draft (`render()` rebuilds the whole board). Fix: `prepDrafts` map (tokenDraft pattern) feeds the input + the read. Rule: a re-rendering console keeps in-progress form state in module drafts — and a non-default value (12/20) gets one live accept in the checklist, not just the golden path.
+- **`mac` existed on single reads but not the list:** `GET /orders/:id` decorated the parked buyer cancel; `GET /orders` — the board's only source — did not, so Confirm cancel / Keep order never rendered and a parked buyer cancel was invisible to the kitchen. Fix: same route-level decoration on the store list (ADR-002/010), route test in `routes.mode-f.test.ts`, `Order.mac` documented in openapi.
+- **Shared KDS operational sort was dead code:** `sortForKitchen` ("action lane first, oldest first within a lane") was used by neither surface — web kept its own newest-first board (the order waiting longest sat at the bottom), mobile had no sort at all. Fix: wired the web board + mobile work tabs (action/preparing/ready/delayed); history tabs stay newest-first.
+- **Observation (unfixed):** the web board filters to NEW/ACCEPTED/PREPARING, so a `PACKED` order vanishes when marked ready and the row's "waiting for rider" fallback is unreachable. Decide the ready-lane UX before "fixing" it.
+- **A parked cancel never reached the board:** `requestMerchantCancel` wrote the Redis key but fired no status reaction — and board updates ride the reaction's `ops:orders` socket mirror (the `order_events` row only feeds the Kafka bus, and that publisher is gated by `KAFKA_BROKER`) — so Confirm cancel / Keep order appeared only on the next unrelated event, a reload, or the web's 120s interval. Fix: park and deny fire the existing `onStatusChange` seam with `fromStatus === status`; the reaction treats a same-status fire as ops-refresh-only (no buyer copy, no rider re-offer, no partner `status.changed` webhook), and the park also records a timeline event. Rule: a Redis-only state change still needs its board voice — reuse the transition reaction with a same-status guard instead of inventing a second realtime path.
+- **Role-blind UI and lying empty states (kitchen role):** web Intake Pause rendered for `kitchen` and always 403'd; mobile showed Pause, the Menu tab, Feedback/Statements/Outlets, and rendered 403'd reads as `No dishes` / `No ratings yet` / `86'd items: 0` (partner saw 1). Fix: gate controls by the route's real role set (web hint "Owner or manager only") and gate owner-only sections/KPIs by role (mobile hides Menu tab + Pause + owner sections, KPI `—`). Rule: a swallowed 403 must never render as zero/empty — absence and denial are different states on every role-scoped surface.
+- **Accept-lane urgency was invisible:** delay bands (AT_RISK/DELAYED/CRITICAL) rode only the PREPARING timer; a NEW order could wait 90 min with no signal on the web board (live after fix: `CRITICAL 1:26:55` ticking). Rule: KDS delay bands attach to every waiting state a steward must act on, not just the prep clock.
+- **Observation (open parity gap):** mobile accept sends no KPT (`prepMinutes: null` server-side; web declares it on accept, mobile cannot). Decide mobile KPT entry before calling accept parity done.
+- **Prevention rule:** run one order per lifecycle lane (two concurrent NEW orders with distinct ages) in the parity checklist — single-order flows hide ordering and multi-row decoration bugs. Also walk each surface once with a kitchen-role token: a control the role cannot use must not render, and a read the role cannot make must not render as empty.
+
+## 2026-10-16 — other-role pass: buyer board, payee-scoped reads, store-less admin
+
+- **A buyer token rendered the buyer's own orders as the kitchen board:** `GET /orders` returns `buyerId = user.sub` for any non-store role, so a `buyer` JWT drew 90 rows with 90 Accept buttons (all 403) and drove the 20s chime; `support` drew the all-store board with Accept buttons its role set never allows (`SUPPORT_TO` = cancel/refund/return only). Fix: web `CONSOLE_ROLES` (kitchen/partner/manager/admin) — other roles get a signpost, and `refresh()` clears orders/notifications so nothing rings; mobile mirrors it (`RESTAURANT_ROLES`, notice on the ordering tabs). Rule: the console's board is store-staff context, not "whatever the orders route returns".
+- **Payee-scoped reads generalized to the wrong roles (mobile):** `GET /payouts/settlements` pays the JWT `sub` (`rider|partner|admin|support`) — manager 403s and admin 400s without `payeeId`, yet both saw "No settlements yet — partner payouts run weekly"; `GET /me/stores` filters `partnerId = sub`, so a manager's Outlets read "No outlets on this account". Fix: Statements renders for `partner` only (and is not fetched otherwise), Outlets for partner/admin. Rule: gate each section on its own route guard — "owner-ish" is not one permission (payeeId-scoped and partnerId-scoped reads differ inside the same role set).
+- **Store-less admin (no JWT storeId) acted on no store:** intake Pause rendered and would PATCH `/stores//intake`; the 86'd KPI read a false `0`; Menu read "No dishes". Fix: intake button requires `me.storeId` (read-only card otherwise, no "Owner or manager only" hint for an allowed role), KPI `—` without a store, Menu empty state points at More → Outlets. Rule: a store-scoped control needs a store in the claims, not just the role.
+- **403 copy was kitchen-hardcoded:** the web error mapper turned any `/403|forbidden/` into "use a kitchen token" for every role. Fix: `Not permitted for the <role> role`. Rule: an error string names the actor it is talking to.
+- **Stale emitted artifacts in src/ shadowed sources and zeroed coverage:** a build step (or editor action) emitted ~275 untracked `.js`/`.d.ts`/`.js.map`/`.d.ts.map` clones next to `.ts` sources (apps/buyer-app, delivery-app, monolith, ws-gateway, temporal-worker + packages/*); vitest tests importing `./x.js` then executed the STALE clones (not the sources), while v8 attribution landed on `.js` URLs outside the `**/*.ts` include glob — buyer-app 85% floor showed 0.0%, global thresholds collapsed to 11%, and the four floor-apps failed `check-app-coverage`. Fix: delete all untracked in-src artifacts once (`git status` untracked + extension buckets), re-ran coverage (42.5% lines, 12/12 apps pass). Rule: after `pnpm build`, `git status` must show zero new `.js`/`.d.ts` inside `src/` — an emitted sibling file silently replaces the source as the unit under test.

@@ -26,12 +26,15 @@ Define multi-channel notifications for order lifecycle, payments, and ops alerts
 | Event | Audience | Channels |
 | --- | --- | --- |
 | PAYMENT_CONFIRMED | Buyer | Push + in-app |
+| PAYMENT_CONFIRMED (menu store) | Store owner | Push (high priority) + in-app |
 | ASSIGNED / PICKED_UP | Buyer | Push |
 | DELIVERED | Buyer | Push + email receipt |
 | Rider offer | Rider | Push |
 | SEV ops | On-call | Pager / Slack (ops, not product) |
 
 **Buyer copy is mode-forked.** `buyerCopy(status, menu)` in `order-reactions.ts` maps each status to a buyer-facing title/body. Dark stores use Blinkit language ("Order placed", "Picking your items", "Packed"). Menu stores use Zomato language ("Waiting for the restaurant", "Restaurant accepted", "Preparing your order"). Statuses with no buyer copy (e.g. dark `STORE_ACCEPTED` auto-accept) set `inbox: false` — the durable inbox record and push channels are skipped, but the user + ops WebSocket mirrors still fire so the open app updates live. `FAILED_DELIVERY` → "Delivery failed", `RE_ATTEMPT` → "Trying again" (both modes, inbox on).
+
+**Store new-order leg.** On `PENDING_PAYMENT` → `PAYMENT_CONFIRMED` (fresh paid order) the reaction also notifies the store owner (`Store.partnerId`) with `title: "New order"`, `priority: 'high'` FCM wake, inbox on. Menu stores only — dark stores auto-accept and need no partner action. The transition CAS guarantees one fire per order; replayed events carry the same `orderId`, so clients dedupe. This leg is best-effort and never blocks the buyer/compliance/webhook legs. The partner app additionally rings a foreground loop (expo-av) while any paid order waits for acceptance, and reconciles the board on resume/reconnect — push delivery is never the only path to a visible order.
 
 ## 4. Requirements
 

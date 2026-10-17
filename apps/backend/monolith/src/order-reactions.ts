@@ -15,6 +15,8 @@ export interface OrderReactionDeps {
     body: string;
     data?: Record<string, unknown>;
     deliverData?: Record<string, unknown>;
+    /** FCM priority for push ('high' = immediate wake). */
+    priority?: 'high';
     event: string;
     wsData?: Record<string, unknown>;
     opsData?: Record<string, unknown>;
@@ -22,6 +24,9 @@ export interface OrderReactionDeps {
   }): Promise<unknown | null>;
   analytics(event: string, data: unknown): void;
   prisma: {
+    store: {
+      findUnique(args: { where: { id: string } }): Promise<{ partnerId: string | null } | null>;
+    };
     dispatchAssignment: {
       findUnique(args: { where: { orderId: string } }): Promise<{
         riderId: string | null;
@@ -119,6 +124,10 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ): Promise<void> => {
+    // A park/deny fires with fromStatus === order.status — not a transition. It
+    // exists so open boards refresh: buyer copy and partner effects must not
+    // re-run, the ops mirror must.
+    const sameStatus = fromStatus === order.status;
     if (fromStatus === 'PENDING_PAYMENT' && order.status === 'PAYMENT_CONFIRMED') {
       deps.analytics('order:placed', { orderId: order.id, storeId: order.storeId });
     }
@@ -138,7 +147,7 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     // durable record + push channels but still broadcasts user + ops sockets.
     try {
       const menu = deps.isMenuStore ? await deps.isMenuStore(order.storeId).catch(() => false) : false;
-      const copy = buyerCopy(order.status, menu);
+      const copy = sameStatus ? null : buyerCopy(order.status, menu);
       await deps.notifier({
         userId: order.buyerId,
         type: 'ORDER_STATUS',
@@ -153,6 +162,36 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
       });
     } catch (err) {
       deps.logger.warn({ err, orderId: order.id }, 'Order status notification failed');
+    }
+    // Parks/denies stop here: no rider re-offer PACKED would trigger, no
+    // accrual, no partner no-op "status.changed" webhook.
+    if (sameStatus) return;
+    // Store leg: a fresh paid order alerts the kitchen owner's registered
+    // devices (menu stores only — dark stores auto-accept, no partner action).
+    // Transition CAS guarantees one fire per order; replayed events carry the
+    // same orderId so clients dedupe. Best-effort, never blocks other legs.
+    if (fromStatus === 'PENDING_PAYMENT' && order.status === 'PAYMENT_CONFIRMED') {
+      try {
+        const menu = deps.isMenuStore ? await deps.isMenuStore(order.storeId).catch(() => false) : false;
+        if (menu) {
+          const st = await deps.prisma.store.findUnique({ where: { id: order.storeId } });
+          if (st?.partnerId) {
+            await deps.notifier({
+              userId: st.partnerId,
+              type: 'ORDER_STATUS',
+              title: 'New order',
+              body: `Order ${order.id.slice(0, 8)} is waiting for acceptance`,
+              data: { orderId: order.id },
+              deliverData: { orderId: order.id },
+              priority: 'high',
+              event: 'order.status',
+              wsData: { orderId: order.id, from: fromStatus, to: order.status },
+            });
+          }
+        }
+      } catch (err) {
+        deps.logger.warn({ err, orderId: order.id }, 'Store new-order notification failed');
+      }
     }
     // Dispatch leg: PACKED = bag or food is ready → offer riders. Both modes.
     // Blinkit/Zomato skip the operator button. A thrown offer is logged and

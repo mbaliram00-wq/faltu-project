@@ -79,7 +79,7 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
@@ -199,7 +199,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback; forwards Zomato-parity `cookingInstructions`/`noCutlery` to the order |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
@@ -257,7 +257,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused |
 | `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED |
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
-| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner |
+| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
 | `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty |
@@ -302,6 +302,11 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-escalation-resolve` | POST | `/dispatch/escalations/:id/resolve` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `resolveDispatchEscalation` | `{ note? }` ≤500; idempotent |
 | `dispatch-escalation-reassign` | POST | `/dispatch/escalations/:id/reassign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `reassignDispatchEscalation` | `{ riderId, note? }` → 201; closes escalation |
 | `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
+| `catalog-store-ratings` | GET | `/stores/:storeId/ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `listStoreOrderRatings` | store rating aggregate + recent order ratings (no buyer identity); `?limit=` 1–50, `?stars=` 1–5, `?q=` text match |
+| `catalog-store-rating-reply` | PATCH | `/stores/:storeId/ratings/:orderId` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `replyStoreRating` | `{ reply }` 1–300 chars → 200 updated rating item; 404 order not in store / no rating |
+| `catalog-store-report` | GET | `/stores/:storeId/report` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `getStoreReport` | Owner's Hub aggregates: trailing `?days=` 1–30 (default 7) completed sales/orders + cancelled, previous equal window for deltas, today's sales by local hour (no buyer identity) |
+| `catalog-store-customer-counts` | GET | `/stores/:storeId/customer-counts` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `customerOrderCounts` | real per-buyer order counts (ordinals): `?buyerIds=` comma UUID list, max 200; one order groupBy at the composition root (`buyerOrderCounts` in order module) |
+| `catalog-store-dish-ratings` | GET | `/stores/:storeId/dish-ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `dishRatings` | per-dish avg stars (feedback drill): dishes ranked by rated units `{ productId, name?, avg, orders }`; `?limit=` 1–25 default 10; derived at the composition root from recent rated orders (KV blobs) × items, unit-weighted |
 | `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
 | `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |
@@ -364,6 +369,35 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `ai-suggest` | POST | `/ai/suggest` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiSuggest` | Smart search: store-scoped hits + summary; LLM feature `search` when `LLM_ENABLED=1`, else deterministic intent summary |
 | `ai-voice-intent` | POST | `/ai/voice-intent` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiVoiceIntent` | Transcript → {search, shopping-list, unsupported}; LLM feature `voice` refined, deterministic parse is fallback |
 | `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | JWT | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
+| `spark-ask` | POST | `/spark/ask` | `apps/backend/monolith/src/spark-routes.ts` | partner/manager (own store); admin/support (kitchen 403) | `sparkAsk` | grounded console assistant: deterministic answers over the Owner's-Hub report + rating aggregate + window bestseller (`topProducts`); LLM feature `assistant` gloss when enabled, deterministic stands on degrade |
+
+### Zomato Restaurant Partner parity routes (2026-10)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `order-cooking-instructions` | PATCH | `/orders/:id/cooking-instructions` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin (merchant) | `updateCookingInstructions` | `{ cookingInstructions?, noCutlery? }` before PREPARING completes; 403 elsewhere |
+| `store-categories-list` | GET | `/stores/:storeId/categories` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listCategoryConfigs` | Category configs: timings `[{days,start,end}]`, `listed`, `sortOrder` |
+| `store-category-upsert` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `upsertCategoryConfig` | Create/update timing windows per category |
+| `store-rush-hour` | PATCH | `/stores/:storeId/rush-hour` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateRushHour` | `{ active?, extraMinutes? }` — extends KPT during peak |
+| `product-variant-add` | POST | `/stores/:storeId/products/:productId/variants` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addProductVariant` | Sibling Product row sharing `variantGroupId` |
+| `product-addons-list` | GET | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin; buyer/support read (active only) | `listAddons` | Dish add-ons for one product; buyer picker uses this to show chips |
+| `product-addon-create` | POST | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `createAddon` | `{ name, pricePaisa ≥ 0 }` int paisa |
+| `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active? }` |
+| `addon-delete` | DELETE | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `deleteAddon` | Remove add-on |
+| `store-staff-list` | GET | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStaff` | Roster `{ role: kitchen\|manager\|rider, active }` |
+| `store-staff-add` | POST | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addStaff` | Add staff member |
+| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | Update `role`/`active` |
+| `store-staff-remove` | DELETE | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `removeStaff` | Remove staff |
+| `store-leaves-list` | GET | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listLeaves` | Planned closures |
+| `store-leave-create` | POST | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createLeave` | `{ label, startDate, endDate, reason? }` |
+| `store-leave-delete` | DELETE | `/stores/:storeId/leaves/:leaveId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `deleteLeave` | Cancel scheduled closure |
+| `store-metrics` | GET | `/stores/:storeId/metrics` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin/support | `getStoreMetrics` | `?days=1-30`: AOV, bad orders, dish trends, customer funnel |
+| `store-outlet-info` | PATCH | `/stores/:storeId/outlet-info` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateOutletInfo` | `{ fssaiNumber?, bankDetails?, name?, location? }` |
+| `store-support-cases-list` | GET | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStoreSupportCases` | Zomato help centre: case threads with messages |
+| `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage |
+| `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
+| `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`) |
+| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `putStoreCategoryConfig` | Zomato category timings: `{ listed?, sortOrder?, timings? }` upsert |
 
 ---
 

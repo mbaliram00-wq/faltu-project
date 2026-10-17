@@ -497,7 +497,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
-| `POST` | `/orders` | Yes | Create order |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; line `customizations[]` supported (priced add-ons fold into the line unit price) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
@@ -508,10 +508,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
 | `DELETE` | `/orders/:id/rating` | Buyer owner | Stage 37: delete rating (re-rate allowed) |
 | `PATCH` | `/orders/:id/note` | Buyer owner | Stage 33/38: edit note + optional `code` pre-dispatch |
+| `PATCH` | `/orders/:id/cooking-instructions` | kitchen/partner/manager/admin | Zomato parity: update `cookingInstructions` (string\|null) and/or `noCutlery` (boolean) |
 | `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
-| `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
+| `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger; lines accept `customizations[]` (priced add-ons fold into the added line's unit price) |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
@@ -577,11 +578,39 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
 | `GET` | `/me/stores` | JWT | Stores owned by this partner. |
 | `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
-| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock |
+| `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
+| `GET` | `/stores/:storeId/ratings` | partner/manager (own store), admin/support | Partner feedback — aggregate `{ average, count }` (null when none) + `items[]` of recent order ratings `{ orderId, stars, comment, createdAt, reply?, repliedAt? }`; `?stars=` 1–5 filter, `?q=` comment/reply text match (limit 1–50, default 20). No buyer identity |
+| `PATCH` | `/stores/:storeId/ratings/:orderId` | partner/manager (own store), admin/support | Merchant reply to one rating (Zomato parity) — body `{ reply }` (trimmed ≤300 chars); persists to the rating blob; 404 when the order is not in this store or carries no rating |
+| `PATCH` | `/stores/:storeId/rush-hour` | partner, manager, admin | Zomato rush hour — body `{ active?: boolean, extraMinutes?: number }` toggles `rushHourActive` + `rushHourExtraMinutes` (extends kitchen prep during peak) |
+| `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
+| `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
+| `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
+| `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin, support, buyer | Zomato dish add-ons list — buyers/support see active only; owners see all (for editing) |
+| `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
+| `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |
+| `DELETE` | `/addons/:id` | partner/manager (own store), admin | Delete add-on |
+| `GET` | `/stores/:storeId/staff` | partner/manager (own store), admin | Zomato staff roster `{ name, phone?, role: kitchen\|manager\|rider, active }` |
+| `POST` | `/stores/:storeId/staff` | partner, manager, admin | Add staff member |
+| `PATCH` | `/stores/:storeId/staff/:id` | partner, manager, admin | Update staff (`role`, `active`) |
+| `DELETE` | `/stores/:storeId/staff/:id` | partner, manager, admin | Remove staff |
+| `GET` | `/stores/:storeId/leaves` | partner/manager (own store), admin | Zomato planned closures `{ label, startDate, endDate, reason? }` |
+| `POST` | `/stores/:storeId/leaves` | partner, manager, admin | Schedule a closure |
+| `DELETE` | `/stores/:storeId/leaves/:id` | partner, manager, admin | Cancel a scheduled closure |
+| `GET` | `/stores/:storeId/metrics` | partner/manager (own store), admin/support | Zomato business metrics — AOV, bad orders, dish trends, customer funnel; `?days=` (default 7) |
+| `PATCH` | `/stores/:storeId/outlet-info` | partner, manager, admin | Zomato outlet management — `{ fssaiNumber?, bankDetails?, name?, location? }` |
+| `GET` | `/stores/:storeId/support-cases` | partner/manager (own store), admin | Zomato help centre: merchant case threads with messages |
+| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage) |
+| `PATCH` | `/stores/:storeId/support-cases/:id` | partner, manager, admin | `{ status?: OPEN\|RESOLVED\|CLOSED, subject? }` |
+| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000) |
+| `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
+| `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
+| `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
+| `GET` | `/stores/:storeId/customer-counts` | partner/manager (own store), admin/support | Real per-buyer order counts (customer ordinals) — `{ storeId, counts: Record<buyerId, number> }` from one order groupBy; `?buyerIds=` comma list UUIDs, max 200 |
+| `GET` | `/stores/:storeId/dish-ratings` | partner/manager (own store), admin/support | Per-dish average stars (feedback drill) — dishes ranked by rated units, `{ storeId, dishes: [{ productId, name?, avg, orders }] }`; a dish inherits the stars of recent rated orders it shipped in (unit-weighted); `?limit=` 1–25, default 10 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
@@ -597,12 +626,12 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
 | `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
-| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]`; Stage 44 stock cap 409 |
+| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); Stage 44 stock cap 409 |
 | `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities |
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture) |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -686,6 +715,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/ai/suggest` | none (rate-limited) | Smart search: products + summary line (buyer `useAI`) |
 | `POST` | `/ai/voice-intent` | none (rate-limited) | Voice transcript → structured intent (buyer-mobile seam) |
 | `POST` | `/assistant/plan` | buyer | Shopping-assistant basket plan (buyer-web AI plan button) |
+| `POST` | `/spark/ask` | partner/manager (own store), admin/support | Zomato Spark — grounded partner assistant: `{ storeId, question(≤300) }` → `{ answer, source, facts }`. Answers phrased only from real facts (Owner's-Hub window report, rating aggregate, window bestseller); LLM gloss when `LLM_ENABLED=1`, deterministic stands on degrade/failure. Kitchen → 403 (no KPI signal) |
 
 ---
 
@@ -1855,7 +1885,7 @@ passkey/session/history/subscription/supplier methods are stale, 404 if called).
 
 | Group | Mount | Notable routes |
 | --- | --- | --- |
-| Assistant / AI | `/assistant/*`, `/ai/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) — source `apps/backend/monolith/src/ai-routes.ts` (added 2026-10) |
+| Assistant / AI | `/assistant/*`, `/ai/*`, `/spark/*` | `POST /assistant/plan` (contracted: `assistantPlan`) · `POST /ai/suggest` (`aiSuggest`) · `POST /ai/voice-intent` (`aiVoiceIntent`) · `POST /spark/ask` (`sparkAsk` — partner console assistant over real store facts) — source `apps/backend/monolith/src/ai-routes.ts` + `spark-routes.ts` (added 2026-10) |
 | Images | `/images/*` | `GET /meta/:productId` |
 | Cart | `/cart/*` | `POST /reorder-ai` (AI reorder, added alongside) |
 

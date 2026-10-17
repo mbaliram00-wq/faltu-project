@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
-import { prisma } from '@faltu/db';
+import { prisma, Prisma } from '@faltu/db';
 import { signToken } from '@faltu/utils/auth';
 import * as service from './service.js';
 import { listRecommendations } from './recommendations.js';
@@ -76,7 +77,7 @@ interface ProductWriteData {
   pricePaisa?: number;
   mrpPaisa?: number | null;
   description?: string | null;
-  [key: string]: string | number | boolean | string[] | null | undefined;
+  [key: string]: string | number | boolean | string[] | Record<string, unknown> | null | undefined;
 };
 
 const PRODUCT_WRITE_TEXT_KEYS = ['category', 'brand', 'packSize', 'unit', 'imageUrl', 'barcode', 'location'] as const;
@@ -131,6 +132,26 @@ export function parseProductWriteBody(body: unknown, opts: { requireName: boolea
   if (b.listed !== undefined) {
     if (typeof b.listed !== 'boolean') throw badRequest('listed must be a boolean');
     out.listed = b.listed;
+  }
+  if (b.nutritionalInfo !== undefined) {
+    if (b.nutritionalInfo !== null && typeof b.nutritionalInfo !== 'object') throw badRequest('nutritionalInfo must be an object or null');
+    out.nutritionalInfo = b.nutritionalInfo as Record<string, unknown> | null;
+  }
+  if (b.meatType !== undefined) {
+    if (b.meatType !== null && (typeof b.meatType !== 'string' || !['chicken','mutton','fish','prawn','paneer','egg','other'].includes(b.meatType))) throw badRequest('meatType must be one of: chicken, mutton, fish, prawn, paneer, egg, other');
+    out.meatType = b.meatType === null ? null : String(b.meatType).slice(0, 20);
+  }
+  if (b.servingInfo !== undefined) {
+    if (b.servingInfo !== null && typeof b.servingInfo !== 'string') throw badRequest('servingInfo must be a string or null');
+    out.servingInfo = b.servingInfo === null ? null : b.servingInfo.slice(0, 100);
+  }
+  if (b.gstRate !== undefined) {
+    if (b.gstRate !== null && (typeof b.gstRate !== 'number' || !Number.isInteger(b.gstRate) || b.gstRate < 0 || b.gstRate > 100)) throw badRequest('gstRate must be an integer 0–100 or null');
+    out.gstRate = b.gstRate as number | null;
+  }
+  if (b.spiceLevel !== undefined) {
+    if (b.spiceLevel !== null && (typeof b.spiceLevel !== 'string' || !['mild','medium','hot','extra-hot'].includes(b.spiceLevel))) throw badRequest('spiceLevel must be one of: mild, medium, hot, extra-hot');
+    out.spiceLevel = b.spiceLevel === null ? null : String(b.spiceLevel).slice(0, 20);
   }
   if (opts.requireName && (out.name === undefined || out.pricePaisa === undefined)) {
     throw badRequest('name and pricePaisa are required');
@@ -480,7 +501,10 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const where = user.role === 'admin' ? {} : { partnerId: user.sub };
-      const stores = await prisma.store.findMany({ where, select: { id: true, name: true } });
+      const stores = await prisma.store.findMany({
+        where,
+        select: { id: true, name: true, isOpen: true, intakeMode: true },
+      });
       res.json({ stores });
     }),
   );
@@ -756,6 +780,16 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (sortRaw && !sort) {
         throw badRequest('sort must be name, price_asc, or price_desc');
       }
+      // Partner menu read: hidden (86'd) rows must round-trip so they can be restored.
+      const rawUnlisted = String(req.query['includeUnlisted'] ?? '').toLowerCase();
+      const includeUnlisted = rawUnlisted === 'true' || rawUnlisted === '1' || rawUnlisted === 'yes';
+      if (includeUnlisted) {
+        const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+        const allowed =
+          user.role === 'admin' ||
+          ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+        if (!allowed) throw forbidden('Not allowed to view unlisted items for this store');
+      }
       const pq = parseProductQueryExtras(req);
       res.json(
         await service.listStoreProducts(
@@ -794,10 +828,156 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
             inStock,
             sort,
             ...pq,
+            ...(includeUnlisted ? { includeUnlisted } : {}),
           },
           deps,
         ),
       );
+    }),
+  );
+
+  /** Partner feedback: store rating aggregate + recent order ratings (no buyer identity). */
+  catalogRoutes.get(
+    '/stores/:storeId/ratings',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const limit =
+        req.query['limit'] !== undefined && req.query['limit'] !== ''
+          ? Number(req.query['limit'])
+          : 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw badRequest('limit must be an integer 1–50');
+      }
+      // Zomato parity: star filter + free-text search over the comment/reply.
+      const starsRaw = req.query['stars'];
+      if (starsRaw !== undefined && starsRaw !== '' && !/^[1-5]$/.test(String(starsRaw))) {
+        throw badRequest('stars must be an integer 1–5');
+      }
+      const stars = starsRaw !== undefined && starsRaw !== '' ? Number(starsRaw) : null;
+      const q =
+        typeof req.query['q'] === 'string' ? String(req.query['q']).trim().toLowerCase() : '';
+      const rating = (await deps.getStoreRating?.(storeId)) ?? null;
+      let items = (await deps.getOrderRatings?.(storeId, limit)) ?? [];
+      if (stars !== null) items = items.filter((r) => r.stars === stars);
+      if (q) {
+        items = items.filter(
+          (r) =>
+            (r.comment ?? '').toLowerCase().includes(q) || (r.reply ?? '').toLowerCase().includes(q),
+        );
+      }
+      res.json({ storeId, rating, items });
+    }),
+  );
+
+  /** Zomato parity: merchant reply to one order rating. */
+  catalogRoutes.patch(
+    '/stores/:storeId/ratings/:orderId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      const orderId = req.params['orderId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      if (!service.isUuid(orderId)) throw badRequest('orderId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!deps.replyOrderRating) throw conflict('Rating replies not wired', { code: 'RATING_REPLY_NOT_CONFIGURED' });
+      const b = (req.body ?? {}) as { reply?: unknown };
+      if (typeof b.reply !== 'string' || !b.reply.trim()) {
+        throw badRequest('reply must be a non-empty string');
+      }
+      const updated = await deps.replyOrderRating(storeId, orderId, b.reply.trim().slice(0, 300));
+      if (!updated) throw notFound('Rating');
+      res.json(updated);
+    }),
+  );
+
+  /** Partner Owner's Hub: trailing-window sales/orders + today by hour (no buyer identity). */
+  catalogRoutes.get(
+    '/stores/:storeId/report',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const days =
+        req.query['days'] !== undefined && req.query['days'] !== ''
+          ? Number(req.query['days'])
+          : 7;
+      if (!Number.isInteger(days) || days < 1 || days > 30) {
+        throw badRequest('days must be an integer 1–30');
+      }
+      const report = (await deps.getStoreReport?.(storeId, days)) ?? {
+        windowDays: days,
+        today: { salesPaisa: 0, orders: 0, cancelled: 0 },
+        window: { salesPaisa: 0, orders: 0, cancelled: 0 },
+        prevWindow: { salesPaisa: 0, orders: 0 },
+        byHour: Array.from({ length: 24 }, () => 0),
+      };
+      res.json({ storeId, ...report });
+    }),
+  );
+
+  /** Partner customer ordinals: real per-buyer order counts (Zomato #n badge). */
+  catalogRoutes.get(
+    '/stores/:storeId/customer-counts',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const buyerIds = String(req.query['buyerIds'] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (buyerIds.length > 200) throw badRequest('buyerIds must contain at most 200 ids');
+      if (!buyerIds.length || buyerIds.some((id) => !service.isUuid(id))) {
+        throw badRequest('buyerIds must be a comma-separated list of UUIDs');
+      }
+      const counts = (await deps.getCustomerOrderCounts?.(storeId, buyerIds)) ?? {};
+      res.json({ storeId, counts });
+    }),
+  );
+
+  /** Partner dish ratings (shot-6 "View dish ratings"): per-product avg over rated orders. */
+  catalogRoutes.get(
+    '/stores/:storeId/dish-ratings',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const limitNum = Number(req.query['limit'] ?? 10);
+      const limit =
+        Number.isInteger(limitNum) && limitNum >= 1 && limitNum <= 25 ? limitNum : 10;
+      const dishes = (await deps.getDishRatings?.(storeId, limit)) ?? [];
+      res.json({ storeId, dishes });
     }),
   );
 
@@ -1154,6 +1334,500 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       res.json(product);
     }),
   );
+
+  // GET /stores/:storeId/categories — list all category configs for a store
+  catalogRoutes.get('/stores/:storeId/categories', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const configs = await prisma.categoryConfig.findMany({ where: { storeId }, orderBy: { sortOrder: 'asc' } });
+    res.json(configs);
+  }));
+
+  // PUT /stores/:storeId/categories/:name — create or update category config
+  catalogRoutes.put('/stores/:storeId/categories/:name', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    const name = req.params['name'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const b = req.body as Record<string, unknown>;
+    const listed = b.listed !== undefined ? Boolean(b.listed) : true;
+    const sortOrder = b.sortOrder !== undefined ? Number(b.sortOrder) : 0;
+    const timings = b.timings !== undefined ? b.timings : Prisma.JsonNull;
+    const config = await prisma.categoryConfig.upsert({
+      where: { storeId_name: { storeId, name } },
+      update: { listed, sortOrder, timings: timings as Prisma.InputJsonValue },
+      create: { storeId, name, listed, sortOrder, timings: timings as Prisma.InputJsonValue },
+    });
+    res.json(config);
+  }));
+
+  // PATCH /stores/:storeId/rush-hour — toggle rush hour mode
+  catalogRoutes.patch('/stores/:storeId/rush-hour', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const b = req.body as Record<string, unknown>;
+    const rushHourActive = b.rushHourActive !== undefined ? Boolean(b.rushHourActive) : true;
+    const rushHourExtraMinutes = b.rushHourExtraMinutes !== undefined ? Number(b.rushHourExtraMinutes) : 15;
+    const store = await prisma.store.update({ where: { id: storeId }, data: { rushHourActive, rushHourExtraMinutes } });
+    res.json(store);
+  }));
+
+  // POST /stores/:storeId/products/:productId/variants — add a variant
+  catalogRoutes.post('/stores/:storeId/products/:productId/variants', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    const productId = req.params['productId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const existing = await prisma.product.findUnique({ where: { id: productId } });
+    if (!existing || existing.storeId !== storeId) throw notFound('Product');
+    const b = req.body as Record<string, unknown>;
+    const name = String(b.name ?? '').trim().slice(0, 200);
+    const pricePaisa = Number(b.pricePaisa);
+    const variantLabel = String(b.variantLabel ?? '').trim().slice(0, 50);
+    if (!name) throw badRequest('name must be a non-empty string');
+    if (!Number.isInteger(pricePaisa) || pricePaisa < 1) throw badRequest('pricePaisa must be an integer ≥ 1');
+    const variantGroupId = existing.variantGroupId ?? existing.id;
+    const variant = await prisma.product.create({
+      data: {
+        storeId,
+        name,
+        pricePaisa,
+        description: existing.description,
+        category: existing.category,
+        variantGroupId,
+        variantLabel,
+        veg: existing.veg,
+        imageUrl: existing.imageUrl,
+      },
+    });
+    res.status(201).json(variant);
+  }));
+
+  // GET /stores/:storeId/products/:productId/addons — list add-ons
+  catalogRoutes.get('/stores/:storeId/products/:productId/addons', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    const productId = req.params['productId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
+    const allowed =
+      user.role === 'admin' ||
+      user.role === 'buyer' ||
+      user.role === 'support' ||
+      ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to view this store');
+    const addons = await prisma.addon.findMany({ where: { productId, storeId }, orderBy: { createdAt: 'asc' } });
+    // Buyers (and support) see only active add-ons; owners get inactive for editing too.
+    res.json(user.role === 'buyer' || user.role === 'support' ? addons.filter((a) => a.active) : addons);
+  }));
+
+  // POST /stores/:storeId/products/:productId/addons — create add-on
+  catalogRoutes.post('/stores/:storeId/products/:productId/addons', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    const productId = req.params['productId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const existing = await prisma.product.findUnique({ where: { id: productId } });
+    if (!existing || existing.storeId !== storeId) throw notFound('Product');
+    const b = req.body as Record<string, unknown>;
+    const name = String(b.name ?? '').trim().slice(0, 200);
+    const pricePaisa = Number(b.pricePaisa);
+    if (!name) throw badRequest('name must be a non-empty string');
+    if (!Number.isInteger(pricePaisa) || pricePaisa < 0) throw badRequest('pricePaisa must be an integer ≥ 0');
+    const addon = await prisma.addon.create({ data: { storeId, productId, name, pricePaisa } });
+    res.status(201).json(addon);
+  }));
+
+  // PATCH /addons/:id — update add-on
+  catalogRoutes.patch('/addons/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const addon = await prisma.addon.findUnique({ where: { id } });
+    if (!addon) throw notFound('Addon');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === addon.storeId);
+    if (!allowed) throw forbidden('Not allowed to edit this add-on');
+    const b = req.body as Record<string, unknown>;
+    const data: Record<string, unknown> = {};
+    if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 200);
+    if (b.pricePaisa !== undefined) data.pricePaisa = Number(b.pricePaisa);
+    if (b.active !== undefined) data.active = Boolean(b.active);
+    const updated = await prisma.addon.update({ where: { id }, data });
+    res.json(updated);
+  }));
+
+  // DELETE /addons/:id — delete add-on
+  catalogRoutes.delete('/addons/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const addon = await prisma.addon.findUnique({ where: { id } });
+    if (!addon) throw notFound('Addon');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === addon.storeId);
+    if (!allowed) throw forbidden('Not allowed to delete this add-on');
+    await prisma.addon.delete({ where: { id } });
+    res.json({ deleted: true });
+  }));
+
+  // GET /stores/:storeId/staff — list staff
+  catalogRoutes.get(
+    '/stores/:storeId/staff',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const staff = await prisma.staff.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } });
+      res.json(staff);
+    }),
+  );
+
+  // POST /stores/:storeId/staff — add staff
+  catalogRoutes.post(
+    '/stores/:storeId/staff',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const b = req.body as Record<string, unknown>;
+      const name = String(b.name ?? '').trim().slice(0, 100);
+      const phone = b.phone !== undefined ? String(b.phone).slice(0, 20) : null;
+      const role = b.role !== undefined ? String(b.role).slice(0, 20) : 'kitchen';
+      if (!name) throw badRequest('name must be a non-empty string');
+      const member = await prisma.staff.create({ data: { storeId, name, phone, role } });
+      res.status(201).json(member);
+    }),
+  );
+
+  // PATCH /stores/:storeId/staff/:id — update staff
+  catalogRoutes.patch(
+    '/stores/:storeId/staff/:id',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      const id = req.params['id'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const member = await prisma.staff.findFirst({ where: { id, storeId } });
+      if (!member) throw notFound('Staff');
+      const b = req.body as Record<string, unknown>;
+      const data: Record<string, unknown> = {};
+      if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 100);
+      if (b.phone !== undefined) data.phone = String(b.phone).slice(0, 20);
+      if (b.role !== undefined) data.role = String(b.role).slice(0, 20);
+      if (b.active !== undefined) data.active = Boolean(b.active);
+      const updated = await prisma.staff.update({ where: { id }, data });
+      res.json(updated);
+    }),
+  );
+
+  // DELETE /stores/:storeId/staff/:id — remove staff
+  catalogRoutes.delete(
+    '/stores/:storeId/staff/:id',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      const id = req.params['id'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const member = await prisma.staff.findFirst({ where: { id, storeId } });
+      if (!member) throw notFound('Staff');
+      await prisma.staff.delete({ where: { id } });
+      res.json({ deleted: true });
+    }),
+  );
+
+  // GET /stores/:storeId/leaves — list leaves
+  catalogRoutes.get(
+    '/stores/:storeId/leaves',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const leaves = await prisma.leaveSchedule.findMany({ where: { storeId }, orderBy: { startDate: 'asc' } });
+      res.json(leaves);
+    }),
+  );
+
+  // POST /stores/:storeId/leaves — create leave
+  catalogRoutes.post(
+    '/stores/:storeId/leaves',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const b = req.body as Record<string, unknown>;
+      const label = String(b.label ?? '').trim().slice(0, 100);
+      const startDate = new Date(String(b.startDate ?? ''));
+      const endDate = new Date(String(b.endDate ?? ''));
+      const reason = b.reason !== undefined ? String(b.reason).slice(0, 200) : null;
+      if (!label) throw badRequest('label must be a non-empty string');
+      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) throw badRequest('startDate and endDate must be valid dates');
+      if (endDate < startDate) throw badRequest('endDate must be ≥ startDate');
+      const leave = await prisma.leaveSchedule.create({ data: { storeId, label, startDate, endDate, reason } });
+      res.status(201).json(leave);
+    }),
+  );
+
+  // DELETE /stores/:storeId/leaves/:id — delete leave
+  catalogRoutes.delete(
+    '/stores/:storeId/leaves/:id',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      const id = req.params['id'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const leave = await prisma.leaveSchedule.findFirst({ where: { id, storeId } });
+      if (!leave) throw notFound('Leave');
+      await prisma.leaveSchedule.delete({ where: { id } });
+      res.json({ deleted: true });
+    }),
+  );
+
+  // GET /stores/:storeId/metrics — business metrics (AOV, bad orders, dish trends, funnel)
+  catalogRoutes.get(
+    '/stores/:storeId/metrics',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const days =
+        req.query['days'] !== undefined && req.query['days'] !== ''
+          ? Number(req.query['days'])
+          : 7;
+      if (!Number.isInteger(days) || days < 1 || days > 90) {
+        throw badRequest('days must be an integer 1–90');
+      }
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const orders = await prisma.order.findMany({
+        where: { storeId, createdAt: { gte: since } },
+        include: { items: true },
+      });
+      const delivered = orders.filter((o) => o.status === 'DELIVERED');
+      const cancelled = orders.filter((o) => o.status === 'CANCELLED' || o.status === 'REFUNDED');
+      const totalSalesPaisa = delivered.reduce((s, o) => s + o.totalPaisa, 0);
+      const aovPaisa = delivered.length > 0 ? Math.round(totalSalesPaisa / delivered.length) : 0;
+      const badOrders = cancelled.length;
+      // Dish trends: top products by quantity (OrderItem has no name — key by productId).
+      const dishMap = new Map<string, { name: string; qty: number }>();
+      for (const o of delivered) {
+        for (const item of o.items) {
+          const name = short(item.productId);
+          const entry = dishMap.get(name) ?? { name, qty: 0 };
+          entry.qty += item.quantity;
+          dishMap.set(name, entry);
+        }
+      }
+      const dishTrends = [...dishMap.values()].sort((a, b) => b.qty - a.qty).slice(0, 10);
+      // Customer funnel
+      const uniqueBuyers = new Set(orders.map((o) => o.buyerId)).size;
+      const returningBuyers = new Set(
+        delivered.filter((o) => orders.filter((x) => x.buyerId === o.buyerId).length > 1).map((o) => o.buyerId),
+      ).size;
+      res.json({
+        days,
+        totalOrders: orders.length,
+        deliveredOrders: delivered.length,
+        cancelledOrders: cancelled.length,
+        totalSalesPaisa,
+        aovPaisa,
+        badOrders,
+        dishTrends,
+        customerFunnel: { uniqueBuyers, returningBuyers },
+      });
+    }),
+  );
+
+  // PATCH /stores/:storeId/outlet-info — update outlet info (FSSAI, bank details)
+  catalogRoutes.patch(
+    '/stores/:storeId/outlet-info',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      const b = req.body as Record<string, unknown>;
+      const data: Record<string, unknown> = {};
+      if (b.fssaiNumber !== undefined) data.fssaiNumber = String(b.fssaiNumber).slice(0, 20);
+      if (b.bankDetails !== undefined) data.bankDetails = b.bankDetails;
+      if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 100);
+      if (b.location !== undefined) data.location = String(b.location).trim().slice(0, 200);
+      const store = await prisma.store.update({ where: { id: storeId }, data });
+      res.json(store);
+    }),
+  );
+
+  // Zomato parity: Help centre (support cases)
+  catalogRoutes.get('/stores/:storeId/support-cases', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const cases = await prisma.supportCase.findMany({
+      where: { storeId },
+      orderBy: { createdAt: 'desc' },
+      include: { messages: true },
+    });
+    res.json(cases);
+  }));
+
+  catalogRoutes.post('/stores/:storeId/support-cases', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const b = req.body as Record<string, unknown>;
+    const subject = String(b.subject ?? b.title ?? '').trim().slice(0, 200);
+    const message = typeof b.message === 'string' ? b.message.trim().slice(0, 1000) : '';
+    if (!subject) throw badRequest('subject must be a non-empty string');
+    const supportCase = await prisma.supportCase.create({
+      data: {
+        storeId,
+        subject,
+        status: 'OPEN',
+        intent: 'other',
+        ...(message
+          ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message } } }
+          : {}),
+      },
+      include: { messages: true },
+    });
+    res.status(201).json(supportCase);
+  }));
+
+  catalogRoutes.get('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+    if (!supportCase) throw notFound('SupportCase');
+    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    if (!allowed) throw forbidden('Not allowed to view this support case');
+    res.json(supportCase);
+  }));
+
+  // Zomato parity: merchant reply thread on a store case (SupportCaseMessage).
+  catalogRoutes.post('/stores/:storeId/support-cases/:id/messages', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+    if (!supportCase) throw notFound('SupportCase');
+    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    if (!allowed) throw forbidden('Not allowed to reply on this support case');
+    const message = typeof (req.body ?? {}).message === 'string'
+      ? String((req.body as Record<string, unknown>).message).trim().slice(0, 1000)
+      : typeof (req.body ?? {}).body === 'string'
+        ? String((req.body as Record<string, unknown>).body).trim().slice(0, 1000)
+        : '';
+    if (!message) throw badRequest('message must be a non-empty string');
+    await prisma.supportCaseMessage.create({
+      data: { caseId: id, authorId: user.sub, authorRole: user.role, body: message },
+    });
+    res.status(201).json(
+      await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } }),
+    );
+  }));
+
+  catalogRoutes.patch('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+    if (!supportCase) throw notFound('SupportCase');
+    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    if (!allowed) throw forbidden('Not allowed to edit this support case');
+    const b = req.body as Record<string, unknown>;
+    const data: Record<string, unknown> = {};
+    if (b.subject !== undefined || b.title !== undefined) {
+      data.subject = String(b.subject ?? b.title).trim().slice(0, 200);
+    }
+    const STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
+    if (b.status !== undefined) {
+      const s = String(b.status);
+      if (!STATUSES.includes(s as (typeof STATUSES)[number])) throw badRequest('status must be OPEN, RESOLVED or CLOSED');
+      data.status = s;
+    }
+    const updated = await prisma.supportCase.update({
+      where: { id },
+      data,
+      include: { messages: true },
+    });
+    res.json(updated);
+  }));
+
+  catalogRoutes.delete('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const supportCase = await prisma.supportCase.findUnique({ where: { id } });
+    if (!supportCase) throw notFound('SupportCase');
+    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    if (!allowed) throw forbidden('Not allowed to delete this support case');
+    await prisma.supportCase.delete({ where: { id } });
+    res.json({ deleted: true });
+  }));
 
   return catalogRoutes;
 }

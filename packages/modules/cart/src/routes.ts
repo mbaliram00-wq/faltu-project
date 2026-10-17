@@ -428,6 +428,8 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         promoCode?: string;
         deliveryNote?: string;
         deliveryNoteCode?: string;
+        cookingInstructions?: string;
+        noCutlery?: boolean;
         trimStock?: boolean;
         paymentMethod?: 'PREPAID' | 'COD';
       };
@@ -467,6 +469,8 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           promoCode: body.promoCode,
           deliveryNote: body.deliveryNote,
           deliveryNoteCode: body.deliveryNoteCode,
+          cookingInstructions: body.cookingInstructions,
+          noCutlery: body.noCutlery,
           trimStock: body.trimStock,
           paymentMethod: body.paymentMethod,
         });

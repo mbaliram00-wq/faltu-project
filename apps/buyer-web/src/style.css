@@ -4947,3 +4947,22 @@ body:has(.floating-cart-bar) footer { padding-bottom: 7rem !important; }
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+/* P2 add-on picker chips (mirrors cart-clear-confirm dialog). */
+.addon-chip.is-on {
+  border-color: var(--color-primary, currentColor);
+  background: var(--color-surface-hover, rgba(0, 0, 0, 0.04));
+  font-weight: 600;
+}
+
+/* Sponsored placement badge (retail media). */
+.badge-sponsored {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-text-muted, inherit);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

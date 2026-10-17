@@ -9,6 +9,9 @@ export interface OrderRating {
   createdAt: string;
   /** Stage 51: set when stars/comment patched. */
   updatedAt?: string | null;
+  /** Zomato parity: merchant reply shown under the review. */
+  reply?: string | null;
+  repliedAt?: string | null;
 }
 
 /** Running aggregate for a store (Stage 18). */
@@ -49,6 +52,8 @@ function parse(raw: string | null): OrderRating | null {
       comment: data.comment == null ? null : String(data.comment),
       createdAt: data.createdAt ?? new Date().toISOString(),
       updatedAt: data.updatedAt ? String(data.updatedAt) : null,
+      reply: data.reply == null ? null : String(data.reply),
+      repliedAt: data.repliedAt ? String(data.repliedAt) : null,
     };
   } catch {
     return null;
@@ -237,14 +242,16 @@ export async function reverseStoreRating(
 }
 
 /** Statuses where the buyer may rate (post-delivery). */
+export const RATEABLE_STATUSES = [
+  'DELIVERED',
+  'RETURN_REQUESTED',
+  'RETURNED',
+  'SETTLEMENT_PENDING',
+  'SETTLED',
+] as const;
+
 export function isRateableStatus(status: string): boolean {
-  return (
-    status === 'DELIVERED' ||
-    status === 'RETURN_REQUESTED' ||
-    status === 'RETURNED' ||
-    status === 'SETTLEMENT_PENDING' ||
-    status === 'SETTLED'
-  );
+  return (RATEABLE_STATUSES as readonly string[]).includes(status);
 }
 
 /** Test helper. */

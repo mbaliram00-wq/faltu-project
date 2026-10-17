@@ -2,14 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   bucketOf,
   canCancel,
+  canReject,
+  ctaTimer,
+  customerOrderCounts,
   delayTag,
   intakeAction,
+  isLargeOrder,
+  isReturningCustomer,
   parsePaisaInput,
   pickPriority,
   primaryCta,
-  stockLabel,
-  stockLevel,
+  REJECT_REASONS,
+  restockIds,
+  riderStatusLabel,
   storeStatusLabel,
+  ticketLines,
 } from './labels.js';
 
 describe('bucketOf', () => {
@@ -62,24 +69,6 @@ describe('canCancel', () => {
     expect(canCancel('PACKED')).toBe(false);
     expect(canCancel('DELIVERED')).toBe(false);
     expect(canCancel('CANCELLED')).toBe(false);
-  });
-});
-
-describe('stockLevel', () => {
-  it('0 → OUT', () => expect(stockLevel(0)).toBe('OUT'));
-  it('null/undefined → OUT', () => {
-    expect(stockLevel(null)).toBe('OUT');
-    expect(stockLevel(undefined)).toBe('OUT');
-  });
-  it('1–5 → LOW', () => {
-    expect(stockLevel(1)).toBe('LOW');
-    expect(stockLevel(5)).toBe('LOW');
-  });
-  it('6+ → IN', () => expect(stockLevel(6)).toBe('IN'));
-  it('labels', () => {
-    expect(stockLabel('OUT')).toBe('Out');
-    expect(stockLabel('LOW')).toBe('Low');
-    expect(stockLabel('IN')).toBe('In stock');
   });
 });
 
@@ -170,5 +159,186 @@ describe('parsePaisaInput', () => {
     expect(parsePaisaInput('-100')).toBeNull();
     expect(parsePaisaInput('')).toBeNull();
     expect(parsePaisaInput('abc')).toBeNull();
+  });
+});
+
+describe('ctaTimer', () => {
+  const now = Date.parse('2026-10-16T12:00:00.000Z');
+  it('counts down to the SLA deadline from createdAt', () => {
+    expect(ctaTimer({ createdAt: '2026-10-16T11:57:30.000Z' }, 5, now)).toBe('2:30');
+  });
+  it('shows +past target when over', () => {
+    expect(ctaTimer({ createdAt: '2026-10-16T11:50:00.000Z' }, 5, now)).toBe('+5:00');
+  });
+  it('prefers the declared prep target once prep has started', () => {
+    expect(
+      ctaTimer(
+        { createdAt: '2026-10-16T11:30:00.000Z', prepStartedAt: '2026-10-16T11:58:00.000Z', prepMinutes: 5 },
+        60,
+        now,
+      ),
+    ).toBe('3:00');
+  });
+  it('empty without any timer source', () => {
+    expect(ctaTimer({}, 0, now)).toBe('');
+    expect(ctaTimer({ createdAt: 'not-a-date' }, 5, now)).toBe('');
+    expect(ctaTimer({ createdAt: '2026-10-16T11:57:30.000Z' }, 0, now)).toBe('');
+  });
+});
+
+describe('large order', () => {
+  it('5+ plates is a large order', () => {
+    expect(isLargeOrder({ items: [{ quantity: 4 }, { quantity: 1 }] })).toBe(true);
+    expect(isLargeOrder({ items: [{ quantity: 3 }, { quantity: 1 }] })).toBe(false);
+  });
+  it('missing quantities count as one plate each', () => {
+    expect(isLargeOrder({ items: [{}, {}, {}, {}, {}] })).toBe(true);
+    expect(isLargeOrder({ items: null })).toBe(false);
+  });
+});
+
+describe('rider status line', () => {
+  it('speaks only for rider-stage states', () => {
+    expect(riderStatusLabel('PACKED')).toBe('Waiting for rider');
+    expect(riderStatusLabel('ASSIGNED')).toBe('Rider assigned');
+    expect(riderStatusLabel('PICKED_UP')).toBe('Rider picked up');
+    expect(riderStatusLabel('IN_TRANSIT')).toBe('On the way');
+  });
+  it('kitchen states carry no rider claim', () => {
+    expect(riderStatusLabel('PAYMENT_CONFIRMED')).toBeNull();
+    expect(riderStatusLabel('STORE_ACCEPTED')).toBeNull();
+    expect(riderStatusLabel('PICKING')).toBeNull();
+  });
+});
+
+describe('returning customer', () => {
+  it('counts loaded history per buyer and flags repeats only', () => {
+    const counts = customerOrderCounts([
+      { buyerId: 'u1' },
+      { buyerId: 'u1' },
+      { buyerId: 'u2' },
+      { buyerId: null },
+      {},
+    ]);
+    expect(isReturningCustomer(counts, 'u1')).toBe(true);
+    expect(isReturningCustomer(counts, 'u2')).toBe(false);
+    expect(isReturningCustomer(counts, 'missing')).toBe(false);
+    expect(isReturningCustomer(counts, undefined)).toBe(false);
+  });
+});
+
+describe('ticket lines', () => {
+  it('renders qty × name with display-ready modifiers and the veg marker', () => {
+    expect(
+      ticketLines({
+        items: [
+          {
+            productId: 'p1',
+            name: 'Paneer Tikka',
+            quantity: 2,
+            veg: true,
+            customizations: [{ name: 'Spice', value: 'Mild' }, { name: 'EXTRA' }, { value: 'No onion' }],
+          },
+        ],
+      }),
+    ).toEqual([{ qty: 2, name: 'Paneer Tikka', productId: 'p1', veg: true, mods: ['Spice: Mild', 'EXTRA', 'No onion'] }]);
+  });
+
+  it('defaults a missing quantity to 1 and leaves unknown veg unmarked', () => {
+    expect(ticketLines({ items: [{ productId: 7 }] })).toEqual([
+      { qty: 1, name: null, productId: '7', veg: null, mods: [] },
+    ]);
+  });
+
+  it('null/absent items yield no lines', () => {
+    expect(ticketLines({})).toEqual([]);
+    expect(ticketLines({ items: null })).toEqual([]);
+  });
+});
+
+describe('merchant refuse', () => {
+  it('refusal is offered only before the kitchen starts moving', () => {
+    expect(canReject('PAYMENT_CONFIRMED')).toBe(true);
+    expect(canReject('STORE_ACCEPTED')).toBe(true);
+    expect(canReject('PICKING')).toBe(false);
+    expect(canReject('PACKED')).toBe(false);
+    expect(canReject('DELIVERED')).toBe(false);
+  });
+
+  it('only "item unavailable" needs the 86 item list', () => {
+    expect(REJECT_REASONS.map((r) => [r.code, r.needsItems])).toEqual([
+      ['IOOS', true],
+      ['KITCHEN_CLOSED', false],
+      ['TOO_BUSY', false],
+      ['OTHER', false],
+    ]);
+  });
+});
+
+describe('restock plan', () => {
+  it('lists 86\'d dish ids in menu order', () => {
+    expect(
+      restockIds([
+        { id: 'a', listed: true },
+        { id: 'b', listed: false },
+        { id: 7, listed: false },
+        { id: 'c' },
+      ]),
+    ).toEqual(['b', '7']);
+  });
+
+  it('empty when nothing is 86\'d', () => {
+    expect(restockIds([])).toEqual([]);
+    expect(restockIds([{ id: 'a', listed: true }])).toEqual([]);
+  });
+});
+
+// P2 parity port: bill breakdown (mirror of web labels tests).
+import { billRows } from './labels';
+
+describe('billRows (mobile port)', () => {
+  it('itemizes line charges (add-ons folded into unit price) + fees, grand total last', () => {
+    expect(
+      billRows({
+        totalPaisa: 80_00,
+        deliveryFeePaisa: 30_00,
+        discountPaisa: 10_00,
+        items: [
+          { quantity: 2, unitPricePaisa: 22_50 },
+          { quantity: 1, unitPricePaisa: 15_00 },
+        ],
+      }),
+    ).toEqual([
+      { label: 'Items', paisa: 60_00 },
+      { label: 'Delivery fee', paisa: 30_00 },
+      { label: 'Discount', paisa: -10_00 },
+      { label: 'Order Total', paisa: 80_00 },
+    ]);
+  });
+
+  it('skips zero rows and falls back to qty 1', () => {
+    expect(billRows({ totalPaisa: 250, items: [{ unitPricePaisa: 250 }] })).toEqual([
+      { label: 'Items', paisa: 250 },
+      { label: 'Order Total', paisa: 250 },
+    ]);
+  });
+});
+
+describe('ticketLines priced add-ons (mobile port)', () => {
+  it('suffixes unpriced-value customizations with +₹, keeps modifier pairs plain', () => {
+    expect(
+      ticketLines({
+        items: [
+          {
+            productId: 'p1',
+            quantity: 1,
+            customizations: [
+              { name: 'Extra cheese', value: '', pricePaisa: 250 },
+              { name: 'Spice', value: 'Medium' },
+            ],
+          },
+        ],
+      })[0].mods,
+    ).toEqual(['Extra cheese +₹2.50', 'Spice: Medium']);
   });
 });

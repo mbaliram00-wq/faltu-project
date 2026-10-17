@@ -44,6 +44,8 @@ export interface Order {
   storeId: string;
   status: OrderStatus | string;
   totalPaisa: number;
+  /** Hydrated for partner read models (customer ordinal chip); may be omitted elsewhere. */
+  buyerId?: string | null;
   items?: {
     productId: string;
     quantity: number;
@@ -51,6 +53,8 @@ export interface Order {
     substituteOfProductId?: string | null;
     /** Product name hydrated server-side (legacy rows may omit it). */
     name?: string | null;
+    /** Explicit veg flag hydrated server-side (null = unknown / legacy row). */
+    veg?: boolean | null;
     /** Customer food customizations (modifiers / variants / add-ons). */
     customizations?: { name: string; value: string; pricePaisa?: number }[] | null;
   }[];
@@ -79,12 +83,20 @@ export interface Order {
     lat?: number | null;
     lng?: number | null;
   } | null;
+  /** Zomato parity: buyer kitchen instructions (≤500 chars); merchant may edit via cooking-instructions route. */
+  cookingInstructions?: string | null;
+  /** Zomato parity: buyer "don't send cutlery". */
+  noCutlery?: boolean;
   [key: string]: unknown;
 }
 
 export interface CreateOrderInput {
   storeId: string;
   items: { productId: string; quantity: number }[];
+  /** Zomato parity: buyer kitchen instructions (≤500 chars). */
+  cookingInstructions?: string;
+  /** Zomato parity: buyer "don't send cutlery". */
+  noCutlery?: boolean;
 }
 
 export interface Payment {
@@ -122,6 +134,8 @@ export interface StoreProduct {
   location?: string | null;
   /** Stage 24: product image URL. */
   imageUrl?: string | null;
+  /** Catalog visibility: false = hidden from buyer lists/search (the 86 state). */
+  listed?: boolean;
   /** Stage 24: delivery time in minutes. */
   deliveryTime?: number | null;
   /** Stage 24: aggregate rating (0-5). */
@@ -146,12 +160,66 @@ export interface StoreProduct {
   variantGroupId?: string | null;
   /** Variant chip label ("500 g", "1 kg"). */
   variantLabel?: string | null;
+  /** Zomato dish detail (Phase 3): GST %, spice, meat type, serving info, nutrition per serving. */
+  gstRate?: number | null;
+  spiceLevel?: string | null;
+  meatType?: string | null;
+  servingInfo?: string | null;
+  nutritionalInfo?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
 
 export interface StoreRating {
   average: number;
   count: number;
+}
+
+/** One order's buyer feedback, store-scoped. No buyer identity. */
+export interface StoreOrderRating {
+  orderId: string;
+  stars: number;
+  comment: string | null;
+  createdAt: string;
+  /** Zomato parity: merchant reply shown under the review. */
+  reply?: string | null;
+  repliedAt?: string | null;
+}
+
+export interface StoreRatingsQuery {
+  /** Recent N kept (server 1–50, default 20). */
+  limit?: number;
+  /** Optional star filter (1–5). */
+  stars?: number;
+  /** Optional free-text match over comment/reply. */
+  q?: string;
+}
+
+export interface StoreRatingsResponse {
+  storeId: string;
+  rating: StoreRating | null;
+  items: StoreOrderRating[];
+}
+
+/** Owner's Hub sales/order aggregate for one bucket (completed + cancelled). */
+export interface StoreReportBucket {
+  salesPaisa: number;
+  orders: number;
+  cancelled: number;
+}
+
+/** Partner Owner's Hub report (GET /stores/{storeId}/report). */
+export interface StoreReport {
+  storeId: string;
+  windowDays: number;
+  today: StoreReportBucket;
+  window: StoreReportBucket;
+  prevWindow: { salesPaisa: number; orders: number };
+  /** Today's completed sales in paisa per local hour, index 0–23. */
+  byHour: number[];
+  /** Completed sales per local day of the current window, oldest → newest. */
+  byDay: number[];
+  /** Same for the equal-length window before — the sparkline comparison basis. */
+  prevByDay: number[];
 }
 
 export interface Store {
@@ -795,6 +863,8 @@ export interface FaltuApiClient {
   listStoreProducts: (
     storeId: string,
     opts?: {
+      /** Partner menu read: include 86'd (`listed=false`) rows. Partner/manager/admin, own store only. */
+      includeUnlisted?: boolean;
       q?: string;
       category?: string;
       /** Stage 122 */
@@ -881,9 +951,18 @@ export interface FaltuApiClient {
       pricePaisa?: number;
       description?: string | null;
       category?: string | null;
+      imageUrl?: string | null;
+      /** false = 86 the item (hidden from buyers). */
+      listed?: boolean;
       veg?: boolean | null;
       mrpPaisa?: number | null;
       images?: string[];
+      /** Zomato dish detail: nutrition per serving (Phase 3). */
+      nutritionalInfo?: Record<string, unknown> | null;
+      meatType?: string | null;
+      servingInfo?: string | null;
+      gstRate?: number | null;
+      spiceLevel?: string | null;
     },
   ) => Promise<StoreProduct>;
   listStoreRecommendations: (
@@ -963,10 +1042,37 @@ export interface FaltuApiClient {
     excludeLocation?: string;
 }) => Promise<Store[]>;
   getStore: (storeId: string) => Promise<Store>;
+  /** Partner feedback: store rating aggregate + recent order ratings; `stars` filter or `q` text search. */
+  listStoreRatings: (
+    storeId: string,
+    limit?: number,
+    query?: StoreRatingsQuery,
+  ) => Promise<StoreRatingsResponse>;
+  /** Zomato parity: merchant reply to one order rating (stored against the rating). */
+  replyStoreRating: (
+    storeId: string,
+    orderId: string,
+    reply: string,
+  ) => Promise<StoreOrderRating>;
+  /** Partner Owner's Hub: trailing-window sales/orders + today by hour. */
+  getStoreReport: (storeId: string, days?: number) => Promise<StoreReport>;
+  /** Zomato parity: real per-buyer order counts for the ticket list (ordinals). */
+  customerOrderCounts: (storeId: string, buyerIds: string[]) => Promise<Record<string, number>>;
+  /** Zomato Spark parity: partner console assistant (grounded facts; LLM-glossed when enabled). */
+  sparkAsk: (
+    storeId: string,
+    question: string,
+  ) => Promise<{
+    answer: string;
+    source: string;
+    facts?: Record<string, unknown>;
+  }>;
   setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
   setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
   scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
-  listMyStores: () => Promise<{ stores: { id: string; name: string }[] }>;
+  listMyStores: () => Promise<{
+    stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[];
+  }>;
   switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
@@ -1255,6 +1361,8 @@ export interface FaltuApiClient {
     storeId: string,
     productId: string,
     quantity?: number,
+    /** Zomato parity: per-line add-ons/customizations (already a contract field). */
+    customizations?: { name: string; value: string; pricePaisa?: number }[],
   ) => Promise<Cart>;
   /** Stage 22: set absolute line qty (0 removes). */
   setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
@@ -1344,6 +1452,10 @@ export interface FaltuApiClient {
     deliveryNote?: string;
     /** Stage 38 structured note type */
     deliveryNoteCode?: string;
+    /** Zomato parity: buyer kitchen instructions (≤500). */
+    cookingInstructions?: string;
+    /** Zomato parity: "don't send cutlery". */
+    noCutlery?: boolean;
     /** Stage 46: auto-trim stock shortfalls before checkout */
     trimStock?: boolean;
     /** COD = pay at delivery (order confirms without a PSP capture). */
@@ -2082,6 +2194,8 @@ export interface FaltuApiClient {
   setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
   /** Rider: own weekly earnings from payout settlement. */
   getMyEarnings: () => Promise<PayoutSummary>;
+  /** Partner/rider: own weekly settlement history, newest week first. */
+  listMySettlements: (limit?: number) => Promise<PayoutSettlement[]>;
   /** Phase 4: request a delivery OTP challenge (code goes to the buyer). */
   requestDeliveryOtp: (orderId: string) => Promise<{
     proof: DeliveryProof;
@@ -2144,6 +2258,65 @@ export interface FaltuApiClient {
     id: string,
     body: { status?: SupportCaseStatus; intent?: SupportIntent },
   ) => Promise<SupportCase>;
+  /** Zomato parity: Store management. */
+  patchStoreRushHour: (storeId: string) => Promise<Store>;
+  getStoreCategories: (storeId: string) => Promise<CategoryConfig[]>;
+  patchStoreCategoryListed: (storeId: string, categoryId: string) => Promise<CategoryConfig>;
+  getStoreStaff: (storeId: string) => Promise<Staff[]>;
+  postStoreStaff: (storeId: string, input: { name: string; phone?: string; role?: string }) => Promise<Staff>;
+  patchStoreStaff: (storeId: string, staffId: string, input: { name?: string; phone?: string; role?: string; active?: boolean }) => Promise<Staff>;
+  deleteStoreStaff: (storeId: string, staffId: string) => Promise<{ deleted: true }>;
+  getStoreLeaves: (storeId: string) => Promise<LeaveSchedule[]>;
+  postStoreLeave: (storeId: string, input: { label: string; startDate: string; endDate: string; reason?: string }) => Promise<LeaveSchedule>;
+  deleteStoreLeave: (storeId: string, leaveId: string) => Promise<{ deleted: true }>;
+  getStoreMetrics: (storeId: string, days?: number) => Promise<MetricsResult>;
+  patchStoreOutletInfo: (storeId: string, input: { fssaiNumber?: string; bankDetails?: unknown; name?: string; location?: string }) => Promise<Store>;
+  /** Zomato parity: dish add-ons (Phase 3). */
+  listProductAddons: (storeId: string, productId: string) => Promise<Addon[]>;
+  /** Zomato Grow (shot-5): this store's ad campaigns (partner/admin read). */
+  listAdCampaigns: (storeId: string, status?: string) => Promise<AdCampaign[]>;
+  /** Retail media campaign create — bidPaisa integer (ADR-005). */
+  createAdCampaign: (input: { storeId: string; productId: string; bidPaisa: number }) => Promise<AdCampaign>;
+  /** Retail media campaign state — DRAFT|ACTIVE|PAUSED. */
+  setAdCampaignStatus: (campaignId: string, status: string) => Promise<AdCampaign>;
+  /** Zomato feedback shot-6: per-dish drill — avg stars per dish over rated orders. */
+  dishRatings: (
+    storeId: string,
+    limit?: number,
+  ) => Promise<{ productId: string; name: string | null; avg: number; orders: number }[]>;
+  /** ETERNAL_SPLIT retail media: this store's sponsored campaigns, relevance-ranked. */
+  rankAds: (storeId: string) => Promise<
+    {
+      campaignId: string;
+      productId: string;
+      bidPaisa: number;
+      relevance: number;
+      score: number;
+    }[]
+  >;
+  /** Retail media counter ingest — 202 fire-and-forget, swallowed failures. */
+  trackAdEvent: (type: 'impression' | 'click', campaignId: string) => Promise<{ accepted: boolean } | void>;
+  /** POST /stores/:storeId/products/:productId/addons — pricePaisa is integer paisa. */
+  createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) => Promise<Addon>;
+  patchAddon: (addonId: string, input: { name?: string; pricePaisa?: number; active?: boolean }) => Promise<Addon>;
+  deleteAddon: (addonId: string) => Promise<{ deleted: true }>;
+  /** Zomato parity: food variants — sibling product rows sharing variantGroupId. */
+  createProductVariant: (
+    storeId: string,
+    productId: string,
+    input: { name: string; pricePaisa: number; variantLabel?: string },
+  ) => Promise<StoreProduct>;
+  /** Zomato parity: merchant help centre — store-scoped support cases. */
+  getStoreSupportCases: (storeId: string) => Promise<SupportCase[]>;
+  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
+  patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
+  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
+  /** Zomato parity: category timings (PUT upserts the CategoryConfig). */
+  putStoreCategoryConfig: (
+    storeId: string,
+    categoryName: string,
+    input: { listed?: boolean; sortOrder?: number; timings?: unknown },
+  ) => Promise<CategoryConfig>;
 }
 
 /** Ops dashboard snapshot — GET /ops/metrics (REALTIME_OPS_DASHBOARD.md). */
@@ -2209,6 +2382,21 @@ export interface PayoutSummary {
   currentWeek: { grossPaisa: number; netPaisa: number; orderCount: number };
   lastSettledWeek: { week: string; netPaisa: number } | null;
   pendingPayouts: number;
+}
+
+/** One weekly settlement row (partner/rider payout leg). */
+export interface PayoutSettlement {
+  id: string;
+  payeeId: string;
+  payeeType: 'rider' | 'partner';
+  /** ISO week `YYYY-Www`. */
+  week: string;
+  grossPaisa: number;
+  deductionsPaisa: number;
+  netPaisa: number;
+  status: 'CALCULATING' | 'READY' | 'PAYOUT_CREATED' | 'FAILED';
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** One completed leg of a rider's dispatch history. */
@@ -2849,6 +3037,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listStoreProducts: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.q) params.set('q', opts.q);
+      if (opts?.includeUnlisted) params.set('includeUnlisted', 'true');
       if (opts?.category) params.set('category', opts.category);
       if (opts?.categoryPrefix) params.set('categoryPrefix', opts.categoryPrefix);
       if (opts?.categorySuffix) params.set('categorySuffix', opts.categorySuffix);
@@ -2941,10 +3130,45 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<Store[]>('GET', `/stores${q}`);
     },
     getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
+    listStoreRatings: (storeId, limit, query) => {
+      const params = new URLSearchParams();
+      const q = query ?? (limit !== undefined ? { limit } : {});
+      if (q.limit !== undefined) params.set('limit', String(q.limit));
+      if (q.stars !== undefined) params.set('stars', String(q.stars));
+      if (q.q) params.set('q', q.q);
+      const qs = params.toString();
+      return request<StoreRatingsResponse>(
+        'GET',
+        `/stores/${storeId}/ratings${qs ? `?${qs}` : ''}`,
+      );
+    },
+    replyStoreRating: (storeId, orderId, reply) =>
+      request<StoreOrderRating>(
+        'PATCH',
+        `/stores/${storeId}/ratings/${orderId}`,
+        { reply },
+      ),
+    getStoreReport: (storeId, days = 7) =>
+      request<StoreReport>('GET', `/stores/${storeId}/report?days=${days}`),
+    sparkAsk: (storeId, question) =>
+      request<{ answer: string; source: string; facts?: Record<string, unknown> }>(
+        'POST',
+        '/spark/ask',
+        { storeId, question },
+      ),
+    customerOrderCounts: (storeId, buyerIds) =>
+      request<{ counts: Record<string, number> }>(
+        'GET',
+        `/stores/${storeId}/customer-counts?buyerIds=${encodeURIComponent(buyerIds.join(','))}`,
+      ).then((r) => r.counts),
     setStoreOpen: (storeId, isOpen) => request<Store>('PATCH', `/stores/${storeId}/open`, { isOpen }),
     setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
     scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
-    listMyStores: () => request<{ stores: { id: string; name: string }[] }>('GET', '/me/stores'),
+    listMyStores: () =>
+      request<{ stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[] }>(
+        'GET',
+        '/me/stores',
+      ),
     switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
     getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),
     setPickItemPickedQty: (orderId, productId, pickedQty) => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty }),
@@ -3192,8 +3416,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         };
       }>('POST', '/cart/trim-stock'),
     replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
-    addCartItem: (storeId, productId, quantity = 1) =>
-      request<Cart>('POST', '/cart/items', { storeId, productId, quantity }),
+    addCartItem: (storeId, productId, quantity = 1, customizations) =>
+      request<Cart>('POST', '/cart/items', { storeId, productId, quantity, customizations }),
     setCartItemQuantity: (productId, quantity) =>
       request<Cart>('PATCH', `/cart/items/${productId}`, { quantity }),
     setCartItemQuantities: (items) =>
@@ -3262,6 +3486,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         lng?: number;
         tipPaisa?: number;
         deliveryNoteCode?: string;
+        cookingInstructions?: string;
+        noCutlery?: boolean;
         promoCode?: string;
         deliveryNote?: string;
         trimStock?: boolean;
@@ -3272,6 +3498,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.lng !== undefined) body.lng = opts.lng;
       if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
       if (opts?.promoCode) body.promoCode = opts.promoCode;
+      if (opts?.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
+      if (opts?.noCutlery) body.noCutlery = true;
       if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
       if (opts?.trimStock) body.trimStock = true;
@@ -3762,6 +3990,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
     setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
+    listMySettlements: (limit) =>
+      request<PayoutSettlement[]>('GET', `/payouts/settlements${limit !== undefined ? `?limit=${limit}` : ''}`),
     requestDeliveryOtp: (orderId) =>
       request<{ proof: DeliveryProof; delivered: boolean; devOtp?: string }>(
         'POST',
@@ -3822,5 +4052,186 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       request<SupportCaseMessage>('POST', `/support/${id}/replies`, body),
     updateSupportCase: (id, body) =>
       request<SupportCase>('PATCH', `/support/${id}`, body),
+    // === Zomato parity: Store management ===
+    patchStoreRushHour: (storeId: string) =>
+      request<Store>('PATCH', `/stores/${encodeURIComponent(storeId)}/rush-hour`),
+    getStoreCategories: (storeId: string) =>
+      request<CategoryConfig[]>('GET', `/stores/${encodeURIComponent(storeId)}/categories`),
+    patchStoreCategoryListed: (storeId: string, categoryId: string) =>
+      request<CategoryConfig>('PATCH', `/stores/${encodeURIComponent(storeId)}/categories/${encodeURIComponent(categoryId)}/listed`),
+    getStoreStaff: (storeId: string) => request<Staff[]>('GET', `/stores/${encodeURIComponent(storeId)}/staff`),
+    postStoreStaff: (storeId: string, input: { name: string; phone?: string; role?: string }) =>
+      request<Staff>('POST', `/stores/${encodeURIComponent(storeId)}/staff`, input),
+    patchStoreStaff: (storeId: string, staffId: string, input: { name?: string; phone?: string; role?: string; active?: boolean }) =>
+      request<Staff>('PATCH', `/stores/${encodeURIComponent(storeId)}/staff/${encodeURIComponent(staffId)}`, input),
+    deleteStoreStaff: (storeId: string, staffId: string) =>
+      request<{ deleted: true }>('DELETE', `/stores/${encodeURIComponent(storeId)}/staff/${encodeURIComponent(staffId)}`),
+    getStoreLeaves: (storeId: string) => request<LeaveSchedule[]>('GET', `/stores/${encodeURIComponent(storeId)}/leaves`),
+    postStoreLeave: (storeId: string, input: { label: string; startDate: string; endDate: string; reason?: string }) =>
+      request<LeaveSchedule>('POST', `/stores/${encodeURIComponent(storeId)}/leaves`, input),
+    deleteStoreLeave: (storeId: string, leaveId: string) =>
+      request<{ deleted: true }>('DELETE', `/stores/${encodeURIComponent(storeId)}/leaves/${encodeURIComponent(leaveId)}`),
+    getStoreMetrics: (storeId: string, days?: number) => {
+      const params = new URLSearchParams();
+      if (days !== undefined) params.set('days', String(days));
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return request<MetricsResult>('GET', `/stores/${encodeURIComponent(storeId)}/metrics${qs}`);
+    },
+    patchStoreOutletInfo: (storeId: string, input: { fssaiNumber?: string; bankDetails?: unknown; name?: string; location?: string }) =>
+      request<Store>('PATCH', `/stores/${encodeURIComponent(storeId)}/outlet-info`, input),
+    /** Zomato parity: variants — sibling rows sharing variantGroupId. */
+    createProductVariant: (
+      storeId: string,
+      productId: string,
+      input: { name: string; pricePaisa: number; variantLabel?: string },
+    ) =>
+      request<StoreProduct>(
+        'POST',
+        `/stores/${encodeURIComponent(storeId)}/products/${encodeURIComponent(productId)}/variants`,
+        input,
+      ),
+    /** Zomato parity: category timings — PUT upserts the CategoryConfig. */
+    putStoreCategoryConfig: (
+      storeId: string,
+      categoryName: string,
+      input: { listed?: boolean; sortOrder?: number; timings?: unknown },
+    ) =>
+      request<CategoryConfig>(
+        'PUT',
+        `/stores/${encodeURIComponent(storeId)}/categories/${encodeURIComponent(categoryName)}`,
+        input,
+      ),
+    getStoreSupportCases: (storeId: string) =>
+      request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),
+    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) =>
+      request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input),
+    patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) =>
+      request<SupportCase>('PATCH', `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}`, input),
+    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) =>
+      request<SupportCaseMessage>(
+        'POST',
+        `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}/messages`,
+        input,
+      ),
+    /** Zomato parity: dish add-ons (Phase 3). */
+    listProductAddons: (storeId: string, productId: string) =>
+      request<Addon[]>(
+        'GET',
+        `/stores/${encodeURIComponent(storeId)}/products/${encodeURIComponent(productId)}/addons`,
+      ),
+    /** ETERNAL_SPLIT retail media: sponsored campaigns for the store's feed. */
+    rankAds: (storeId: string) =>
+      request<{
+        ranked: {
+          campaignId: string;
+          productId: string;
+          bidPaisa: number;
+          relevance: number;
+          score: number;
+        }[];
+      }>('GET', `/ads/rank?storeId=${encodeURIComponent(storeId)}`).then((r) => r.ranked),
+    /** Retail media counter ingest (202 — fire-and-forget from the client). */
+    trackAdEvent: (type: 'impression' | 'click', campaignId: string) =>
+      request<{ accepted: boolean }>('POST', '/ads/events', {
+        type,
+        campaignId,
+      }).catch(() => undefined),
+    /** Zomato Grow (shot-5): partner-facing campaign list/manage (routes: `/ads/campaigns`). */
+    listAdCampaigns: (storeId: string, status?: string) => {
+      const params = new URLSearchParams({ storeId });
+      if (status) params.set('status', status);
+      return request<{ campaigns: AdCampaign[] }>('GET', `/ads/campaigns?${params}`).then((r) => r.campaigns);
+    },
+    /** Retail media campaign create — integer paisa bid (ADR-005). */
+    createAdCampaign: (input: { storeId: string; productId: string; bidPaisa: number }) =>
+      request<{ campaign: AdCampaign }>('POST', '/ads/campaigns', input).then((r) => r.campaign),
+    /** Retail media campaign state — DRAFT|ACTIVE|PAUSED. */
+    setAdCampaignStatus: (campaignId: string, status: string) =>
+      request<{ campaign: AdCampaign }>('PATCH', `/ads/campaigns/${encodeURIComponent(campaignId)}`, {
+        status,
+      }).then((r) => r.campaign),
+    /** Zomato feedback shot-6: per-dish drill — avg stars per dish over rated orders. */
+    dishRatings: (storeId: string, limit = 10) =>
+      request<{ dishes: { productId: string; name: string | null; avg: number; orders: number }[] }>(
+        'GET',
+        `/stores/${encodeURIComponent(storeId)}/dish-ratings?limit=${limit}`,
+      ).then((r) => r.dishes),
+    createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) =>
+      request<Addon>(
+        'POST',
+        `/stores/${encodeURIComponent(storeId)}/products/${encodeURIComponent(productId)}/addons`,
+        input,
+      ),
+    patchAddon: (addonId: string, input: { name?: string; pricePaisa?: number; active?: boolean }) =>
+      request<Addon>('PATCH', `/addons/${encodeURIComponent(addonId)}`, input),
+    deleteAddon: (addonId: string) => request<{ deleted: true }>('DELETE', `/addons/${encodeURIComponent(addonId)}`),
   };
+}
+
+// Zomato parity types returned by new API routes.
+export interface CategoryConfig {
+  id: string;
+  storeId: string;
+  name: string;
+  listed: boolean;
+  sortOrder: number;
+  timings: unknown | null;
+  createdAt: string;
+  updatedAt: string;
+  store: Store;
+}
+export interface Staff {
+  id: string;
+  storeId: string;
+  name: string;
+  phone?: string | null;
+  role: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  store: Store;
+}
+export interface LeaveSchedule {
+  id: string;
+  storeId: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  reason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  store: Store;
+}
+export interface MetricsResult {
+  days: number;
+  totalOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  totalSalesPaisa: number;
+  aovPaisa: number;
+  badOrders: number;
+  dishTrends: { name: string; qty: number }[];
+  customerFunnel: { uniqueBuyers: number; returningBuyers: number };
+}
+
+/** Dish add-on attached to one product (Zomato add-ons, Phase 3). */
+export interface Addon {
+  id: string;
+  storeId: string;
+  productId: string;
+  name: string;
+  pricePaisa: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** ETERNAL_SPLIT retail media campaign (bids in integer paisa — ADR-005). */
+export interface AdCampaign {
+  id: string;
+  storeId: string;
+  productId: string;
+  bidPaisa: number;
+  status: string;
+  createdAt: string;
 }

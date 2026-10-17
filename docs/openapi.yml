@@ -1714,6 +1714,50 @@ paths:
           description: Note not editable (post-dispatch status)
         '429':
           $ref: '#/components/responses/RateLimited'
+  /orders/{id}/cooking-instructions:
+    patch:
+      tags:
+      - Orders
+      summary: Update cooking instructions / no-cutlery
+      description: 'Merchant roles only (kitchen, partner, manager, admin). Updates
+        cookingInstructions (string or null) and/or noCutlery (boolean) on the order.
+
+        '
+      operationId: updateCookingInstructions
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cookingInstructions:
+                  type: string
+                  nullable: true
+                  maxLength: 500
+                noCutlery:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /orders/{id}/substitute:
     post:
       tags:
@@ -1936,6 +1980,25 @@ paths:
                         type: integer
                         minimum: 1
                         maximum: 99
+                      customizations:
+                        type: array
+                        maxItems: 20
+                        description: Priced add-ons fold into the added line's unit price
+                        items:
+                          type: object
+                          required:
+                          - name
+                          - value
+                          properties:
+                            name:
+                              type: string
+                              maxLength: 64
+                            value:
+                              type: string
+                              maxLength: 256
+                            pricePaisa:
+                              type: integer
+                              minimum: 0
       responses:
         '200':
           description: Updated order + window/payment meta
@@ -4507,6 +4570,13 @@ paths:
                           type: string
                         name:
                           type: string
+                        isOpen:
+                          type: boolean
+                          description: Manual intake switch (see PATCH /stores/{storeId}/open)
+                        intakeMode:
+                          type: string
+                          enum: [OPEN, BUSY, PAUSED, CLOSED]
+                          description: Intake mode — anything but OPEN/BUSY pauses new orders
         '401':
           $ref: '#/components/responses/Unauthorized'
   /me/switch-store:
@@ -4804,6 +4874,16 @@ paths:
         in: query
         required: false
         description: Stage 35 — when true/1/yes, only products with available > 0
+        schema:
+          type: boolean
+          default: false
+      - name: includeUnlisted
+        in: query
+        required: false
+        description: >-
+          Partner menu read — when true/1/yes, also returns 86'd rows
+          (`Product.listed=false`). Partner/manager (own store) or admin only;
+          buyers never see unlisted rows.
         schema:
           type: boolean
           default: false
@@ -5157,6 +5237,398 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /stores/{storeId}/ratings:
+    get:
+      tags:
+      - Catalog
+      summary: Partner feedback — store rating aggregate + recent order ratings
+      description: >-
+        Partner/manager of the store (or admin/support). Aggregate comes from
+        the order-rating store summary; items are the store's recent rateable
+        orders that carry a rating, newest first. No buyer identity returned.
+      operationId: listStoreOrderRatings
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: stars
+        in: query
+        required: false
+        description: Star filter (Zomato parity). Empty/omitted = all stars.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 5
+      - name: q
+        in: query
+        required: false
+        description: Free-text match over comment/reply, case-insensitive.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Store rating aggregate + recent order ratings
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - rating
+                - items
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  rating:
+                    type: object
+                    nullable: true
+                    description: null when the store has no ratings yet
+                    properties:
+                      average:
+                        type: number
+                      count:
+                        type: integer
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        orderId:
+                          type: string
+                          format: uuid
+                        stars:
+                          type: integer
+                          minimum: 1
+                          maximum: 5
+                        comment:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                        reply:
+                          type: string
+                          nullable: true
+                          description: Merchant reply (Zomato parity); null until replied.
+                        repliedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/ratings/{orderId}:
+    patch:
+      tags:
+      - Catalog
+      summary: Reply to one store rating (merchant reply, Zomato parity)
+      description: >-
+        Partner/manager of the store (or admin/support). Stores the merchant
+        reply against the rating's KV blob and returns the updated item.
+        404 when the order is not in this store or carries no rating yet.
+      operationId: replyStoreRating
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reply
+              properties:
+                reply:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+      responses:
+        '200':
+          description: Updated rating item including the merchant reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - orderId
+                - stars
+                - comment
+                - createdAt
+                - reply
+                - repliedAt
+                properties:
+                  orderId:
+                    type: string
+                    format: uuid
+                  stars:
+                    type: integer
+                    minimum: 1
+                    maximum: 5
+                  comment:
+                    type: string
+                    nullable: true
+                  createdAt:
+                    type: string
+                    format: date-time
+                  reply:
+                    type: string
+                  repliedAt:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/customer-counts:
+    get:
+      tags:
+      - Catalog
+      summary: Real per-buyer order counts (customer ordinals)
+      description: >-
+        Partner/manager of the store (or admin/support). One groupBy over the
+        store's orders returns the true order count per requested buyer, so the
+        ticket list shows real ordinals instead of a loaded-window guess.
+      operationId: customerOrderCounts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: buyerIds
+        in: query
+        required: true
+        description: Comma-separated buyer UUIDs (at most 200).
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Order counts keyed by buyerId (absent buyer = 0 count)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - counts
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  counts:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                      minimum: 0
+
+  /stores/{storeId}/dish-ratings:
+    get:
+      tags:
+      - Catalog
+      summary: Per-dish average stars (feedback drill)
+      description: >-
+        Partner/manager of the store (or admin/support). Dishes scored by the
+        stars of recent rated orders they shipped in (weighted by units).
+        Faltu rates the order, so a dish inherits its order's stars — derived,
+        not per-dish buttons.
+      operationId: dishRatings
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        description: Max dishes returned (1–25).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 25
+          default: 10
+      responses:
+        '200':
+          description: Dishes ranked by rated units
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - dishes
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  dishes:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - productId
+                      - avg
+                      - orders
+                      properties:
+                        productId:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                          nullable: true
+                        avg:
+                          type: number
+                          minimum: 1
+                          maximum: 5
+                        orders:
+                          type: integer
+                          minimum: 1
+                          description: Rated units behind the average
+
+  /stores/{storeId}/report:
+    get:
+      tags:
+      - Catalog
+      summary: Partner Owner's Hub — trailing-window sales/order report
+      description: >-
+        Partner/manager of the store (or admin/support). Completed sales and
+        order counts for the trailing `days` window (today included), the same
+        completed counts for the equal-length window before it (deltas), and
+        today's completed sales by local hour. No buyer identity returned.
+      operationId: getStoreReport
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 7
+      responses:
+        '200':
+          description: Sales/order report
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - windowDays
+                - today
+                - window
+                - prevWindow
+                - byHour
+                - byDay
+                - prevByDay
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  windowDays:
+                    type: integer
+                    minimum: 1
+                  today:
+                    $ref: '#/components/schemas/StoreReportBucket'
+                  window:
+                    $ref: '#/components/schemas/StoreReportBucket'
+                  prevWindow:
+                    type: object
+                    description: Completed counts for the equal-length window before `window`
+                    properties:
+                      salesPaisa:
+                        type: integer
+                        minimum: 0
+                      orders:
+                        type: integer
+                        minimum: 0
+                  byHour:
+                    type: array
+                    description: Today's completed sales in paisa per local hour, index 0–23
+                    minItems: 24
+                    maxItems: 24
+                    items:
+                      type: integer
+                      minimum: 0
+                  byDay:
+                    type: array
+                    description: >-
+                      Completed sales in paisa per day of the current window,
+                      oldest → newest (length = windowDays). Refunded orders are
+                      excluded (money back is not sales).
+                    items:
+                      type: integer
+                      minimum: 0
+                  prevByDay:
+                    type: array
+                    description: >-
+                      Same per-day series for the equal-length window before
+                      `window` — the sparkline comparison basis.
+                    items:
+                      type: integer
+                      minimum: 0
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /stores/{storeId}/recommendations:
     get:
       tags:
@@ -5203,6 +5675,926 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/categories:
+    get:
+      tags:
+      - Catalog
+      summary: List category configs for a store
+      description: Partner/manager of the store (or admin). Returns all CategoryConfig rows ordered by sortOrder.
+      operationId: listCategoryConfigs
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Category configs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/categories/{name}:
+    put:
+      tags:
+      - Catalog
+      summary: Upsert category config
+      description: Create or update a category config (timings, listed, sortOrder).
+      operationId: upsertCategoryConfig
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                listed:
+                  type: boolean
+                  default: true
+                sortOrder:
+                  type: integer
+                  default: 0
+                timings:
+                  type: object
+                  nullable: true
+      responses:
+        '200':
+          description: Upserted category config
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/support-cases:
+    get:
+      tags:
+      - Catalog
+      summary: List store support cases (Zomato help centre)
+      operationId: listStoreSupportCases
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Case threads with messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Catalog
+      summary: Open a store support case
+      description: Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.
+      operationId: createStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subject
+              properties:
+                subject:
+                  type: string
+                  maxLength: 200
+                message:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '201':
+          description: Open case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /stores/{storeId}/support-cases/{id}:
+    patch:
+      tags:
+      - Catalog
+      summary: Update a store support case (status OPEN|RESOLVED|CLOSED)
+      operationId: patchStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - OPEN
+                  - RESOLVED
+                  - CLOSED
+                subject:
+                  type: string
+                  maxLength: 200
+      responses:
+        '200':
+          description: Updated case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /stores/{storeId}/support-cases/{id}/messages:
+    post:
+      tags:
+      - Catalog
+      summary: Append a merchant reply to a store support case
+      description: Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).
+      operationId: replyStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - body
+              properties:
+                body:
+                  type: string
+                  maxLength: 1000
+                message:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '201':
+          description: Case with the appended message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /stores/{storeId}/rush-hour:
+    patch:
+      tags:
+      - Catalog
+      summary: Toggle rush hour mode
+      description: Set rushHourActive and rushHourExtraMinutes on the store.
+      operationId: updateRushHour
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rushHourActive:
+                  type: boolean
+                  default: true
+                rushHourExtraMinutes:
+                  type: integer
+                  default: 15
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/products/{productId}/variants:
+    post:
+      tags:
+      - Catalog
+      summary: Add a variant to a product
+      description: Creates a new product row sharing the parent's variantGroupId with a distinct variantLabel and pricePaisa.
+      operationId: addProductVariant
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - pricePaisa
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                pricePaisa:
+                  type: integer
+                  minimum: 1
+                variantLabel:
+                  type: string
+                  maxLength: 50
+      responses:
+        '201':
+          description: Variant created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProduct'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/products/{productId}/addons:
+    get:
+      tags:
+      - Catalog
+      summary: List add-ons for a product
+      description: >-
+        Buyers/support read the active add-ons (Zomato dish picker); owners see
+        inactive ones too for editing.
+      operationId: listAddons
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Add-ons
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Addon'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Catalog
+      summary: Create add-on
+      operationId: createAddon
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - pricePaisa
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                pricePaisa:
+                  type: integer
+                  minimum: 0
+      responses:
+        '201':
+          description: Add-on created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Addon'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /addons/{id}:
+    patch:
+      tags:
+      - Catalog
+      summary: Update add-on
+      operationId: updateAddon
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                pricePaisa:
+                  type: integer
+                active:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated add-on
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Addon'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      tags:
+      - Catalog
+      summary: Delete add-on
+      operationId: deleteAddon
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Add-on deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: boolean
+                    enum:
+                    - true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/staff:
+    get:
+      tags:
+      - Catalog
+      summary: List staff for a store
+      operationId: listStaff
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Staff members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Staff'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Catalog
+      summary: Add staff member
+      operationId: addStaff
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                  nullable: true
+                role:
+                  type: string
+                  default: kitchen
+      responses:
+        '201':
+          description: Staff member created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Staff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/staff/{id}:
+    patch:
+      tags:
+      - Catalog
+      summary: Update staff member
+      operationId: updateStaff
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                role:
+                  type: string
+                active:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated staff member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Staff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      tags:
+      - Catalog
+      summary: Remove staff member
+      operationId: removeStaff
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Staff member removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: boolean
+                    enum:
+                    - true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/leaves:
+    get:
+      tags:
+      - Catalog
+      summary: List leave schedules for a store
+      operationId: listLeaves
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Leave schedules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveSchedule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - Catalog
+      summary: Create leave schedule
+      operationId: createLeave
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - label
+              - startDate
+              - endDate
+              properties:
+                label:
+                  type: string
+                  maxLength: 100
+                startDate:
+                  type: string
+                  format: date-time
+                endDate:
+                  type: string
+                  format: date-time
+                reason:
+                  type: string
+                  nullable: true
+                  maxLength: 200
+      responses:
+        '201':
+          description: Leave schedule created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveSchedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/leaves/{id}:
+    delete:
+      tags:
+      - Catalog
+      summary: Delete leave schedule
+      operationId: deleteLeave
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Leave schedule deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: boolean
+                    enum:
+                    - true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/metrics:
+    get:
+      tags:
+      - Catalog
+      summary: Business metrics (AOV, bad orders, dish trends, funnel)
+      description: Partner/manager of the store (or admin/support). Aggregates orders over the trailing `days` window.
+      operationId: getStoreMetrics
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 7
+      responses:
+        '200':
+          description: Business metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMetrics'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/outlet-info:
+    patch:
+      tags:
+      - Catalog
+      summary: Update outlet info (FSSAI, bank details)
+      operationId: updateOutletInfo
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fssaiNumber:
+                  type: string
+                  maxLength: 20
+                bankDetails:
+                  type: object
+                name:
+                  type: string
+                  maxLength: 100
+                location:
+                  type: string
+                  maxLength: 200
+      responses:
+        '200':
+          description: Updated store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
   /cart:
@@ -5285,6 +6677,8 @@ paths:
                             value:
                               type: string
                               maxLength: 256
+                              description: Empty = priced add-on line
+                                (folded into the line unit price at order creation)
                             pricePaisa:
                               type: integer
                               minimum: 0
@@ -5420,7 +6814,8 @@ paths:
                       value:
                         type: string
                         maxLength: 128
-                        description: Selected value (e.g. "Large")
+                        description: Selected value (e.g. "Large"); empty = priced add-on line
+                          (folded into the line unit price at order creation)
                       pricePaisa:
                         type: integer
                         minimum: 0
@@ -5594,6 +6989,14 @@ paths:
                   - DO_NOT_RING
                   - OTHER
                   description: Stage 38 structured note type
+                cookingInstructions:
+                  type: string
+                  maxLength: 500
+                  description: Zomato parity — buyer kitchen instructions forwarded onto the order
+                noCutlery:
+                  type: boolean
+                  default: false
+                  description: Zomato parity — "don't send cutlery" forwarded onto the order
                 trimStock:
                   type: boolean
                   default: false
@@ -12765,6 +14168,57 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /spark/ask:
+    post:
+      tags:
+      - AI
+      summary: Spark — partner console assistant over real store facts
+      description: >-
+        api-client `sparkAsk`. Partner/manager of the store (or admin/support;
+        kitchen is 403'd — Spark reads KPI signal). Answers are grounded: the
+        deterministic engine phrases the store's Owner's-Hub report, rating
+        aggregate and window bestseller; when `LLM_ENABLED=1` the LLM may
+        paraphrase the same facts (degraded or failed → deterministic stands).
+        Never invents numbers.
+      operationId: sparkAsk
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - storeId
+              - question
+              properties:
+                storeId:
+                  type: string
+                  format: uuid
+                question:
+                  type: string
+                  maxLength: 300
+      responses:
+        '200':
+          description: Grounded answer + the facts it was computed from
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - answer
+                - source
+                properties:
+                  answer:
+                    type: string
+                  source:
+                    type: string
+                    description: "`facts` when deterministic stands; LLM gloss returns `llm-or-facts`"
+                  facts:
+                    type: object
+                    description: SparkFacts the answer used (window report, rating aggregate, top dish)
+
   /assistant/plan:
     post:
       tags:
@@ -13138,6 +14592,25 @@ components:
       - REFUNDED
       - SETTLEMENT_PENDING
       - SETTLED
+    StoreReportBucket:
+      type: object
+      required:
+      - salesPaisa
+      - orders
+      - cancelled
+      properties:
+        salesPaisa:
+          type: integer
+          minimum: 0
+          description: Completed sales in paisa
+        orders:
+          type: integer
+          minimum: 0
+          description: Completed order count
+        cancelled:
+          type: integer
+          minimum: 0
+          description: Orders cancelled by either side
     OrderItem:
       type: object
       required:
@@ -13157,6 +14630,10 @@ components:
           type: string
           nullable: true
           description: Product name hydrated at read time (clients fall back to catalog lookup when absent)
+        veg:
+          type: boolean
+          nullable: true
+          description: Explicit dietary flag hydrated at read time (null = unknown / legacy row)
         quantity:
           type: integer
           minimum: 1
@@ -13240,6 +14717,14 @@ components:
           format: date-time
           description: First time the order entered PICKING.
           nullable: true
+        mac:
+          type: string
+          description: >-
+            Mode F merchant-agreed cancel parked for a kitchen answer; null when
+            none is pending. Present on single reads and store-scoped list reads.
+          nullable: true
+          enum:
+          - PENDING
     PicklistItem:
       type: object
       properties:
@@ -13298,6 +14783,28 @@ components:
               quantity:
                 type: integer
                 exclusiveMinimum: 0
+              customizations:
+                type: array
+                maxItems: 20
+                description: Food customizations; priced add-ons (`value` empty +
+                  `pricePaisa`) fold into the line unit price
+                items:
+                  type: object
+                  required:
+                  - name
+                  - value
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 64
+                    value:
+                      type: string
+                      maxLength: 256
+                      description: Empty = priced add-on line
+                    pricePaisa:
+                      type: integer
+                      minimum: 0
+                      description: Folded into the line unit price at creation
         deliveryNote:
           type: string
           maxLength: 200
@@ -13310,6 +14817,14 @@ components:
           - DO_NOT_RING
           - OTHER
           description: Stage 38 structured note type
+        cookingInstructions:
+          type: string
+          maxLength: 500
+          description: Zomato parity — buyer kitchen instructions persisted on the order; editable later by the merchant route PATCH /orders/{id}/cooking-instructions
+        noCutlery:
+          type: boolean
+          default: false
+          description: Zomato parity — "don't send cutlery" preference
     UpdateOrderStatusRequest:
       type: object
       required:
@@ -13952,6 +15467,197 @@ components:
           type: string
           nullable: true
           description: Shelf location the picker walks to; null = unknown.
+        listed:
+          type: boolean
+          description: >-
+            false = 86'd (hidden from buyers). Partner menu reads
+            (`includeUnlisted=true`) round-trip it so hidden dishes can be
+            restored.
+        nutritionalInfo:
+          type: object
+          nullable: true
+          description: Free-form nutritional facts (kcal, protein, etc.)
+        meatType:
+          type: string
+          nullable: true
+          enum:
+          - chicken
+          - mutton
+          - fish
+          - prawn
+          - paneer
+          - egg
+          - other
+        servingInfo:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Serving size / portion info
+        gstRate:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 100
+          description: GST rate percentage
+        spiceLevel:
+          type: string
+          nullable: true
+          enum:
+          - mild
+          - medium
+          - hot
+          - extra-hot
+    CategoryConfig:
+      type: object
+      required:
+      - storeId
+      - name
+      - listed
+      - sortOrder
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        listed:
+          type: boolean
+        sortOrder:
+          type: integer
+        timings:
+          type: object
+          nullable: true
+    Addon:
+      type: object
+      required:
+      - id
+      - storeId
+      - productId
+      - name
+      - pricePaisa
+      - active
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        pricePaisa:
+          type: integer
+          minimum: 0
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    Staff:
+      type: object
+      required:
+      - id
+      - storeId
+      - name
+      - role
+      - active
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        role:
+          type: string
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    LeaveSchedule:
+      type: object
+      required:
+      - id
+      - storeId
+      - label
+      - startDate
+      - endDate
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    StoreMetrics:
+      type: object
+      required:
+      - days
+      - totalOrders
+      - deliveredOrders
+      - cancelledOrders
+      - totalSalesPaisa
+      - aovPaisa
+      - badOrders
+      - dishTrends
+      - customerFunnel
+      properties:
+        days:
+          type: integer
+        totalOrders:
+          type: integer
+        deliveredOrders:
+          type: integer
+        cancelledOrders:
+          type: integer
+        totalSalesPaisa:
+          type: integer
+        aovPaisa:
+          type: integer
+        badOrders:
+          type: integer
+        dishTrends:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              qty:
+                type: integer
+        customerFunnel:
+          type: object
+          properties:
+            uniqueBuyers:
+              type: integer
+            returningBuyers:
+              type: integer
     Notification:
       type: object
       required:

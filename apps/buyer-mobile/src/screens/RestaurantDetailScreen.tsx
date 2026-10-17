@@ -453,6 +453,7 @@ export function RestaurantDetailScreen() {
           <View testID={`menu-item-${String(item.id)}`}>
             <ProductCard
               product={item}
+              variant="menu"
               cartQty={cartItems[String(item.id)] ?? 0}
               isFavorite={favorites.has(String(item.id))}
               orderable={!closed}

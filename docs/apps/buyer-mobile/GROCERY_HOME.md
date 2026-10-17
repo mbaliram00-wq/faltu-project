@@ -10,8 +10,8 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 
 ## Information architecture (grocery mode, top → bottom)
 
-1. `LocationBar` (`home-location-bar`) — picked address → AddressPicker. Flat text, not a card.
-2. Delivery context (`home-delivery-context`) — `Delivering in <city> · <n> min`, directly under the address. Single real ETA, never a made-up range. City-level (same source as food); shows for **both** modes. If the serviceability check fails it shows `home-location-error` instead — an unknown answer is never "not delivering here".
+1. `LocationBar` (`home-location-bar`) — picked address → AddressPicker. Flat text, not a card. Subtitle carries the city promise once a pin is serviceable: `~N min` (open), `Opens HH:MM` (closed), "Can't check delivery — tap to retry" (check failed). Never a rider ETA.
+2. Delivery context (`home-delivery-context`) — `Delivering in <city> · <fee>`, directly under the address. Minutes live in the bar above, so the two never repeat or disagree; fee segment is silent until the city config loads. City-level (same source as food); shows for **both** modes. An unknown answer is never "not delivering here".
 3. `ServiceSwitcher` — Food/Grocery labels always on (`home-service-grocery`), including the compact twin (`home-compact-switch`) after 168dp. Compact row also has `home-search-recover`.
 4. Search entry (`home-search-entry`) — visible copy "What do you need today?". Discover input keeps "Search products, brands & essentials…".
 5. Offline banner (`NetworkBanner`) — full-bleed, only when the network is

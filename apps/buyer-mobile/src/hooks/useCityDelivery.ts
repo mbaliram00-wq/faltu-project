@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import type { CityConfig } from '@faltu/api-client';
 import { getApiClient } from '../infrastructure/apiClient';
+import { useAuth } from './useAuth';
 import { useLocation } from '../state/LocationContext';
 import { DEFAULT_CITY_SLUG } from '../utils/deliveryFee';
 
@@ -22,6 +23,7 @@ export interface CityDelivery {
 
 export function useCityDelivery(): CityDelivery {
   const { citySlug } = useLocation();
+  const { token } = useAuth();
   const slug = citySlug ?? DEFAULT_CITY_SLUG;
   const [city, setCity] = useState<CityConfig | null>(() => cache.get(slug) ?? null);
   const [loading, setLoading] = useState(() => !cache.has(slug));
@@ -51,7 +53,10 @@ export function useCityDelivery(): CityDelivery {
     return () => {
       live = false;
     };
-  }, [slug]);
+    // `token` in deps: the endpoint is authenticated, and screens stay mounted
+    // across guest→login — without it a pre-login 401 would blank the fee
+    // (and the free-delivery nudge) until the next app restart.
+  }, [slug, token]);
 
   return { city, loading };
 }

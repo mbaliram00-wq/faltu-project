@@ -6,6 +6,8 @@
  * Partner cannot set DELIVERED — rider does that.
  */
 
+import { paisa } from '@faltu/utils/ui';
+
 export type OrderBucket = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'HANDED_OFF' | 'COMPLETED' | 'CANCELLED';
 
 export function bucketOf(status: string): OrderBucket {
@@ -86,4 +88,98 @@ export function intakeAction(
   const m = String(intakeMode || '').toUpperCase();
   if (m === 'PAUSED' || m === 'CLOSED') return { to: 'OPEN', label: 'Resume' };
   return { to: 'PAUSED', label: 'Pause' };
+}
+
+/** One kitchen-ticket line (P1): qty × name with a veg marker and mods. */
+export interface TicketLine {
+  qty: number;
+  /** null when the read model has no name — renderers fall back to the id. */
+  name: string | null;
+  productId: string;
+  veg: boolean | null;
+  /** Display-ready `Name: value` strings, mobile parity. */
+  mods: string[];
+}
+
+interface TicketItemInput {
+  productId: string | number;
+  name?: string | null;
+  quantity?: number | null;
+  veg?: boolean | null;
+  customizations?: readonly { name?: string | null; value?: string | null; pricePaisa?: number | null }[] | null;
+}
+
+/** Flatten an order into display-only ticket lines. Never mutates the order. */
+export function ticketLines(order: { items?: readonly TicketItemInput[] | null }): TicketLine[] {
+  return (order.items ?? []).map((it) => ({
+    qty:
+      typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
+        ? Math.floor(it.quantity)
+        : 1,
+    name: it.name ?? null,
+    productId: String(it.productId),
+    veg: it.veg === true || it.veg === false ? it.veg : null,
+    mods: (it.customizations ?? [])
+      // Priced add-ons (value empty) render with a +₹ suffix (Zomato "Extra cheese +₹2.50").
+      .map((c) => {
+        const base = c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || '';
+        return `${base}${!c.value && c.pricePaisa ? ` +${paisa(c.pricePaisa)}` : ''}`;
+      })
+      .filter(Boolean),
+  }));
+}
+
+/** One money-audited line of the collapsible bill (Zomato parity). Paisa only. */
+export interface BillRow {
+  label: string;
+  /** Integer paisa; negative = money off (discount). */
+  paisa: number;
+}
+
+/** Ordered bill breakdown for one order; zero rows omitted, grand total last. */
+export function billRows(order: {
+  totalPaisa?: number | null;
+  deliveryFeePaisa?: number | null;
+  surgeFeePaisa?: number | null;
+  tipPaisa?: number | null;
+  discountPaisa?: number | null;
+  items?: readonly {
+    quantity?: number | null;
+    unitPricePaisa?: number | null;
+  }[] | null;
+}): BillRow[] {
+  let itemsPaisa = 0;
+  for (const it of order.items ?? []) {
+    const qty =
+      typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
+        ? Math.floor(it.quantity)
+        : 1;
+    // unitPrice already includes priced add-ons (folded at order pricing).
+    itemsPaisa += Math.round(it.unitPricePaisa ?? 0) * qty;
+  }
+  const optional: BillRow[] = [
+    { label: 'Delivery fee', paisa: Math.round(order.deliveryFeePaisa ?? 0) },
+    { label: 'Surge', paisa: Math.round(order.surgeFeePaisa ?? 0) },
+    { label: 'Tip', paisa: Math.round(order.tipPaisa ?? 0) },
+    { label: 'Discount', paisa: -Math.round(order.discountPaisa ?? 0) },
+  ];
+  return [
+    { label: 'Items', paisa: itemsPaisa },
+    ...optional.filter((r) => r.paisa !== 0),
+    { label: 'Order Total', paisa: Math.round(order.totalPaisa ?? 0) },
+  ];
+}
+
+export function customerOrderCounts(orders: readonly { buyerId?: string | null }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const o of orders) {
+    const b = o.buyerId;
+    if (typeof b === 'string' && b) m.set(b, (m.get(b) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** Zomato customer ordinal: 'New customer' for the first sight, "Order #n" after. */
+export function customerOrdinal(count: number): string {
+  return count <= 1 ? 'New customer' : `Order #${count}`;
 }

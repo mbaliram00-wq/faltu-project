@@ -44,6 +44,13 @@ import {
   cancelOrder,
   expireUnacceptedOrders,
   readStoreRating,
+  readRating,
+  saveRating,
+  RATEABLE_STATUSES,
+  buildStoreReport,
+  buyerOrderCounts,
+  topProducts,
+  type StoreReport,
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
@@ -92,6 +99,7 @@ import { createSupportRoutes } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createSparkRoutes, type SparkDeps } from './spark-routes.js';
 import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
 import {
@@ -1794,6 +1802,34 @@ async function getStoreFulfillment(storeId: string) {
     return null;
   }
 }
+// Partner Owner's Hub: one scan covering the window + the equal-length
+// window before it (deltas). Aggregation math lives in @faltu/modules/order.
+// shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
+// store's order volume crosses that.
+const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> => {
+  const nowMs = Date.now();
+  const rows = await prisma.order.findMany({
+    where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
+    select: { id: true, status: true, totalPaisa: true, createdAt: true },
+    take: 20_000,
+  });
+  // Money returned to the buyer is not sales; SETTLED rows hide that, so
+  // check the payment ledger for the settled ones only.
+  const settledIds = rows.filter((r) => r.status === 'SETTLED').map((r) => r.id);
+  const refunded = settledIds.length
+    ? await prisma.payment.findMany({
+        where: { orderId: { in: settledIds }, status: 'REFUNDED' },
+        select: { orderId: true },
+      })
+    : [];
+  return buildStoreReport(
+    rows,
+    nowMs,
+    days,
+    new Set(refunded.map((r) => r.orderId)),
+  );
+};
+
 app.use(
   createCatalogRoutes({
     isFeatureEnabled,
@@ -1801,6 +1837,114 @@ app.use(
       const s = await readStoreRating(storeId, ratingKv);
       if (!s) return null;
       return { average: s.average, count: s.count };
+    },
+    // Partner feedback view: scan the store's recent rateable orders, keep the
+    // rated ones. Bounded probe (limit × 5, capped) — ratings are sparse.
+    getOrderRatings: async (storeId, limit) => {
+      const rows = await prisma.order.findMany({
+        where: { storeId, status: { in: [...RATEABLE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(limit * 5, 250),
+        select: { id: true },
+      });
+      const items: {
+        orderId: string;
+        stars: number;
+        comment: string | null;
+        createdAt: string;
+        reply?: string | null;
+        repliedAt?: string | null;
+      }[] = [];
+      for (const row of rows) {
+        const r = await readRating(row.id, ratingKv);
+        if (r) {
+          items.push({
+            orderId: r.orderId,
+            stars: r.stars,
+            comment: r.comment,
+            createdAt: r.createdAt,
+            reply: r.reply ?? null,
+            repliedAt: r.repliedAt ?? null,
+          });
+        }
+        if (items.length >= limit) break;
+      }
+      return items;
+    },
+    // Zomato parity: verify the order belongs to the store, persist the reply
+    // inside the rating blob (same KV key + TTL), return the updated item.
+    replyOrderRating: async (storeId, orderId, reply) => {
+      const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: { storeId: true },
+      });
+      if (!order || order.storeId !== storeId) return null;
+      const rating = await readRating(orderId, ratingKv);
+      if (!rating) return null;
+      const updated = {
+        ...rating,
+        reply,
+        repliedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await saveRating(updated, ratingKv);
+      return {
+        orderId: updated.orderId,
+        stars: updated.stars,
+        comment: updated.comment,
+        createdAt: updated.createdAt,
+        reply: updated.reply,
+        repliedAt: updated.repliedAt,
+      };
+    },
+    // Partner Owner's Hub: one scan covering the window + the equal-length
+    // window before it (deltas). Aggregation math lives in @faltu/modules/order.
+    // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
+    // store's order volume crosses that.
+    getStoreReport: storeReportFor,
+    getCustomerOrderCounts: async (storeId, buyerIds) =>
+      buyerOrderCounts(storeId, buyerIds),
+    // Dish ratings (shot-6): rated orders probed like the feedback list, with
+    // each rated order's items folded in — a dish's score is the average stars
+    // of the rated orders that contained it, weighted by units. shortcut: KV
+    // probe caps at 250 orders, same as the feedback scan.
+    getDishRatings: async (storeId, limit) => {
+      const rows = await prisma.order.findMany({
+        where: { storeId, status: { in: [...RATEABLE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(limit * 5, 250),
+        select: { id: true },
+      });
+      const sums = new Map<string, { stars: number; units: number }>();
+      for (const row of rows) {
+        const r = await readRating(row.id, ratingKv);
+        if (!r) continue;
+        const items = await prisma.orderItem.findMany({
+          where: { orderId: row.id },
+          select: { productId: true, quantity: true },
+        });
+        for (const item of items) {
+          const entry = sums.get(item.productId) ?? { stars: 0, units: 0 };
+          entry.stars += r.stars * Math.max(1, Math.floor(item.quantity));
+          entry.units += Math.max(1, Math.floor(item.quantity));
+          sums.set(item.productId, entry);
+        }
+      }
+      const top = [...sums.entries()]
+        .sort((x, y) => y[1].units - x[1].units)
+        .slice(0, limit);
+      if (top.length === 0) return [];
+      const names = await prisma.product.findMany({
+        where: { id: { in: top.map(([pid]) => pid) } },
+        select: { id: true, name: true },
+      });
+      const nameById = new Map(names.map((p) => [p.id, p.name]));
+      return top.map(([pid, s]) => ({
+        productId: pid,
+        name: nameById.get(pid) ?? null,
+        avg: Math.round((s.stars / s.units) * 10) / 10,
+        orders: s.units,
+      }));
     },
     getAvailableByProduct: storeAvailableMap,
     getStoreFulfillment,
@@ -2041,6 +2185,16 @@ const aiDeps: AiDeps = {
 };
 app.use('/assistant', aiLimiter, requireAuth, createAssistantRoutes(aiDeps));
 app.use('/ai', aiLimiter, createAiRoutes(aiDeps));
+
+// Spark — partner console assistant over real facts (report/ratings/bestseller).
+const sparkDeps: SparkDeps = {
+  report: storeReportFor,
+  ratingSummary: async (storeId) => readStoreRating(storeId, ratingKv),
+  topDishes: async (storeId, days, take) => topProducts(storeId, days, take),
+  gateway: llmGateway,
+  llmEnabled: env.LLM_ENABLED === '1',
+};
+app.use('/spark', aiLimiter, requireAuth, createSparkRoutes(sparkDeps));
 
 // Stage 19: buyer favorites (Redis `faltu:favorites:{userId}`)
 // Stage 36: attach product names from catalog on list

@@ -37,6 +37,7 @@ packages/modules/order/src/
   state-machine.ts   TRANSITIONS map (pure)
   validators.ts      createOrderSchema, updateStatusSchema, rateOrderSchema
   rating.ts          Stage 17 Redis/memory order ratings
+  report.ts          Owner's Hub aggregates (pure: sales/orders/cancelled, by hour)
   types.ts           Order, OrderItem, CreateOrderInput
   index.ts           orderRoutes, types
 ```

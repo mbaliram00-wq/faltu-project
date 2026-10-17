@@ -1,0 +1,31 @@
+/**
+ * Print/share wrapper (P3) — expo-print opens the OS print dialog (Android
+ * print service / iOS AirPrint incl. Save-as-PDF); expo-sharing is the
+ * fallback when no print service exists. No direct Bluetooth/Wi-Fi printer
+ * SDK in v1: device discovery stays with the OS print stack. Both paths are
+ * independent of order state.
+ */
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+
+/** OS print dialog. false = no print stack on this device (fall back to share). */
+export async function printTicket(html: string): Promise<boolean> {
+  try {
+    await Print.printAsync({ html });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Render the ticket to PDF and open the share sheet (WhatsApp/email/print app). */
+export async function shareTicket(html: string): Promise<boolean> {
+  try {
+    if (!(await Sharing.isAvailableAsync())) return false;
+    const { uri } = await Print.printToFileAsync({ html });
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Order ticket' });
+    return true;
+  } catch {
+    return false;
+  }
+}

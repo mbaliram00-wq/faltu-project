@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -24,18 +25,27 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Clipboard from 'expo-clipboard';
 import {
   createApiClient,
+  type Addon,
+  type AdCampaign,
   type AuthUser,
-  type InventoryLevel,
+  type CategoryConfig,
+  type LeaveSchedule,
   type Order,
+  type PayoutSettlement,
+  type Staff,
   type Store,
   type StoreProduct,
+  type StoreReport,
+  type SupportCase,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { relativeTime } from '@faltu/utils/time';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
+import { sortForKitchen } from '@faltu/utils/kds';
 import {
   Btn,
   Card,
@@ -53,17 +63,28 @@ import {
 } from './src/ui';
 import {
   bucketOf,
-  canCancel,
+  canReject,
+  ctaTimer,
+  customerOrderCounts,
   delayTag,
   intakeAction,
+  billRows,
+  isLargeOrder,
   parsePaisaInput,
   pickPriority,
   primaryCta,
-  stockLabel,
-  stockLevel,
+  REJECT_REASONS,
+  restockIds,
+  riderStatusLabel,
   storeStatusLabel,
+  type MerchantRejectCode,
   type OrderBucket,
 } from './src/labels';
+import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import { ring, silence } from './src/ringer';
+import { registerForPush, subscribeToOrderPush, type PushSetup } from './src/push';
+import { ticketHtml } from './src/ticket-format';
+import { printTicket, shareTicket } from './src/ticket';
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
 const API_BASE = env?.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
@@ -71,6 +92,16 @@ const WS_URL = env?.EXPO_PUBLIC_WS_URL || 'ws://localhost:3001';
 
 const TOKEN_KEY = 'faltu_restaurant_token';
 const THEME_KEY = 'faltu_restaurant_theme';
+const ALERTS_KEY = 'faltu_restaurant_alerts';
+
+/** More-tab wording for the push registration state. */
+const PUSH_LABEL: Record<PushSetup | 'pending', string> = {
+  pending: '—',
+  registered: 'Registered',
+  denied: 'Permission denied',
+  unavailable: 'Unavailable on this device',
+  error: 'Not configured',
+};
 
 type Tab = 'home' | 'orders' | 'menu' | 'more';
 
@@ -83,6 +114,25 @@ const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather
 
 const LIVE_BUCKETS: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING', 'READY'];
 const NEEDS_ACTION: OrderBucket[] = ['NEW', 'ACCEPTED', 'PREPARING'];
+
+/** Roles this app drives; anyone else gets a notice instead of a board of their own orders. */
+const RESTAURANT_ROLES = new Set(['kitchen', 'partner', 'manager', 'admin']);
+/** Owner-ish menu/intake/report reads — kitchen 403s them. */
+const OWNER_ROLES = new Set(['partner', 'manager', 'admin']);
+
+/** Payout settlement week labels/tones (mirror payout-settlement statuses). */
+const SETTLEMENT_LABEL: Record<PayoutSettlement['status'], string> = {
+  CALCULATING: 'Calculating',
+  READY: 'Ready',
+  PAYOUT_CREATED: 'Paid out',
+  FAILED: 'Failed',
+};
+const SETTLEMENT_TONE: Record<PayoutSettlement['status'], Tone> = {
+  CALCULATING: 'neutral',
+  READY: 'info',
+  PAYOUT_CREATED: 'success',
+  FAILED: 'error',
+};
 
 function short(id: string): string {
   return id.slice(0, 8);
@@ -118,6 +168,14 @@ function bucketTone(b: OrderBucket): Tone {
       return 'neutral';
   }
 }
+
+/** Suggestion chips (shot-8): one tap → ask. Mirrors the web console's list. */
+const SPARK_SUGGESTIONS = [
+  'How were sales this week?',
+  'What is my best seller?',
+  'How are my ratings?',
+  'Were there many cancellations?',
+];
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -168,24 +226,73 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
-  const [inventory, setInventory] = useState<InventoryLevel[]>([]);
+  const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
+  const [feedback, setFeedback] = useState<
+    {
+      orderId: string;
+      stars: number;
+      comment: string | null;
+      createdAt: string;
+      reply?: string | null;
+      repliedAt?: string | null;
+    }[]
+  >([]);
+  /** P2 feedback filters (Zomato Owner's Hub reviews); reply drafts live in ownerForm. */
+  const [feedbackQ, setFeedbackQ] = useState('');
+  const [feedbackStars, setFeedbackStars] = useState(0);
+  /** Zomato shot-6 dish drill: per-dish avg stars over recent rated orders. */
+  const [dishRatings, setDishRatings] = useState<
+    { productId: string; name: string | null; avg: number; orders: number }[]
+  >([]);
+  /** Zomato Grow (shot-5): this store's ad campaigns (partner/admin). */
+  const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>([]);
+  const [myStores, setMyStores] = useState<
+    { id: string; name: string; isOpen: boolean; intakeMode: string }[]
+  >([]);
+  const [report, setReport] = useState<StoreReport | null>(null);
+  /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
+  const [reportDays, setReportDays] = useState(7);
+  const reportDaysRef = useRef(7);
   const [timeline, setTimeline] = useState<{ id: string; toStatus: string; createdAt: string }[]>([]);
   const [timelineFor, setTimelineFor] = useState('');
   const [tab, setTab] = useState<Tab>('home');
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [outletPicker, setOutletPicker] = useState(false);
   const [search, setSearch] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');
-  const [catFilter, setCatFilter] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');  const [catFilter, setCatFilter] = useState('');
   const [showAddDish, setShowAddDish] = useState(false);
   const [newDishName, setNewDishName] = useState('');
   const [newDishPrice, setNewDishPrice] = useState('');
   const [editPriceFor, setEditPriceFor] = useState('');
   const [editPriceValue, setEditPriceValue] = useState('');
+  const [editDescriptionValue, setEditDescriptionValue] = useState('');
+  /** Phase 3 dish detail drafts for the open editor (kcal/protein/carbs/fat/gst/serving/spice/meat). */
+  const [detailFields, setDetailFields] = useState<Record<string, string>>({});
+  const [productAddons, setProductAddons] = useState<Addon[]>([]);
+  /** Owner's Hub store mgmt: staff, leaves, support inbox, category configs. */
+  const [storeStaff, setStoreStaff] = useState<Staff[]>([]);
+  const [storeLeaves, setStoreLeaves] = useState<LeaveSchedule[]>([]);
+  const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
+  const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
+  /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
+  const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
+  const [editImageUrlValue, setEditImageUrlValue] = useState('');
   const [devBusy, setDevBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [pushSetup, setPushSetup] = useState<PushSetup | 'pending'>('pending');
+  const [appActive, setAppActive] = useState(true);
+  /** Bumped on silence so the ringer effect re-evaluates acked ids. */
+  const [ackEpoch, setAckEpoch] = useState(0);
+  /** Card whose merchant-refusal panel is open; IOOS picks productIds to 86. */
+  const [rejectFor, setRejectFor] = useState<string | null>(null);
+  const [rejectPicked, setRejectPicked] = useState<Set<string>>(new Set());
+  const [rejectPicker, setRejectPicker] = useState(false);
+  const ackedRef = useRef<Set<string>>(new Set());
+  const seenEventsRef = useRef<Set<string>>(new Set());
   const firstLoad = useRef(true);
 
-  const now = useNow(30_000);
+  const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
@@ -206,7 +313,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setMe(null);
           setOrders([]);
           setProducts([]);
-          setInventory([]);
           setStore(null);
           say('Session expired — sign in again', 'warning');
         },
@@ -267,10 +373,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setMe(null);
     setOrders([]);
     setProducts([]);
-    setInventory([]);
+    setSettlements([]);
+    setFeedback([]);
     setStore(null);
+    setReport(null);
     setTimeline([]);
     setTimelineFor('');
+    setRealCounts(null);
+    setSparkAnswer('');
+    setDishRatings([]);
+    setAdCampaigns([]);
     say('Signed out');
   }, [say]);
 
@@ -291,18 +403,85 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           }
         }
         const all = await api.listOrders();
-        setOrders(all);
+        // Foreign roles get a notice, not a board — their own orders must not drive
+        // the KDS, badges or the ringer.
+        const inRoles = RESTAURANT_ROLES.has(String(u.role));
+        setOrders(inRoles ? all : []);
+        // Ordinal counts: real per-buyer history; the loaded window stays the
+        // fallback so a failed fetch (kitchen 403, offline) never blanks the pill.
+        if (inRoles && sid) {
+          const buyerIds = [...new Set(all.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
+          if (buyerIds.length) {
+            setRealCounts(await api.customerOrderCounts(sid, buyerIds).catch(() => null));
+          }
+        }
         if (sid) {
           try {
-            setProducts(await api.listStoreProducts(sid));
+            setProducts(await api.listStoreProducts(sid, { includeUnlisted: true }));
           } catch {
             setProducts([]);
           }
           try {
-            setInventory(await api.listStoreInventory(sid));
+            setFeedback((await api.listStoreRatings(sid, 10)).items);
           } catch {
-            setInventory([]);
+            setFeedback([]);
           }
+          // Zomato shot-6 drill: dishes inherit stars of the rated orders they shipped in.
+          try {
+            setDishRatings(await api.dishRatings(sid, 8));
+          } catch {
+            setDishRatings([]);
+          }
+          // Zomato Grow (shot-5): partner-only campaign read; a 403 here denies,
+          // an empty list means "no campaigns" — never a zeroed KPI.
+          if (u.role === 'partner' || u.role === 'admin') {
+            try {
+              setAdCampaigns(await api.listAdCampaigns(sid));
+            } catch {
+              setAdCampaigns([]);
+            }
+          } else {
+            setAdCampaigns([]);
+          }
+          if (u.role === 'partner') {
+            try {
+              setSettlements(await api.listMySettlements(10));
+            } catch {
+              setSettlements([]);
+            }
+          }
+          try {
+            setReport(await api.getStoreReport(sid, reportDaysRef.current));
+          } catch {
+            setReport(null);
+          }
+          if (OWNER_ROLES.has(String(u.role))) {
+            try {
+              setStoreStaff(await api.getStoreStaff(sid));
+            } catch {
+              setStoreStaff([]);
+            }
+            try {
+              setStoreLeaves(await api.getStoreLeaves(sid));
+            } catch {
+              setStoreLeaves([]);
+            }
+            try {
+              setStoreCases(await api.getStoreSupportCases(sid));
+            } catch {
+              setStoreCases([]);
+            }
+            try {
+              setCategoryConfigs(await api.getStoreCategories(sid));
+            } catch {
+              setCategoryConfigs([]);
+            }
+          }
+        }
+        try {
+          setMyStores((await api.listMyStores()).stores);
+        } catch {
+          setMyStores([]);
         }
       } catch (e) {
         say(friendlyError(e), 'error');
@@ -334,6 +513,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
     const poll = setInterval(() => void load({ quiet: true }), 60_000);
     const sub = AppState.addEventListener('change', (s) => {
+      setAppActive(s === 'active');
       if (s === 'active') void load({ quiet: true });
     });
     return () => {
@@ -343,6 +523,40 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       liveRef.current = false;
       setLive(false);
     };
+  }, [token, load]);
+
+  useEffect(() => {
+    void AsyncStorage.getItem(ALERTS_KEY).then((v) => {
+      if (v === 'off') setMuted(true);
+    });
+  }, []);
+
+  // Register this device for new-order push; failure only downgrades the badge.
+  useEffect(() => {
+    if (!token) {
+      setPushSetup('pending');
+      return;
+    }
+    let stale = false;
+    void registerForPush((t, p) => api.registerDeviceToken(t, p)).then((r) => {
+      if (!stale) setPushSetup(r);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [token, api]);
+
+  // Push arrivals/taps: dedupe by order, then reconcile the board.
+  useEffect(() => {
+    if (!token) return;
+    return subscribeToOrderPush((e) => {
+      const key = eventKey(e);
+      if (key) {
+        if (freshEventKeys(seenEventsRef.current, [key]).length === 0) return;
+        seenEventsRef.current.add(key);
+      }
+      void load({ quiet: true });
+    });
   }, [token, load]);
 
   const onRefresh = useCallback(() => {
@@ -372,11 +586,55 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `${to} · ${short(String(o.id))}`;
     });
 
-  const decline = (o: Order) =>
-    run(`decline:${String(o.id)}`, async () => {
-      await api.cancelOrder(String(o.id), { reason: 'Declined by restaurant' });
+  /** Open the merchant refusal panel (reason codes; IOOS picks items to 86). */
+  const openReject = (o: Order) => {
+    setRejectFor(String(o.id));
+    setRejectPicked(new Set());
+    setRejectPicker(false);
+  };
+
+  const toggleRejectPick = (productId: string) => {
+    setRejectPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  };
+
+  /** Merchant refusal with the Zomato reason set; IOOS unlists (86) the items server-side. */
+  const rejectOrder = (o: Order, code: MerchantRejectCode) =>
+    run(`reject:${String(o.id)}:${code}`, async () => {
+      const productIds = code === 'IOOS' ? [...rejectPicked] : undefined;
+      await api.merchantRejectOrder(String(o.id), {
+        code,
+        ...(productIds && productIds.length ? { productIds } : {}),
+      });
+      setRejectFor(null);
+      setRejectPicker(false);
       await load({ quiet: true });
-      return `Declined · ${short(String(o.id))}`;
+      await reloadProducts();
+      return `Refused · ${short(String(o.id))}`;
+    });
+
+  /** Owner's Hub range shortcut — refetches only the report. */
+  const pickReportDays = (d: number) => {
+    reportDaysRef.current = d;
+    setReportDays(d);
+    if (!storeId) return;
+    void api
+      .getStoreReport(storeId, d)
+      .then(setReport)
+      .catch(() => say('Report unavailable', 'error'));
+  };
+
+  /** Put every 86'd dish back on the menu (86 is manual — nothing resets at open). */
+  const restockAll = () =>
+    run('restock-all', async () => {
+      const ids = restockIds(products);
+      for (const id of ids) await api.patchProduct(id, { listed: true });
+      await reloadProducts();
+      return `Back on menu · ${ids.length} ${ids.length === 1 ? 'dish' : 'dishes'}`;
     });
 
   const toggleIntake = () =>
@@ -388,31 +646,211 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `${action.label} · ${storeStatusLabel(next.intakeMode, next.isOpen)}`;
     });
 
-  const eightySix = (p: StoreProduct) =>
-    run(`86:${String(p.id)}`, async () => {
-      if (!storeId) return 'No store';
-      await api.postInventoryCount(storeId, [{ productId: String(p.id), countedQty: 0 }]);
-      setInventory(await api.listStoreInventory(storeId));
-      return `86 · ${p.name}`;
+  const reloadProducts = async () => {
+    if (storeId) setProducts(await api.listStoreProducts(storeId, { includeUnlisted: true }));
+  };
+
+  /** 86 toggle — `listed` is the menu availability switch (Mode F has no stock rows). */
+  const toggleListed = (p: StoreProduct) =>
+    run(`listed:${String(p.id)}`, async () => {
+      const toListed = p.listed === false;
+      await api.patchProduct(String(p.id), { listed: toListed });
+      await reloadProducts();
+      return toListed ? `Back on menu · ${p.name}` : `86 · ${p.name}`;
     });
 
-  const restock = (p: StoreProduct, qty: number) =>
-    run(`restock:${String(p.id)}:${qty}`, async () => {
-      if (!storeId) return 'No store';
-      await api.restockInventory(storeId, String(p.id), qty);
-      setInventory(await api.listStoreInventory(storeId));
-      return `Restocked +${qty} · ${p.name}`;
-    });
-
-  const updatePrice = (p: StoreProduct) =>
-    run(`price:${String(p.id)}`, async () => {
+  const updateDish = (p: StoreProduct) =>
+    run(`edit:${String(p.id)}`, async () => {
       const paisaVal = parsePaisaInput(editPriceValue);
       if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
-      await api.patchProduct(String(p.id), { pricePaisa: paisaVal });
-      setProducts(await api.listStoreProducts(storeId));
+      const description = editDescriptionValue.trim();
+      const imageUrl = editImageUrlValue.trim();
+      // Phase 3 dish detail: nutrition, GST, spice, meat, serving.
+      const nutrition: Record<string, number> = {};
+      for (const [field, key] of [['kcal', 'calories'], ['protein', 'protein'], ['carbs', 'carbohydrates'], ['fat', 'fat']] as const) {
+        const raw = detailFields[field]?.trim() ?? '';
+        if (!raw) continue;
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) return `${key} must be a number ≥ 0`;
+        nutrition[key] = n;
+      }
+      const gstRaw = detailFields.gst?.trim() ?? '';
+      let gstRate: number | null = null;
+      if (gstRaw) {
+        const n = Number(gstRaw);
+        if (!Number.isInteger(n) || n < 0 || n > 100) return 'GST % must be a whole number 0–100';
+        gstRate = n;
+      }
+      await api.patchProduct(String(p.id), {
+        pricePaisa: paisaVal,
+        description: description ? description : null,
+        imageUrl: imageUrl ? imageUrl : null,
+        nutritionalInfo: Object.keys(nutrition).length > 0 ? nutrition : null,
+        gstRate,
+        servingInfo: detailFields.serving?.trim() || null,
+        spiceLevel: detailFields.spice || null,
+        meatType: detailFields.meat || null,
+      });
+      await reloadProducts();
       setEditPriceFor('');
-      setEditPriceValue('');
-      return `Price updated · ${p.name}`;
+      return `Saved · ${p.name}`;
+    });
+
+  /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
+  const fetchAddons = async (pid: string) => {
+    if (!storeId) return;
+    try {
+      setProductAddons(await api.listProductAddons(storeId, pid));
+    } catch {
+      setProductAddons([]);
+    }
+  };
+
+  const addAddon = (p: StoreProduct) =>
+    run(`addon-add:${String(p.id)}`, async () => {
+      if (!storeId) return 'No store';
+      const name = (detailFields['addon-name'] ?? '').trim();
+      if (!name) return 'Add-on name required';
+      const priceRaw = (detailFields['addon-price'] ?? '').trim();
+      const rupees = Number(priceRaw);
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Add-on price in ₹ required';
+      await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
+      setDetailFields((v) => ({ ...v, 'addon-name': '', 'addon-price': '' }));
+      await fetchAddons(String(p.id));
+      return `Add-on · ${name}`;
+    });
+
+  const deleteProductAddon = (a: Addon) =>
+    run(`addon-del:${a.id}`, async () => {
+      await api.deleteAddon(a.id);
+      await fetchAddons(a.productId);
+      return 'Add-on deleted';
+    });
+
+  /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
+  const addVariant = (p: StoreProduct) =>
+    run(`variant-add:${String(p.id)}`, async () => {
+      if (!storeId) return 'No store';
+      const name = (detailFields['v-name'] ?? '').trim();
+      if (!name) return 'Variant name required';
+      const priceRaw = (detailFields['v-price'] ?? '').trim();
+      const rupees = Number(priceRaw);
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Variant price in ₹ required';
+      await api.createProductVariant(storeId, String(p.id), {
+        name,
+        pricePaisa: Math.round(rupees * 100),
+        variantLabel: (detailFields['v-label'] ?? '').trim() || undefined,
+      });
+      setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
+      return `Variant · ${name}`;
+    });
+
+  const switchOutlet = (id: string) =>
+    run(`switch:${id}`, async () => {
+      const r = await api.switchStore(id);
+      await signIn(r.token);
+      return `Switched · ${r.storeName}`;
+    });
+
+  /** Zomato parity — More-tab store management (owner/manager). */
+  const addStaff = () =>
+    run('staff-add', async () => {
+      const name = (ownerForm['staff-name'] ?? '').trim();
+      if (!name) return 'Staff name required';
+      if (!storeId) return 'No store';
+      await api.postStoreStaff(storeId, { name, phone: ownerForm['staff-phone']?.trim() || undefined, role: ownerForm['staff-role']?.trim() || undefined });
+      setOwnerForm((f) => ({ ...f, 'staff-name': '', 'staff-phone': '', 'staff-role': '' }));
+      await load({ quiet: true });
+      return `Staff added · ${name}`;
+    });
+
+  const toggleStaff = (s: Staff) =>
+    run(`staff-toggle:${s.id}`, async () => {
+      await api.patchStoreStaff(storeId, s.id, { active: !s.active });
+      await load({ quiet: true });
+      return s.active ? 'Staff paused' : 'Staff active';
+    });
+
+  const deleteStaff = (s: Staff) =>
+    run(`staff-del:${s.id}`, async () => {
+      await api.deleteStoreStaff(storeId, s.id);
+      await load({ quiet: true });
+      return 'Staff removed';
+    });
+
+  const addLeave = () =>
+    run('leave-add', async () => {
+      const label = (ownerForm['leave-label'] ?? '').trim();
+      const start = (ownerForm['leave-start'] ?? '').trim();
+      const end = (ownerForm['leave-end'] ?? '').trim();
+      if (!label || !start || !end) return 'Label + dates required (YYYY-MM-DD)';
+      if (!storeId) return 'No store';
+      await api.postStoreLeave(storeId, { label, startDate: start, endDate: end, reason: ownerForm['leave-reason']?.trim() || undefined });
+      setOwnerForm((f) => ({ ...f, 'leave-label': '', 'leave-start': '', 'leave-end': '', 'leave-reason': '' }));
+      await load({ quiet: true });
+      return `Leave saved · ${label}`;
+    });
+
+  const deleteLeave = (l: LeaveSchedule) =>
+    run(`leave-del:${l.id}`, async () => {
+      await api.deleteStoreLeave(storeId, l.id);
+      await load({ quiet: true });
+      return 'Leave removed';
+    });
+
+  const saveCategoryTimings = (name: string) =>
+    run(`cat-timing:${name}`, async () => {
+      const from = (ownerForm[`cat-from:${name}`] ?? '').trim();
+      const to = (ownerForm[`cat-to:${name}`] ?? '').trim();
+      const cfg = categoryConfigs.find((c) => c.name === name);
+      await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
+      await load({ quiet: true });
+      return `Timings saved · ${name}`;
+    });
+
+  const openSupportCase = () =>
+    run('case-open', async () => {
+      const subject = (ownerForm['case-subject'] ?? '').trim();
+      const bodyMsg = (ownerForm['case-body'] ?? '').trim();
+      if (!subject || !bodyMsg) return 'Subject + message required';
+      if (!storeId) return 'No store';
+      await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
+      setOwnerForm((f) => ({ ...f, 'case-subject': '', 'case-body': '' }));
+      await load({ quiet: true });
+      return 'Case opened';
+    });
+
+  const closeSupportCase = (c: SupportCase) =>
+    run(`case-close:${c.id}`, async () => {
+      await api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' });
+      await load({ quiet: true });
+      return 'Case resolved';
+    });
+
+  const replySupportCase = (c: SupportCase) =>
+    run(`case-reply:${c.id}`, async () => {
+      const bodyMsg = (ownerForm[`case-reply:${c.id}`] ?? '').trim();
+      if (!bodyMsg) return 'Reply text required';
+      await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
+      setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: '' }));
+      await load({ quiet: true });
+      return 'Reply sent';
+    });
+
+  /** P2 Zomato parity: merchant reply to one buyer rating. */
+  const replyRating = (f: (typeof feedback)[number]) =>
+    run(`rating-reply:${f.orderId}`, async () => {
+      const msg = (ownerForm[`rating-reply:${f.orderId}`] ?? '').trim();
+      if (!msg) return 'Reply text required';
+      if (!storeId) return 'No store';
+      const updated = await api.replyStoreRating(storeId, f.orderId, msg);
+      setFeedback((rows) =>
+        rows.map((r) =>
+          r.orderId === f.orderId ? { ...r, reply: updated.reply ?? msg, repliedAt: updated.repliedAt ?? null } : r,
+        ),
+      );
+      setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: '' }));
+      return 'Reply posted';
     });
 
   const addDish = () =>
@@ -423,7 +861,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const paisaVal = parsePaisaInput(newDishPrice);
       if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
       await api.createStoreProduct(storeId, { name, pricePaisa: paisaVal, category: catFilter || undefined });
-      setProducts(await api.listStoreProducts(storeId));
+      await reloadProducts();
       setNewDishName('');
       setNewDishPrice('');
       setShowAddDish(false);
@@ -448,11 +886,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     [api, timelineFor],
   );
 
-  const invFor = useCallback(
-    (productId: string) => inventory.find((i) => String(i.productId) === String(productId)),
-    [inventory],
-  );
-
   const liveOrders = useMemo(() => orders.filter((o) => LIVE_BUCKETS.includes(bucketOf(o.status))), [orders]);
 
   const buckets = useMemo(() => {
@@ -463,32 +896,33 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     return c;
   }, [orders]);
 
+  // Orders created today (the sales line uses the server report — a refunded
+  // order is SETTLED on the wire, so the list alone cannot tell paid from refunded).
   const todayStats = useMemo(() => {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
     const startMs = start.getTime();
     let count = 0;
-    let sales = 0;
     for (const o of orders) {
       const ts = o.createdAt ? Date.parse(o.createdAt) : NaN;
       if (!Number.isFinite(ts) || ts < startMs) continue;
       const b = bucketOf(o.status);
       if (b === 'COMPLETED' || b === 'READY' || b === 'HANDED_OFF' || b === 'ACCEPTED' || b === 'PREPARING') {
         count++;
-        if (b === 'COMPLETED') sales += o.totalPaisa ?? 0;
       }
     }
-    return { count, sales };
+    return { count };
   }, [orders, now]);
 
-  const outOfStock = useMemo(
-    () =>
-      products.filter((p) => {
-        const inv = invFor(String(p.id));
-        return stockLevel(inv?.available ?? 0) === 'OUT';
-      }).length,
-    [products, invFor],
-  );
+  const hiddenCount = useMemo(() => products.filter((p) => p.listed === false).length, [products]);
+  const role = String(me?.role ?? '');
+  /** Menu/Pause/report/ratings are partner/manager/admin reads — kitchen 403s them (silently empty). */
+  const isOwnerRole = OWNER_ROLES.has(role);
+  const isRestaurantRole = RESTAURANT_ROLES.has(role);
+  /** /payouts/settlements pays the JWT sub — manager 403s, admin 400s without payeeId. */
+  const canSeeStatements = role === 'partner';
+  /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
+  const canSeeOutlets = role === 'partner' || role === 'admin';
 
   const delayedCount = useMemo(() => {
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
@@ -499,6 +933,59 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [orders, store, now]);
 
   const priority = useMemo(() => pickPriority(liveOrders), [liveOrders]);
+
+  const awaiting = useMemo(() => awaitingIds(orders), [orders]);
+  const unacked = useMemo(() => unacknowledgedIds(awaiting, ackedRef.current), [awaiting, ackEpoch]);
+  const [realCounts, setRealCounts] = useState<Record<string, number> | null>(null);
+  const [sparkAnswer, setSparkAnswer] = useState('');
+  const custCounts = useMemo(() => {
+    if (realCounts) return new Map(Object.entries(realCounts));
+    return customerOrderCounts(orders);
+  }, [realCounts, orders]);
+
+  // Ringer loop: foreground-only, stops on ack/accept/decline/background.
+  useEffect(() => {
+    if (shouldRing({ unacked: unacked.length, muted, appActive })) void ring();
+    else void silence();
+  }, [unacked, muted, appActive]);
+
+  const silenceAlerts = useCallback(() => {
+    for (const id of unacked) ackedRef.current.add(id);
+    setAckEpoch((n) => n + 1);
+    say('New-order sound silenced');
+  }, [unacked, say]);
+
+  const toggleMute = useCallback(() => {
+    const next = !muted;
+    setMuted(next);
+    void AsyncStorage.setItem(ALERTS_KEY, next ? 'off' : 'on');
+    say(next ? 'New-order sound muted' : 'New-order sound on');
+  }, [muted, say]);
+
+  // Print / share a kitchen ticket (P3). OS print dialog first; PDF share sheet
+  // when the device has no print service. Never touches order state.
+  const printOrderTicket = useCallback(
+    async (o: Order) => {
+      const html = ticketHtml(o, { storeName: store?.name });
+      if (await printTicket(html)) {
+        say('Print dialog opened');
+        return;
+      }
+      say((await shareTicket(html)) ? 'Ticket shared as PDF' : 'Printing unavailable on this device');
+    },
+    [store?.name, say],
+  );
+
+  const openOutlets = myStores.filter((o) => {
+    const mode = String(o.intakeMode || '').toUpperCase();
+    return o.isOpen !== false && mode !== 'PAUSED' && mode !== 'CLOSED';
+  }).length;
+  const pctDelta = (cur: number, prev: number): string | null =>
+    prev > 0 ? `${cur >= prev ? '+' : ''}${Math.round(((cur - prev) / prev) * 100)}%` : null;
+  const copyOrderId = async (id: string) => {
+    await Clipboard.setStringAsync(id);
+    say('Order id copied');
+  };
 
   const filteredOrders = useMemo(() => {
     let list = orders;
@@ -514,18 +1001,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     switch (orderFilter) {
       case 'action':
-        return list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status)));
+        return sortForKitchen(list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))));
       case 'preparing':
-        return list.filter((o) => bucketOf(o.status) === 'PREPARING');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'PREPARING'));
       case 'ready':
-        return list.filter((o) => bucketOf(o.status) === 'READY');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'READY'));
       case 'done':
         return list.filter((o) => {
           const b = bucketOf(o.status);
           return b === 'HANDED_OFF' || b === 'COMPLETED' || b === 'CANCELLED';
         });
       case 'delayed':
-        return list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over');
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over'));
       default:
         return list;
     }
@@ -615,8 +1102,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const cta = primaryCta(st);
     const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     const delay = b === 'NEW' ? delayTag(o.createdAt, sla, now) : { kind: 'none' as const, label: '' };
+    const cd = cta ? ctaTimer(o, sla, now) : '';
     const isExpanded = expanded === id;
     const modCount = (o.items ?? []).reduce((n, it) => n + (it.customizations?.length ?? 0), 0);
+    const big = isLargeOrder(o);
+    const riderLine = riderStatusLabel(st);
+    const ordN = typeof o.buyerId === 'string' ? (custCounts.get(String(o.buyerId)) ?? 0) : 0;
+    const note = typeof o.deliveryNote === 'string' ? o.deliveryNote : '';
     return (
       <Card key={id} style={{ marginTop: space.xs }}>
         <View style={styles.rowBetween}>
@@ -631,49 +1123,206 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityState={{ expanded: isExpanded } as never}
             >
               <View style={{ gap: 4 }}>
-                <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>
-                  {short(id)} {isExpanded ? '▾' : '▸'}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={{ color: colors.text, fontFamily: 'monospace', fontWeight: '600' }}>
+                    {short(id)} {isExpanded ? '▾' : '▸'}
+                  </Text>
+                  <Press
+                    onPress={() => void copyOrderId(id)}
+                    accessibilityLabel={`Copy order id ${short(id)}`}
+                    style={{ padding: 4 }}
+                  >
+                    <Feather name="copy" size={13} color={colors.textMuted} />
+                  </Press>
+                </View>
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <Pill label={statusLabel(st)} tone={bucketTone(b)} />
                   {delay.kind !== 'none' ? (
                     <Pill label={delay.label} tone={delay.kind === 'over' ? 'error' : 'warning'} />
                   ) : null}
                   {modCount > 0 ? <Pill label={`${modCount} mod`} tone="warning" /> : null}
+                  {big ? <Pill label="Large order" tone="warning" /> : null}
+                  {ordN > 1 ? <Pill label={`Order #${ordN}`} tone="warning" /> : null}
                   <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{paisa(o.totalPaisa ?? 0)}</Text>
+                  {(o.items ?? []).length > 0 ? (
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                      {(o.items ?? []).length} {(o.items ?? []).length === 1 ? 'item' : 'items'}
+                    </Text>
+                  ) : null}
                 </View>
+                {note ? (
+                  <View
+                    style={{
+                      borderLeftWidth: 3,
+                      borderLeftColor: colors.statusWarning,
+                      backgroundColor: colors.statusWarningSurface,
+                      borderRadius: radius.sm,
+                      paddingVertical: 4,
+                      paddingHorizontal: 6,
+                    }}
+                  >
+                    <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '600' }}>
+                      Note: {note}
+                    </Text>
+                  </View>
+                ) : null}
+                {(typeof o.noCutlery === 'boolean' && o.noCutlery) || o.cookingInstructions ? (
+                  <View
+                    style={{
+                      borderLeftWidth: 3,
+                      borderLeftColor: colors.statusInfo,
+                      backgroundColor: colors.statusInfoSurface,
+                      borderRadius: radius.sm,
+                      paddingVertical: 4,
+                      paddingHorizontal: 6,
+                    }}
+                  >
+                    <Text style={{ color: colors.statusInfo, fontSize: 12, fontWeight: '600' }}>
+                      {o.noCutlery ? '♻ Don\u2019t send cutlery' : 'Cooking: '}{typeof o.cookingInstructions === 'string' ? o.cookingInstructions : ''}
+                    </Text>
+                  </View>
+                ) : null}
+                {riderLine ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>{riderLine}</Text>
+                ) : null}
               </View>
             </Press>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 6 }}>
             {cta ? (
               <Btn
-                title={cta.label}
+                title={cd ? `${cta.label} (${cd})` : cta.label}
                 compact
                 loading={busy === `${id}:${cta.to}`}
                 onPress={() => advance(o, cta.to)}
                 accessibilityLabel={`${cta.label} order ${short(id)}`}
               />
             ) : null}
-            {canCancel(st) ? (
+            {canReject(st) ? (
               <Btn
                 title="Decline"
                 compact
                 variant="danger"
-                loading={busy === `decline:${id}`}
-                onPress={() => decline(o)}
+                onPress={() => openReject(o)}
                 accessibilityLabel={`Decline order ${short(id)}`}
+                accessibilityHint="Choose a refusal reason; item-unavailable also hides the dish"
               />
             ) : null}
             {b === 'READY' ? <Pill label="Ready for pickup" tone="success" /> : null}
           </View>
         </View>
+        {rejectFor === id ? (
+          <View
+            style={{
+              marginTop: space.sm,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
+              paddingTop: space.xs,
+            }}
+          >
+            <Text style={{ color: colors.text, fontWeight: '600' }}>Refuse this order — why?</Text>
+            {REJECT_REASONS.map((r) => (
+              <View key={r.code} style={{ marginTop: 4 }}>
+                {r.needsItems ? (
+                  <Btn
+                    title={r.label}
+                    compact
+                    variant="soft"
+                    onPress={() => setRejectPicker((v) => !v)}
+                    accessibilityLabel={`Refuse order ${short(id)} — ${r.label}`}
+                    accessibilityHint="Pick which dishes are unavailable; they go off the menu"
+                  />
+                ) : (
+                  <Btn
+                    title={r.label}
+                    compact
+                    variant="soft"
+                    loading={busy === `reject:${id}:${r.code}`}
+                    onPress={() => void rejectOrder(o, r.code)}
+                    accessibilityLabel={`Refuse order ${short(id)} — ${r.label}`}
+                  />
+                )}
+              </View>
+            ))}
+            {rejectPicker ? (
+              <View style={{ marginTop: 4 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  Pick what you cannot cook — it goes off the menu (86).
+                </Text>
+                {(o.items ?? []).map((it, i) => {
+                  const pid = String(it.productId);
+                  const on = rejectPicked.has(pid);
+                  return (
+                    <Press
+                      key={`${pid}:${i}`}
+                      onPress={() => toggleRejectPick(pid)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`${on ? 'Selected' : 'Off the menu'}: ${it.name ?? short(pid)}`}
+                      style={{ paddingVertical: 6 }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Feather name={on ? 'check-square' : 'square'} size={14} color={on ? colors.accent : colors.textMuted} />
+                        <Text style={{ color: colors.text, flex: 1 }}>
+                          {it.name ?? short(pid)} × {it.quantity}
+                        </Text>
+                      </View>
+                    </Press>
+                  );
+                })}
+                <View style={{ marginTop: 4 }}>
+                  <Btn
+                    title={`Refuse & 86 selected${rejectPicked.size ? ` (${rejectPicked.size})` : ''}`}
+                    compact
+                    variant="danger"
+                    disabled={rejectPicked.size === 0}
+                    loading={busy === `reject:${id}:IOOS`}
+                    onPress={() => void rejectOrder(o, 'IOOS')}
+                    accessibilityLabel={`Refuse order ${short(id)} and hide the selected dishes`}
+                  />
+                </View>
+              </View>
+            ) : null}
+            <View style={{ marginTop: 4 }}>
+              <Btn
+                title="Keep order"
+                compact
+                variant="ghost"
+                onPress={() => setRejectFor(null)}
+                accessibilityLabel="Close the refusal panel"
+              />
+            </View>
+          </View>
+        ) : null}
         {isExpanded ? (
           <View style={{ marginTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.xs }}>
             {(o.items ?? []).map((it, i) => {
               const mods = it.customizations ?? [];
               return (
-                <View key={i} style={styles.detailRow}>
+                <View key={i} style={[styles.detailRow, { alignItems: 'center' }]}>
+                  {it.veg === true || it.veg === false ? (
+                    <View
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: 3,
+                        borderWidth: 1.5,
+                        borderColor: it.veg ? colors.statusSuccess : colors.statusError,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 6,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: 3,
+                          backgroundColor: it.veg ? colors.statusSuccess : colors.statusError,
+                        }}
+                      />
+                    </View>
+                  ) : null}
                   <Text style={{ color: colors.text, flex: 1 }}>
                     {it.quantity}× {it.name ?? short(it.productId)}
                   </Text>
@@ -684,11 +1333,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             {modCount > 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
                 Modifiers: {(o.items ?? [])
-                  .flatMap((it) => (it.customizations ?? []).map((c) => c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value))
+                  .flatMap((it) => (it.customizations ?? []).map((c) => {
+                    const base = c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || '';
+                    return `${base}${!c.value && c.pricePaisa ? ` +${paisa(c.pricePaisa)}` : ''}`;
+                  }))
                   .filter(Boolean)
                   .join(' · ')}
               </Text>
             ) : null}
+            <View style={{ marginTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 4 }}>
+              {billRows(o).map((r, i) => {
+                const total = r.label === 'Order Total';
+                return (
+                  <View key={`${r.label}:${i}`} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{r.label}</Text>
+                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{paisa(r.paisa)}</Text>
+                  </View>
+                );
+              })}
+            </View>
             <SectionTitle>Timeline</SectionTitle>
             {timelineFor === id ? (
               timeline.length === 0 ? (
@@ -706,11 +1369,48 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
               Created {relativeTime(o.createdAt)}
             </Text>
+            <View style={{ marginTop: space.xs, flexDirection: 'row' }}>
+              <Btn
+                title="Print / share ticket"
+                compact
+                variant="soft"
+                onPress={() => void printOrderTicket(o)}
+                accessibilityLabel={`Print ticket for order ${short(id)}`}
+                accessibilityHint="Opens the system print dialog; falls back to sharing a PDF"
+              />
+            </View>
           </View>
         ) : null}
       </Card>
     );
   };
+
+  const silenceBanner =
+    unacked.length > 0 && !muted ? (
+      <Press
+        onPress={silenceAlerts}
+        accessibilityLabel={`Silence new-order sound, ${unacked.length} waiting`}
+        style={{ marginHorizontal: space.md, marginTop: space.sm }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: colors.statusWarningSurface,
+            borderWidth: 1,
+            borderColor: colors.statusWarning,
+            borderRadius: radius.sm,
+            padding: 8,
+          }}
+        >
+          <Feather name="volume-2" size={14} color={colors.statusWarning} />
+          <Text style={{ color: colors.statusWarning, fontWeight: '600', fontSize: 12 }}>
+            Ringing — {unacked.length} order{unacked.length === 1 ? '' : 's'} waiting. Tap to silence.
+          </Text>
+        </View>
+      </Press>
+    ) : null;
 
   const renderHome = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
@@ -725,9 +1425,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               tone={storeStatusLabel(store?.intakeMode, store?.isOpen) === 'Open' ? 'success' : 'warning'}
             />
             {store?.cuisine ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>{store.cuisine}</Text> : null}
+            {store?.rating ? (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                ★ {store.rating.average.toFixed(1)} ({store.rating.count})
+              </Text>
+            ) : null}
           </View>
         </View>
-        {intakeAction(store?.intakeMode) ? (
+        {isOwnerRole && intakeAction(store?.intakeMode) ? (
           <Btn
             title={intakeAction(store?.intakeMode)?.label ?? ''}
             compact
@@ -738,6 +1443,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           />
         ) : null}
       </View>
+      {silenceBanner}
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <View style={styles.kpiGrid}>
           <Kpi value={String(buckets.NEW)} label="New" tone={buckets.NEW ? 'warning' : 'neutral'} />
@@ -746,12 +1452,150 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </View>
         <View style={[styles.kpiGrid, { marginTop: 8 }]}>
           <Kpi value={String(delayedCount)} label="Delayed" tone={delayedCount ? 'error' : 'neutral'} />
-          <Kpi value={String(outOfStock)} label="Out of stock" tone={outOfStock ? 'error' : 'neutral'} />
+          <Kpi
+            value={isOwnerRole && storeId ? String(hiddenCount) : '—'}
+            label="86'd items"
+            tone={isOwnerRole && storeId && hiddenCount ? 'error' : 'neutral'}
+          />
           <Kpi value={String(todayStats.count)} label="Today orders" tone="neutral" />
         </View>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 8 }}>
-          Today sales (completed): {paisa(todayStats.sales)}
+          Today sales (completed): {report ? paisa(report.today.salesPaisa) : '—'}
         </Text>
+        {report
+          ? (() => {
+              const maxHour = Math.max(...report.byHour, 1);
+              const peak = report.byHour.indexOf(maxHour);
+              const sparkMax = Math.max(...report.byDay, ...report.prevByDay, 1);
+              const rows: { label: string; value: string; delta: string | null; up: boolean }[] = [
+                {
+                  label: `Sales (${report.windowDays}d)`,
+                  value: paisa(report.window.salesPaisa),
+                  delta: pctDelta(report.window.salesPaisa, report.prevWindow.salesPaisa),
+                  up: report.window.salesPaisa >= report.prevWindow.salesPaisa,
+                },
+                {
+                  label: `Orders (${report.windowDays}d)`,
+                  value: String(report.window.orders),
+                  delta: pctDelta(report.window.orders, report.prevWindow.orders),
+                  up: report.window.orders >= report.prevWindow.orders,
+                },
+                {
+                  label: 'Avg order value',
+                  value: report.window.orders
+                    ? paisa(Math.round(report.window.salesPaisa / report.window.orders))
+                    : '—',
+                  delta: null,
+                  up: report.window.cancelled === 0,
+                },
+                {
+                  label: 'Cancelled',
+                  value: String(report.window.cancelled),
+                  delta: null,
+                  up: report.window.cancelled === 0,
+                },
+              ];
+              return (
+                <>
+                  <SectionTitle>
+                    Owner's Hub · {report.windowDays === 1 ? 'today' : `last ${report.windowDays} days`}
+                  </SectionTitle>
+                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs }}>
+                    {[
+                      { d: 1, label: 'Today' },
+                      { d: 7, label: '7 days' },
+                      { d: 30, label: '30 days' },
+                    ].map((o) => (
+                      <Btn
+                        key={o.d}
+                        title={o.label}
+                        compact
+                        variant={reportDays === o.d ? 'primary' : 'soft'}
+                        onPress={() => pickReportDays(o.d)}
+                        accessibilityLabel={`Report range ${o.label}`}
+                      />
+                    ))}
+                  </View>
+                  <Card>
+                    {rows.map((r) => (
+                      <View key={r.label} style={[styles.detailRow, { alignItems: 'center' }]}>
+                        <Text style={{ color: colors.textMuted, fontSize: 13 }}>{r.label}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>
+                            {r.value}
+                          </Text>
+                          {r.delta ? (
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: '600',
+                                color: r.up ? colors.statusSuccess : colors.statusWarning,
+                              }}
+                            >
+                              {r.up ? '▲' : '▼'} {r.delta}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                    ))}
+                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: space.xs }}>
+                      Daily sales · this {report.windowDays}d vs previous {report.windowDays}d
+                    </Text>
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 44, marginTop: 4 }}
+                      accessibilityLabel={`Daily sales. This period ${paisa(report.window.salesPaisa)}, previous ${paisa(report.prevWindow.salesPaisa)}.`}
+                    >
+                      {report.byDay.map((v, i) => {
+                        const pv = report.prevByDay[i] ?? 0;
+                        return (
+                          <View
+                            key={i}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 1, height: '100%' }}
+                          >
+                            <View
+                              style={{
+                                flex: 1,
+                                height: Math.max(2, Math.round((pv / sparkMax) * 44)),
+                                backgroundColor: pv > 0 ? colors.surfaceHigh : 'transparent',
+                                borderRadius: 2,
+                              }}
+                            />
+                            <View
+                              style={{
+                                flex: 1,
+                                height: Math.max(2, Math.round((v / sparkMax) * 44)),
+                                backgroundColor: v > 0 ? colors.accent : colors.surfaceHigh,
+                                borderRadius: 2,
+                              }}
+                            />
+                          </View>
+                        );
+                      })}
+                    </View>
+                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: space.xs }}>
+                      Today by hour · {paisa(report.today.salesPaisa)}
+                    </Text>
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 44, marginTop: 4 }}
+                      accessibilityLabel={`Today sales by hour. Peak ${peak}:00 with ${paisa(maxHour)}.`}
+                    >
+                      {report.byHour.map((v, h) => (
+                        <View
+                          key={h}
+                          style={{
+                            flex: 1,
+                            height: Math.max(2, Math.round((v / maxHour) * 44)),
+                            backgroundColor: v > 0 ? colors.accent : colors.surfaceHigh,
+                            borderRadius: 2,
+                          }}
+                        />
+                      ))}
+                    </View>
+                  </Card>
+                </>
+              );
+            })()
+          : null}
       </View>
       <View style={{ paddingHorizontal: space.md }}>
         <SectionTitle>Priority</SectionTitle>
@@ -759,6 +1603,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           (() => {
             const cta = primaryCta(String(priority.status));
             const b = bucketOf(String(priority.status));
+            const cd = cta ? ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now) : '';
             return (
               <Card style={{ borderColor: colors.statusWarning }}>
                 <View style={styles.rowBetween}>
@@ -772,7 +1617,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   </View>
                   {cta ? (
                     <Btn
-                      title={cta.label}
+                      title={cd ? `${cta.label} (${cd})` : cta.label}
                       compact
                       loading={busy === `${String(priority.id)}:${cta.to}`}
                       onPress={() => advance(priority, cta.to)}
@@ -806,8 +1651,27 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       { key: 'done', label: 'Done' },
       { key: 'delayed', label: 'Delayed' },
     ];
+    const countFor = (key: typeof orderFilter): number => {
+      switch (key) {
+        case 'all':
+          return orders.length;
+        case 'action':
+          return orders.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))).length;
+        case 'preparing':
+          return buckets.PREPARING;
+        case 'ready':
+          return buckets.READY;
+        case 'done':
+          return buckets.HANDED_OFF + buckets.COMPLETED + buckets.CANCELLED;
+        case 'delayed':
+          return delayedCount;
+        default:
+          return 0;
+      }
+    };
     return (
       <View style={styles.flex}>
+        {silenceBanner}
         <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
           <TextInput
             style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -819,26 +1683,29 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             accessibilityLabel="Search orders"
           />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: space.xs }}>
-            {FILTERS.map((f) => (
-              <Press
-                key={f.key}
-                onPress={() => setOrderFilter(f.key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: orderFilter === f.key }}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: radius.full,
-                  backgroundColor: orderFilter === f.key ? colors.accent : colors.surfaceHigh,
-                  borderWidth: 1,
-                  borderColor: orderFilter === f.key ? colors.accent : colors.border,
-                }}
-              >
-                <Text style={{ color: orderFilter === f.key ? (theme.isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
-                  {f.label}
-                </Text>
-              </Press>
-            ))}
+            {FILTERS.map((f) => {
+              const n = countFor(f.key);
+              return (
+                <Press
+                  key={f.key}
+                  onPress={() => setOrderFilter(f.key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: orderFilter === f.key }}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: radius.full,
+                    backgroundColor: orderFilter === f.key ? colors.accent : colors.surfaceHigh,
+                    borderWidth: 1,
+                    borderColor: orderFilter === f.key ? colors.accent : colors.border,
+                  }}
+                >
+                  <Text style={{ color: orderFilter === f.key ? (theme.isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    {n > 0 ? `${f.label} (${n})` : f.label}
+                  </Text>
+                </Press>
+              );
+            })}
           </View>
         </View>
         <FlatList
@@ -846,7 +1713,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           data={filteredOrders}
           keyExtractor={(o) => String(o.id)}
           refreshControl={refreshControl}
-          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}
+          contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: buckets.NEW > 0 && orderFilter !== 'action' ? 64 : space.xl }}
           renderItem={({ item }) => renderOrderCard(item)}
           ListEmptyComponent={
             loading && orders.length === 0 ? (
@@ -856,6 +1723,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             )
           }
         />
+        {buckets.NEW > 0 && orderFilter !== 'action' ? (
+          <Press
+            onPress={() => setOrderFilter('action')}
+            accessibilityLabel={`Show ${buckets.NEW} new order${buckets.NEW === 1 ? '' : 's'}`}
+            accessibilityHint="Filters the list to orders needing action"
+            style={[styles.newTray, { backgroundColor: colors.statusWarningSurface, borderColor: colors.statusWarning }]}
+          >
+            <Feather name="bell" size={14} color={colors.statusWarning} />
+            <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 13 }}>
+              {buckets.NEW} new {buckets.NEW === 1 ? 'order' : 'orders'} — review
+            </Text>
+          </Press>
+        ) : null}
       </View>
     );
   };
@@ -874,6 +1754,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           />
           <Btn title={showAddDish ? 'Cancel' : 'Add'} compact variant={showAddDish ? 'ghost' : 'primary'} onPress={() => setShowAddDish((v) => !v)} />
         </View>
+        {hiddenCount > 0 ? (
+          <View>
+            <Btn
+              title={`Restock all (${hiddenCount})`}
+              compact
+              variant="soft"
+              loading={busy === 'restock-all'}
+              onPress={() => void restockAll()}
+              accessibilityLabel={`Put all ${hiddenCount} hidden dishes back on the menu`}
+              accessibilityHint="86 stays until you restock - dishes do not return automatically at open"
+            />
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+              86'd dishes stay hidden until you restock - nothing resets automatically at open.
+            </Text>
+          </View>
+        ) : null}
         {showAddDish ? (
           <Card style={{ marginTop: space.xs }}>
             <Text style={{ color: colors.text, fontWeight: '600', marginBottom: space.xs }}>New dish</Text>
@@ -929,8 +1825,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         refreshControl={refreshControl}
         contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}
         renderItem={({ item: p }) => {
-          const inv = invFor(String(p.id));
-          const lvl = stockLevel(inv?.available ?? 0);
+          const hidden = p.listed === false;
           const isEditing = editPriceFor === String(p.id);
           return (
             <Card style={{ marginTop: space.xs }}>
@@ -951,33 +1846,50 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Pill label={stockLabel(lvl)} tone={lvl === 'OUT' ? 'error' : lvl === 'LOW' ? 'warning' : 'success'} />
+                    <Pill label={hidden ? '86 — hidden' : 'On menu'} tone={hidden ? 'error' : 'success'} />
                     {p.category ? <Text style={{ color: colors.textMuted, fontSize: 11 }}>{p.category}</Text> : null}
                     <Text style={{ color: colors.text, fontWeight: '700' }}>{paisa(p.pricePaisa ?? 0)}</Text>
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                  {lvl === 'OUT' ? (
-                    <Btn title="+10" compact variant="soft" loading={busy.startsWith(`restock:${String(p.id)}`)} onPress={() => restock(p, 10)} accessibilityLabel={`Restock ${p.name} by 10`} />
+                  {hidden ? (
+                    <Btn title="Back on menu" compact variant="soft" loading={busy === `listed:${String(p.id)}`} onPress={() => toggleListed(p)} accessibilityLabel={`Put ${p.name} back on the menu`} />
                   ) : (
-                    <Btn title="86" compact variant="danger" loading={busy === `86:${String(p.id)}`} onPress={() => eightySix(p)} accessibilityLabel={`86 ${p.name}`} />
+                    <Btn title="86" compact variant="danger" loading={busy === `listed:${String(p.id)}`} onPress={() => toggleListed(p)} accessibilityLabel={`86 ${p.name}`} />
                   )}
                   <Btn
-                    title="Price"
+                    title="Edit"
                     compact
                     variant="ghost"
                     onPress={() => {
                       setEditPriceFor(isEditing ? '' : String(p.id));
                       setEditPriceValue(String(Math.round((p.pricePaisa ?? 0) / 100)));
+                      setEditDescriptionValue(p.description ?? '');
+                      setEditImageUrlValue(p.imageUrl ?? '');
+                      const nutrition = (p.nutritionalInfo ?? {}) as Record<string, unknown>;
+                      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+                      // Phase 3 detail drafts die with the editor close.
+                      setDetailFields({
+                        kcal: num(nutrition.calories),
+                        protein: num(nutrition.protein),
+                        carbs: num(nutrition.carbohydrates),
+                        fat: num(nutrition.fat),
+                        gst: p.gstRate != null ? String(p.gstRate) : '',
+                        serving: p.servingInfo ?? '',
+                        spice: p.spiceLevel ?? '',
+                        meat: p.meatType ?? '',
+                      });
+                      setProductAddons([]);
+                      if (!isEditing) void fetchAddons(String(p.id));
                     }}
-                    accessibilityLabel={`Edit price of ${p.name}`}
+                    accessibilityLabel={`Edit ${p.name}`}
                   />
                 </View>
               </View>
               {isEditing ? (
-                <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>
+                <View style={{ gap: space.xs, marginTop: space.sm }}>
                   <TextInput
-                    style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
                     value={editPriceValue}
                     onChangeText={setEditPriceValue}
                     placeholder="₹ whole rupees"
@@ -985,7 +1897,174 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     placeholderTextColor={colors.textMuted}
                     accessibilityLabel="New price in rupees"
                   />
-                  <Btn title="Save" compact loading={busy === `price:${String(p.id)}`} onPress={() => void updatePrice(p)} />
+                  <TextInput
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={editDescriptionValue}
+                    onChangeText={setEditDescriptionValue}
+                    placeholder="Description (optional)"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel="Dish description"
+                  />
+                  <TextInput
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={editImageUrlValue}
+                    onChangeText={setEditImageUrlValue}
+                    placeholder="Image URL (optional)"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel="Dish image URL"
+                  />
+                  <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+                    {(['kcal', 'protein', 'carbs', 'fat'] as const).map((f) => (
+                      <TextInput
+                        key={f}
+                        style={[styles.input, { width: '23%', minWidth: 78, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields[f] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, [f]: v }))}
+                        placeholder={f === 'kcal' ? 'kcal' : `${f} g`}
+                        keyboardType="numbers-and-punctuation"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel={`Nutrition ${f}`}
+                      />
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: space.xs }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                      value={detailFields.gst ?? ''}
+                      onChangeText={(v) => setDetailFields((d) => ({ ...d, gst: v }))}
+                      placeholder="GST % (blank = none)"
+                      keyboardType="number-pad"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="GST rate percent"
+                    />
+                    <TextInput
+                      style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                      value={detailFields.serving ?? ''}
+                      onChangeText={(v) => setDetailFields((d) => ({ ...d, serving: v }))}
+                      placeholder="Serving info (serves 2)"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="Serving info"
+                    />
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {['', 'mild', 'medium', 'hot', 'extra-hot'].map((s) => (
+                      <Press
+                        key={s || 'spice-any'}
+                        onPress={() => setDetailFields((d) => ({ ...d, spice: s }))}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: (detailFields.spice ?? '') === s }}
+                        style={{
+                          paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.full,
+                          backgroundColor: (detailFields.spice ?? '') === s ? colors.accent : colors.surfaceHigh,
+                          borderWidth: 1, borderColor: (detailFields.spice ?? '') === s ? colors.accent : colors.border,
+                        }}
+                      >
+                        <Text style={{ color: (detailFields.spice ?? '') === s ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                          {s ? `🌶 ${s}` : 'Spice: any'}
+                        </Text>
+                      </Press>
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {['', 'chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'].map((m) => (
+                      <Press
+                        key={m || 'meat-any'}
+                        onPress={() => setDetailFields((d) => ({ ...d, meat: m }))}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: (detailFields.meat ?? '') === m }}
+                        style={{
+                          paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.full,
+                          backgroundColor: (detailFields.meat ?? '') === m ? colors.accent : colors.surfaceHigh,
+                          borderWidth: 1, borderColor: (detailFields.meat ?? '') === m ? colors.accent : colors.border,
+                        }}
+                      >
+                        <Text style={{ color: (detailFields.meat ?? '') === m ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                          {m || 'Type: any'}
+                        </Text>
+                      </Press>
+                    ))}
+                  </View>
+                  <View style={{ gap: space.xs, marginTop: space.xs }}>
+                    <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Variants</Text>
+                    {products.filter((v) => String(v.variantGroupId ?? '') === String(p.id)).length === 0 ? (
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — a variant becomes its own price line.</Text>
+                    ) : (
+                      products
+                        .filter((v) => String(v.variantGroupId ?? '') === String(p.id))
+                        .map((v) => (
+                          <View key={String(v.id)} style={styles.rowBetween}>
+                            <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{v.name}</Text>
+                            <Text style={{ color: colors.textMuted }}>{paisa(v.pricePaisa)}</Text>
+                            <Text style={{ color: colors.textMuted, fontSize: 11 }}>{String(v.variantLabel ?? '')}</Text>
+                          </View>
+                        ))
+                    )}
+                    <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-name'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-name': v }))}
+                        placeholder="Variant name"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Variant name"
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 70, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-label'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-label': v }))}
+                        placeholder="500 g"
+                        accessibilityLabel="Variant label"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 70, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-price'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-price': v }))}
+                        placeholder="₹"
+                        keyboardType="number-pad"
+                        accessibilityLabel="Variant price in rupees"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
+                    </View>
+                  </View>
+                  <View style={{ gap: space.xs, marginTop: space.xs }}>
+                    <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Add-ons</Text>
+                    {productAddons.length === 0 ? (
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — buyers see these as checkboxes.</Text>
+                    ) : (
+                      productAddons.map((a) => (
+                        <View key={a.id} style={[styles.rowBetween, { gap: space.xs }]}>
+                          <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{a.name}</Text>
+                          <Text style={{ color: colors.textMuted }}>{paisa(a.pricePaisa)}</Text>
+                          <Btn title="Delete" compact variant="ghost" loading={busy === `addon-del:${a.id}`} onPress={() => void deleteProductAddon(a)} accessibilityLabel={`Delete add-on ${a.name}`} />
+                        </View>
+                      ))
+                    )}
+                    <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['addon-name'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'addon-name': v }))}
+                        placeholder="Add-on name (Cheese)"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Add-on name"
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 90, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['addon-price'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'addon-price': v }))}
+                        placeholder="₹ upcharge"
+                        keyboardType="number-pad"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Add-on price in rupees"
+                      />
+                      <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
+                    </View>
+                  </View>
+                  <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} onPress={() => void updateDish(p)} />
                 </View>
               ) : null}
             </Card>
@@ -994,8 +2073,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ListEmptyComponent={
           loading && products.length === 0 ? (
             <SkeletonList rows={4} />
-          ) : (
+          ) : storeId ? (
             <Empty icon="book" title="No dishes" sub="Tap Add to create one" />
+          ) : (
+            <Empty icon="book" title="No outlet selected" sub="Pick one in More → Outlets" />
           )
         }
       />
@@ -1016,6 +2097,469 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : null}
       </Card>
+      {isOwnerRole && store ? (
+        <>
+          <SectionTitle>Feedback</SectionTitle>
+      <Card>
+        {store?.rating ? (
+          <Text style={{ color: colors.text, fontWeight: '600' }}>
+            ★ {store.rating.average.toFixed(1)} · {store.rating.count}{' '}
+            {store.rating.count === 1 ? 'rating' : 'ratings'}
+          </Text>
+        ) : (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No ratings yet</Text>
+        )}
+        <TextInput
+          value={feedbackQ}
+          onChangeText={setFeedbackQ}
+          placeholder="Search feedback…"
+          accessibilityLabel="Search feedback"
+          style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+        />
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+          {[0, 1, 2, 3, 4, 5].map((s) => (
+            <Btn
+              key={s}
+              title={s === 0 ? 'All' : `★${s}`}
+              compact
+              variant={feedbackStars === s ? 'soft' : 'ghost'}
+              onPress={() => setFeedbackStars(s)}
+              accessibilityLabel={s === 0 ? 'Show all ratings' : `Show ${s} star ratings`}
+            />
+          ))}
+        </View>
+        {(feedbackQ.trim() || feedbackStars
+          ? feedback.filter(
+              (f) =>
+                (!feedbackStars || f.stars === feedbackStars) &&
+                (!feedbackQ.trim() ||
+                  (f.comment ?? '').toLowerCase().includes(feedbackQ.trim().toLowerCase()) ||
+                  (f.reply ?? '').toLowerCase().includes(feedbackQ.trim().toLowerCase())),
+            )
+          : feedback
+        )
+          .slice(0, 5)
+          .map((f) => (
+          <View key={f.orderId} style={{ marginTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.xs }}>
+            <Text style={{ color: colors.text, fontSize: 12 }}>
+              ★ {f.stars} · {short(String(f.orderId))}
+              {f.comment ? ` — ${f.comment}` : ''}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 11 }}>{relativeTime(f.createdAt)}</Text>
+            {f.reply ? (
+              <Text style={{ color: colors.textMuted, fontSize: 11, fontStyle: 'italic' }}>↩ You: {f.reply}</Text>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'center' }}>
+                <TextInput
+                  value={ownerForm[`rating-reply:${f.orderId}`] ?? ''}
+                  onChangeText={(v) => setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: v }))}
+                  placeholder="Reply to this review…"
+                  placeholderTextColor={colors.textMuted}
+                  maxLength={300}
+                  accessibilityLabel={`Reply to rating ${short(String(f.orderId))}`}
+                  style={[{ flex: 1, color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceLow, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12 }]}
+                />
+                <Btn
+                  title="Reply"
+                  compact
+                  loading={busy === `rating-reply:${f.orderId}`}
+                  onPress={() => void replyRating(f)}
+                  accessibilityLabel={`Send reply to ${short(String(f.orderId))}`}
+                />
+              </View>
+            )}
+          </View>
+        ))}
+        {dishRatings.length ? (
+          <View style={{ marginTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.xs }}>
+            <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '600' }}>DISH RATINGS · per-dish stars</Text>
+            {dishRatings.map((d) => (
+              <View key={d.productId} style={{ flexDirection: 'row', marginTop: 4, alignItems: 'center' }}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                  {d.name ?? short(String(d.productId))}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                  ★ {d.avg.toFixed(1)} · {d.orders} {d.orders === 1 ? 'unit' : 'units'}
+                </Text>
+              </View>
+            ))}
+            <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+              Derived from recent rated orders — dishes inherit the order's stars by units.
+            </Text>
+          </View>
+        ) : null}
+      </Card>
+        </>
+      ) : null}
+      {canSeeStatements ? (
+        <>
+      <SectionTitle>Statements</SectionTitle>
+      <Card>
+        {settlements.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+            No settlements yet — partner payouts run weekly
+          </Text>
+        ) : (
+          settlements.slice(0, 6).map((s) => (
+            <View key={s.id} style={styles.detailRow}>
+              <Text style={{ color: colors.text, fontSize: 12, flex: 1 }}>{s.week}</Text>
+              <Text style={{ color: colors.text, fontWeight: '600' }}>{paisa(s.netPaisa)}</Text>
+              <Pill label={SETTLEMENT_LABEL[s.status] ?? s.status} tone={SETTLEMENT_TONE[s.status] ?? 'neutral'} />
+            </View>
+          ))
+        )}
+      </Card>
+        </>
+      ) : null}
+      {canSeeOutlets ? (
+        <>
+      <SectionTitle>Outlets</SectionTitle>
+      <Card>
+        {myStores.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No outlets on this account</Text>
+        ) : (
+          myStores.map((o) => {
+            const current = o.id === storeId;
+            return (
+              <View key={o.id} style={styles.detailRow}>
+                <Text style={{ color: colors.text, flex: 1 }} numberOfLines={1}>
+                  {o.name}
+                </Text>
+                {current ? (
+                  <Pill label="Current" tone="info" />
+                ) : (
+                  <Btn
+                    title="Switch"
+                    compact
+                    variant="soft"
+                    loading={busy === `switch:${o.id}`}
+                    onPress={() => void switchOutlet(o.id)}
+                    accessibilityLabel={`Switch to ${o.name}`}
+                  />
+                )}
+              </View>
+            );
+          })
+        )}
+      </Card>
+        </>
+      ) : null}
+      {isOwnerRole ? (
+        <>
+          <SectionTitle>Staff</SectionTitle>
+      <Card>
+        {storeStaff.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No staff added yet</Text>
+        ) : (
+          storeStaff.map((s) => (
+            <View key={s.id} style={styles.detailRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: s.active ? colors.text : colors.textMuted, fontSize: 12 }}>{s.name}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>{s.role || 'staff'}{s.active ? '' : ' · paused'}</Text>
+              </View>
+              <Btn title={s.active ? 'Pause' : 'Resume'} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? 'Pause' : 'Resume'} staff ${s.name}`} />
+              <Btn title="Remove" compact variant="ghost" loading={busy === `staff-del:${s.id}`} onPress={() => void deleteStaff(s)} accessibilityLabel={`Remove staff ${s.name}`} />
+            </View>
+          ))
+        )}
+        {storeStaff.length > 0 ? null : null}
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['staff-name'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-name': v }))}
+            placeholder="Name (e.g. Ramesh)"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Staff name"
+          />
+          <TextInput
+            style={[styles.input, { width: 108, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['staff-role'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-role': v }))}
+            placeholder="kitchen"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Staff role"
+          />
+          <Btn title="Add" compact variant="soft" loading={busy === 'staff-add'} onPress={() => void addStaff()} accessibilityLabel="Add staff" />
+        </View>
+      </Card>
+
+          <SectionTitle>Leave schedule</SectionTitle>
+      <Card>
+        {storeLeaves.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No planned closures</Text>
+        ) : (
+          storeLeaves.map((l) => (
+            <View key={l.id} style={styles.detailRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontSize: 12 }}>{l.label}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>{String(l.startDate)} → {String(l.endDate)}</Text>
+              </View>
+              <Btn title="Remove" compact variant="ghost" loading={busy === `leave-del:${l.id}`} onPress={() => void deleteLeave(l)} accessibilityLabel={`Remove leave ${l.label}`} />
+            </View>
+          ))
+        )}
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-label'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-label': v }))}
+            placeholder="Diwali holiday"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave label"
+          />
+          <TextInput
+            style={[styles.input, { width: 104, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-start'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-start': v }))}
+            placeholder="2026-11-08"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave start date"
+          />
+          <TextInput
+            style={[styles.input, { width: 104, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-end'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-end': v }))}
+            placeholder="2026-11-09"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave end date"
+          />
+          <Btn title="Add" compact variant="soft" loading={busy === 'leave-add'} onPress={() => void addLeave()} accessibilityLabel="Add leave" />
+        </View>
+      </Card>
+
+          <SectionTitle>Category timings</SectionTitle>
+      <Card>
+        {categoryConfigs.length === 0 && categories.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text>
+        ) : (
+          (categoryConfigs.length > 0 ? categoryConfigs.map((c) => c.name) : categories).map((name) => {
+            const cfg = categoryConfigs.find((x) => x.name === name);
+            const timings = (cfg?.timings ?? {}) as Record<string, unknown>;
+            return (
+              <View key={name} style={{ marginTop: space.xs }}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{name}</Text>
+                  {cfg ? <Pill label={cfg.listed ? 'listed' : 'hidden'} tone={cfg.listed ? 'success' : 'neutral'} /> : null}
+                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
+                </View>
+                <View style={{ flexDirection: 'row', gap: space.xs }}>
+                  <TextInput
+                    style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')}
+                    onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-from:${name}`]: v }))}
+                    placeholder="from 08:00"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel={`${name} show-from time`}
+                  />
+                  <TextInput
+                    style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')}
+                    onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-to:${name}`]: v }))}
+                    placeholder="to 12:00"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel={`${name} show-to time`}
+                  />
+                </View>
+              </View>
+            );
+          })
+        )}
+      </Card>
+      {role !== 'kitchen' ? (
+        <>
+          <SectionTitle>Spark</SectionTitle>
+          <Card>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Ask about your store — sales, ratings, best sellers. Answers use real data only.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
+              {SPARK_SUGGESTIONS.map((s) => (
+                <Btn
+                  key={s}
+                  title={s}
+                  compact
+                  variant="ghost"
+                  onPress={() => {
+                    setOwnerForm((f) => ({ ...f, 'spark-q': s }));
+                    void run('spark-ask', async () => {
+                      const r = await api.sparkAsk(storeId, s);
+                      setSparkAnswer(r.answer);
+                      return 'Answered below';
+                    });
+                  }}
+                  accessibilityLabel={`Ask Spark: ${s}`}
+                />
+              ))}
+            </View>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              value={ownerForm['spark-q'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'spark-q': v }))}
+              placeholder="e.g. how were sales this week?"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Ask Spark"
+            />
+            <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs, alignItems: 'center' }}>
+              <Btn
+                title="Ask"
+                compact
+                loading={busy === 'spark-ask'}
+                disabled={!(ownerForm['spark-q'] ?? '').trim()}
+                onPress={() =>
+                  run('spark-ask', async () => {
+                    const r = await api.sparkAsk(storeId, (ownerForm['spark-q'] ?? '').trim());
+                    setSparkAnswer(r.answer);
+                    return 'Answered below';
+                  })
+                }
+                accessibilityLabel="Ask Spark"
+              />
+              {sparkAnswer ? (
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} accessibilityLiveRegion="polite">
+                  {sparkAnswer}
+                </Text>
+              ) : null}
+            </View>
+          </Card>
+        </>
+      ) : null}
+      {role === 'partner' || role === 'admin' ? (
+        <>
+          <SectionTitle>Grow · sponsored dishes</SectionTitle>
+          <Card>
+            {adCampaigns.length === 0 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                No campaigns yet — sponsor a dish to appear at the top of the buyer feed.
+              </Text>
+            ) : (
+              adCampaigns.map((c) => {
+                const p = products.find((x) => String(x.id) === c.productId);
+                return (
+                  <View key={c.id} style={{ flexDirection: 'row', marginTop: space.xs, alignItems: 'center', gap: 6 }}>
+                    <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                      {p?.name ?? short(String(c.productId))} · {paisa(c.bidPaisa)}
+                    </Text>
+                    <Pill label={c.status} tone={c.status === 'ACTIVE' ? 'success' : 'neutral'} />
+                    <Btn
+                      title={c.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+                      compact
+                      variant="ghost"
+                      loading={busy === `ad-toggle:${c.id}`}
+                      onPress={() =>
+                        void run(`ad-toggle:${c.id}`, async () => {
+                          const next = await api.setAdCampaignStatus(c.id, c.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE');
+                          setAdCampaigns((rows) => rows.map((x) => (x.id === next.id ? next : x)));
+                          return next.status === 'ACTIVE' ? 'Campaign active' : 'Campaign paused';
+                        })
+                      }
+                      accessibilityLabel={`${c.status === 'ACTIVE' ? 'Pause' : 'Activate'} campaign for ${p?.name ?? short(String(c.productId))}`}
+                    />
+                  </View>
+                );
+              })
+            )}
+            <TextInput
+              value={ownerForm['ad-dish'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'ad-dish': v }))}
+              placeholder="Dish to sponsor (exact name)"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Dish to sponsor"
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+            />
+            <TextInput
+              value={ownerForm['ad-bid'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'ad-bid': v }))}
+              placeholder="Bid ₹ per placement"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Bid in rupees"
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+            />
+            <Btn
+              title="Create campaign"
+              compact
+              loading={busy === 'ad-create'}
+              onPress={() =>
+                void run('ad-create', async () => {
+                  const name = (ownerForm['ad-dish'] ?? '').trim().toLowerCase();
+                  if (!name) return 'Dish name required';
+                  const p = products.find((x) => String(x.name).toLowerCase() === name);
+                  if (!p) return 'No dish matches that name';
+                  const bid = Number(ownerForm['ad-bid'] ?? '');
+                  if (!Number.isFinite(bid) || Math.round(bid * 100) < 1) return 'Bid must be at least ₹0.01';
+                  const c = await api.createAdCampaign({ storeId, productId: String(p.id), bidPaisa: Math.round(bid * 100) });
+                  setAdCampaigns((rows) => [...rows, c]);
+                  setOwnerForm((f) => ({ ...f, 'ad-dish': '', 'ad-bid': '' }));
+                  return `Campaign created · ${p.name}`;
+                })
+              }
+              accessibilityLabel="Create ad campaign"
+              style={{ marginTop: space.xs, alignSelf: 'flex-start' }}
+            />
+            <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
+              Only score &gt; 0 campaigns enter the buyer feed. Bids are integer paisa.
+            </Text>
+          </Card>
+        </>
+      ) : null}
+
+          <SectionTitle>Help centre</SectionTitle>
+      <Card>
+        {storeCases.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No support threads</Text>
+        ) : (
+          storeCases.map((c) => (
+            <View key={c.id} style={{ marginTop: space.xs }}>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{c.subject}</Text>
+                <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : 'success'} />
+                {c.status === 'OPEN' ? (
+                  <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                ) : null}
+              </View>
+              {(c.messages ?? []).slice(-2).map((m) => (
+                <Text key={m.id} style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={2}>
+                  {m.authorRole}: {m.body}
+                </Text>
+              ))}
+              <View style={{ flexDirection: 'row', gap: space.xs }}>
+                <TextInput
+                  style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  value={ownerForm[`case-reply:${c.id}`] ?? ''}
+                  onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
+                  placeholder="Add a message…"
+                  placeholderTextColor={colors.textMuted}
+                  accessibilityLabel="Support reply"
+                />
+                <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+              </View>
+            </View>
+          ))
+        )}
+        <View style={{ gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['case-subject'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-subject': v }))}
+            placeholder="Help topic (payment missing)"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Support subject"
+          />
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['case-body'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-body': v }))}
+            placeholder="Describe the issue…"
+            multiline
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Support message"
+          />
+          <Btn title="Open case" compact variant="soft" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel="Open support case" />
+        </View>
+      </Card>
+        </>
+      ) : null}
       <SectionTitle>Connection</SectionTitle>
       <Card>
         <View style={styles.rowBetween}>
@@ -1027,6 +2571,30 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <Btn title="Refresh" compact variant="soft" onPress={onRefresh} style={{ flex: 1 }} />
           <Btn title={dark ? 'Light' : 'Dark'} compact variant="ghost" onPress={() => onToggleTheme(!dark)} style={{ flex: 1 }} />
         </View>
+      </Card>
+      <SectionTitle>Alerts</SectionTitle>
+      <Card>
+        <View style={styles.rowBetween}>
+          <Text style={{ color: colors.textSecondary }}>New-order sound</Text>
+          <Btn
+            title={muted ? 'Muted' : 'On'}
+            compact
+            variant={muted ? 'ghost' : 'soft'}
+            onPress={toggleMute}
+            accessibilityLabel="Toggle new-order sound"
+          />
+        </View>
+        <View style={[styles.rowBetween, { marginTop: space.xs }]}>
+          <Text style={{ color: colors.textSecondary }}>Push notifications</Text>
+          <Pill
+            label={PUSH_LABEL[pushSetup]}
+            tone={pushSetup === 'registered' ? 'success' : pushSetup === 'denied' || pushSetup === 'error' ? 'warning' : 'neutral'}
+          />
+        </View>
+        <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+          Sound loops in the foreground while an order waits. Push needs OS permission; without it the
+          board still syncs on resume or reconnect.
+        </Text>
       </Card>
       <SectionTitle>Session</SectionTitle>
       <Card>
@@ -1052,14 +2620,35 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     </ScrollView>
   );
 
+  /** Foreign role: the board would show this token's own orders with buttons that 403. */
+  const renderRoleNotice = () => (
+    <ScrollView
+      style={{ flex: 1 }}
+      refreshControl={refreshControl}
+      contentContainerStyle={{ padding: space.md, gap: space.md }}
+    >
+      <SectionTitle>Restaurant staff only</SectionTitle>
+      <Card>
+        <Text style={{ color: colors.text, fontWeight: '600' }}>
+          Signed in as {role || 'unknown'}
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+          This app serves kitchen, partner, manager, and admin tokens. Sign out from More to switch
+          accounts.
+        </Text>
+      </Card>
+    </ScrollView>
+  );
+
   const content = () => {
+    if (tab !== 'more' && !isRestaurantRole) return renderRoleNotice();
     switch (tab) {
       case 'home':
         return renderHome();
       case 'orders':
         return renderOrders();
       case 'menu':
-        return renderMenu();
+        return isOwnerRole ? renderMenu() : renderHome();
       case 'more':
         return renderMore();
     }
@@ -1074,7 +2663,27 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingTop: space.sm }}>
-        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Faltu Restaurant</Text>
+        {myStores.length > 1 ? (
+          <View style={{ flex: 1, marginRight: space.xs }}>
+            <Press
+              onPress={() => setOutletPicker(true)}
+              accessibilityLabel={`Outlet ${store?.name ?? 'store'}, switch outlet`}
+              accessibilityHint="Opens the outlet list"
+            >
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }} numberOfLines={1}>
+                {store?.name || 'Faltu Restaurant'} ▾
+              </Text>
+            </Press>
+            <View style={{ flexDirection: 'row', marginTop: 4 }}>
+              <Pill
+                label={`${openOutlets}/${myStores.length} online`}
+                tone={openOutlets === myStores.length ? 'success' : 'warning'}
+              />
+            </View>
+          </View>
+        ) : (
+          <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Faltu Restaurant</Text>
+        )}
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <LiveDot live={live} />
           <Btn title="Refresh" variant="ghost" compact loading={loading && !refreshing} onPress={onRefresh} accessibilityHint="Reloads the console" />
@@ -1084,7 +2693,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       <View style={styles.flex}>{content()}</View>
 
       <View style={[styles.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]} accessibilityRole="tablist">
-        {TABS.map((t) => {
+        {TABS.filter((t) => t.key !== 'menu' || isOwnerRole).map((t) => {
           const active = tab === t.key;
           const badge = badges[t.key];
           const showBadge = !active && badge ? badge : 0;
@@ -1115,6 +2724,53 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         })}
       </View>
 
+      <Modal
+        visible={outletPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOutletPicker(false)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay, padding: space.lg }]}>
+          <Card>
+            <SectionTitle>Switch outlet</SectionTitle>
+            {myStores.map((o) => {
+              const current = o.id === storeId;
+              return (
+                <View key={o.id} style={styles.detailRow}>
+                  <Text style={{ color: colors.text, flex: 1 }} numberOfLines={1}>
+                    {o.name}
+                  </Text>
+                  <View style={{ marginRight: 6 }}>
+                    <Pill
+                      label={storeStatusLabel(o.intakeMode, o.isOpen)}
+                      tone={storeStatusLabel(o.intakeMode, o.isOpen) === 'Open' ? 'success' : 'warning'}
+                    />
+                  </View>
+                  {current ? (
+                    <Pill label="Current" tone="info" />
+                  ) : (
+                    <Btn
+                      title="Switch"
+                      compact
+                      variant="soft"
+                      loading={busy === `switch:${o.id}`}
+                      onPress={() => {
+                        setOutletPicker(false);
+                        void switchOutlet(o.id);
+                      }}
+                      accessibilityLabel={`Switch to ${o.name}`}
+                    />
+                  )}
+                </View>
+              );
+            })}
+            <View style={{ marginTop: space.sm }}>
+              <Btn title="Close" variant="ghost" onPress={() => setOutletPicker(false)} />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
       <Toast message={toast.msg} tone={toast.tone} />
     </View>
   );
@@ -1142,4 +2798,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   badgeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+  newTray: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  modalBackdrop: { flex: 1, justifyContent: 'center' },
 });
