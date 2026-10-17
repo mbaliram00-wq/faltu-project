@@ -7,10 +7,12 @@
  */
 import {
   createApiClient,
+  type Addon,
   type AuthUser,
   type Notification,
   type Order,
   type Store,
+  type StoreProduct,
 } from '@faltu/api-client';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
@@ -75,6 +77,30 @@ let muted = (() => { try { return localStorage.getItem(ALERTS_KEY) === 'off'; } 
 let lastChimeAt = 0;
 let timerId: ReturnType<typeof setInterval> | null = null;
 let audioCtx: AudioContext | null = null;
+
+// Zomato dish detail (Phase 3): photos, nutrition, GST, spice, add-ons.
+let menuProducts: StoreProduct[] = [];
+/** '' = denied/empty handled distinctly; populated by friendlyError on 403. */
+let menuLoadError = '';
+let menuSearch = '';
+/** Product id whose detail editor is open ('' = none). */
+let menuEditId = '';
+/** Addons fetched per product while its editor is open. */
+const menuAddons = new Map<string, Addon[]>();
+/** Per-dish editor drafts keyed `${pid}:${field}` — a re-render must not discard typing. */
+const menuDrafts = new Map<string, string>();
+/** Fields shown on every open dish editor, in order. */
+const MENU_DRAFT_FIELDS = [
+  ['photo', 'Photo URL', 'https://…/dish.jpg'],
+  ['kcal', 'Calories (kcal)', '420'],
+  ['protein', 'Protein (g)', '12'],
+  ['carbs', 'Carbs (g)', '40'],
+  ['fat', 'Fat (g)', '15'],
+  ['gst', 'GST % (blank = none)', '5'],
+  ['serving', 'Serving info', 'serves 2'],
+] as const;
+const SPICE_LEVELS = ['mild', 'medium', 'hot', 'extra-hot'] as const;
+const MEAT_TYPES = ['chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'] as const;
 
 /** 401 on a bearer request: wipe the stored session back to the login card. */
 function sessionExpired(): void {
@@ -236,8 +262,200 @@ async function refresh() {
   }
   try { store = await api.getStore(sid); } catch { store = null; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
+  menuLoadError = '';
+  menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
+    menuLoadError = friendlyError(e);
+    return [];
+  })) as StoreProduct[];
+  if (!menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
   announceNewOrders();
   render();
+}
+
+/** Close the dish editor and drop its drafts (typed values die with the editor). */
+function closeMenuEditor(): void {
+  if (menuEditId) for (const k of [...menuDrafts.keys()]) if (k.startsWith(`${menuEditId}:`)) menuDrafts.delete(k);
+  menuEditId = '';
+}
+
+/** Dish filters by the menu search box. */
+function menuRows(): StoreProduct[] {
+  const q = menuSearch.trim().toLowerCase();
+  if (!q) return menuProducts;
+  return menuProducts.filter((p) => String(p.name).toLowerCase().includes(q));
+}
+
+/** Refetch dishes (and the open editor's add-ons) after a menu write. */
+async function reloadMenu(): Promise<void> {
+  const sid = String(me?.storeId ?? '');
+  menuProducts = (await client()
+    .listStoreProducts(sid, { includeUnlisted: true })
+    .catch(() => [])) as StoreProduct[];
+  if (menuEditId) {
+    try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
+  }
+}
+
+/** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
+async function saveDish(pid: string): Promise<void> {
+  const p = menuProducts.find((x) => String(x.id) === pid);
+  if (!p) return;
+  const input: {
+    imageUrl?: string | null;
+    nutritionalInfo?: Record<string, unknown> | null;
+    servingInfo?: string | null;
+    gstRate?: number | null;
+    spiceLevel?: string | null;
+    meatType?: string | null;
+  } = {};
+  const photo = menuDrafts.get(`${pid}:photo`);
+  if (photo !== undefined) input.imageUrl = photo.trim() || null;
+  const nutrition: Record<string, number> = {};
+  for (const [field, key] of [['kcal', 'calories'], ['protein', 'protein'], ['carbs', 'carbohydrates'], ['fat', 'fat']] as const) {
+    const raw = menuDrafts.get(`${pid}:${field}`);
+    if (raw === undefined || !raw.trim()) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return setStatus(`${key} must be a number ≥ 0`);
+    nutrition[key] = n;
+  }
+  if (Object.keys(nutrition).length > 0) input.nutritionalInfo = nutrition;
+  const gst = menuDrafts.get(`${pid}:gst`);
+  if (gst !== undefined) {
+    const n = gst.trim() ? Number(gst) : null;
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 100)) return setStatus('GST % must be a whole number 0–100');
+    input.gstRate = n;
+  }
+  const serving = menuDrafts.get(`${pid}:serving`);
+  if (serving !== undefined) input.servingInfo = serving.trim() || null;
+  const spice = menuDrafts.get(`${pid}:spice`);
+  if (spice !== undefined) input.spiceLevel = spice || null;
+  const meat = menuDrafts.get(`${pid}:meat`);
+  if (meat !== undefined) input.meatType = meat || null;
+  if (Object.keys(input).length === 0) return setStatus('No change to save');
+  loading = true;
+  render();
+  await client().patchProduct(pid, input);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Saved · ${String(p.name)}`);
+}
+
+/** Create an add-on from the editor's name + price inputs (money in paisa). */
+async function addAddon(pid: string): Promise<void> {
+  const name = (menuDrafts.get(`${pid}:addon-name`) ?? '').trim();
+  const raw = menuDrafts.get(`${pid}:addon-price`) ?? '';
+  if (!name) return setStatus('Add-on name required');
+  const rupees = Number(raw);
+  if (!raw.trim() || !Number.isFinite(rupees) || rupees < 0) return setStatus('Add-on price in rupees required');
+  const paisa = Math.round(rupees * 100);
+  loading = true;
+  render();
+  await client().createProductAddon(String(me?.storeId ?? ''), pid, { name, pricePaisa: paisa });
+  menuDrafts.delete(`${pid}:addon-name`);
+  menuDrafts.delete(`${pid}:addon-price`);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Add-on added · ${name}`);
+}
+
+/** Zomato dish detail — photo, nutrition, GST, spice, add-ons. */
+function renderMenu() {
+  if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
+  const rows = menuRows();
+  const header = `
+    <section class="card" id="menu-section">
+      <h2>Menu <span class="badge">${menuProducts.length}</span></h2>
+      ${
+        menuLoadError && menuProducts.length === 0
+          ? `<p class="muted">${escapeHtml(menuLoadError)} — menu editing stays hidden.</p></section>`
+          : rows.length === 0
+            ? '<p class="muted">No dishes on the menu yet.</p></section>'
+            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${menuRowsHtml(rows)}</section>`
+      }
+  `;
+  return header;
+}
+
+function menuRowsHtml(rows: StoreProduct[]): string {
+  return rows
+    .map((p) => {
+      const pid = String(p.id);
+      const open = pid === menuEditId;
+      const nutrition = (p.nutritionalInfo ?? {}) as Record<string, unknown>;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+      const str = (v: unknown, fallback = '') => (v == null ? fallback : String(v));
+      const draft = (f: string, fallback = '') => menuDrafts.get(`${pid}:${f}`) ?? fallback;
+      const price = num(p.pricePaisa) ? `₹${(Number(p.pricePaisa) / 100).toFixed(p.pricePaisa % 100 === 0 ? 0 : 2)}` : '—';
+      const detail = open
+        ? `<div class="dish-editor">
+            <div class="row"><input aria-label="Photo URL" type="text" data-menu-draft="${pid}:photo" value="${escapeHtml(draft('photo', str(p.imageUrl)))}" placeholder="Photo URL"></div>
+            <div class="row">
+              ${MENU_DRAFT_FIELDS.slice(1, 6)
+                .map(
+                  ([f, label, ph]) =>
+                    `<input aria-label="${label}" type="text" inputmode="${f === 'gst' || f === 'kcal' || f === 'protein' || f === 'carbs' || f === 'fat' ? 'numeric' : 'text'}" data-menu-draft="${pid}:${f}" value="${escapeHtml(draft(f, f === 'gst' ? num(p.gstRate) : f === 'serving' ? str(p.servingInfo) : num(nutrition[f])))}" placeholder="${ph}" style="max-width:9.5rem">`,
+                )
+                .join('')}
+            </div>
+            <div class="row">
+              <label>Spice
+                <select data-menu-draft="${pid}:spice">
+                  <option value="">—</option>
+                  ${SPICE_LEVELS.map((s) => `<option value="${s}"${draft('spice', str(p.spiceLevel)) === s ? ' selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </label>
+              <label>Meat
+                <select data-menu-draft="${pid}:meat">
+                  <option value="">—</option>
+                  ${MEAT_TYPES.map((m) => `<option value="${m}"${draft('meat', str(p.meatType)) === m ? ' selected' : ''}>${m}</option>`).join('')}
+                </select>
+              </label>
+              <button type="button" class="ghost" data-menu-close="${pid}">Close</button>
+              <button type="button" data-menu-save="${pid}"${loading ? ' disabled' : ''}>Save dish</button>
+            </div>
+            ${addonList(pid)}
+          </div>`
+        : '';
+      return `<div class="dish-row">
+        <span class="dish-name">${escapeHtml(String(p.name))}</span>
+        <span class="badge${p.listed === false ? '' : ' status-success'}">${p.listed === false ? '86' : 'on'}</span>
+        <span class="muted">${escapeHtml(String(p.category ?? 'uncategorised'))}</span>
+        <span>${price}</span>
+        ${p.gstRate != null ? `<span class="badge">GST ${p.gstRate}%</span>` : ''}
+        <button type="button" class="ghost" data-menu-edit="${pid}">${open ? 'Hide' : 'Detail'}</button>
+        ${detail}
+      </div>`;
+    })
+    .join('');
+}
+
+/** Per-dish add-on editor: list + add + toggle active + delete. */
+function addonList(pid: string): string {
+  const addons = menuAddons.get(pid);
+  if (!addons) return '<p class="muted">Loading add-ons…</p>';
+  const rows = addons.length
+    ? addons
+        .map(
+          (a) => `<div class="row">
+            <span>${escapeHtml(a.name)}</span>
+            <span>₹${(a.pricePaisa / 100).toFixed(a.pricePaisa % 100 === 0 ? 0 : 2)}</span>
+            <button type="button" class="ghost${a.active ? ' status-success' : ''}" data-addon-toggle="${a.id}" data-addon-pid="${pid}"${loading ? ' disabled' : ''}>${a.active ? 'On' : 'Off'}</button>
+            <button type="button" class="ghost" data-addon-del="${a.id}" data-addon-pid="${pid}"${loading ? ' disabled' : ''}>Delete</button>
+          </div>`,
+        )
+        .join('')
+    : '<p class="muted">No add-ons yet.</p>';
+  return `<details open><summary>Add-ons <span class="badge">${addons.length}</span></summary>
+    ${rows}
+    <div class="row">
+      <input aria-label="Add-on name" type="text" data-menu-draft="${pid}:addon-name" value="${escapeHtml(menuDrafts.get(`${pid}:addon-name`) ?? '')}" placeholder="Cheese">
+      <input aria-label="Add-on price in rupees" type="number" min="0" step="0.01" data-menu-draft="${pid}:addon-price" value="${escapeHtml(menuDrafts.get(`${pid}:addon-price`) ?? '')}" placeholder="₹20" style="max-width:6rem">
+      <button type="button" class="ghost" data-addon-add="${pid}"${loading ? ' disabled' : ''}>Add</button>
+    </div>
+  </details>`;
 }
 
 /** Active orders the partner can still act on (shared KDS order: lane, then oldest first). */
@@ -377,6 +595,8 @@ function renderIntake() {
   const role = String(me?.role ?? '');
   // A store-less admin (no JWT storeId) has no store to PATCH — read-only card.
   const canManage = INTAKE_ROLES.has(role) && Boolean(me?.storeId);
+  const rushHourActive = Boolean(store?.rushHourActive);
+  const rushHourExtraMinutes = store?.rushHourExtraMinutes ?? 15;
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
@@ -388,6 +608,11 @@ function renderIntake() {
             : action && !INTAKE_ROLES.has(role)
               ? '<span class="muted" style="font-size:.8rem">Owner or manager only</span>'
               : ''
+        }
+        ${
+          canManage
+            ? `<button type="button" class="ghost ${rushHourActive ? 'status-success' : ''}" data-rush-hour${loading ? ' disabled' : ''}>${rushHourActive ? `Rush hour ON (+${rushHourExtraMinutes}min)` : 'Rush hour'}</button>`
+            : ''
         }
       </p>
       <p class="muted" style="margin:0;font-size:.85rem">Pausing stops new orders reaching this kitchen. Existing prep continues.</p>
@@ -456,7 +681,7 @@ function render() {
       ${
         me && !CONSOLE_ROLES.has(String(me.role))
           ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderNotifications()
+          : renderBoard() + renderIntake() + renderMenu() + renderNotifications()
       }
     </main>
   `;
@@ -606,6 +831,86 @@ function render() {
         .setStoreIntake(sid, to)
         .then(() => refresh())
         .then(() => { loading = false; render(); setStatus(`Intake ${to}`); })
+        .catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-rush-hour]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const sid = String(me?.storeId ?? '');
+      if (!sid) { setStatus('No store on token'); return; }
+      loading = true;
+      render();
+      void client()
+        .patchStoreRushHour(sid)
+        .then(() => refresh())
+        .then(() => { loading = false; render(); setStatus('Rush hour toggled'); })
+        .catch(actionFailed);
+    });
+  });
+  // Zomato dish detail (Phase 3) — drafts persist across re-renders.
+  document.querySelectorAll('[data-menu-draft]').forEach((el) => {
+    const saveDraft = () => {
+      const key = (el as HTMLElement).dataset['menuDraft']!;
+      menuDrafts.set(key, (el as HTMLInputElement).value);
+    };
+    bindEvent(el, 'input', saveDraft);
+    if (el instanceof HTMLSelectElement) bindEvent(el, 'change', saveDraft);
+  });
+  bindEvent(document.querySelector('#menu-search'), 'input', () => {
+    menuSearch = (document.querySelector('#menu-search') as HTMLInputElement).value;
+    render();
+  });
+  document.querySelectorAll('[data-menu-edit]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const pid = (btn as HTMLElement).dataset['menuEdit']!;
+      if (pid === menuEditId) { closeMenuEditor(); render(); return; }
+      closeMenuEditor();
+      menuEditId = pid;
+      render();
+      const sid = String(me?.storeId ?? '');
+      void client()
+        .listProductAddons(sid, pid)
+        .then((a) => { if (menuEditId === pid) { menuAddons.set(pid, a); render(); } })
+        .catch((e) => setStatus(friendlyError(e)));
+    });
+  });
+  document.querySelectorAll('[data-menu-close]').forEach((btn) => {
+    bindEvent(btn, 'click', () => { closeMenuEditor(); render(); });
+  });
+  document.querySelectorAll('[data-menu-save]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void saveDish((btn as HTMLElement).dataset['menuSave']!).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-add]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      void addAddon((btn as HTMLElement).dataset['addonAdd']!).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-toggle]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['addonToggle']!;
+      const pid = (btn as HTMLElement).dataset['addonPid']!;
+      const a = menuAddons.get(pid)?.find((x) => x.id === id);
+      if (!a) return;
+      loading = true;
+      render();
+      void client()
+        .patchAddon(id, { active: !a.active })
+        .then(() => reloadMenu())
+        .then(() => { loading = false; render(); setStatus(`Add-on ${a.active ? 'off' : 'on'}`); })
+        .catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-addon-del]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['addonDel']!;
+      loading = true;
+      render();
+      void client()
+        .deleteAddon(id)
+        .then(() => reloadMenu())
+        .then(() => { loading = false; render(); setStatus('Add-on deleted'); })
         .catch(actionFailed);
     });
   });

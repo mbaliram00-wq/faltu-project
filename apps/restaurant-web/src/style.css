@@ -84,3 +84,21 @@ h1 {
   align-items: center;
   font-size: .85rem;
 }
+
+/* Phase 3 dish detail: photo / nutrition / GST editor rows. */
+.dish-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .6rem;
+  align-items: center;
+  border-top: 1px solid var(--color-border);
+  padding: .45rem 0;
+}
+.dish-name { font-weight: 600; }
+.dish-editor {
+  flex: 1 1 100%;
+  display: grid;
+  gap: .4rem;
+  background: var(--color-surface, transparent);
+  padding: .5rem 0;
+}
