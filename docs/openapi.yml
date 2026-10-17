@@ -5524,6 +5524,181 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/support-cases:
+    get:
+      tags:
+      - Catalog
+      summary: List store support cases (Zomato help centre)
+      operationId: listStoreSupportCases
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Case threads with messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Catalog
+      summary: Open a store support case
+      description: Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.
+      operationId: createStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subject
+              properties:
+                subject:
+                  type: string
+                  maxLength: 200
+                message:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '201':
+          description: Open case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /stores/{storeId}/support-cases/{id}:
+    patch:
+      tags:
+      - Catalog
+      summary: Update a store support case (status OPEN|RESOLVED|CLOSED)
+      operationId: patchStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - OPEN
+                  - RESOLVED
+                  - CLOSED
+                subject:
+                  type: string
+                  maxLength: 200
+      responses:
+        '200':
+          description: Updated case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /stores/{storeId}/support-cases/{id}/messages:
+    post:
+      tags:
+      - Catalog
+      summary: Append a merchant reply to a store support case
+      description: Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).
+      operationId: replyStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - body
+              properties:
+                body:
+                  type: string
+                  maxLength: 1000
+                message:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '201':
+          description: Case with the appended message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /stores/{storeId}/rush-hour:
     patch:
       tags:
@@ -6572,6 +6747,14 @@ paths:
                   - DO_NOT_RING
                   - OTHER
                   description: Stage 38 structured note type
+                cookingInstructions:
+                  type: string
+                  maxLength: 500
+                  description: Zomato parity — buyer kitchen instructions forwarded onto the order
+                noCutlery:
+                  type: boolean
+                  default: false
+                  description: Zomato parity — "don't send cutlery" forwarded onto the order
                 trimStock:
                   type: boolean
                   default: false
@@ -14319,6 +14502,14 @@ components:
           - DO_NOT_RING
           - OTHER
           description: Stage 38 structured note type
+        cookingInstructions:
+          type: string
+          maxLength: 500
+          description: Zomato parity — buyer kitchen instructions persisted on the order; editable later by the merchant route PATCH /orders/{id}/cooking-instructions
+        noCutlery:
+          type: boolean
+          default: false
+          description: Zomato parity — "don't send cutlery" preference
     UpdateOrderStatusRequest:
       type: object
       required:

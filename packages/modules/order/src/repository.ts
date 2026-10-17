@@ -94,6 +94,8 @@ function toOrder(row: {
   codCollectedPaisa?: number;
   codStatus?: string;
   deliveryAddress?: string | null;
+  cookingInstructions?: string | null;
+  noCutlery?: boolean;
   store?: { name: string; lat: number | null; lng: number | null } | null;
   createdAt: Date;
   updatedAt: Date;
@@ -125,6 +127,8 @@ function toOrder(row: {
     codCollectedPaisa: row.codCollectedPaisa ?? 0,
     codStatus: row.codStatus ?? 'NONE',
     deliveryAddress: row.deliveryAddress ?? null,
+    cookingInstructions: row.cookingInstructions ?? null,
+    noCutlery: row.noCutlery ?? false,
     store: row.store ?? null,
     items: row.items.map((i) => ({
       id: i.id,
@@ -564,6 +568,9 @@ export async function createOrder(
       surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
+      // Zomato parity: buyer kitchen note + cutlery preference travel with the order.
+      cookingInstructions: input.cookingInstructions ?? null,
+      noCutlery: input.noCutlery ?? false,
       paymentMethod: method,
       codDuePaisa: method === 'COD' ? totalPaisa : 0,
       codStatus: method === 'COD' ? 'UNPAID' : 'NONE',

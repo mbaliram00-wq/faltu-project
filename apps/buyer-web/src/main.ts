@@ -259,6 +259,10 @@ let tipPaisa = 0;
 let promoCode = '';
 /** Stage 20 delivery note */
 let deliveryNote = '';
+
+// Zomato parity: kitchen instructions + cutlery preference, collected at checkout confirm.
+let cookingInstructions = '';
+let noCutlery = false;
 /** Stage 38 structured note type */
 let deliveryNoteCode = '';
 
@@ -1061,6 +1065,8 @@ async function checkoutCartAndPay() {
       ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
       ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
       ...(deliveryNoteCode ? { deliveryNoteCode } : {}),
+      ...(cookingInstructions.trim() ? { cookingInstructions: cookingInstructions.trim() } : {}),
+      ...(noCutlery ? { noCutlery: true } : {}),
       // Stage 46: if stock short, auto-trim then pay
       ...(cartStock && !cartStock.ok ? { trimStock: true } : {}),
     });
@@ -4788,6 +4794,12 @@ bindEvent(document.querySelector('#aiReorder'), 'click', () => {
   document.querySelector('#deliveryNote')?.addEventListener('change', () => {
     deliveryNote = (document.querySelector('#deliveryNote') as HTMLInputElement).value.trim();
   });
+  document.querySelector('#cookingNote')?.addEventListener('change', () => {
+    cookingInstructions = (document.querySelector('#cookingNote') as HTMLTextAreaElement).value.trim();
+  });
+  document.querySelector('#noCutlery')?.addEventListener('change', () => {
+    noCutlery = (document.querySelector('#noCutlery') as HTMLInputElement).checked;
+  });
   document.querySelectorAll('[data-note-code]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       deliveryNoteCode = (btn as HTMLElement).dataset['noteCode'] ?? '';
@@ -5749,6 +5761,14 @@ function checkoutConfirmStep(finalTotal: number): string {
   if (!cart?.items?.length) return '';
   
   return `
+    <div class="checkout-section">
+      <h3 class="checkout-section-title">Kitchen instructions</h3>
+      <textarea id="cookingNote" maxlength="500" rows="2" placeholder="Less spicy, no onions…">${escapeHtml(cookingInstructions)}</textarea>
+      <label class="checkout-summary-row" for="noCutlery" style="cursor:pointer">
+        <input type="checkbox" id="noCutlery"${noCutlery ? ' checked' : ''}>
+        <span>Don't send cutlery ♻</span>
+      </label>
+    </div>
     <div class="checkout-section">
       <h3 class="checkout-section-title">Order Summary</h3>
       <div class="checkout-summary-items">

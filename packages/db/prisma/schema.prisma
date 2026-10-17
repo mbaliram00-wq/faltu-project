@@ -271,6 +271,12 @@ model Order {
   deliveryFeePaisa  Int                 @default(0)
   surgeMultiplier   Float               @default(1)
   surgeFeePaisa     Int                 @default(0)
+  /**
+   * Zomato parity: buyer kitchen instructions (≤500) + cutlery preference.
+   * Set at checkout; the merchant PATCH /orders/:id/cooking-instructions keeps editing them.
+   */
+  cookingInstructions String?             @db.VarChar(500)
+  noCutlery         Boolean             @default(false)
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
   /**

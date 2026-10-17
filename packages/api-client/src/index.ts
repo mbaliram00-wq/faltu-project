@@ -81,12 +81,20 @@ export interface Order {
     lat?: number | null;
     lng?: number | null;
   } | null;
+  /** Zomato parity: buyer kitchen instructions (≤500 chars); merchant may edit via cooking-instructions route. */
+  cookingInstructions?: string | null;
+  /** Zomato parity: buyer "don't send cutlery". */
+  noCutlery?: boolean;
   [key: string]: unknown;
 }
 
 export interface CreateOrderInput {
   storeId: string;
   items: { productId: string; quantity: number }[];
+  /** Zomato parity: buyer kitchen instructions (≤500 chars). */
+  cookingInstructions?: string;
+  /** Zomato parity: buyer "don't send cutlery". */
+  noCutlery?: boolean;
 }
 
 export interface Payment {
@@ -1407,6 +1415,10 @@ export interface FaltuApiClient {
     deliveryNote?: string;
     /** Stage 38 structured note type */
     deliveryNoteCode?: string;
+    /** Zomato parity: buyer kitchen instructions (≤500). */
+    cookingInstructions?: string;
+    /** Zomato parity: "don't send cutlery". */
+    noCutlery?: boolean;
     /** Stage 46: auto-trim stock shortfalls before checkout */
     trimStock?: boolean;
     /** COD = pay at delivery (order confirms without a PSP capture). */
@@ -2228,6 +2240,23 @@ export interface FaltuApiClient {
   createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) => Promise<Addon>;
   patchAddon: (addonId: string, input: { name?: string; pricePaisa?: number; active?: boolean }) => Promise<Addon>;
   deleteAddon: (addonId: string) => Promise<{ deleted: true }>;
+  /** Zomato parity: food variants — sibling product rows sharing variantGroupId. */
+  createProductVariant: (
+    storeId: string,
+    productId: string,
+    input: { name: string; pricePaisa: number; variantLabel?: string },
+  ) => Promise<StoreProduct>;
+  /** Zomato parity: merchant help centre — store-scoped support cases. */
+  getStoreSupportCases: (storeId: string) => Promise<SupportCase[]>;
+  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
+  patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
+  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
+  /** Zomato parity: category timings (PUT upserts the CategoryConfig). */
+  putStoreCategoryConfig: (
+    storeId: string,
+    categoryName: string,
+    input: { listed?: boolean; sortOrder?: number; timings?: unknown },
+  ) => Promise<CategoryConfig>;
 }
 
 /** Ops dashboard snapshot — GET /ops/metrics (REALTIME_OPS_DASHBOARD.md). */
@@ -3373,6 +3402,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         lng?: number;
         tipPaisa?: number;
         deliveryNoteCode?: string;
+        cookingInstructions?: string;
+        noCutlery?: boolean;
         promoCode?: string;
         deliveryNote?: string;
         trimStock?: boolean;
@@ -3383,6 +3414,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (opts?.lng !== undefined) body.lng = opts.lng;
       if (opts?.tipPaisa !== undefined) body.tipPaisa = opts.tipPaisa;
       if (opts?.promoCode) body.promoCode = opts.promoCode;
+      if (opts?.cookingInstructions) body.cookingInstructions = opts.cookingInstructions;
+      if (opts?.noCutlery) body.noCutlery = true;
       if (opts?.deliveryNote) body.deliveryNote = opts.deliveryNote;
       if (opts?.deliveryNoteCode) body.deliveryNoteCode = opts.deliveryNoteCode;
       if (opts?.trimStock) body.trimStock = true;
@@ -3962,6 +3995,40 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     },
     patchStoreOutletInfo: (storeId: string, input: { fssaiNumber?: string; bankDetails?: unknown; name?: string; location?: string }) =>
       request<Store>('PATCH', `/stores/${encodeURIComponent(storeId)}/outlet-info`, input),
+    /** Zomato parity: variants — sibling rows sharing variantGroupId. */
+    createProductVariant: (
+      storeId: string,
+      productId: string,
+      input: { name: string; pricePaisa: number; variantLabel?: string },
+    ) =>
+      request<StoreProduct>(
+        'POST',
+        `/stores/${encodeURIComponent(storeId)}/products/${encodeURIComponent(productId)}/variants`,
+        input,
+      ),
+    /** Zomato parity: category timings — PUT upserts the CategoryConfig. */
+    putStoreCategoryConfig: (
+      storeId: string,
+      categoryName: string,
+      input: { listed?: boolean; sortOrder?: number; timings?: unknown },
+    ) =>
+      request<CategoryConfig>(
+        'PUT',
+        `/stores/${encodeURIComponent(storeId)}/categories/${encodeURIComponent(categoryName)}`,
+        input,
+      ),
+    getStoreSupportCases: (storeId: string) =>
+      request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),
+    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) =>
+      request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input),
+    patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) =>
+      request<SupportCase>('PATCH', `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}`, input),
+    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) =>
+      request<SupportCaseMessage>(
+        'POST',
+        `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}/messages`,
+        input,
+      ),
     /** Zomato parity: dish add-ons (Phase 3). */
     listProductAddons: (storeId: string, productId: string) =>
       request<Addon[]>(

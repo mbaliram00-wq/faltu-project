@@ -497,7 +497,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
-| `POST` | `/orders` | Yes | Create order |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
@@ -601,6 +601,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `DELETE` | `/stores/:storeId/leaves/:id` | partner, manager, admin | Cancel a scheduled closure |
 | `GET` | `/stores/:storeId/metrics` | partner/manager (own store), admin/support | Zomato business metrics — AOV, bad orders, dish trends, customer funnel; `?days=` (default 7) |
 | `PATCH` | `/stores/:storeId/outlet-info` | partner, manager, admin | Zomato outlet management — `{ fssaiNumber?, bankDetails?, name?, location? }` |
+| `GET` | `/stores/:storeId/support-cases` | partner/manager (own store), admin | Zomato help centre: merchant case threads with messages |
+| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage) |
+| `PATCH` | `/stores/:storeId/support-cases/:id` | partner, manager, admin | `{ status?: OPEN\|RESOLVED\|CLOSED, subject? }` |
+| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000) |
+| `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
@@ -623,7 +628,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture) |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |

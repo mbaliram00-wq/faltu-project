@@ -79,7 +79,7 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200 |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
@@ -199,7 +199,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | stock gate + Stage 28 pin fallback; forwards Zomato-parity `cookingInstructions`/`noCutlery` to the order |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
@@ -389,6 +389,11 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-leave-delete` | DELETE | `/stores/:storeId/leaves/:leaveId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `deleteLeave` | Cancel scheduled closure |
 | `store-metrics` | GET | `/stores/:storeId/metrics` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin/support | `getStoreMetrics` | `?days=1-30`: AOV, bad orders, dish trends, customer funnel |
 | `store-outlet-info` | PATCH | `/stores/:storeId/outlet-info` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateOutletInfo` | `{ fssaiNumber?, bankDetails?, name?, location? }` |
+| `store-support-cases-list` | GET | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStoreSupportCases` | Zomato help centre: case threads with messages |
+| `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage |
+| `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
+| `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`) |
+| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `putStoreCategoryConfig` | Zomato category timings: `{ listed?, sortOrder?, timings? }` upsert |
 
 ---
 

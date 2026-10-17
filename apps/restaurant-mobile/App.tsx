@@ -30,11 +30,15 @@ import {
   createApiClient,
   type Addon,
   type AuthUser,
+  type CategoryConfig,
+  type LeaveSchedule,
   type Order,
   type PayoutSettlement,
+  type Staff,
   type Store,
   type StoreProduct,
   type StoreReport,
+  type SupportCase,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { relativeTime } from '@faltu/utils/time';
@@ -231,8 +235,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [expanded, setExpanded] = useState<string | null>(null);
   const [outletPicker, setOutletPicker] = useState(false);
   const [search, setSearch] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');
-  const [catFilter, setCatFilter] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');  const [catFilter, setCatFilter] = useState('');
   const [showAddDish, setShowAddDish] = useState(false);
   const [newDishName, setNewDishName] = useState('');
   const [newDishPrice, setNewDishPrice] = useState('');
@@ -242,6 +245,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Phase 3 dish detail drafts for the open editor (kcal/protein/carbs/fat/gst/serving/spice/meat). */
   const [detailFields, setDetailFields] = useState<Record<string, string>>({});
   const [productAddons, setProductAddons] = useState<Addon[]>([]);
+  /** Owner's Hub store mgmt: staff, leaves, support inbox, category configs. */
+  const [storeStaff, setStoreStaff] = useState<Staff[]>([]);
+  const [storeLeaves, setStoreLeaves] = useState<LeaveSchedule[]>([]);
+  const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
+  const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
+  /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
+  const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
   const [editImageUrlValue, setEditImageUrlValue] = useState('');
   const [devBusy, setDevBusy] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -389,6 +399,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setReport(await api.getStoreReport(sid, reportDaysRef.current));
           } catch {
             setReport(null);
+          }
+          if (OWNER_ROLES.has(String(u.role))) {
+            try {
+              setStoreStaff(await api.getStoreStaff(sid));
+            } catch {
+              setStoreStaff([]);
+            }
+            try {
+              setStoreLeaves(await api.getStoreLeaves(sid));
+            } catch {
+              setStoreLeaves([]);
+            }
+            try {
+              setStoreCases(await api.getStoreSupportCases(sid));
+            } catch {
+              setStoreCases([]);
+            }
+            try {
+              setCategoryConfigs(await api.getStoreCategories(sid));
+            } catch {
+              setCategoryConfigs([]);
+            }
           }
         }
         try {
@@ -640,11 +672,114 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return 'Add-on deleted';
     });
 
+  /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
+  const addVariant = (p: StoreProduct) =>
+    run(`variant-add:${String(p.id)}`, async () => {
+      if (!storeId) return 'No store';
+      const name = (detailFields['v-name'] ?? '').trim();
+      if (!name) return 'Variant name required';
+      const priceRaw = (detailFields['v-price'] ?? '').trim();
+      const rupees = Number(priceRaw);
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Variant price in ₹ required';
+      await api.createProductVariant(storeId, String(p.id), {
+        name,
+        pricePaisa: Math.round(rupees * 100),
+        variantLabel: (detailFields['v-label'] ?? '').trim() || undefined,
+      });
+      setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
+      return `Variant · ${name}`;
+    });
+
   const switchOutlet = (id: string) =>
     run(`switch:${id}`, async () => {
       const r = await api.switchStore(id);
       await signIn(r.token);
       return `Switched · ${r.storeName}`;
+    });
+
+  /** Zomato parity — More-tab store management (owner/manager). */
+  const addStaff = () =>
+    run('staff-add', async () => {
+      const name = (ownerForm['staff-name'] ?? '').trim();
+      if (!name) return 'Staff name required';
+      if (!storeId) return 'No store';
+      await api.postStoreStaff(storeId, { name, phone: ownerForm['staff-phone']?.trim() || undefined, role: ownerForm['staff-role']?.trim() || undefined });
+      setOwnerForm((f) => ({ ...f, 'staff-name': '', 'staff-phone': '', 'staff-role': '' }));
+      await load({ quiet: true });
+      return `Staff added · ${name}`;
+    });
+
+  const toggleStaff = (s: Staff) =>
+    run(`staff-toggle:${s.id}`, async () => {
+      await api.patchStoreStaff(storeId, s.id, { active: !s.active });
+      await load({ quiet: true });
+      return s.active ? 'Staff paused' : 'Staff active';
+    });
+
+  const deleteStaff = (s: Staff) =>
+    run(`staff-del:${s.id}`, async () => {
+      await api.deleteStoreStaff(storeId, s.id);
+      await load({ quiet: true });
+      return 'Staff removed';
+    });
+
+  const addLeave = () =>
+    run('leave-add', async () => {
+      const label = (ownerForm['leave-label'] ?? '').trim();
+      const start = (ownerForm['leave-start'] ?? '').trim();
+      const end = (ownerForm['leave-end'] ?? '').trim();
+      if (!label || !start || !end) return 'Label + dates required (YYYY-MM-DD)';
+      if (!storeId) return 'No store';
+      await api.postStoreLeave(storeId, { label, startDate: start, endDate: end, reason: ownerForm['leave-reason']?.trim() || undefined });
+      setOwnerForm((f) => ({ ...f, 'leave-label': '', 'leave-start': '', 'leave-end': '', 'leave-reason': '' }));
+      await load({ quiet: true });
+      return `Leave saved · ${label}`;
+    });
+
+  const deleteLeave = (l: LeaveSchedule) =>
+    run(`leave-del:${l.id}`, async () => {
+      await api.deleteStoreLeave(storeId, l.id);
+      await load({ quiet: true });
+      return 'Leave removed';
+    });
+
+  const saveCategoryTimings = (name: string) =>
+    run(`cat-timing:${name}`, async () => {
+      const from = (ownerForm[`cat-from:${name}`] ?? '').trim();
+      const to = (ownerForm[`cat-to:${name}`] ?? '').trim();
+      const cfg = categoryConfigs.find((c) => c.name === name);
+      await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
+      await load({ quiet: true });
+      return `Timings saved · ${name}`;
+    });
+
+  const openSupportCase = () =>
+    run('case-open', async () => {
+      const subject = (ownerForm['case-subject'] ?? '').trim();
+      const bodyMsg = (ownerForm['case-body'] ?? '').trim();
+      if (!subject || !bodyMsg) return 'Subject + message required';
+      if (!storeId) return 'No store';
+      await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
+      setOwnerForm((f) => ({ ...f, 'case-subject': '', 'case-body': '' }));
+      await load({ quiet: true });
+      return 'Case opened';
+    });
+
+  const closeSupportCase = (c: SupportCase) =>
+    run(`case-close:${c.id}`, async () => {
+      await api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' });
+      await load({ quiet: true });
+      return 'Case resolved';
+    });
+
+  const replySupportCase = (c: SupportCase) =>
+    run(`case-reply:${c.id}`, async () => {
+      const bodyMsg = (ownerForm[`case-reply:${c.id}`] ?? '').trim();
+      if (!bodyMsg) return 'Reply text required';
+      await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
+      setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: '' }));
+      await load({ quiet: true });
+      return 'Reply sent';
     });
 
   const addDish = () =>
@@ -952,6 +1087,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   >
                     <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '600' }}>
                       Note: {note}
+                    </Text>
+                  </View>
+                ) : null}
+                {(typeof o.noCutlery === 'boolean' && o.noCutlery) || o.cookingInstructions ? (
+                  <View
+                    style={{
+                      borderLeftWidth: 3,
+                      borderLeftColor: colors.statusInfo,
+                      backgroundColor: colors.statusInfoSurface,
+                      borderRadius: radius.sm,
+                      paddingVertical: 4,
+                      paddingHorizontal: 6,
+                    }}
+                  >
+                    <Text style={{ color: colors.statusInfo, fontSize: 12, fontWeight: '600' }}>
+                      {o.noCutlery ? '♻ Don\u2019t send cutlery' : 'Cooking: '}{typeof o.cookingInstructions === 'string' ? o.cookingInstructions : ''}
                     </Text>
                   </View>
                 ) : null}
@@ -1746,6 +1897,50 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     ))}
                   </View>
                   <View style={{ gap: space.xs, marginTop: space.xs }}>
+                    <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Variants</Text>
+                    {products.filter((v) => String(v.variantGroupId ?? '') === String(p.id)).length === 0 ? (
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — a variant becomes its own price line.</Text>
+                    ) : (
+                      products
+                        .filter((v) => String(v.variantGroupId ?? '') === String(p.id))
+                        .map((v) => (
+                          <View key={String(v.id)} style={styles.rowBetween}>
+                            <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{v.name}</Text>
+                            <Text style={{ color: colors.textMuted }}>{paisa(v.pricePaisa)}</Text>
+                            <Text style={{ color: colors.textMuted, fontSize: 11 }}>{String(v.variantLabel ?? '')}</Text>
+                          </View>
+                        ))
+                    )}
+                    <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-name'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-name': v }))}
+                        placeholder="Variant name"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Variant name"
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 70, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-label'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-label': v }))}
+                        placeholder="500 g"
+                        accessibilityLabel="Variant label"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 70, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['v-price'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'v-price': v }))}
+                        placeholder="₹"
+                        keyboardType="number-pad"
+                        accessibilityLabel="Variant price in rupees"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
+                    </View>
+                  </View>
+                  <View style={{ gap: space.xs, marginTop: space.xs }}>
                     <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Add-ons</Text>
                     {productAddons.length === 0 ? (
                       <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — buyers see these as checkboxes.</Text>
@@ -1886,6 +2081,185 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             );
           })
         )}
+      </Card>
+        </>
+      ) : null}
+      {isOwnerRole ? (
+        <>
+          <SectionTitle>Staff</SectionTitle>
+      <Card>
+        {storeStaff.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No staff added yet</Text>
+        ) : (
+          storeStaff.map((s) => (
+            <View key={s.id} style={styles.detailRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: s.active ? colors.text : colors.textMuted, fontSize: 12 }}>{s.name}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>{s.role || 'staff'}{s.active ? '' : ' · paused'}</Text>
+              </View>
+              <Btn title={s.active ? 'Pause' : 'Resume'} compact variant="soft" loading={busy === `staff-toggle:${s.id}`} onPress={() => void toggleStaff(s)} accessibilityLabel={`${s.active ? 'Pause' : 'Resume'} staff ${s.name}`} />
+              <Btn title="Remove" compact variant="ghost" loading={busy === `staff-del:${s.id}`} onPress={() => void deleteStaff(s)} accessibilityLabel={`Remove staff ${s.name}`} />
+            </View>
+          ))
+        )}
+        {storeStaff.length > 0 ? null : null}
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['staff-name'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-name': v }))}
+            placeholder="Name (e.g. Ramesh)"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Staff name"
+          />
+          <TextInput
+            style={[styles.input, { width: 108, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['staff-role'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'staff-role': v }))}
+            placeholder="kitchen"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Staff role"
+          />
+          <Btn title="Add" compact variant="soft" loading={busy === 'staff-add'} onPress={() => void addStaff()} accessibilityLabel="Add staff" />
+        </View>
+      </Card>
+
+          <SectionTitle>Leave schedule</SectionTitle>
+      <Card>
+        {storeLeaves.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No planned closures</Text>
+        ) : (
+          storeLeaves.map((l) => (
+            <View key={l.id} style={styles.detailRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontSize: 12 }}>{l.label}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>{String(l.startDate)} → {String(l.endDate)}</Text>
+              </View>
+              <Btn title="Remove" compact variant="ghost" loading={busy === `leave-del:${l.id}`} onPress={() => void deleteLeave(l)} accessibilityLabel={`Remove leave ${l.label}`} />
+            </View>
+          ))
+        )}
+        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-label'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-label': v }))}
+            placeholder="Diwali holiday"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave label"
+          />
+          <TextInput
+            style={[styles.input, { width: 104, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-start'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-start': v }))}
+            placeholder="2026-11-08"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave start date"
+          />
+          <TextInput
+            style={[styles.input, { width: 104, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['leave-end'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'leave-end': v }))}
+            placeholder="2026-11-09"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Leave end date"
+          />
+          <Btn title="Add" compact variant="soft" loading={busy === 'leave-add'} onPress={() => void addLeave()} accessibilityLabel="Add leave" />
+        </View>
+      </Card>
+
+          <SectionTitle>Category timings</SectionTitle>
+      <Card>
+        {categoryConfigs.length === 0 && categories.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text>
+        ) : (
+          (categoryConfigs.length > 0 ? categoryConfigs.map((c) => c.name) : categories).map((name) => {
+            const cfg = categoryConfigs.find((x) => x.name === name);
+            const timings = (cfg?.timings ?? {}) as Record<string, unknown>;
+            return (
+              <View key={name} style={{ marginTop: space.xs }}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{name}</Text>
+                  {cfg ? <Pill label={cfg.listed ? 'listed' : 'hidden'} tone={cfg.listed ? 'success' : 'neutral'} /> : null}
+                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
+                </View>
+                <View style={{ flexDirection: 'row', gap: space.xs }}>
+                  <TextInput
+                    style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')}
+                    onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-from:${name}`]: v }))}
+                    placeholder="from 08:00"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel={`${name} show-from time`}
+                  />
+                  <TextInput
+                    style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                    value={ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')}
+                    onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-to:${name}`]: v }))}
+                    placeholder="to 12:00"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel={`${name} show-to time`}
+                  />
+                </View>
+              </View>
+            );
+          })
+        )}
+      </Card>
+
+          <SectionTitle>Help centre</SectionTitle>
+      <Card>
+        {storeCases.length === 0 ? (
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No support threads</Text>
+        ) : (
+          storeCases.map((c) => (
+            <View key={c.id} style={{ marginTop: space.xs }}>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{c.subject}</Text>
+                <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : 'success'} />
+                {c.status === 'OPEN' ? (
+                  <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                ) : null}
+              </View>
+              {(c.messages ?? []).slice(-2).map((m) => (
+                <Text key={m.id} style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={2}>
+                  {m.authorRole}: {m.body}
+                </Text>
+              ))}
+              <View style={{ flexDirection: 'row', gap: space.xs }}>
+                <TextInput
+                  style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  value={ownerForm[`case-reply:${c.id}`] ?? ''}
+                  onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
+                  placeholder="Add a message…"
+                  placeholderTextColor={colors.textMuted}
+                  accessibilityLabel="Support reply"
+                />
+                <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+              </View>
+            </View>
+          ))
+        )}
+        <View style={{ gap: space.xs, marginTop: space.xs }}>
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['case-subject'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-subject': v }))}
+            placeholder="Help topic (payment missing)"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Support subject"
+          />
+          <TextInput
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            value={ownerForm['case-body'] ?? ''}
+            onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-body': v }))}
+            placeholder="Describe the issue…"
+            multiline
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Support message"
+          />
+          <Btn title="Open case" compact variant="soft" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel="Open support case" />
+        </View>
       </Card>
         </>
       ) : null}

@@ -24,6 +24,10 @@ export type CreateOrderFromCart = (input: {
   deliveryNote?: string;
   /** Stage 38 */
   deliveryNoteCode?: string;
+  /** Zomato parity — buyer kitchen instructions persisted on the order. */
+  cookingInstructions?: string;
+  /** Zomato parity — "don't send cutlery". */
+  noCutlery?: boolean;
   /** COD = pay at delivery; order confirms without a PSP capture. */
   paymentMethod?: 'PREPAID' | 'COD';
 }) => Promise<{
@@ -611,6 +615,10 @@ export async function checkout(
     deliveryNote?: string;
     /** Stage 38 */
     deliveryNoteCode?: string;
+    /** Zomato parity — buyer kitchen instructions (≤500, persisted on order). */
+    cookingInstructions?: string;
+    /** Zomato parity — "don't send cutlery". */
+    noCutlery?: boolean;
     /**
      * Stage 46: if stock short, auto-trim to AVAILABLE then proceed
      * (empty cart after trim → still EMPTY_CART / insufficient).
@@ -809,6 +817,8 @@ export async function checkout(
     promoCode: promoCode ?? undefined,
     deliveryNote,
     deliveryNoteCode,
+    cookingInstructions: opts.cookingInstructions,
+    noCutlery: opts.noCutlery,
     paymentMethod: opts.paymentMethod,
   });
   const tipApplied = order.tipPaisa ?? tipPaisa;

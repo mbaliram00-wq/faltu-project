@@ -14,6 +14,10 @@ export const createOrderSchema = z.object({
     .min(1),
   /** Stage 20 lite — delivery instruction for rider/picker. */
   deliveryNote: z.string().trim().max(200).optional(),
+  /** Zomato parity — buyer kitchen instructions ("less spicy"); PATCH /:id/cooking-instructions edits later. */
+  cookingInstructions: z.string().trim().max(500).optional(),
+  /** Zomato parity — "don't send cutlery". */
+  noCutlery: z.boolean().optional(),
   /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
   deliveryNoteCode: z
     .enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER'])

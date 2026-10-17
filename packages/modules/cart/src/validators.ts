@@ -73,6 +73,10 @@ export const checkoutBodySchema = z
     promoCode: z.string().trim().min(1).max(32).optional(),
     /** Stage 20 lite — delivery instruction (max 200). */
     deliveryNote: z.string().trim().max(200).optional(),
+    /** Zomato parity — buyer kitchen instructions (max 500). */
+    cookingInstructions: z.string().trim().max(500).optional(),
+    /** Zomato parity — "don't send cutlery". */
+    noCutlery: z.boolean().optional(),
     /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
     deliveryNoteCode: z
       .enum(['LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL', 'DO_NOT_RING', 'OTHER'])

@@ -9,6 +9,7 @@ import {
   createApiClient,
   type Addon,
   type AuthUser,
+  type CategoryConfig,
   type Notification,
   type Order,
   type Store,
@@ -83,6 +84,8 @@ let menuProducts: StoreProduct[] = [];
 /** '' = denied/empty handled distinctly; populated by friendlyError on 403. */
 let menuLoadError = '';
 let menuSearch = '';
+/** Category configs (listed/timings) for the timings editor — empty on 403. */
+let categoryConfigs: CategoryConfig[] = [];
 /** Product id whose detail editor is open ('' = none). */
 let menuEditId = '';
 /** Addons fetched per product while its editor is open. */
@@ -261,6 +264,7 @@ async function refresh() {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
   try { store = await api.getStore(sid); } catch { store = null; }
+try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
   // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
   menuLoadError = '';
@@ -295,6 +299,68 @@ async function reloadMenu(): Promise<void> {
   if (menuEditId) {
     try { menuAddons.set(menuEditId, await client().listProductAddons(sid, menuEditId)); } catch { /* keep cached */ }
   }
+}
+
+/** Price in drafts ≅ rupees → integer paisa (same math as the add-on path). */
+function rupeesToPaisa(raw: string): number | null {
+  const n = Number(raw);
+  if (!raw.trim() || !Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+/** Create a variant row (own price) grouped under this dish — Zomato "2 Variants". */
+async function addVariant(pid: string): Promise<void> {
+  const name = (menuDrafts.get(`${pid}:v-name`) ?? '').trim();
+  const label = (menuDrafts.get(`${pid}:v-label`) ?? '').trim();
+  const paisa = rupeesToPaisa(menuDrafts.get(`${pid}:v-price`) ?? '');
+  if (!name || paisa === null || paisa < 1) {
+    setStatus('Variant needs a name and a price ≥ ₹0.01');
+    return;
+  }
+  loading = true;
+  render();
+  const sid = String(me?.storeId ?? '');
+  await client().createProductVariant(sid, pid, { name, pricePaisa: paisa, variantLabel: label || undefined });
+  menuDrafts.delete(`${pid}:v-name`);
+  menuDrafts.delete(`${pid}:v-label`);
+  menuDrafts.delete(`${pid}:v-price`);
+  await reloadMenu();
+  loading = false;
+  render();
+  setStatus(`Variant added · ${name}`);
+}
+
+/** Flip a category's listed state (visible on the buyer menu). */
+async function toggleCategoryListed(cat: string): Promise<void> {
+  const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+  if (!cfg) return;
+  loading = true;
+  render();
+  await client().patchStoreCategoryListed(String(me?.storeId ?? ''), String(cfg.id));
+  categoryConfigs = await client().getStoreCategories(String(me?.storeId ?? ''));
+  loading = false;
+  render();
+  setStatus(`Category ${cfg.listed ? 'hidden' : 'listed'} · ${cat}`);
+}
+
+/** UPSERT the category's day-window timings from the two time inputs. */
+async function saveCategoryTimings(cat: string): Promise<void> {
+  const from = menuDrafts.get(`cat:${cat}:from`) ?? '';
+  const to = menuDrafts.get(`cat:${cat}:to`) ?? '';
+  const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+  const timings = from || to ? { from: from || null, to: to || null } : null;
+  loading = true;
+  render();
+  categoryConfigs = [
+    await client().putStoreCategoryConfig(String(me?.storeId ?? ''), cat, {
+      listed: cfg?.listed ?? true,
+      sortOrder: cfg?.sortOrder ?? 0,
+      timings,
+    }),
+  ].concat(categoryConfigs.filter((c) => String(c.name) !== cat));
+  loading = false;
+  render();
+  setStatus(`Timings saved · ${cat}`);
 }
 
 /** PATCH a dish from its editor drafts: photo, nutrition, GST, spice, meat, serving. */
@@ -373,10 +439,32 @@ function renderMenu() {
           ? `<p class="muted">${escapeHtml(menuLoadError)} — menu editing stays hidden.</p></section>`
           : rows.length === 0
             ? '<p class="muted">No dishes on the menu yet.</p></section>'
-            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${menuRowsHtml(rows)}</section>`
+            : `<div class="row"><input aria-label="Search menu" placeholder="Search dishes…" id="menu-search" value="${escapeHtml(menuSearch)}"></div>${categoryTimingsEditor()}${menuRowsHtml(rows)}</section>`
       }
   `;
   return header;
+}
+
+/** Zomato category timings: per-category listed toggle + day window (from/to), PUT-upserted. */
+function categoryTimingsEditor(): string {
+  const cats = [...new Set(menuProducts.map((p) => String(p.category ?? 'uncategorised')))].sort();
+  const rows = cats
+    .map((cat) => {
+      const cfg = categoryConfigs.find((c) => String(c.name) === cat);
+      const timings = (cfg?.timings ?? {}) as Record<string, unknown>;
+      const from = typeof timings.from === 'string' ? timings.from : '';
+      const to = typeof timings.to === 'string' ? timings.to : '';
+      const lb = cfg ? (cfg.listed ? 'On' : 'Off') : 'On';
+      return `<div class="row">
+        <strong>${escapeHtml(cat)}</strong>
+        ${cfg ? `<button type="button" class="ghost${cfg.listed ? ' status-success' : ''}" data-cat-listed="${escapeHtml(cat)}"${loading ? ' disabled' : ''}>${lb}</button>` : ''}
+        <input aria-label="${escapeHtml(cat)} show-from" type="time" data-menu-draft="cat:${escapeHtml(cat)}:from" value="${escapeHtml(from)}" style="max-width:7rem">
+        <input aria-label="${escapeHtml(cat)} show-to" type="time" data-menu-draft="cat:${escapeHtml(cat)}:to" value="${escapeHtml(to)}" style="max-width:7rem">
+        <button type="button" class="ghost" data-cat-timings="${escapeHtml(cat)}"${loading ? ' disabled' : ''}>Save timing</button>
+      </div>`;
+    })
+    .join('');
+  return cats.length ? `<details><summary>Category timings</summary>${rows}</details>` : '';
 }
 
 function menuRowsHtml(rows: StoreProduct[]): string {
@@ -416,6 +504,7 @@ function menuRowsHtml(rows: StoreProduct[]): string {
               <button type="button" class="ghost" data-menu-close="${pid}">Close</button>
               <button type="button" data-menu-save="${pid}"${loading ? ' disabled' : ''}>Save dish</button>
             </div>
+            ${variantList(pid, rows)}
             ${addonList(pid)}
           </div>`
         : '';
@@ -454,6 +543,27 @@ function addonList(pid: string): string {
       <input aria-label="Add-on name" type="text" data-menu-draft="${pid}:addon-name" value="${escapeHtml(menuDrafts.get(`${pid}:addon-name`) ?? '')}" placeholder="Cheese">
       <input aria-label="Add-on price in rupees" type="number" min="0" step="0.01" data-menu-draft="${pid}:addon-price" value="${escapeHtml(menuDrafts.get(`${pid}:addon-price`) ?? '')}" placeholder="₹20" style="max-width:6rem">
       <button type="button" class="ghost" data-addon-add="${pid}"${loading ? ' disabled' : ''}>Add</button>
+    </div>
+  </details>`;
+}
+
+/** Zomato variants: sibling product rows sharing the dish's variantGroupId (dish itself = anchor id). */
+function variantList(pid: string, rows: StoreProduct[]): string {
+  const anchor = menuProducts.find((p) => String(p.id) === pid);
+  if (!anchor || anchor.variantGroupId) return '';
+  const siblings = rows.filter((p) => String(p.variantGroupId ?? '') && String(p.variantGroupId) === pid);
+  const list = siblings.length
+    ? siblings
+        .map((v) => `<div class="row"><span>${escapeHtml(String(v.name))}</span><span>₹${(Number(v.pricePaisa) / 100).toFixed(v.pricePaisa % 100 === 0 ? 0 : 2)}</span><span class="muted">${escapeHtml(String(v.variantLabel ?? ''))}</span><span class="badge${v.listed === false ? '' : ' status-success'}">${v.listed === false ? '86' : 'on'}</span></div>`)
+        .join('')
+    : '<p class="muted">No variants yet — a variant becomes its own price line.</p>';
+  return `<details open><summary>Variants <span class="badge">${siblings.length}</span></summary>
+    ${list}
+    <div class="row">
+      <input aria-label="Variant name" type="text" data-menu-draft="${pid}:v-name" value="${escapeHtml(menuDrafts.get(`${pid}:v-name`) ?? '')}" placeholder="Large Paneer Tikka">
+      <input aria-label="Variant label" type="text" data-menu-draft="${pid}:v-label" value="${escapeHtml(menuDrafts.get(`${pid}:v-label`) ?? '')}" placeholder="500 g" style="max-width:6rem">
+      <input aria-label="Variant price in rupees" type="number" min="0" step="0.01" data-menu-draft="${pid}:v-price" value="${escapeHtml(menuDrafts.get(`${pid}:v-price`) ?? '')}" placeholder="₹240" style="max-width:6rem">
+      <button type="button" class="ghost" data-variant-add="${pid}"${loading ? ' disabled' : ''}>Add</button>
     </div>
   </details>`;
 }
@@ -552,6 +662,8 @@ function renderBoard() {
                     : '<p class="muted" style="margin:0">No item details on this read</p>'
                 }
                 ${o.deliveryNote ? `<p class="ticket-note"><strong>Delivery note:</strong> ${escapeHtml(String(o.deliveryNote))}</p>` : ''}
+                ${o.noCutlery ? `<p class="ticket-note"><strong>♻ Don't send cutlery</strong></p>` : ''}
+                ${o.cookingInstructions ? `<p class="ticket-note"><strong>Kitchen:</strong> ${escapeHtml(String(o.cookingInstructions))}</p>` : ''}
               </td></tr>`
             : '';
           return `
@@ -885,6 +997,25 @@ function render() {
   document.querySelectorAll('[data-addon-add]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       void addAddon((btn as HTMLElement).dataset['addonAdd']!).then(() => {}).catch(actionFailed);
+    });
+  });
+  // Zomato parity: variants + category timings.
+  document.querySelectorAll('[data-variant-add]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const pid = (btn as HTMLElement).dataset['variantAdd']!;
+      void addVariant(pid).then(() => {}).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-cat-listed]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const cat = (btn as HTMLElement).dataset['catListed']!;
+      toggleCategoryListed(cat).catch(actionFailed);
+    });
+  });
+  document.querySelectorAll('[data-cat-timings]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const cat = (btn as HTMLElement).dataset['catTimings']!;
+      void saveCategoryTimings(cat).then(() => {}).catch(actionFailed);
     });
   });
   document.querySelectorAll('[data-addon-toggle]').forEach((btn) => {

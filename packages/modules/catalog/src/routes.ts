@@ -1674,6 +1674,29 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     res.json(supportCase);
   }));
 
+  // Zomato parity: merchant reply thread on a store case (SupportCaseMessage).
+  catalogRoutes.post('/stores/:storeId/support-cases/:id/messages', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const id = req.params['id'] as string;
+    if (!service.isUuid(id)) throw badRequest('id must be a UUID');
+    const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+    if (!supportCase) throw notFound('SupportCase');
+    const allowed = user.role === 'admin' || user.storeId === supportCase.storeId;
+    if (!allowed) throw forbidden('Not allowed to reply on this support case');
+    const message = typeof (req.body ?? {}).message === 'string'
+      ? String((req.body as Record<string, unknown>).message).trim().slice(0, 1000)
+      : typeof (req.body ?? {}).body === 'string'
+        ? String((req.body as Record<string, unknown>).body).trim().slice(0, 1000)
+        : '';
+    if (!message) throw badRequest('message must be a non-empty string');
+    await prisma.supportCaseMessage.create({
+      data: { caseId: id, authorId: user.sub, authorRole: user.role, body: message },
+    });
+    res.status(201).json(
+      await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } }),
+    );
+  }));
+
   catalogRoutes.patch('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;

@@ -84,6 +84,9 @@ export function CheckoutScreen() {
 
   const [promoCode, setPromoCode] = useState(String(route.params?.promoCode ?? ''));
   const [deliveryNote, setDeliveryNote] = useState(String(route.params?.deliveryNote ?? ''));
+  // Zomato parity: kitchen note + cutlery preference, sent with checkout.
+  const [cookingNote, setCookingNote] = useState(String(route.params?.cookingNote ?? ''));
+  const [noCutlery, setNoCutlery] = useState(false);
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
   const [method, setMethod] = useState<(typeof METHODS)[number]>('UPI');
   // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
@@ -207,6 +210,8 @@ export function CheckoutScreen() {
         citySlug: citySlug ?? '',
         paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
         ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
+        ...(cookingNote.trim() ? { cookingInstructions: cookingNote.trim() } : {}),
+        ...(noCutlery ? { noCutlery: true } : {}),
         ...(promoCode.trim() ? { promoCode: promoCode.trim() } : {}),
         ...(tip > 0 ? { tipPaisa: tip } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
@@ -360,6 +365,24 @@ export function CheckoutScreen() {
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Delivery note"
         />
+        <Text style={styles.section}>Kitchen instructions</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Kitchen note — less spicy, no onions…"
+          value={cookingNote}
+          onChangeText={setCookingNote}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Kitchen cooking instructions"
+        />
+        <TouchableOpacity
+          onPress={() => setNoCutlery(!noCutlery)}
+          style={[styles.chip, { alignSelf: 'flex-start', borderColor: noCutlery ? colors.accent : colors.border, backgroundColor: noCutlery ? colors.accentPale : colors.surface, marginTop: 6 }]}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: noCutlery }}
+          accessibilityLabel="Don't send cutlery"
+        >
+          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>Don't send cutlery ♻</Text>
+        </TouchableOpacity>
         <Text style={styles.section}>Tip your rider</Text>
         <View style={styles.chipRow} testID="checkout-tip">
           {TIP_PRESETS.map((t) => {

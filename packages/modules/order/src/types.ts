@@ -33,6 +33,10 @@ export interface Order {
    * (maps handoff); store-scoped staff already see the order.
    */
   deliveryAddress?: string | null;
+  /** Zomato parity: buyer kitchen instructions (≤500); merchant can edit later. */
+  cookingInstructions?: string | null;
+  /** Zomato parity: buyer "don't send cutlery". */
+  noCutlery?: boolean;
   /**
    * Pickup anchor for rider navigation: store name + coords (nullable — a
    * store without coords falls back to address-only handoff).
@@ -100,6 +104,10 @@ export interface CreateOrderInput {
   deliveryAddress?: string;
   /** Stage 20 lite — buyer delivery instruction (stored in Redis, not Prisma). */
   deliveryNote?: string;
+  /** Zomato parity — buyer kitchen instructions persisted on the order (≤500 chars). */
+  cookingInstructions?: string;
+  /** Zomato parity — buyer "don't send cutlery" flag. */
+  noCutlery?: boolean;
   /** Stage 38: LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER */
   deliveryNoteCode?: string;
   /** PREPAID (default) or COD — COD sets `codDuePaisa` to the order total. */
