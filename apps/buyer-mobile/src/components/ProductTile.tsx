@@ -131,6 +131,20 @@ export function ProductTile({
             <Text style={styles.soldOutText}>SOLD OUT</Text>
           </View>
         ) : null}
+
+        {/* Blinkit-card anatomy: quick-add rides the image, not a row below it. */}
+        <View style={styles.addOverlay} onStartShouldSetResponder={() => true}>
+          <CartStepper
+            cartQty={cartQty}
+            available={product.available}
+            onAdd={onAdd}
+            onDec={onDec}
+            onInc={onInc}
+            disabled={outOfStock || !orderable}
+            productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
+            testIds={productStepTestIds(String(product.id))}
+          />
+        </View>
       </View>
 
       <View style={styles.metaRow}>
@@ -173,19 +187,6 @@ export function ProductTile({
       ) : (
         <View style={styles.stockSlot} />
       )}
-
-      <View style={styles.stepperRow}>
-        <CartStepper
-          cartQty={cartQty}
-          available={product.available}
-          onAdd={onAdd}
-          onDec={onDec}
-          onInc={onInc}
-          disabled={outOfStock || !orderable}
-          productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
-          testIds={productStepTestIds(String(product.id))}
-        />
-      </View>
     </TouchableOpacity>
   );
 }
@@ -275,8 +276,9 @@ const styles = StyleSheet.create({
   strike: {
     textDecorationLine: 'line-through',
   },
-  stepperRow: {
-    alignItems: 'flex-start',
-    marginTop: 2,
+  addOverlay: {
+    position: 'absolute',
+    bottom: 4,
+    right: 4,
   },
 });

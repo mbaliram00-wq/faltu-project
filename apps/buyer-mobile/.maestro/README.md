@@ -82,7 +82,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 | `tab-home` `tab-search` `tab-cart` `tab-orders` `tab-profile` | bottom tabs |
 | `home-service-food` `home-service-grocery` | service switcher pills |
 | `home-search-entry` `home-voice` | home search row → Discover / mic → Discover + auto-listen |
-| `home-delivery-context` | city-level `Delivering in … · n min` line |
+| `home-delivery-context` | city-level `Delivering in … · ₹N delivery` line (minutes live on the location-bar subtitle) |
 | `home-hero-<slide-id>` | hero slide (`store-<id>`, `promo-grocery`, `promo-savings`) — no auto-advance, swipe `from:` the id |
 | `home-cuisine-rail` `home-cuisine-<name>` | food cuisines chip row / chip |
 | `home-feed` `home-compact-switch` | food For-you feed / floating service twin |
@@ -99,6 +99,7 @@ See `docs/apps/buyer-voice.md` for the capability matrix.
 | `cart-promo` `cart-promo-status` `cart-blocker` `cart-load-error` `cart-item-oos` `cart-item-remove` | cart promo / stock gate / error banner |
 | `checkout-address` `checkout-payment` `checkout-place-order` | checkout |
 | `checkout-coupon` `checkout-error` `checkout-promo-status` | checkout promo input / error message / preview |
+| `checkout-tip` `checkout-payment` | checkout tip preset chips / payment chips |
 | `order-confirmation` `order-track` | order success |
 | `order-card` `order-cancel` `orders-count` | orders list card / cancel / header count |
 | `order-tracking` | order tracking root |

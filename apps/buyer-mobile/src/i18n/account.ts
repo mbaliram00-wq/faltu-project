@@ -17,7 +17,7 @@ const EN: Record<string, string> = {
   'profile.notifications': 'Notifications',
   'profile.inbox': 'Inbox',
   'profile.settings': 'Settings',
-  'profile.help': 'Help',
+  'profile.help': 'Customer support',
   'profile.logout': 'Log out',
   'profile.track': 'Track order',
   'profile.logoutTitle': 'Log out?',

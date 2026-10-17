@@ -47,10 +47,12 @@ import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../uti
 import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy } from '../utils/groceryHome';
-import { statusLabel } from '../utils/statusLabel';
+import { liveOrderStripLabel } from '../utils/liveOrderStrip';
+import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { logEvent } from '../observability/logger';
 import { contextualChips } from '@faltu/buyer-app';
+import type { OrderTimeline } from '@faltu/api-client';
 
 /**
  * Layout-matched skeletons — one screenful of the shelf each mode is about to
@@ -99,7 +101,7 @@ export function HomeScreen() {
   const {
     serviceMode, setServiceMode, loading, refreshing,
     category, setCategory, storeId, feed, recentOrders,
-    popularIds, promos,
+    popularIds, promos, api,
     cart, cartCount, cartItems, colors, setLoading, setStatus, status,
     onRefresh, handleSetQty, loadFailed, addOrderItems, handleReorder,
   } = useHome();
@@ -255,21 +257,21 @@ export function HomeScreen() {
   const cartGap = freeDeliveryGapPaisa(stickySubtotal, fee);
   const stickyNudge =
     cartGap > 0 ? `${formatPaisa(cartGap)} more for free delivery` : homeFeePaisa === 0 ? 'Free delivery' : undefined;
-  const fulfillmentLine = delivery
-    ? [
-        `Delivering in ${delivery.cityName}`,
-        delivery.openNow === false
-          ? delivery.openLocal
-            ? `Opens ${delivery.openLocal}`
-            : 'Closed'
-          : delivery.etaMinutes != null
-            ? `${delivery.etaMinutes} min`
-            : null,
-        homeFeePaisa === 0 ? 'Free delivery' : homeFeePaisa != null && homeFeePaisa > 0 ? `${formatPaisa(homeFeePaisa)} delivery` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
+  // Progress toward free delivery — full bar once unlocked, only when the
+  // nudge line is actually shown (no bar floating without its label).
+  const stickyProgress = stickyNudge
+    ? cartGap > 0
+      ? stickySubtotal / (stickySubtotal + cartGap)
+      : 1
+    : undefined;
+  // Minutes live in the LocationBar promise; this line stays city + fee so
+  // the two never contradict, and the honest "not loaded yet" stays silent.
+  const feeCaption =
+    homeFeePaisa == null ? null : homeFeePaisa === 0 ? 'Free delivery' : `${formatPaisa(homeFeePaisa)} delivery`;
+  const contextLine =
+    delivery && !notServiceable && !serviceError
+      ? [`Delivering in ${delivery.cityName}`, feeCaption].filter(Boolean).join(' · ')
+      : '';
 
   const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
   const LIVE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']);
@@ -278,6 +280,64 @@ export function HomeScreen() {
     (o: { status?: string; addItemsWindowMsRemaining?: number }) =>
       String(o.status) === 'PAYMENT_CONFIRMED' && (o.addItemsWindowMsRemaining ?? 0) > 0,
   );
+  // Home strip clock — the list payload carries no phase/ETA, so one timeline
+  // fetch per (live order, status) feeds the same anchored countdown the
+  // tracking screen uses. No poll: a refresh changes the status and re-fires
+  // this effect.
+  // shortcut: home clock anchors to the last timeline fetch; no home poll —
+  // upgrade if the strip must track a rider stall without a refresh.
+  const liveOrderId = liveOrder ? String((liveOrder as { id: string }).id) : null;
+  const liveOrderStatus = liveOrder ? String((liveOrder as { status: string }).status) : null;
+  const [liveTl, setLiveTl] = useState<OrderTimeline | null>(null);
+  useEffect(() => {
+    if (!liveOrderId) {
+      setLiveTl(null);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .track(liveOrderId)
+      .then((t) => { if (!cancelled) setLiveTl(t); })
+      .catch(() => { /* keep the status line — never a fake 0:00 */ });
+    return () => { cancelled = true; };
+  }, [api, liveOrderId, liveOrderStatus, token]);
+  // A fetch for a previous order must not clock the new one.
+  const liveTimeline = liveTl && liveTl.orderId === liveOrderId ? liveTl : null;
+  // Same phase gate as tracking; an unaccepted PAYMENT_CONFIRMED order keeps
+  // its waiting line instead of counting down.
+  const liveEta = liveTimeline?.etaMinutes ?? null;
+  const livePhase = liveTimeline?.phase ?? null;
+  const countdownLive =
+    liveOrderStatus !== 'PAYMENT_CONFIRMED' &&
+    liveEta != null &&
+    (livePhase === 'preparing' || livePhase === 'out_for_delivery');
+  const [anchor, setAnchor] = useState<CountdownAnchor | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!countdownLive || liveEta == null) {
+      setAnchor(null);
+      return;
+    }
+    setAnchor((prev) => anchorCountdown(prev, `${liveTimeline?.status}:${liveEta}`, liveEta, Date.now()));
+  }, [countdownLive, liveEta, liveTimeline?.status]);
+  useEffect(() => {
+    if (!anchor) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [anchor]);
+  const cdSeconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
+  const liveOverdue = countdownLive && cdSeconds === 0;
+  const liveStripText = liveOrder
+    ? liveOrderStripLabel({
+        status: String(liveOrderStatus ?? ''),
+        addItemsWindowMsRemaining:
+          liveOrderStatus === 'PAYMENT_CONFIRMED'
+            ? (liveOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining
+            : undefined,
+        countdown: cdSeconds != null && cdSeconds > 0 ? formatCountdown(cdSeconds) : null,
+        overdue: liveOverdue,
+      })
+    : '';
   const addProps = (item: any, source: string) => ({
     product: item,
     etaLabel,
@@ -372,23 +432,13 @@ export function HomeScreen() {
             {unreadCount > 0 ? <View style={[styles.inboxDot, { backgroundColor: colors.danger }]} /> : null}
           </TouchableOpacity>
         </View>
-        {delivery && !notServiceable && !serviceError && etaLabel ? (
-          <View testID="home-delivery-context" style={styles.etaRow} accessibilityLiveRegion="polite">
-            <View style={[styles.etaChip, { backgroundColor: colors.accentPale }]}>
-              <Feather name="clock" size={12} color={colors.accent} accessible={false} />
-              <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{etaLabel}</Text>
-            </View>
-            <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]} numberOfLines={1}>
-              {fulfillmentLine}
-            </Text>
-          </View>
-        ) : delivery && !notServiceable && !serviceError ? (
+        {contextLine ? (
           <Text
             testID="home-delivery-context"
             style={[type.caption, styles.eta, { color: colors.textSecondary }]}
             accessibilityLiveRegion="polite"
           >
-            {fulfillmentLine}
+            {contextLine}
           </Text>
         ) : null}
 
@@ -468,12 +518,7 @@ export function HomeScreen() {
           >
             <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
             <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
-              {packingOrder
-                ? `Forgot something? ${Math.ceil(((packingOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining ?? 0) / 1000)}s`
-                : String((liveOrder as { status: string }).status) === 'PAYMENT_CONFIRMED'
-                  // The store hasn't accepted yet — don't promise arrival.
-                  ? 'Confirmed · Waiting for store'
-                  : `Arriving · ${statusLabel(String((liveOrder as { status: string }).status))}`}
+              {liveStripText}
             </Text>
             <Text style={[type.caption, { color: colors.accent }]}>Track</Text>
           </TouchableOpacity>
@@ -969,6 +1014,7 @@ export function HomeScreen() {
         cartCount={cartCount}
         subtotalPaisa={stickySubtotal}
         nudge={stickyNudge}
+        progress={stickyProgress}
         onPress={() => {
           logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, subtotalPaisa: stickySubtotal });
           navigation.navigate('cart' as never);
@@ -1021,15 +1067,6 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     },
     cuisineAvatarText: {
       fontWeight: '700',
-    },
-    etaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
-    etaChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      minHeight: 28,
-      borderRadius: 14,
     },
     liveOrder: {
       flexDirection: 'row',

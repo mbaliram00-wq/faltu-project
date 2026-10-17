@@ -100,7 +100,7 @@ function strings(node: unknown, out: string[] = []): string[] {
 }
 
 /** React.memo wraps the component — unwrap to invoke the function directly. */
-function renderCard(product: Partial<StoreProduct>): string[] {
+function renderCard(product: Partial<StoreProduct>, extra: Record<string, unknown> = {}): string[] {
   const C = (ProductCard as unknown as { type: (p: unknown) => unknown }).type;
   const out = C({
     product: { id: 'p1', storeId: 's1', pricePaisa: 4500, ...product },
@@ -111,6 +111,7 @@ function renderCard(product: Partial<StoreProduct>): string[] {
     onInc: () => {},
     onToggleFavorite: () => {},
     onPress: () => {},
+    ...extra,
   });
   return strings(out);
 }
@@ -158,6 +159,14 @@ describe('ProductCard price identity', () => {
     const s = renderCard({ name: 'Milk', pricePaisa: 12500, packSize: '1 L', weight: 'stale' });
     expect(s).toContain('1 L');
     expect(s).not.toContain('stale');
+  });
+});
+
+describe('ProductCard menu variant', () => {
+  it('shows the description on menu rows only', () => {
+    const product = { name: 'Masala Dosa', pricePaisa: 12000, description: 'Crispy rice crêpe, potato masala' };
+    expect(renderCard(product, { variant: 'menu' }).join('')).toContain('Crispy rice crêpe');
+    expect(renderCard(product).join('')).not.toContain('Crispy rice crêpe');
   });
 });
 
