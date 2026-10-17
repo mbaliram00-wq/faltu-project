@@ -301,6 +301,11 @@ async function refresh() {
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
+  // Rider lines are status-keyed; drop entries for orders that left the board.
+  const liveIds = new Set(orders.map((o) => String(o.id)));
+  for (const key of [...riderLines.keys()]) {
+    if (!liveIds.has(key.split(':')[0])) riderLines.delete(key);
+  }
   try { store = await api.getStore(sid); } catch { store = null; }
   try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
@@ -651,17 +656,20 @@ function boardOrders(): Order[] {
   return sortForKitchen(orders.filter((o) => LANE_BUCKETS[boardLane].includes(bucketOf(String(o.status)))));
 }
 
-/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data). */
+/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data).
+ * Keyed by order+status: statuses flip under a live socket, so a stale
+ * "assigning one soon" must not survive the pack/rider hand-off. */
 const riderLines = new Map<string, string>();
 async function riderLineFor(o: Order): Promise<void> {
   const id = String(o.id);
   const b = bucketOf(String(o.status));
   if (b !== 'READY' && b !== 'HANDED_OFF' && b !== 'PREPARING') return;
-  if (riderLines.has(id)) return;
+  const key = `${id}:${b}`;
+  if (riderLines.has(key)) return;
   try {
     const a = await client().getDispatchAssignment(id);
     riderLines.set(
-      id,
+      key,
       a.riderId
         ? b === 'HANDED_OFF'
           ? `Rider ${short(String(a.riderId))} — on the way`
@@ -672,7 +680,7 @@ async function riderLineFor(o: Order): Promise<void> {
     );
   } catch {
     // dispatch down → the board's status copy still shows the state
-    riderLines.set(id, '');
+    riderLines.set(key, '');
   }
   render();
 }
@@ -910,7 +918,9 @@ function renderOutlets(): string {
 /** Zomato Grow (shot-5): real ad campaigns — list, pause/activate, create (bid ₹ → paisa). */
 function renderGrow(): string {
   const role = String(me?.role ?? '');
-  // /ads/campaigns writes are partner/admin only; a manager 403 is a denial — muted line, not a dead form.
+  // /ads/campaigns writes are partner/admin only; a manager/kitchen gets no
+  // card at all (they'd 403 on every action — a dead form lies worse than an
+  // absent one).
   if (role !== 'partner' && role !== 'admin') return '';
   const rows = adCampaigns
     .map(
@@ -1430,7 +1440,11 @@ function render() {
         .catch((e) => setStatus(friendlyError(e)));
     });
   });
-  // Grow: pause/activate + create (₹ → integer paisa, ADR-005).
+  // Grow: pause/activate + create (₹ → integer paisa, ADR-005). The dish select
+  // persists its choice (`adPid`) — re-renders must not silently reset it.
+  bindEvent(document.querySelector('#ad-product'), 'change', () => {
+    adPid = (document.querySelector('#ad-product') as HTMLSelectElement).value;
+  });
   document.querySelectorAll('[data-ad-toggle]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['adToggle']!;
