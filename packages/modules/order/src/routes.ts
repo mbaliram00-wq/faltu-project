@@ -3,6 +3,7 @@ import { validate } from '@faltu/utils/validate';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import { prisma } from '@faltu/db';
 import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
@@ -1222,6 +1223,34 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       await assertRiderOrOps(user, id);
       res.json(await failCod(id));
+    }),
+  );
+
+  /** Zomato parity: cooking instructions / no-cutlery. */
+  orderRoutes.patch(
+    '/:id/cooking-instructions',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      const existing = await service.getOrder(id);
+      if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+      if (!MERCHANT_ROLES.includes(user.role)) throw forbidden('Not a merchant role');
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const data: Record<string, unknown> = {};
+      if (b.cookingInstructions !== undefined) {
+        if (b.cookingInstructions !== null && typeof b.cookingInstructions !== 'string') {
+          throw badRequest('cookingInstructions must be a string or null');
+        }
+        data.cookingInstructions = b.cookingInstructions === null ? null : String(b.cookingInstructions).slice(0, 500);
+      }
+      if (b.noCutlery !== undefined) {
+        if (typeof b.noCutlery !== 'boolean') throw badRequest('noCutlery must be a boolean');
+        data.noCutlery = b.noCutlery;
+      }
+      if (Object.keys(data).length === 0) throw badRequest('no updatable fields');
+      const order = await prisma.order.update({ where: { id }, data });
+      res.json(order);
     }),
   );
 
