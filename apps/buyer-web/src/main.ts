@@ -68,12 +68,13 @@ function vegBadge(p: { veg?: boolean | string | null; name: string }): string {
   if (p.veg === false || p.veg === 'false') return `<span class="veg-badge" title="Non-vegetarian" aria-label="Non-vegetarian" role="img">${icon('coffee', 'icon-sm')}</span>`;
   return '';
 }
-function productBadges(p: { rating?: number | null; ordersCount?: number }): string {
+function productBadges(p: { id?: string | number | null; rating?: number | null; ordersCount?: number }): string {
   const isBestseller = Number(p.rating) >= 4.5;
   const isPopular = Number(p.ordersCount) >= 10;
   let h = '';
   if (isBestseller) h += ' <span class="badge-bestseller" title="Top rated" aria-label="Bestseller"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Bestseller</span>';
   if (isPopular) h += ' <span class="badge-popular" title="Frequently ordered" aria-label="Popular"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg> Popular</span>';
+  if (sponsored.has(String(p.id))) h += ' <span class="badge-sponsored" title="Sponsored placement" aria-label="Sponsored">Sponsored</span>';
   return h;
 }
 function productFooter(p: { category?: string | null; rating?: number | null; weight?: string; brand?: string }): string {
@@ -941,6 +942,9 @@ productsLoading = false;
   } catch {
     // ads down → organic feed untouched
   }
+  // Callers that fire-and-forget need the DOM updated here anyway; the patch is
+  // list-region-only and idempotent for callers that render afterwards.
+  patchProductList();
   // Don't call render() here — callers decide full render vs targeted patch
 }
 
@@ -2543,7 +2547,7 @@ function render() {
                 }
                 <div class="product-thumb product-thumb--placeholder" style="${p.imageUrl ? 'display:none' : ''}">${escapeHtml(String(p.name ?? '?')[0] ?? '?')}</div>
     <button type="button" class="product-info" data-detail="${p.id}" style="cursor:pointer;background:none;border:none;padding:0;text-align:left;width:100%">
-                  <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${isBestseller ? ` <span class="badge-bestseller" title="Top rated">${icon('star', 'icon-sm')} Bestseller</span>` : ''}${isPopular ? ` <span class="badge-popular" title="Frequently ordered">${icon('bolt', 'icon-sm')} Popular</span>` : ''}</div>
+                  <div class="product-name">${escapeHtml(p.name)} ${vegBadge(p)}${isBestseller ? ` <span class="badge-bestseller" title="Top rated">${icon('star', 'icon-sm')} Bestseller</span>` : ''}${isPopular ? ` <span class="badge-popular" title="Frequently ordered">${icon('bolt', 'icon-sm')} Popular</span>` : ''}${sponsored.has(String(p.id)) ? ' <span class="badge-sponsored" title="Sponsored placement" aria-label="Sponsored">Sponsored</span>' : ''}</div>
                   <div class="product-meta">
                     ${originalPrice ? `<span class="product-price-original" aria-label="Original price ${fmtPaisa(originalPrice)}">${fmtPaisa(originalPrice)}</span>` : ''}
                     <span class="product-price">${fmtPaisa(p.pricePaisa)}</span>${savings && savings > 0 ? `<span class="product-savings-badge" aria-label="You save ${fmtPaisa(savings)}">${fmtPaisa(savings)} off</span>` : ''}
