@@ -45,6 +45,8 @@ export interface AppState {
   cart: import('@faltu/api-client').Cart | null;
   cartStock: { ok: boolean; lines: { productId: string; quantity?: number; available?: number; ok?: boolean }[] } | null;
   products: import('@faltu/api-client').StoreProduct[];
+  /** Product ids with a scored sponsored placement for the active store. */
+  sponsoredIds?: string[];
   stores: import('@faltu/api-client').Store[];
   /** Store hits from the last cross-store search (q-scoped, cap 8). */
   searchStores: import('@faltu/api-client').Store[];
@@ -130,6 +132,7 @@ let state: Partial<AppState> = {
   cart: null,
   cartStock: null,
   products: [],
+  sponsoredIds: [],
   stores: [],
   searchStores: [],
   recentOrders: [],

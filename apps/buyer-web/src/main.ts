@@ -5289,6 +5289,7 @@ function syncReactState(): void {
     cart,
     cartStock,
     products,
+    sponsoredIds: [...sponsored.keys()],
     stores,
     searchStores,
     recentOrders,

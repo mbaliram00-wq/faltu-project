@@ -24,6 +24,8 @@ export interface ProductCardProduct {
 export function ProductCard({ product, storeId }: { product: ProductCardProduct; storeId?: string }) {
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
   const open = useStore((s) => s.openProductDetail);
+  const sponsoredIds = useStore((s) => (s as { sponsoredIds?: string[] }).sponsoredIds ?? []);
+  const isSponsored = sponsoredIds.includes(product.id);
   const src = imgSrc(product.imageUrl);
   const original = product.savingsPaisa && product.savingsPaisa > 0
     ? product.pricePaisa + product.savingsPaisa
@@ -50,6 +52,7 @@ export function ProductCard({ product, storeId }: { product: ProductCardProduct;
         <div className="product-name">
           {veg && <span className="veg-badge" title="Vegetarian" aria-label="Vegetarian" />}
           {product.name}
+          {isSponsored && <span className="badge-sponsored" title="Sponsored placement" aria-label="Sponsored">Sponsored</span>}
         </div>
         {(product.weight || product.brand) && (
           <div className="muted">{[product.weight, product.brand].filter(Boolean).join(' · ')}</div>
