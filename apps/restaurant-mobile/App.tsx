@@ -1283,7 +1283,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             {modCount > 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 4 }}>
                 Modifiers: {(o.items ?? [])
-                  .flatMap((it) => (it.customizations ?? []).map((c) => c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value))
+                  .flatMap((it) => (it.customizations ?? []).map((c) => {
+                    const base = c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || '';
+                    return `${base}${!c.value && c.pricePaisa ? ` +${paisa(c.pricePaisa)}` : ''}`;
+                  }))
                   .filter(Boolean)
                   .join(' · ')}
               </Text>

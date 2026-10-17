@@ -348,6 +348,36 @@ describe('createOrder (service)', () => {
     });
   });
 
+  it('folds priced add-on customizations into the line unit price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 12_000,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 2, unitPricePaisa: 6000 }],
+    } as never);
+
+    const order = await createOrder({
+      buyerId,
+      storeId,
+      items: [
+        {
+          productId,
+          quantity: 2,
+          customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 1500 }, { name: 'Spice', value: 'Medium' }],
+        },
+      ],
+    });
+    // 4500 base + 1500 add-on = 6000/unit × 2 = 12_000 (unpriced mods fold zero).
+    expect(order.totalPaisa).toBe(12_000);
+    const created = vi.mocked(prisma.order.create).mock.lastCall?.[0] as { data: { items: { create: { unitPricePaisa: number }[] } } };
+    expect(created?.data?.items?.create?.[0]?.unitPricePaisa).toBe(6000);
+  });
+
   it('saves Stage 20 delivery note and surfaces on timeline', async () => {
     const orderId = crypto.randomUUID();
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);

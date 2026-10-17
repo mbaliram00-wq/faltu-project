@@ -20,6 +20,8 @@ export function useCartConflict(storeId: string): {
     productId: string,
     onResult?: (ok: boolean) => void,
     itemStoreId?: string,
+    /** Zomato parity: add-on lines carry their customizations through conflict-clear too. */
+    customizations?: { name: string; value: string; pricePaisa?: number }[],
   ) => Promise<void>;
   dialog: ReactNode;
 } {
@@ -28,22 +30,29 @@ export function useCartConflict(storeId: string): {
   const [busy, setBusy] = useState(false);
   const pendingId = useRef<string | null>(null);
   const pendingStore = useRef<string | null>(null);
+  const pendingMods = useRef<{ name: string; value: string; pricePaisa?: number }[] | undefined>(undefined);
   const pendingResult = useRef<((ok: boolean) => void) | null>(null);
 
   const handleAddToCart = useCallback(
-    async (productId: string, onResult?: (ok: boolean) => void, itemStoreId?: string) => {
+    async (
+      productId: string,
+      onResult?: (ok: boolean) => void,
+      itemStoreId?: string,
+      customizations?: { name: string; value: string; pricePaisa?: number }[],
+    ) => {
       const target = itemStoreId || storeId;
       if (!target) return;
       const cartStoreId = cart?.storeId;
       if (cartStoreId && cartStoreId !== target) {
         pendingId.current = productId;
         pendingStore.current = target;
+        pendingMods.current = customizations;
         pendingResult.current = onResult ?? null;
         setOpen(true);
         return;
       }
       try {
-        await addToCart(target, productId);
+        await addToCart(target, productId, customizations);
         toast('success', 'Added to cart');
         onResult?.(true);
       } catch (e) {
@@ -59,6 +68,13 @@ export function useCartConflict(storeId: string): {
     [addToCart, storeId, cart],
   );
 
+  const dropPending = () => {
+    pendingId.current = null;
+    pendingStore.current = null;
+    pendingMods.current = undefined;
+    pendingResult.current = null;
+  };
+
   const dialog = React.createElement(DialogModal, {
     visible: open,
     loading: busy,
@@ -67,18 +83,14 @@ export function useCartConflict(storeId: string): {
     onClose: () => {
       if (busy) return;
       setOpen(false);
-      pendingId.current = null;
-      pendingStore.current = null;
-      pendingResult.current = null;
+      dropPending();
     },
     actions: [
       {
         label: 'Keep cart',
         kind: 'secondary',
         onPress: () => {
-          pendingId.current = null;
-          pendingStore.current = null;
-          pendingResult.current = null;
+          dropPending();
         },
       },
       {
@@ -87,14 +99,13 @@ export function useCartConflict(storeId: string): {
         onPress: async () => {
           const id = pendingId.current;
           const sid = pendingStore.current ?? storeId;
+          const mods = pendingMods.current;
           const onResult = pendingResult.current;
-          pendingId.current = null;
-          pendingStore.current = null;
-          pendingResult.current = null;
+          dropPending();
           setBusy(true);
           try {
             await clearCart();
-            if (id) await addToCart(sid, id);
+            if (id) await addToCart(sid, id, mods);
             toast('success', 'Added to cart');
             onResult?.(true);
           } catch {

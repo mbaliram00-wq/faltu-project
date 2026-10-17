@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
+
+- **Symptom:** `pnpm verify` typecheck failed mid-batch — `addItemsToPaidOrder` accepted a field its caller schema stripped (`TS2339: Property 'customizations' does not exist on type '{ productId: string; quantity: number }'`), after the create-path fold worked.
+- **Root cause:** order items gained `customizations` earlier only through the cart chain; the direct `POST /orders` and `POST /orders/:id/items` paths had zod schemas (`createOrderSchema` / `addItemsSchema`) that silently stripped unknown fields, and openapi never modeled the field there — the client type moved ahead of the validation surface.
+- **Fix:** propagated `customizations` into `createOrderSchema`, `addItemsSchema`, `appendOrderItems`, and the openapi bodies; also relaxed cart `value` (empty value = priced add-on) and opened `GET .../addons` to buyers (active-only) so pickers can render.
+- **Prevention rule:** when a request-line field is added to a module, jump all its hops in the same edit: zod schema → cross-typed input on every create path → repo write → openapi body → matrix. Run `pnpm --filter <pkg> build` after touching types, before writing the caller.
+- **Promoted:** not yet.
+
 ### 2026-10-17 — monolith dep rejected: `saveRating` not exported from `@faltu/modules/order`
 
 - **Symptom:** `pnpm verify` typecheck failed (`TS2305 … has no exported member 'saveRating'`) after wiring the catalog `replyOrderRating` dep at the composition root.

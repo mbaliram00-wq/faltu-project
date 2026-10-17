@@ -51,7 +51,11 @@ export interface CartContextValue {
   /** A cart fetch is in flight (initial load or pull-to-refresh). */
   loading: boolean;
   loadCart: () => Promise<void>;
-  addToCart: (storeId: string, productId: string) => Promise<void>;
+  addToCart: (
+    storeId: string,
+    productId: string,
+    customizations?: { name: string; value: string; pricePaisa?: number }[],
+  ) => Promise<void>;
   setQty: (productId: string, next: number) => Promise<void>;
   removeFromCart: (productId: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -88,7 +92,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       for (const op of ops) {
         try {
           if (op.type === 'add' && op.storeId && op.productId) {
-            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1);
+            const c = await api.addCartItem(op.storeId, op.productId, op.quantity ?? 1, op.customizations);
             setCart(c);
           } else if (op.type === 'setQty' && op.productId) {
             const c = await api.setCartItemQuantity(op.productId, op.quantity ?? 0);
@@ -102,7 +106,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           }
         } catch {
           // Re-queue failed replay
-          await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity });
+          await enqueueCartOp({ type: op.type, storeId: op.storeId, productId: op.productId, quantity: op.quantity, customizations: op.customizations });
         }
       }
     } finally {
@@ -120,7 +124,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const checkoutRef = useRef<boolean>(false);
 
   const cartCount = (cart?.items ?? []).reduce((s, i) => s + i.quantity, 0);
-  const cartSubtotalPaisa = (cart?.items ?? []).reduce((s, i) => s + (i.unitPricePaisa ?? 0) * i.quantity, 0);
+  // Priced add-ons ride on the line (order-side fold) — per-portion extra.
+  const cartSubtotalPaisa = (cart?.items ?? []).reduce(
+    (s, i) =>
+      s +
+      ((i.unitPricePaisa ?? 0) + (i.customizations ?? []).reduce((m, c) => m + Math.round(c.pricePaisa ?? 0), 0)) *
+        i.quantity,
+    0,
+  );
   const cartItems: Record<string, number> = {};
   for (const item of cart?.items ?? []) {
     cartItems[String(item.productId)] = item.quantity;
@@ -253,11 +264,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       });
   }, [cart, api]);
 
-  const addToCart = useCallback(async (storeId: string, productId: string) => {
+  const addToCart = useCallback(async (
+    storeId: string,
+    productId: string,
+    customizations?: { name: string; value: string; pricePaisa?: number }[],
+  ) => {
     if (addToCartInFlight.current.has(productId)) return;
     addToCartInFlight.current.add(productId);
     try {
-      const c = await api.addCartItem(storeId, productId, 1);
+      const c = await api.addCartItem(storeId, productId, 1, customizations);
       setCart(c);
       if (!_firstCartAddLogged) {
         _firstCartAddLogged = true;
@@ -268,7 +283,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       // Offline: queue for replay
       if (isNetworkError(e)) {
-        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1 });
+        await enqueueCartOp({ type: 'add', storeId, productId, quantity: 1, customizations });
         logEvent('cart.add_offline', { productId, storeId });
         // Optimistic local update
         setCart((prev) => {
@@ -278,7 +293,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           if (idx >= 0) {
             items[idx] = { ...items[idx], quantity: items[idx].quantity + 1 };
           } else {
-            items.push({ productId, quantity: 1 });
+            items.push({ productId, quantity: 1, customizations });
           }
           return { ...prev, items };
         });

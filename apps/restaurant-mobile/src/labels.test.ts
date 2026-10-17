@@ -297,23 +297,22 @@ describe('restock plan', () => {
 import { billRows } from './labels';
 
 describe('billRows (mobile port)', () => {
-  it('itemizes items + add-ons + optional fees and lands on the grand total', () => {
+  it('itemizes line charges (add-ons folded into unit price) + fees, grand total last', () => {
     expect(
       billRows({
-        totalPaisa: 45_00,
+        totalPaisa: 80_00,
         deliveryFeePaisa: 30_00,
         discountPaisa: 10_00,
         items: [
-          { quantity: 2, unitPricePaisa: 10_00, customizations: [{ pricePaisa: 5_00 }, {}] },
-          { quantity: 1, unitPricePaisa: 10_00 },
+          { quantity: 2, unitPricePaisa: 22_50 },
+          { quantity: 1, unitPricePaisa: 15_00 },
         ],
       }),
     ).toEqual([
-      { label: 'Items', paisa: 30_00 },
-      { label: 'Add-ons', paisa: 5_00 },
+      { label: 'Items', paisa: 60_00 },
       { label: 'Delivery fee', paisa: 30_00 },
       { label: 'Discount', paisa: -10_00 },
-      { label: 'Order Total', paisa: 45_00 },
+      { label: 'Order Total', paisa: 80_00 },
     ]);
   });
 
@@ -322,5 +321,24 @@ describe('billRows (mobile port)', () => {
       { label: 'Items', paisa: 250 },
       { label: 'Order Total', paisa: 250 },
     ]);
+  });
+});
+
+describe('ticketLines priced add-ons (mobile port)', () => {
+  it('suffixes unpriced-value customizations with +₹, keeps modifier pairs plain', () => {
+    expect(
+      ticketLines({
+        items: [
+          {
+            productId: 'p1',
+            quantity: 1,
+            customizations: [
+              { name: 'Extra cheese', value: '', pricePaisa: 250 },
+              { name: 'Spice', value: 'Medium' },
+            ],
+          },
+        ],
+      })[0].mods,
+    ).toEqual(['Extra cheese +₹2.50', 'Spice: Medium']);
   });
 });

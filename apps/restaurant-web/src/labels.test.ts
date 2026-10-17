@@ -106,24 +106,24 @@ describe('kitchen ticket lines', () => {
 import { billRows, customerOrdinal } from './labels.js';
 
 describe('billRows', () => {
-  it('itemizes items + add-ons + optional fees and lands on the grand total', () => {
+  it('itemizes line charges (add-ons folded into unit price) + fees, grand total last', () => {
     const rows = billRows({
-      totalPaisa: 45_00,
+      totalPaisa: 105_00,
       deliveryFeePaisa: 30_00,
       tipPaisa: 20_00,
       discountPaisa: 10_00,
       items: [
-        { quantity: 2, unitPricePaisa: 10_00, customizations: [{ pricePaisa: 5_00 }, {}] },
-        { quantity: 1, unitPricePaisa: 10_00 },
+        { quantity: 2, unitPricePaisa: 22_50 },
+        { quantity: 1, unitPricePaisa: 20_00 },
       ],
     });
+    // 2×22.50 + 1×20 = 65 + 30 + 20 − 10 = 105 ✓
     expect(rows).toEqual([
-      { label: 'Items', paisa: 30_00 },
-      { label: 'Add-ons', paisa: 5_00 },
+      { label: 'Items', paisa: 65_00 },
       { label: 'Delivery fee', paisa: 30_00 },
       { label: 'Tip', paisa: 20_00 },
       { label: 'Discount', paisa: -10_00 },
-      { label: 'Order Total', paisa: 45_00 },
+      { label: 'Order Total', paisa: 105_00 },
     ]);
   });
 
@@ -132,6 +132,24 @@ describe('billRows', () => {
       { label: 'Items', paisa: 250 },
       { label: 'Order Total', paisa: 250 },
     ]);
+  });
+});
+
+describe('ticketLines priced add-ons', () => {
+  it('suffixes unpriced-value customizations with +₹, keeps modifier pairs plain', () => {
+    const lines = ticketLines({
+      items: [
+        {
+          productId: 'p1',
+          quantity: 1,
+          customizations: [
+            { name: 'Extra cheese', value: '', pricePaisa: 250 },
+            { name: 'Spice', value: 'Medium' },
+          ],
+        },
+      ],
+    });
+    expect(lines[0].mods).toEqual(['Extra cheese +₹2.50', 'Spice: Medium']);
   });
 });
 

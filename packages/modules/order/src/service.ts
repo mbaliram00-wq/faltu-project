@@ -334,7 +334,10 @@ export async function createOrder(
     input.items.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      return { ...item, unitPricePaisa: price };
+      // Priced add-ons ride on the line: unit price = base + Σ customizations
+      // (integer paisa). Keeps cart totals, charge, and partner bill consistent.
+      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+      return { ...item, unitPricePaisa: price + addonPaisa };
     }),
   );
   const storeIntake = await repo.getStoreIntake(input.storeId);
@@ -678,7 +681,11 @@ export type AddItemsResult = Order & {
  */
 export async function addItemsToPaidOrder(
   orderId: string,
-  lines: { productId: string; quantity: number }[],
+  lines: {
+    productId: string;
+    quantity: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[],
   actorId: string,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
@@ -718,7 +725,9 @@ export async function addItemsToPaidOrder(
     lines.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, order.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      return { ...item, unitPricePaisa: price };
+      // Same add-on fold as create — the added lines must charge their extras.
+      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+      return { ...item, unitPricePaisa: price + addonPaisa };
     }),
   );
 

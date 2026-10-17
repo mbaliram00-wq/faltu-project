@@ -6,6 +6,8 @@
  * Partner cannot set DELIVERED — rider does that.
  */
 
+import { paisa } from '@faltu/utils/ui';
+
 export type OrderBucket = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'HANDED_OFF' | 'COMPLETED' | 'CANCELLED';
 
 export function bucketOf(status: string): OrderBucket {
@@ -104,7 +106,7 @@ interface TicketItemInput {
   name?: string | null;
   quantity?: number | null;
   veg?: boolean | null;
-  customizations?: readonly { name?: string | null; value?: string | null }[] | null;
+  customizations?: readonly { name?: string | null; value?: string | null; pricePaisa?: number | null }[] | null;
 }
 
 /** Flatten an order into display-only ticket lines. Never mutates the order. */
@@ -118,7 +120,11 @@ export function ticketLines(order: { items?: readonly TicketItemInput[] | null }
     productId: String(it.productId),
     veg: it.veg === true || it.veg === false ? it.veg : null,
     mods: (it.customizations ?? [])
-      .map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || ''))
+      // Priced add-ons (value empty) render with a +₹ suffix (Zomato "Extra cheese +₹2.50").
+      .map((c) => {
+        const base = c.name && c.value ? `${c.name}: ${c.value}` : c.name || c.value || '';
+        return `${base}${!c.value && c.pricePaisa ? ` +${paisa(c.pricePaisa)}` : ''}`;
+      })
       .filter(Boolean),
   }));
 }
@@ -140,21 +146,18 @@ export function billRows(order: {
   items?: readonly {
     quantity?: number | null;
     unitPricePaisa?: number | null;
-    customizations?: readonly { pricePaisa?: number | null }[] | null;
   }[] | null;
 }): BillRow[] {
   let itemsPaisa = 0;
-  let addonsPaisa = 0;
   for (const it of order.items ?? []) {
     const qty =
       typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
         ? Math.floor(it.quantity)
         : 1;
+    // unitPrice already includes priced add-ons (folded at order pricing).
     itemsPaisa += Math.round(it.unitPricePaisa ?? 0) * qty;
-    for (const c of it.customizations ?? []) addonsPaisa += Math.round(c.pricePaisa ?? 0);
   }
   const optional: BillRow[] = [
-    { label: 'Add-ons', paisa: addonsPaisa },
     { label: 'Delivery fee', paisa: Math.round(order.deliveryFeePaisa ?? 0) },
     { label: 'Surge', paisa: Math.round(order.surgeFeePaisa ?? 0) },
     { label: 'Tip', paisa: Math.round(order.tipPaisa ?? 0) },

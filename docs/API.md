@@ -497,7 +497,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
-| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; line `customizations[]` supported (priced add-ons fold into the line unit price) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
@@ -512,7 +512,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
-| `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger |
+| `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger; lines accept `customizations[]` (priced add-ons fold into the added line's unit price) |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
@@ -589,7 +589,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
 | `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
 | `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
-| `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Zomato dish add-ons list |
+| `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin, support, buyer | Zomato dish add-ons list — buyers/support see active only; owners see all (for editing) |
 | `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
 | `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |
 | `DELETE` | `/addons/:id` | partner/manager (own store), admin | Delete add-on |
@@ -624,7 +624,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
 | `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
-| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]`; Stage 44 stock cap 409 |
+| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); Stage 44 stock cap 409 |
 | `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities |
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |

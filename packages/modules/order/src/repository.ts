@@ -671,7 +671,12 @@ export async function listUnacceptedOrderIds(olderThan: Date, take: number): Pro
  */
 export async function appendOrderItems(
   orderId: string,
-  pricedLines: { productId: string; quantity: number; unitPricePaisa: number }[],
+  pricedLines: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[],
   addTotalPaisa: number,
 ): Promise<Order | null> {
   const row = await prisma.$transaction(async (tx) => {
@@ -695,6 +700,7 @@ export async function appendOrderItems(
             productId: line.productId,
             quantity: line.quantity,
             unitPricePaisa: line.unitPricePaisa,
+            customizations: line.customizations ?? undefined,
           },
         });
       }

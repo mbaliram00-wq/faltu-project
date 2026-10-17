@@ -1350,6 +1350,8 @@ export interface FaltuApiClient {
     storeId: string,
     productId: string,
     quantity?: number,
+    /** Zomato parity: per-line add-ons/customizations (already a contract field). */
+    customizations?: { name: string; value: string; pricePaisa?: number }[],
   ) => Promise<Cart>;
   /** Stage 22: set absolute line qty (0 removes). */
   setCartItemQuantity: (productId: string, quantity: number) => Promise<Cart>;
@@ -3369,8 +3371,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         };
       }>('POST', '/cart/trim-stock'),
     replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
-    addCartItem: (storeId, productId, quantity = 1) =>
-      request<Cart>('POST', '/cart/items', { storeId, productId, quantity }),
+    addCartItem: (storeId, productId, quantity = 1, customizations) =>
+      request<Cart>('POST', '/cart/items', { storeId, productId, quantity, customizations }),
     setCartItemQuantity: (productId, quantity) =>
       request<Cart>('PATCH', `/cart/items/${productId}`, { quantity }),
     setCartItemQuantities: (items) =>

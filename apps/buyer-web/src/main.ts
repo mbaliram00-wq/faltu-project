@@ -10,6 +10,7 @@ import {
   type Notification,
   type Cart,
   type CatalogCategoryFacet,
+  type Addon as AddonRow,
   type CityConfig,
   type ServiceabilityResult,
   type OrderTimeline,
@@ -941,7 +942,94 @@ async function placeAndPay(productId: string) {
   }
 }
 
-async function addToCart(productId: string, storeId?: string) {
+/** Available add-ons per dish, cached per product id ([] = none / no access). */
+const dishAddonsCache = new Map<string, AddonRow[]>();
+const addonPickerSel = new Set<string>();
+/** Cart-total helper: priced customizations ride on the line (order-side fold). */
+function addonPaisaOf(customizations?: { pricePaisa?: number }[] | null): number {
+  return (customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+}
+
+/** Zomato Add flow: dishes without add-ons add straight away; else open picker. */
+async function addFlow(productId: string): Promise<void> {
+  if (!selectedStoreId) return;
+  let rows = dishAddonsCache.get(productId);
+  if (rows === undefined) {
+    try {
+      rows = ((await client().listProductAddons(selectedStoreId, productId)) as AddonRow[]).filter(
+        (a) => a.active,
+      );
+    } catch {
+      rows = [];
+    }
+    dishAddonsCache.set(productId, rows);
+  }
+  if (!rows.length) {
+    void addToCart(productId);
+    return;
+  }
+  openAddonPicker(productId, rows);
+}
+
+function openAddonPicker(productId: string, rows: AddonRow[]): void {
+  addonPickerSel.clear();
+  const base = products.find((p) => p.id === productId)?.pricePaisa ?? 0;
+  const dialog = document.createElement('div');
+  dialog.className = 'cart-clear-confirm';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', 'Choose add-ons');
+  dialog.innerHTML = `<div class="cart-clear-dialog">
+      <h3>Add-ons</h3>
+      <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows
+        .map(
+          (a) =>
+            `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(String(a.id))}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`,
+        )
+        .join('')}</div>
+      <p style="margin:.6rem 0 .2rem"><strong id="addonTotal">Total ${fmtPaisa(base)}</strong></p>
+      <div class="row" style="gap:.5rem">
+        <button type="button" class="ghost" id="addonCancel">Cancel</button>
+        <button type="button" id="addonAdd">Add to cart</button>
+      </div>
+    </div>`;
+  const updateTotal = () => {
+    const sum = rows
+      .filter((a) => addonPickerSel.has(String(a.id)))
+      .reduce((s, a) => s + a.pricePaisa, 0);
+    dialog.querySelector('#addonTotal')!.textContent = `Total ${fmtPaisa(base + sum)}`;
+  };
+  dialog.querySelectorAll('[data-addon-sel]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset['addonSel']!;
+      const on = !addonPickerSel.has(id);
+      if (on) addonPickerSel.add(id);
+      else addonPickerSel.delete(id);
+      (btn as HTMLElement).setAttribute('aria-pressed', String(on));
+      btn.classList.toggle('is-on', on);
+      updateTotal();
+    }),
+  );
+  dialog.querySelector('#addonCancel')!.addEventListener('click', () => dialog.remove());
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.remove();
+  });
+  dialog.querySelector('#addonAdd')!.addEventListener('click', () => {
+    // Priced customization shape: value empty = add-on line ("Extra cheese +₹₂·₅₀" on the ticket).
+    const chosen = rows
+      .filter((a) => addonPickerSel.has(String(a.id)))
+      .map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa }));
+    dialog.remove();
+    void addToCart(productId, undefined, chosen);
+  });
+  document.body.appendChild(dialog);
+}
+
+async function addToCart(
+  productId: string,
+  storeId?: string,
+  customizations?: { name: string; value: string; pricePaisa?: number }[],
+) {
   if (storeId) selectedStoreId = storeId;
   if (!selectedStoreId) return;
   // Cart conflict — any mode: cross-store search adds from a different store.
@@ -974,12 +1062,12 @@ async function addToCart(productId: string, storeId?: string) {
       const existingLine = cart?.items?.find((i) => i.productId === productId);
       if (cart?.items) {
         if (existingLine) existingLine.quantity += 1;
-        else cart.items.push({ productId, quantity: 1, unitPricePaisa: product?.pricePaisa ?? 0 });
+        else cart.items.push({ productId, quantity: 1, unitPricePaisa: (product?.pricePaisa ?? 0) + addonPaisaOf(customizations), customizations });
       }
       invalidateCartTotalsCache();
       render();
       try {
-        cart = await client().addCartItem(selectedStoreId, productId, 1);
+        cart = await client().addCartItem(selectedStoreId, productId, 1, customizations);
         persistCart(cart);
         setStatus(`Cart · ${cart.items.length} line(s)`);
         invalidateCartTotalsCache();
@@ -1001,12 +1089,12 @@ async function addToCart(productId: string, storeId?: string) {
   const existingLine = cart?.items?.find((i) => i.productId === productId);
   if (cart?.items) {
     if (existingLine) existingLine.quantity += 1;
-    else cart.items.push({ productId, quantity: 1, unitPricePaisa: product?.pricePaisa ?? 0 });
+    else cart.items.push({ productId, quantity: 1, unitPricePaisa: (product?.pricePaisa ?? 0) + addonPaisaOf(customizations), customizations });
   }
   invalidateCartTotalsCache();
   render();
   try {
-    cart = await client().addCartItem(selectedStoreId, productId, 1);
+    cart = await client().addCartItem(selectedStoreId, productId, 1, customizations);
     persistCart(cart);
     setStatus(`Cart · ${cart.items.length} line(s)`);
     // S1.4 — item-added-to-cart micro-interaction (UI_UX_SYSTEM catalog).
@@ -1458,7 +1546,7 @@ function trustBar(): string {
 function cartTotals() {
   // Generate cache key from all inputs that affect the result
   const cacheKey = JSON.stringify({
-    cartItems: cart?.items?.map(i => `${i.productId}:${i.quantity}`) ?? [],
+    cartItems: cart?.items?.map(i => `${i.productId}:${i.quantity}:${(i.customizations ?? []).map((c) => Math.round(c.pricePaisa ?? 0)).join('.')}`) ?? [],
     tipPaisa,
     products: products.map(p => `${p.id}:${p.pricePaisa}:${p.savingsPaisa}`).join(','),
     city: selectedCity()?.slug,
@@ -1471,9 +1559,11 @@ function cartTotals() {
   }
 
   const city = selectedCity();
+  // Priced add-ons ride on the line (order-side fold) — mirror that here so the
+  // cart preview matches the checkout charge and the partner bill.
   const subtotal = (cart?.items ?? []).reduce((sum, i) => {
     const p = products.find((pr) => pr.id === i.productId);
-    return sum + (p?.pricePaisa ?? 0) * i.quantity;
+    return sum + ((p?.pricePaisa ?? 0) + addonPaisaOf(i.customizations)) * i.quantity;
   }, 0);
   const savingsPaisa = (cart?.items ?? []).reduce((sum, i) => {
     const p = products.find((pr) => pr.id === i.productId);
@@ -2560,6 +2650,7 @@ function render() {
               <div>
                 <span>${escapeHtml(displayName)}</span>
                 <span class="muted" aria-live="polite"> × ${i.quantity}</span>${stockNote}
+                ${(i.customizations ?? []).length ? `<div class="muted" style="font-size:.75rem">${escapeHtml((i.customizations ?? []).map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || '')).filter(Boolean).join(' · '))}</div>` : ''}
               </div>
               <div class="row u-row u-m0">
                 <button type="button" class="ghost" data-qty-dec="${i.productId}" title="Decrease" aria-label="Decrease ${escapeHtml(displayName)}, currently ${i.quantity}">−</button>
@@ -3982,7 +4073,7 @@ bindEvent(document.querySelector('#clearIntent'), 'click', () => {
           setTimeout(() => cartIcon.classList.remove('cart-icon--bump'), 350);
         }
       }
-      void addToCart(id);
+      void addFlow(id);
     });
   });
   document.querySelectorAll('[data-fav]').forEach((btn) => {
@@ -5775,18 +5866,22 @@ function checkoutConfirmStep(finalTotal: number): string {
         ${cart.items.map(item => {
           const p = products.find((pr) => pr.id === item.productId);
           if (!p) return '';
+          const linePaisa = p.pricePaisa + addonPaisaOf(item.customizations);
+          const mods = (item.customizations ?? []).length
+            ? ` <span class="muted" style="font-size:.75rem">(${escapeHtml((item.customizations ?? []).map((c) => (c.name && c.value ? `${c.name}: ${c.value}` : c.name || '')).filter(Boolean).join(' · '))})</span>`
+            : '';
           return `
             <div class="checkout-summary-item">
-              <span class="checkout-summary-item-name">${escapeHtml(String(p.name ?? p.id))}</span>
+              <span class="checkout-summary-item-name">${escapeHtml(String(p.name ?? p.id))}${mods}</span>
               <span class="checkout-summary-item-qty">×${item.quantity}</span>
-              <span class="checkout-summary-item-price">${fmtPaisa(item.quantity * p.pricePaisa)}</span>
+              <span class="checkout-summary-item-price">${fmtPaisa(item.quantity * linePaisa)}</span>
             </div>`;
         }).join('')}
       </div>
       <div class="checkout-summary-breakdown">
         <div class="checkout-summary-row">
           <span>Item total</span>
-          <span>${fmtPaisa(cart.items.reduce((s, i) => s + (products.find((pr) => pr.id === i.productId)?.pricePaisa ?? 0) * i.quantity, 0))}</span>
+          <span>${fmtPaisa(cart.items.reduce((s, i) => s + ((products.find((pr) => pr.id === i.productId)?.pricePaisa ?? 0) + addonPaisaOf(i.customizations)) * i.quantity, 0))}</span>
         </div>
         <div class="checkout-summary-row">
           <span>Delivery</span>

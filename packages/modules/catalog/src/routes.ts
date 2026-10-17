@@ -1374,10 +1374,15 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const productId = req.params['productId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
     if (!service.isUuid(productId)) throw badRequest('productId must be a UUID');
-    const allowed = user.role === 'admin' || ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
-    if (!allowed) throw forbidden('Not allowed to manage this store');
+    const allowed =
+      user.role === 'admin' ||
+      user.role === 'buyer' ||
+      user.role === 'support' ||
+      ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to view this store');
     const addons = await prisma.addon.findMany({ where: { productId, storeId }, orderBy: { createdAt: 'asc' } });
-    res.json(addons);
+    // Buyers (and support) see only active add-ons; owners get inactive for editing too.
+    res.json(user.role === 'buyer' || user.role === 'support' ? addons.filter((a) => a.active) : addons);
   }));
 
   // POST /stores/:storeId/products/:productId/addons — create add-on

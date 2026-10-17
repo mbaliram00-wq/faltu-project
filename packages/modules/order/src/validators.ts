@@ -9,6 +9,17 @@ export const createOrderSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().positive(),
+        /** Food customizations; priced add-ons fold into the line unit price. */
+        customizations: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(64),
+              value: z.string().max(256),
+              pricePaisa: z.number().int().nonnegative().optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
       }),
     )
     .min(1),
@@ -68,6 +79,17 @@ export const addItemsSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().positive().max(99),
+        /** Priced add-ons fold into the added line's unit price. */
+        customizations: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(64),
+              value: z.string().max(256),
+              pricePaisa: z.number().int().nonnegative().optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
       }),
     )
     .min(1)

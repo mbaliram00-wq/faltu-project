@@ -4947,3 +4947,9 @@ body:has(.floating-cart-bar) footer { padding-bottom: 7rem !important; }
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+/* P2 add-on picker chips (mirrors cart-clear-confirm dialog). */
+.addon-chip.is-on {
+  border-color: var(--color-primary, currentColor);
+  background: var(--color-surface-hover, rgba(0, 0, 0, 0.04));
+  font-weight: 600;
+}

@@ -1980,6 +1980,25 @@ paths:
                         type: integer
                         minimum: 1
                         maximum: 99
+                      customizations:
+                        type: array
+                        maxItems: 20
+                        description: Priced add-ons fold into the added line's unit price
+                        items:
+                          type: object
+                          required:
+                          - name
+                          - value
+                          properties:
+                            name:
+                              type: string
+                              maxLength: 64
+                            value:
+                              type: string
+                              maxLength: 256
+                            pricePaisa:
+                              type: integer
+                              minimum: 0
       responses:
         '200':
           description: Updated order + window/payment meta
@@ -5911,6 +5930,9 @@ paths:
       tags:
       - Catalog
       summary: List add-ons for a product
+      description: >-
+        Buyers/support read the active add-ons (Zomato dish picker); owners see
+        inactive ones too for editing.
       operationId: listAddons
       security:
       - bearerAuth: []
@@ -6543,6 +6565,8 @@ paths:
                             value:
                               type: string
                               maxLength: 256
+                              description: Empty = priced add-on line
+                                (folded into the line unit price at order creation)
                             pricePaisa:
                               type: integer
                               minimum: 0
@@ -6678,7 +6702,8 @@ paths:
                       value:
                         type: string
                         maxLength: 128
-                        description: Selected value (e.g. "Large")
+                        description: Selected value (e.g. "Large"); empty = priced add-on line
+                          (folded into the line unit price at order creation)
                       pricePaisa:
                         type: integer
                         minimum: 0
@@ -14595,6 +14620,28 @@ components:
               quantity:
                 type: integer
                 exclusiveMinimum: 0
+              customizations:
+                type: array
+                maxItems: 20
+                description: Food customizations; priced add-ons (`value` empty +
+                  `pricePaisa`) fold into the line unit price
+                items:
+                  type: object
+                  required:
+                  - name
+                  - value
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 64
+                    value:
+                      type: string
+                      maxLength: 256
+                      description: Empty = priced add-on line
+                    pricePaisa:
+                      type: integer
+                      minimum: 0
+                      description: Folded into the line unit price at creation
         deliveryNote:
           type: string
           maxLength: 200

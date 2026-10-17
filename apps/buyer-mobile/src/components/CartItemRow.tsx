@@ -40,13 +40,19 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
   const { colors, radius, space, isDark } = useTheme();
   const unitPaisa = item.unitPricePaisa ?? item.pricePaisa ?? 0;
   const qty = item.quantity ?? 0;
+  // Priced add-ons ride on the line (order-side fold) — per-portion extra.
+  const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+  const linePaisa = unitPaisa + addonPaisa;
   const name = item.name ?? `Item ${String(item.productId).slice(0, 8)}`;
   const outOfStock = item.available === 0;
   const mods = (item.customizations ?? [])
-    .map((c) => (c.pricePaisa ? `${c.value} +${formatPaisa(c.pricePaisa)}` : c.value))
+    .map((c) => {
+      const label = c.value ? (c.name ? `${c.name}: ${c.value}` : c.value) : c.name;
+      return c.pricePaisa ? `${label} +${formatPaisa(c.pricePaisa)}` : label;
+    })
     .filter(Boolean)
     .join(', ');
-  const label = `${name}${item.weight ? `, ${item.weight}` : ''}${mods ? `, ${mods}` : ''}, quantity ${qty}, ${formatPaisa(unitPaisa * qty)}${outOfStock ? ', out of stock' : ''}`;
+  const label = `${name}${item.weight ? `, ${item.weight}` : ''}${mods ? `, ${mods}` : ''}, quantity ${qty}, ${formatPaisa(linePaisa * qty)}${outOfStock ? ', out of stock' : ''}`;
 
   return (
     <TouchableOpacity
@@ -90,7 +96,7 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{formatPaisa(unitPaisa)} × {qty}</Text>
-          <Text style={[type.bodyStrong, { color: colors.price }]}>{formatPaisa(unitPaisa * qty)}</Text>
+          <Text style={[type.bodyStrong, { color: colors.price }]}>{formatPaisa(linePaisa * qty)}</Text>
         </View>
         {outOfStock ? (
           <Text
