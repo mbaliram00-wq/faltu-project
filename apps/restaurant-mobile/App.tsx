@@ -28,6 +28,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import {
   createApiClient,
+  type Addon,
   type AuthUser,
   type Order,
   type PayoutSettlement,
@@ -238,6 +239,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [editPriceFor, setEditPriceFor] = useState('');
   const [editPriceValue, setEditPriceValue] = useState('');
   const [editDescriptionValue, setEditDescriptionValue] = useState('');
+  /** Phase 3 dish detail drafts for the open editor (kcal/protein/carbs/fat/gst/serving/spice/meat). */
+  const [detailFields, setDetailFields] = useState<Record<string, string>>({});
+  const [productAddons, setProductAddons] = useState<Addon[]>([]);
   const [editImageUrlValue, setEditImageUrlValue] = useState('');
   const [devBusy, setDevBusy] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -574,14 +578,66 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
       const description = editDescriptionValue.trim();
       const imageUrl = editImageUrlValue.trim();
+      // Phase 3 dish detail: nutrition, GST, spice, meat, serving.
+      const nutrition: Record<string, number> = {};
+      for (const [field, key] of [['kcal', 'calories'], ['protein', 'protein'], ['carbs', 'carbohydrates'], ['fat', 'fat']] as const) {
+        const raw = detailFields[field]?.trim() ?? '';
+        if (!raw) continue;
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) return `${key} must be a number ≥ 0`;
+        nutrition[key] = n;
+      }
+      const gstRaw = detailFields.gst?.trim() ?? '';
+      let gstRate: number | null = null;
+      if (gstRaw) {
+        const n = Number(gstRaw);
+        if (!Number.isInteger(n) || n < 0 || n > 100) return 'GST % must be a whole number 0–100';
+        gstRate = n;
+      }
       await api.patchProduct(String(p.id), {
         pricePaisa: paisaVal,
         description: description ? description : null,
         imageUrl: imageUrl ? imageUrl : null,
+        nutritionalInfo: Object.keys(nutrition).length > 0 ? nutrition : null,
+        gstRate,
+        servingInfo: detailFields.serving?.trim() || null,
+        spiceLevel: detailFields.spice || null,
+        meatType: detailFields.meat || null,
       });
       await reloadProducts();
       setEditPriceFor('');
       return `Saved · ${p.name}`;
+    });
+
+  /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
+  const fetchAddons = async (pid: string) => {
+    if (!storeId) return;
+    try {
+      setProductAddons(await api.listProductAddons(storeId, pid));
+    } catch {
+      setProductAddons([]);
+    }
+  };
+
+  const addAddon = (p: StoreProduct) =>
+    run(`addon-add:${String(p.id)}`, async () => {
+      if (!storeId) return 'No store';
+      const name = (detailFields['addon-name'] ?? '').trim();
+      if (!name) return 'Add-on name required';
+      const priceRaw = (detailFields['addon-price'] ?? '').trim();
+      const rupees = Number(priceRaw);
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Add-on price in ₹ required';
+      await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
+      setDetailFields((v) => ({ ...v, 'addon-name': '', 'addon-price': '' }));
+      await fetchAddons(String(p.id));
+      return `Add-on · ${name}`;
+    });
+
+  const deleteProductAddon = (a: Addon) =>
+    run(`addon-del:${a.id}`, async () => {
+      await api.deleteAddon(a.id);
+      await fetchAddons(a.productId);
+      return 'Add-on deleted';
     });
 
   const switchOutlet = (id: string) =>
@@ -1569,6 +1625,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       setEditPriceValue(String(Math.round((p.pricePaisa ?? 0) / 100)));
                       setEditDescriptionValue(p.description ?? '');
                       setEditImageUrlValue(p.imageUrl ?? '');
+                      const nutrition = (p.nutritionalInfo ?? {}) as Record<string, unknown>;
+                      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+                      // Phase 3 detail drafts die with the editor close.
+                      setDetailFields({
+                        kcal: num(nutrition.calories),
+                        protein: num(nutrition.protein),
+                        carbs: num(nutrition.carbohydrates),
+                        fat: num(nutrition.fat),
+                        gst: p.gstRate != null ? String(p.gstRate) : '',
+                        serving: p.servingInfo ?? '',
+                        spice: p.spiceLevel ?? '',
+                        meat: p.meatType ?? '',
+                      });
+                      setProductAddons([]);
+                      if (!isEditing) void fetchAddons(String(p.id));
                     }}
                     accessibilityLabel={`Edit ${p.name}`}
                   />
@@ -1603,6 +1674,111 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     placeholderTextColor={colors.textMuted}
                     accessibilityLabel="Dish image URL"
                   />
+                  <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+                    {(['kcal', 'protein', 'carbs', 'fat'] as const).map((f) => (
+                      <TextInput
+                        key={f}
+                        style={[styles.input, { width: '23%', minWidth: 78, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields[f] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, [f]: v }))}
+                        placeholder={f === 'kcal' ? 'kcal' : `${f} g`}
+                        keyboardType="numbers-and-punctuation"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel={`Nutrition ${f}`}
+                      />
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: space.xs }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                      value={detailFields.gst ?? ''}
+                      onChangeText={(v) => setDetailFields((d) => ({ ...d, gst: v }))}
+                      placeholder="GST % (blank = none)"
+                      keyboardType="number-pad"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="GST rate percent"
+                    />
+                    <TextInput
+                      style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                      value={detailFields.serving ?? ''}
+                      onChangeText={(v) => setDetailFields((d) => ({ ...d, serving: v }))}
+                      placeholder="Serving info (serves 2)"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="Serving info"
+                    />
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {['', 'mild', 'medium', 'hot', 'extra-hot'].map((s) => (
+                      <Press
+                        key={s || 'spice-any'}
+                        onPress={() => setDetailFields((d) => ({ ...d, spice: s }))}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: (detailFields.spice ?? '') === s }}
+                        style={{
+                          paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.full,
+                          backgroundColor: (detailFields.spice ?? '') === s ? colors.accent : colors.surfaceHigh,
+                          borderWidth: 1, borderColor: (detailFields.spice ?? '') === s ? colors.accent : colors.border,
+                        }}
+                      >
+                        <Text style={{ color: (detailFields.spice ?? '') === s ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                          {s ? `🌶 ${s}` : 'Spice: any'}
+                        </Text>
+                      </Press>
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {['', 'chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'].map((m) => (
+                      <Press
+                        key={m || 'meat-any'}
+                        onPress={() => setDetailFields((d) => ({ ...d, meat: m }))}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: (detailFields.meat ?? '') === m }}
+                        style={{
+                          paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.full,
+                          backgroundColor: (detailFields.meat ?? '') === m ? colors.accent : colors.surfaceHigh,
+                          borderWidth: 1, borderColor: (detailFields.meat ?? '') === m ? colors.accent : colors.border,
+                        }}
+                      >
+                        <Text style={{ color: (detailFields.meat ?? '') === m ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                          {m || 'Type: any'}
+                        </Text>
+                      </Press>
+                    ))}
+                  </View>
+                  <View style={{ gap: space.xs, marginTop: space.xs }}>
+                    <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Add-ons</Text>
+                    {productAddons.length === 0 ? (
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — buyers see these as checkboxes.</Text>
+                    ) : (
+                      productAddons.map((a) => (
+                        <View key={a.id} style={[styles.rowBetween, { gap: space.xs }]}>
+                          <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{a.name}</Text>
+                          <Text style={{ color: colors.textMuted }}>{paisa(a.pricePaisa)}</Text>
+                          <Btn title="Delete" compact variant="ghost" loading={busy === `addon-del:${a.id}`} onPress={() => void deleteProductAddon(a)} accessibilityLabel={`Delete add-on ${a.name}`} />
+                        </View>
+                      ))
+                    )}
+                    <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['addon-name'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'addon-name': v }))}
+                        placeholder="Add-on name (Cheese)"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Add-on name"
+                      />
+                      <TextInput
+                        style={[styles.input, { width: 90, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={detailFields['addon-price'] ?? ''}
+                        onChangeText={(v) => setDetailFields((d) => ({ ...d, 'addon-price': v }))}
+                        placeholder="₹ upcharge"
+                        keyboardType="number-pad"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel="Add-on price in rupees"
+                      />
+                      <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
+                    </View>
+                  </View>
                   <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} onPress={() => void updateDish(p)} />
                 </View>
               ) : null}
