@@ -9,6 +9,9 @@ export interface OrderRating {
   createdAt: string;
   /** Stage 51: set when stars/comment patched. */
   updatedAt?: string | null;
+  /** Zomato parity: merchant reply shown under the review. */
+  reply?: string | null;
+  repliedAt?: string | null;
 }
 
 /** Running aggregate for a store (Stage 18). */
@@ -49,6 +52,8 @@ function parse(raw: string | null): OrderRating | null {
       comment: data.comment == null ? null : String(data.comment),
       createdAt: data.createdAt ?? new Date().toISOString(),
       updatedAt: data.updatedAt ? String(data.updatedAt) : null,
+      reply: data.reply == null ? null : String(data.reply),
+      repliedAt: data.repliedAt ? String(data.repliedAt) : null,
     };
   } catch {
     return null;

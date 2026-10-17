@@ -101,3 +101,41 @@ describe('kitchen ticket lines', () => {
     expect(ticketLines({ items: null })).toEqual([]);
   });
 });
+
+// P2 parity additions: bill breakdown, ₹ formatting, customer ordinal.
+import { billRows, customerOrdinal } from './labels.js';
+
+describe('billRows', () => {
+  it('itemizes items + add-ons + optional fees and lands on the grand total', () => {
+    const rows = billRows({
+      totalPaisa: 45_00,
+      deliveryFeePaisa: 30_00,
+      tipPaisa: 20_00,
+      discountPaisa: 10_00,
+      items: [
+        { quantity: 2, unitPricePaisa: 10_00, customizations: [{ pricePaisa: 5_00 }, {}] },
+        { quantity: 1, unitPricePaisa: 10_00 },
+      ],
+    });
+    expect(rows).toEqual([
+      { label: 'Items', paisa: 30_00 },
+      { label: 'Add-ons', paisa: 5_00 },
+      { label: 'Delivery fee', paisa: 30_00 },
+      { label: 'Tip', paisa: 20_00 },
+      { label: 'Discount', paisa: -10_00 },
+      { label: 'Order Total', paisa: 45_00 },
+    ]);
+  });
+
+  it('falls back to qty 1 and skips zero surcharge rows', () => {
+    expect(billRows({ totalPaisa: 250, items: [{ unitPricePaisa: 250 }] })).toEqual([
+      { label: 'Items', paisa: 250 },
+      { label: 'Order Total', paisa: 250 },
+    ]);
+  });
+});
+
+it('labels the first sight as new and later ones as ordinals', () => {
+  expect(customerOrdinal(1)).toBe('New customer');
+  expect(customerOrdinal(3)).toBe('Order #3');
+});

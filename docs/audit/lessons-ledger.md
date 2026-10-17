@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-10-17 — monolith dep rejected: `saveRating` not exported from `@faltu/modules/order`
+
+- **Symptom:** `pnpm verify` typecheck failed (`TS2305 … has no exported member 'saveRating'`) after wiring the catalog `replyOrderRating` dep at the composition root.
+- **Root cause:** order module exports a hand-curated name list in `src/index.ts`; `readRating`/`readStoreRating`/`RATEABLE_STATUSES` were already listed but `saveRating` (needed by the new reply dep) was not — cross-module deps added at the composition root must exist in the producer's public surface, not just its source module.
+- **Fix:** added `saveRating` to the order module index export list.
+- **Prevention rule:** when a composition-root dep reaches a new producer function, add the name to the producer's index.ts in the same edit, before typecheck.
+- **Promoted:** not yet.
+
 ### 2026-10-01 — thin cart lines × grocery-only feed: restaurant cart rows rendered `Item <uuid> ₹0`
 
 - **Symptom:** food journey E2E reached the cart but rows showed `Item 61000000-… ₹0 × 1` instead of `Cheese Burger ₹159`.

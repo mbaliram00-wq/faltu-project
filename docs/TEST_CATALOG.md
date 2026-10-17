@@ -131,10 +131,10 @@
 | `apps/picker-mobile/src/lib/substitution.test.ts` | picker-mobile | 13 tests |
 | `apps/picker-web/src/main.test.ts` | picker-web | 1 tests |
 | `apps/restaurant-mobile/src/alerts.test.ts` | restaurant-mobile | 12 tests |
-| `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 40 tests |
+| `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 42 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
-| `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 12 tests |
+| `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 15 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 1 tests |

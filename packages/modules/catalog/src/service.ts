@@ -60,6 +60,16 @@ export interface CatalogServiceDeps {
    */
   getOrderRatings?: (storeId: string, limit: number) => Promise<StoreOrderRating[]>;
   /**
+   * Zomato parity: merchant reply to one of the store's ratings. Composition
+   * root verifies the order belongs to the store, persists via the order
+   * rating KV, returns the updated item (null = rating/order not found).
+   */
+  replyOrderRating?: (
+    storeId: string,
+    orderId: string,
+    reply: string,
+  ) => Promise<StoreOrderRating | null>;
+  /**
    * Partner Owner's Hub: trailing-window sales/order aggregates for a store.
    * Injected at the composition root (order module computes them). Missing
    * hook → zeroed report.

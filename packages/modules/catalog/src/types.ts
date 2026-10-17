@@ -10,6 +10,9 @@ export interface StoreOrderRating {
   stars: number;
   comment: string | null;
   createdAt: string;
+  /** Zomato parity: merchant reply displayed under the review. */
+  reply?: string | null;
+  repliedAt?: string | null;
 }
 
 /** Owner's Hub sales/order aggregate for one bucket (completed + cancelled). */

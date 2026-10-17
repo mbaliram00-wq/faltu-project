@@ -13,6 +13,7 @@ import {
   type Notification,
   type Order,
   type Store,
+  type StoreOrderRating,
   type StoreProduct,
 } from '@faltu/api-client';
 import '@faltu/web-tokens/tokens.css';
@@ -32,8 +33,9 @@ import {
   prepStartFor,
   sortForKitchen,
 } from '@faltu/utils/kds';
+import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { ticketPrintHtml } from './ticket-print.js';
 
@@ -90,6 +92,17 @@ let categoryConfigs: CategoryConfig[] = [];
 let menuEditId = '';
 /** Addons fetched per product while its editor is open. */
 const menuAddons = new Map<string, Addon[]>();
+/** P2 feedback: aggregate + items, search/star filters applied client-side. */
+let feedbackRating: { average: number; count: number } | null = null;
+let feedback: StoreOrderRating[] = [];
+let feedbackLoadError = '';
+let feedbackActionError = '';
+let feedbackQuery = '';
+/** 0 = all stars; 1–5 filters. */
+let feedbackStars = 0;
+const feedbackReplyDrafts = new Map<string, string>();
+/** buyerId → order count over the store's recent orders (customer ordinal chip). */
+let customerCounts = new Map<string, number>();
 /** Per-dish editor drafts keyed `${pid}:${field}` — a re-render must not discard typing. */
 const menuDrafts = new Map<string, string>();
 /** Fields shown on every open dish editor, in order. */
@@ -254,9 +267,11 @@ async function refresh() {
     return;
   }
   const sid = String(me?.storeId ?? '');
-  orders = await api.listOrders().catch(() => []);
+  const fetchedOrders = await api.listOrders().catch(() => []);
+  // Ordinal counts need the store's recent history, not just the live queue.
+  customerCounts = customerOrderCounts(fetchedOrders);
   // The restaurant board only drives orders the kitchen role can still act on.
-  orders = orders.filter((o) => {
+  orders = fetchedOrders.filter((o) => {
     const b = bucketOf(String(o.status));
     return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING';
   });
@@ -273,6 +288,18 @@ try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryCon
     return [];
   })) as StoreProduct[];
   if (!menuProducts.some((p) => String(p.id) === menuEditId)) closeMenuEditor();
+  // P2 feedback: any console role may try; a 403 renders a friendly line, not an empty card.
+  feedbackLoadError = '';
+  feedbackActionError = '';
+  try {
+    const res = await api.listStoreRatings(sid, 50);
+    feedbackRating = res.rating;
+    feedback = res.items;
+  } catch (e) {
+    feedbackRating = null;
+    feedback = [];
+    feedbackLoadError = friendlyError(e);
+  }
   announceNewOrders();
   render();
 }
@@ -643,8 +670,11 @@ function renderBoard() {
           const isOpen = expandedIds.has(String(id));
           const lines = ticketLines(o);
           const count = lines.length;
+          const ordinalB = customerCounts.get(String(o.buyerId ?? '')) ?? 0;
+          const bill = billRows(o);
           const detail = isOpen
             ? `<tr class="ticket-detail"><td colspan="4">
+                <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span></p>
                 ${
                   count
                     ? `<ul class="ticket-lines">${lines
@@ -661,6 +691,9 @@ function renderBoard() {
                         .join('')}</ul>`
                     : '<p class="muted" style="margin:0">No item details on this read</p>'
                 }
+                <details class="bill"><summary>Bill · ${paisa(Number(o.totalPaisa ?? 0))}</summary>
+                  <ul>${bill.map((r) => `<li class="${r.label === 'Order Total' ? 'bill-total' : ''}">${escapeHtml(r.label)}<strong>${paisa(r.paisa)}</strong></li>`).join('')}</ul>
+                </details>
                 ${o.deliveryNote ? `<p class="ticket-note"><strong>Delivery note:</strong> ${escapeHtml(String(o.deliveryNote))}</p>` : ''}
                 ${o.noCutlery ? `<p class="ticket-note"><strong>♻ Don't send cutlery</strong></p>` : ''}
                 ${o.cookingInstructions ? `<p class="ticket-note"><strong>Kitchen:</strong> ${escapeHtml(String(o.cookingInstructions))}</p>` : ''}
@@ -731,6 +764,50 @@ function renderIntake() {
     </section>`;
 }
 
+/** P2 feedback: Zomato Owner's Hub reviews — aggregate, search, star filter, reply. */
+function renderFeedback(): string {
+  const q = feedbackQuery.trim().toLowerCase();
+  const shown = feedback.filter((f) => {
+    if (feedbackStars && f.stars !== feedbackStars) return false;
+    if (!q) return true;
+    return (
+      String(f.comment ?? '').toLowerCase().includes(q) || String(f.reply ?? '').toLowerCase().includes(q)
+    );
+  });
+  const rows = shown
+    .map((f) => {
+      const draft = feedbackReplyDrafts.get(f.orderId) ?? '';
+      return `<li class="fb-item" data-fb="${escapeHtml(f.orderId)}">
+        <p style="margin:.2rem 0"><strong>★ ${f.stars}</strong> ${escapeHtml(f.comment ?? '')}
+          <span class="muted">· ${escapeHtml(new Date(f.createdAt).toLocaleString())}</span></p>
+        ${f.reply ? `<p class="muted" style="margin:.1rem 0">↩ You: ${escapeHtml(f.reply)}</p>` : `
+        <div class="row">
+          <input aria-label="Reply to rating ${short(f.orderId)}" type="text" data-fb-reply-draft="${escapeHtml(f.orderId)}" value="${escapeHtml(draft)}" maxlength="300" placeholder="Reply to this review…">
+          <button type="button" class="ghost" data-fb-reply="${escapeHtml(f.orderId)}" aria-label="Send reply to ${short(f.orderId)}">Reply</button>
+        </div>`}
+      </li>`;
+    })
+    .join('');
+  return `
+    <section class="card" id="feedback-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Feedback${
+        feedbackRating ? ` · ★ ${feedbackRating.average.toFixed(1)} (${feedbackRating.count})` : ''
+      }</h2>
+      ${feedbackLoadError ? `<p class="muted">${escapeHtml(feedbackLoadError)}</p>` : ''}
+      ${feedbackActionError ? `<p class="status-error" role="alert">${escapeHtml(feedbackActionError)}</p>` : ''}
+      <div class="row" style="margin:.4rem 0">
+        <input aria-label="Search feedback" type="search" id="feedback-q" placeholder="Search comments and replies…" value="${escapeHtml(feedbackQuery)}" style="max-width:16rem">
+        ${[0, 1, 2, 3, 4, 5]
+          .map(
+            (s) =>
+              `<button type="button" class="ghost fb-star${feedbackStars === s ? ' is-on' : ''}" data-fb-star="${s}" aria-pressed="${feedbackStars === s}">${s === 0 ? 'All' : `★${s}`}</button>`,
+          )
+          .join('')}
+      </div>
+      ${shown.length ? `<ul class="fb-list">${rows}</ul>` : '<p class="muted">No feedback matches this filter</p>'}
+    </section>`;
+}
+
 function renderNotifications() {
   const unread = notifications.filter((n) => !n.read).length;
   const body = notifications.length
@@ -793,7 +870,7 @@ function render() {
       ${
         me && !CONSOLE_ROLES.has(String(me.role))
           ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderMenu() + renderNotifications()
+          : renderBoard() + renderIntake() + renderMenu() + renderFeedback() + renderNotifications()
       }
     </main>
   `;
@@ -1055,6 +1132,41 @@ function render() {
         .then(() => refresh())
         .then(() => { loading = false; render(); })
         .catch(actionFailed);
+    });
+  });
+
+  // P2 feedback wiring: search applies on blur/Enter; stars re-filter; reply PATCHes.
+  bindEvent(document.querySelector('#feedback-q'), 'input', () => {
+    feedbackQuery = (document.querySelector('#feedback-q') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#feedback-q'), 'change', () => render());
+  document.querySelectorAll('[data-fb-star]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      feedbackStars = Number((btn as HTMLElement).dataset['fbStar'] ?? 0) || 0;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-fb-reply-draft]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      const id = (el as HTMLElement).dataset['fbReplyDraft']!;
+      feedbackReplyDrafts.set(id, (el as HTMLInputElement).value);
+    });
+  });
+  document.querySelectorAll('[data-fb-reply]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const orderId = (btn as HTMLElement).dataset['fbReply']!;
+      const reply = (feedbackReplyDrafts.get(orderId) ?? '').trim();
+      if (!reply) return;
+      feedbackActionError = '';
+      void client()
+        .replyStoreRating(String(me?.storeId ?? ''), orderId, reply)
+        .then((updated) => {
+          const idx = feedback.findIndex((f) => f.orderId === orderId);
+          if (idx >= 0) feedback[idx] = updated;
+          feedbackReplyDrafts.delete(orderId);
+        })
+        .catch((e) => { feedbackActionError = friendlyError(e); })
+        .finally(() => render());
     });
   });
 }

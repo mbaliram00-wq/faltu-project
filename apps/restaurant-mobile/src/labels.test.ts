@@ -292,3 +292,35 @@ describe('restock plan', () => {
     expect(restockIds([{ id: 'a', listed: true }])).toEqual([]);
   });
 });
+
+// P2 parity port: bill breakdown (mirror of web labels tests).
+import { billRows } from './labels';
+
+describe('billRows (mobile port)', () => {
+  it('itemizes items + add-ons + optional fees and lands on the grand total', () => {
+    expect(
+      billRows({
+        totalPaisa: 45_00,
+        deliveryFeePaisa: 30_00,
+        discountPaisa: 10_00,
+        items: [
+          { quantity: 2, unitPricePaisa: 10_00, customizations: [{ pricePaisa: 5_00 }, {}] },
+          { quantity: 1, unitPricePaisa: 10_00 },
+        ],
+      }),
+    ).toEqual([
+      { label: 'Items', paisa: 30_00 },
+      { label: 'Add-ons', paisa: 5_00 },
+      { label: 'Delivery fee', paisa: 30_00 },
+      { label: 'Discount', paisa: -10_00 },
+      { label: 'Order Total', paisa: 45_00 },
+    ]);
+  });
+
+  it('skips zero rows and falls back to qty 1', () => {
+    expect(billRows({ totalPaisa: 250, items: [{ unitPricePaisa: 250 }] })).toEqual([
+      { label: 'Items', paisa: 250 },
+      { label: 'Order Total', paisa: 250 },
+    ]);
+  });
+});

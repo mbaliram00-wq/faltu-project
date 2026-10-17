@@ -67,8 +67,8 @@ import {
   customerOrderCounts,
   delayTag,
   intakeAction,
+  billRows,
   isLargeOrder,
-  isReturningCustomer,
   parsePaisaInput,
   pickPriority,
   primaryCta,
@@ -219,8 +219,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
   const [feedback, setFeedback] = useState<
-    { orderId: string; stars: number; comment: string | null; createdAt: string }[]
+    {
+      orderId: string;
+      stars: number;
+      comment: string | null;
+      createdAt: string;
+      reply?: string | null;
+      repliedAt?: string | null;
+    }[]
   >([]);
+  /** P2 feedback filters (Zomato Owner's Hub reviews); reply drafts live in ownerForm. */
+  const [feedbackQ, setFeedbackQ] = useState('');
+  const [feedbackStars, setFeedbackStars] = useState(0);
   const [myStores, setMyStores] = useState<
     { id: string; name: string; isOpen: boolean; intakeMode: string }[]
   >([]);
@@ -782,6 +792,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return 'Reply sent';
     });
 
+  /** P2 Zomato parity: merchant reply to one buyer rating. */
+  const replyRating = (f: (typeof feedback)[number]) =>
+    run(`rating-reply:${f.orderId}`, async () => {
+      const msg = (ownerForm[`rating-reply:${f.orderId}`] ?? '').trim();
+      if (!msg) return 'Reply text required';
+      if (!storeId) return 'No store';
+      const updated = await api.replyStoreRating(storeId, f.orderId, msg);
+      setFeedback((rows) =>
+        rows.map((r) =>
+          r.orderId === f.orderId ? { ...r, reply: updated.reply ?? msg, repliedAt: updated.repliedAt ?? null } : r,
+        ),
+      );
+      setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: '' }));
+      return 'Reply posted';
+    });
+
   const addDish = () =>
     run('add-dish', async () => {
       if (!storeId) return 'No store';
@@ -1031,7 +1057,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const modCount = (o.items ?? []).reduce((n, it) => n + (it.customizations?.length ?? 0), 0);
     const big = isLargeOrder(o);
     const riderLine = riderStatusLabel(st);
-    const returning = isReturningCustomer(custCounts, typeof o.buyerId === 'string' ? o.buyerId : '');
+    const ordN = typeof o.buyerId === 'string' ? (custCounts.get(String(o.buyerId)) ?? 0) : 0;
     const note = typeof o.deliveryNote === 'string' ? o.deliveryNote : '';
     return (
       <Card key={id} style={{ marginTop: space.xs }}>
@@ -1066,7 +1092,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   ) : null}
                   {modCount > 0 ? <Pill label={`${modCount} mod`} tone="warning" /> : null}
                   {big ? <Pill label="Large order" tone="warning" /> : null}
-                  {returning ? <Pill label="Returning" tone="info" /> : null}
+                  {ordN > 1 ? <Pill label={`Order #${ordN}`} tone="warning" /> : null}
                   <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{paisa(o.totalPaisa ?? 0)}</Text>
                   {(o.items ?? []).length > 0 ? (
                     <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -1262,6 +1288,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   .join(' · ')}
               </Text>
             ) : null}
+            <View style={{ marginTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 4 }}>
+              {billRows(o).map((r, i) => {
+                const total = r.label === 'Order Total';
+                return (
+                  <View key={`${r.label}:${i}`} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{r.label}</Text>
+                    <Text style={{ color: total ? colors.text : colors.textMuted, fontSize: 11, fontWeight: total ? '600' : '400' }}>{paisa(r.paisa)}</Text>
+                  </View>
+                );
+              })}
+            </View>
             <SectionTitle>Timeline</SectionTitle>
             {timelineFor === id ? (
               timeline.length === 0 ? (
@@ -2019,13 +2056,65 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ) : (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>No ratings yet</Text>
         )}
-        {feedback.slice(0, 5).map((f) => (
-          <View key={f.orderId} style={{ marginTop: space.xs }}>
+        <TextInput
+          value={feedbackQ}
+          onChangeText={setFeedbackQ}
+          placeholder="Search feedback…"
+          accessibilityLabel="Search feedback"
+          style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+        />
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+          {[0, 1, 2, 3, 4, 5].map((s) => (
+            <Btn
+              key={s}
+              title={s === 0 ? 'All' : `★${s}`}
+              compact
+              variant={feedbackStars === s ? 'soft' : 'ghost'}
+              onPress={() => setFeedbackStars(s)}
+              accessibilityLabel={s === 0 ? 'Show all ratings' : `Show ${s} star ratings`}
+            />
+          ))}
+        </View>
+        {(feedbackQ.trim() || feedbackStars
+          ? feedback.filter(
+              (f) =>
+                (!feedbackStars || f.stars === feedbackStars) &&
+                (!feedbackQ.trim() ||
+                  (f.comment ?? '').toLowerCase().includes(feedbackQ.trim().toLowerCase()) ||
+                  (f.reply ?? '').toLowerCase().includes(feedbackQ.trim().toLowerCase())),
+            )
+          : feedback
+        )
+          .slice(0, 5)
+          .map((f) => (
+          <View key={f.orderId} style={{ marginTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.xs }}>
             <Text style={{ color: colors.text, fontSize: 12 }}>
               ★ {f.stars} · {short(String(f.orderId))}
               {f.comment ? ` — ${f.comment}` : ''}
             </Text>
             <Text style={{ color: colors.textMuted, fontSize: 11 }}>{relativeTime(f.createdAt)}</Text>
+            {f.reply ? (
+              <Text style={{ color: colors.textMuted, fontSize: 11, fontStyle: 'italic' }}>↩ You: {f.reply}</Text>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'center' }}>
+                <TextInput
+                  value={ownerForm[`rating-reply:${f.orderId}`] ?? ''}
+                  onChangeText={(v) => setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: v }))}
+                  placeholder="Reply to this review…"
+                  placeholderTextColor={colors.textMuted}
+                  maxLength={300}
+                  accessibilityLabel={`Reply to rating ${short(String(f.orderId))}`}
+                  style={[{ flex: 1, color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceLow, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12 }]}
+                />
+                <Btn
+                  title="Reply"
+                  compact
+                  loading={busy === `rating-reply:${f.orderId}`}
+                  onPress={() => void replyRating(f)}
+                  accessibilityLabel={`Send reply to ${short(String(f.orderId))}`}
+                />
+              </View>
+            )}
           </View>
         ))}
       </Card>

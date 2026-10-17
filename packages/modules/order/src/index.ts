@@ -53,6 +53,7 @@ export {
 export {
   readStoreRating,
   readRating,
+  saveRating,
   RATEABLE_STATUSES,
 } from './rating.js';
 export { buildStoreReport } from './report.js';

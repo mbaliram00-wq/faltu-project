@@ -102,3 +102,12 @@ h1 {
   background: var(--color-surface, transparent);
   padding: .5rem 0;
 }
+
+/* P2 parity: collapsible bill + feedback card. */
+.bill summary { cursor: pointer; color: var(--color-muted, #666); margin: .25rem 0; }
+.bill ul { margin: .2rem 0 .4rem; padding-left: 1rem; list-style: none; max-width: 16rem; }
+.bill li { display: flex; justify-content: space-between; gap: 1rem; padding: .1rem 0; }
+.bill .bill-total { border-top: 1px solid var(--color-border, #ddd); font-weight: 600; margin-top: .15rem; padding-top: .2rem; }
+.fb-star.is-on { font-weight: 700; text-decoration: underline; }
+.fb-list { list-style: none; padding: 0; margin: .2rem 0; }
+.fb-item { border-top: 1px solid var(--color-border, #ddd); padding: .3rem 0; }

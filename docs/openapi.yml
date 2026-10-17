@@ -5245,6 +5245,20 @@ paths:
           minimum: 1
           maximum: 50
           default: 20
+      - name: stars
+        in: query
+        required: false
+        description: Star filter (Zomato parity). Empty/omitted = all stars.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 5
+      - name: q
+        in: query
+        required: false
+        description: Free-text match over comment/reply, case-insensitive.
+        schema:
+          type: string
       responses:
         '200':
           description: Store rating aggregate + recent order ratings
@@ -5287,12 +5301,103 @@ paths:
                         createdAt:
                           type: string
                           format: date-time
+                        reply:
+                          type: string
+                          nullable: true
+                          description: Merchant reply (Zomato parity); null until replied.
+                        repliedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /stores/{storeId}/ratings/{orderId}:
+    patch:
+      tags:
+      - Catalog
+      summary: Reply to one store rating (merchant reply, Zomato parity)
+      description: >-
+        Partner/manager of the store (or admin/support). Stores the merchant
+        reply against the rating's KV blob and returns the updated item.
+        404 when the order is not in this store or carries no rating yet.
+      operationId: replyStoreRating
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reply
+              properties:
+                reply:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+      responses:
+        '200':
+          description: Updated rating item including the merchant reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - orderId
+                - stars
+                - comment
+                - createdAt
+                - reply
+                - repliedAt
+                properties:
+                  orderId:
+                    type: string
+                    format: uuid
+                  stars:
+                    type: integer
+                    minimum: 1
+                    maximum: 5
+                  comment:
+                    type: string
+                    nullable: true
+                  createdAt:
+                    type: string
+                    format: date-time
+                  reply:
+                    type: string
+                  repliedAt:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
   /stores/{storeId}/report:

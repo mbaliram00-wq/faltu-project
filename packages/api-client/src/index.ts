@@ -44,6 +44,8 @@ export interface Order {
   storeId: string;
   status: OrderStatus | string;
   totalPaisa: number;
+  /** Hydrated for partner read models (customer ordinal chip); may be omitted elsewhere. */
+  buyerId?: string | null;
   items?: {
     productId: string;
     quantity: number;
@@ -178,6 +180,18 @@ export interface StoreOrderRating {
   stars: number;
   comment: string | null;
   createdAt: string;
+  /** Zomato parity: merchant reply shown under the review. */
+  reply?: string | null;
+  repliedAt?: string | null;
+}
+
+export interface StoreRatingsQuery {
+  /** Recent N kept (server 1–50, default 20). */
+  limit?: number;
+  /** Optional star filter (1–5). */
+  stars?: number;
+  /** Optional free-text match over comment/reply. */
+  q?: string;
 }
 
 export interface StoreRatingsResponse {
@@ -1028,8 +1042,18 @@ export interface FaltuApiClient {
     excludeLocation?: string;
 }) => Promise<Store[]>;
   getStore: (storeId: string) => Promise<Store>;
-  /** Partner feedback: store rating aggregate + recent order ratings. */
-  listStoreRatings: (storeId: string, limit?: number) => Promise<StoreRatingsResponse>;
+  /** Partner feedback: store rating aggregate + recent order ratings; `stars` filter or `q` text search. */
+  listStoreRatings: (
+    storeId: string,
+    limit?: number,
+    query?: StoreRatingsQuery,
+  ) => Promise<StoreRatingsResponse>;
+  /** Zomato parity: merchant reply to one order rating (stored against the rating). */
+  replyStoreRating: (
+    storeId: string,
+    orderId: string,
+    reply: string,
+  ) => Promise<StoreOrderRating>;
   /** Partner Owner's Hub: trailing-window sales/orders + today by hour. */
   getStoreReport: (storeId: string, days?: number) => Promise<StoreReport>;
   setStoreOpen: (storeId: string, isOpen: boolean) => Promise<Store>;
@@ -3070,10 +3094,23 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<Store[]>('GET', `/stores${q}`);
     },
     getStore: (storeId) => request<Store>('GET', `/stores/${storeId}`),
-    listStoreRatings: (storeId, limit) =>
-      request<StoreRatingsResponse>(
+    listStoreRatings: (storeId, limit, query) => {
+      const params = new URLSearchParams();
+      const q = query ?? (limit !== undefined ? { limit } : {});
+      if (q.limit !== undefined) params.set('limit', String(q.limit));
+      if (q.stars !== undefined) params.set('stars', String(q.stars));
+      if (q.q) params.set('q', q.q);
+      const qs = params.toString();
+      return request<StoreRatingsResponse>(
         'GET',
-        `/stores/${storeId}/ratings${limit !== undefined ? `?limit=${limit}` : ''}`,
+        `/stores/${storeId}/ratings${qs ? `?${qs}` : ''}`,
+      );
+    },
+    replyStoreRating: (storeId, orderId, reply) =>
+      request<StoreOrderRating>(
+        'PATCH',
+        `/stores/${storeId}/ratings/${orderId}`,
+        { reply },
       ),
     getStoreReport: (storeId, days = 7) =>
       request<StoreReport>('GET', `/stores/${storeId}/report?days=${days}`),

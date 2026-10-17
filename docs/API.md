@@ -583,7 +583,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
 | `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
-| `GET` | `/stores/:storeId/ratings` | partner/manager (own store), admin/support | Partner feedback — aggregate `{ average, count }` (null when none) + `items[]` of recent order ratings `{ orderId, stars, comment, createdAt }` (limit 1–50, default 20). No buyer identity |
+| `GET` | `/stores/:storeId/ratings` | partner/manager (own store), admin/support | Partner feedback — aggregate `{ average, count }` (null when none) + `items[]` of recent order ratings `{ orderId, stars, comment, createdAt, reply?, repliedAt? }`; `?stars=` 1–5 filter, `?q=` comment/reply text match (limit 1–50, default 20). No buyer identity |
+| `PATCH` | `/stores/:storeId/ratings/:orderId` | partner/manager (own store), admin/support | Merchant reply to one rating (Zomato parity) — body `{ reply }` (trimmed ≤300 chars); persists to the rating blob; 404 when the order is not in this store or carries no rating |
 | `PATCH` | `/stores/:storeId/rush-hour` | partner, manager, admin | Zomato rush hour — body `{ active?: boolean, extraMinutes?: number }` toggles `rushHourActive` + `rushHourExtraMinutes` (extends kitchen prep during peak) |
 | `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
 | `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |

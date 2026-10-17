@@ -269,3 +269,48 @@ export function restockIds(
 ): string[] {
   return products.filter((p) => p.listed === false).map((p) => String(p.id));
 }
+
+/** One money-audited line of the collapsible bill (Zomato parity). Paisa only.
+ *  Ported from apps/restaurant-web/src/labels.ts so web and mobile agree. */
+export interface BillRow {
+  label: string;
+  /** Integer paisa; negative = money off (discount). */
+  paisa: number;
+}
+
+/** Ordered bill breakdown for one order; zero rows omitted, grand total last. */
+export function billRows(order: {
+  totalPaisa?: number | null;
+  deliveryFeePaisa?: number | null;
+  surgeFeePaisa?: number | null;
+  tipPaisa?: number | null;
+  discountPaisa?: number | null;
+  items?: readonly {
+    quantity?: number | null;
+    unitPricePaisa?: number | null;
+    customizations?: readonly { pricePaisa?: number | null }[] | null;
+  }[] | null;
+}): BillRow[] {
+  let itemsPaisa = 0;
+  let addonsPaisa = 0;
+  for (const it of order.items ?? []) {
+    const qty =
+      typeof it.quantity === 'number' && Number.isFinite(it.quantity) && it.quantity > 0
+        ? Math.floor(it.quantity)
+        : 1;
+    itemsPaisa += Math.round(it.unitPricePaisa ?? 0) * qty;
+    for (const c of it.customizations ?? []) addonsPaisa += Math.round(c.pricePaisa ?? 0);
+  }
+  const optional: BillRow[] = [
+    { label: 'Add-ons', paisa: addonsPaisa },
+    { label: 'Delivery fee', paisa: Math.round(order.deliveryFeePaisa ?? 0) },
+    { label: 'Surge', paisa: Math.round(order.surgeFeePaisa ?? 0) },
+    { label: 'Tip', paisa: Math.round(order.tipPaisa ?? 0) },
+    { label: 'Discount', paisa: -Math.round(order.discountPaisa ?? 0) },
+  ];
+  return [
+    { label: 'Items', paisa: itemsPaisa },
+    ...optional.filter((r) => r.paisa !== 0),
+    { label: 'Order Total', paisa: Math.round(order.totalPaisa ?? 0) },
+  ];
+}

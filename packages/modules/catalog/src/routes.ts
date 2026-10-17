@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { prisma, Prisma } from '@faltu/db';
@@ -856,9 +856,50 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
         throw badRequest('limit must be an integer 1–50');
       }
+      // Zomato parity: star filter + free-text search over the comment/reply.
+      const starsRaw = req.query['stars'];
+      if (starsRaw !== undefined && starsRaw !== '' && !/^[1-5]$/.test(String(starsRaw))) {
+        throw badRequest('stars must be an integer 1–5');
+      }
+      const stars = starsRaw !== undefined && starsRaw !== '' ? Number(starsRaw) : null;
+      const q =
+        typeof req.query['q'] === 'string' ? String(req.query['q']).trim().toLowerCase() : '';
       const rating = (await deps.getStoreRating?.(storeId)) ?? null;
-      const items = (await deps.getOrderRatings?.(storeId, limit)) ?? [];
+      let items = (await deps.getOrderRatings?.(storeId, limit)) ?? [];
+      if (stars !== null) items = items.filter((r) => r.stars === stars);
+      if (q) {
+        items = items.filter(
+          (r) =>
+            (r.comment ?? '').toLowerCase().includes(q) || (r.reply ?? '').toLowerCase().includes(q),
+        );
+      }
       res.json({ storeId, rating, items });
+    }),
+  );
+
+  /** Zomato parity: merchant reply to one order rating. */
+  catalogRoutes.patch(
+    '/stores/:storeId/ratings/:orderId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      const orderId = req.params['orderId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      if (!service.isUuid(orderId)) throw badRequest('orderId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to manage this store');
+      if (!deps.replyOrderRating) throw conflict('Rating replies not wired', { code: 'RATING_REPLY_NOT_CONFIGURED' });
+      const b = (req.body ?? {}) as { reply?: unknown };
+      if (typeof b.reply !== 'string' || !b.reply.trim()) {
+        throw badRequest('reply must be a non-empty string');
+      }
+      const updated = await deps.replyOrderRating(storeId, orderId, b.reply.trim().slice(0, 300));
+      if (!updated) throw notFound('Rating');
+      res.json(updated);
     }),
   );
 

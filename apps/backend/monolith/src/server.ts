@@ -45,6 +45,7 @@ import {
   expireUnacceptedOrders,
   readStoreRating,
   readRating,
+  saveRating,
   RATEABLE_STATUSES,
   buildStoreReport,
 } from '@faltu/modules/order';
@@ -1814,15 +1815,55 @@ app.use(
         take: Math.min(limit * 5, 250),
         select: { id: true },
       });
-      const items: { orderId: string; stars: number; comment: string | null; createdAt: string }[] = [];
+      const items: {
+        orderId: string;
+        stars: number;
+        comment: string | null;
+        createdAt: string;
+        reply?: string | null;
+        repliedAt?: string | null;
+      }[] = [];
       for (const row of rows) {
         const r = await readRating(row.id, ratingKv);
         if (r) {
-          items.push({ orderId: r.orderId, stars: r.stars, comment: r.comment, createdAt: r.createdAt });
+          items.push({
+            orderId: r.orderId,
+            stars: r.stars,
+            comment: r.comment,
+            createdAt: r.createdAt,
+            reply: r.reply ?? null,
+            repliedAt: r.repliedAt ?? null,
+          });
         }
         if (items.length >= limit) break;
       }
       return items;
+    },
+    // Zomato parity: verify the order belongs to the store, persist the reply
+    // inside the rating blob (same KV key + TTL), return the updated item.
+    replyOrderRating: async (storeId, orderId, reply) => {
+      const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: { storeId: true },
+      });
+      if (!order || order.storeId !== storeId) return null;
+      const rating = await readRating(orderId, ratingKv);
+      if (!rating) return null;
+      const updated = {
+        ...rating,
+        reply,
+        repliedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await saveRating(updated, ratingKv);
+      return {
+        orderId: updated.orderId,
+        stars: updated.stars,
+        comment: updated.comment,
+        createdAt: updated.createdAt,
+        reply: updated.reply,
+        repliedAt: updated.repliedAt,
+      };
     },
     // Partner Owner's Hub: one scan covering the window + the equal-length
     // window before it (deltas). Aggregation math lives in @faltu/modules/order.
