@@ -367,6 +367,29 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `ai-voice-intent` | POST | `/ai/voice-intent` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiVoiceIntent` | Transcript → {search, shopping-list, unsupported}; LLM feature `voice` refined, deterministic parse is fallback |
 | `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | JWT | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
 
+### Zomato Restaurant Partner parity routes (2026-10)
+
+| ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `order-cooking-instructions` | PATCH | `/orders/:id/cooking-instructions` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin (merchant) | `updateCookingInstructions` | `{ cookingInstructions?, noCutlery? }` before PREPARING completes; 403 elsewhere |
+| `store-categories-list` | GET | `/stores/:storeId/categories` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listCategoryConfigs` | Category configs: timings `[{days,start,end}]`, `listed`, `sortOrder` |
+| `store-category-upsert` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `upsertCategoryConfig` | Create/update timing windows per category |
+| `store-rush-hour` | PATCH | `/stores/:storeId/rush-hour` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateRushHour` | `{ active?, extraMinutes? }` — extends KPT during peak |
+| `product-variant-add` | POST | `/stores/:storeId/products/:productId/variants` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addProductVariant` | Sibling Product row sharing `variantGroupId` |
+| `product-addons-list` | GET | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listAddons` | Dish add-ons for one product |
+| `product-addon-create` | POST | `/stores/:storeId/products/:productId/addons` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `createAddon` | `{ name, pricePaisa ≥ 0 }` int paisa |
+| `addon-update` | PATCH | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `updateAddon` | `{ name?, pricePaisa?, active? }` |
+| `addon-delete` | DELETE | `/addons/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `deleteAddon` | Remove add-on |
+| `store-staff-list` | GET | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStaff` | Roster `{ role: kitchen\|manager\|rider, active }` |
+| `store-staff-add` | POST | `/stores/:storeId/staff` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `addStaff` | Add staff member |
+| `store-staff-update` | PATCH | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateStaff` | Update `role`/`active` |
+| `store-staff-remove` | DELETE | `/stores/:storeId/staff/:staffId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `removeStaff` | Remove staff |
+| `store-leaves-list` | GET | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listLeaves` | Planned closures |
+| `store-leave-create` | POST | `/stores/:storeId/leaves` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createLeave` | `{ label, startDate, endDate, reason? }` |
+| `store-leave-delete` | DELETE | `/stores/:storeId/leaves/:leaveId` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `deleteLeave` | Cancel scheduled closure |
+| `store-metrics` | GET | `/stores/:storeId/metrics` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin/support | `getStoreMetrics` | `?days=1-30`: AOV, bad orders, dish trends, customer funnel |
+| `store-outlet-info` | PATCH | `/stores/:storeId/outlet-info` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateOutletInfo` | `{ fssaiNumber?, bankDetails?, name?, location? }` |
+
 ---
 
 ## Not on Stage 1 public surface

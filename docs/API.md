@@ -508,6 +508,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |
 | `DELETE` | `/orders/:id/rating` | Buyer owner | Stage 37: delete rating (re-rate allowed) |
 | `PATCH` | `/orders/:id/note` | Buyer owner | Stage 33/38: edit note + optional `code` pre-dispatch |
+| `PATCH` | `/orders/:id/cooking-instructions` | kitchen/partner/manager/admin | Zomato parity: update `cookingInstructions` (string\|null) and/or `noCutlery` (boolean) |
 | `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
@@ -583,6 +584,24 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/products/:productId` | partner, manager, admin | Partial update of known fields (money integer paisa); ≥1 field required; 404 unknown id; 403 wrong store |
 | `GET` | `/stores/:storeId/recommendations` | Yes | Co-purchase + popularity; `productId` seeds co-purchase, `limit` 1–20 |
 | `GET` | `/stores/:storeId/ratings` | partner/manager (own store), admin/support | Partner feedback — aggregate `{ average, count }` (null when none) + `items[]` of recent order ratings `{ orderId, stars, comment, createdAt }` (limit 1–50, default 20). No buyer identity |
+| `PATCH` | `/stores/:storeId/rush-hour` | partner, manager, admin | Zomato rush hour — body `{ active?: boolean, extraMinutes?: number }` toggles `rushHourActive` + `rushHourExtraMinutes` (extends kitchen prep during peak) |
+| `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
+| `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
+| `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
+| `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Zomato dish add-ons list |
+| `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
+| `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |
+| `DELETE` | `/addons/:id` | partner/manager (own store), admin | Delete add-on |
+| `GET` | `/stores/:storeId/staff` | partner/manager (own store), admin | Zomato staff roster `{ name, phone?, role: kitchen\|manager\|rider, active }` |
+| `POST` | `/stores/:storeId/staff` | partner, manager, admin | Add staff member |
+| `PATCH` | `/stores/:storeId/staff/:id` | partner, manager, admin | Update staff (`role`, `active`) |
+| `DELETE` | `/stores/:storeId/staff/:id` | partner, manager, admin | Remove staff |
+| `GET` | `/stores/:storeId/leaves` | partner/manager (own store), admin | Zomato planned closures `{ label, startDate, endDate, reason? }` |
+| `POST` | `/stores/:storeId/leaves` | partner, manager, admin | Schedule a closure |
+| `DELETE` | `/stores/:storeId/leaves/:id` | partner, manager, admin | Cancel a scheduled closure |
+| `GET` | `/stores/:storeId/metrics` | partner/manager (own store), admin/support | Zomato business metrics — AOV, bad orders, dish trends, customer funnel; `?days=` (default 7) |
+| `PATCH` | `/stores/:storeId/outlet-info` | partner, manager, admin | Zomato outlet management — `{ fssaiNumber?, bankDetails?, name?, location? }` |
+| `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/stores/:storeId/report` | partner/manager (own store), admin/support | Owner's Hub report — `{ storeId, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`. Buckets `{ salesPaisa, orders, cancelled }` count completed/cancelled orders; an order whose payment was refunded counts as cancelled even after it advances to `SETTLED` (money back is not sales); `prevWindow` is the equal-length window before (delta basis); `byHour` is today's completed sales per local hour, `byDay`/`prevByDay` are per-day series for the current and previous window (sparklines), paisa. `?days=` 1–30, default 7 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
