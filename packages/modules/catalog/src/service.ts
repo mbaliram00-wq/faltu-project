@@ -81,6 +81,16 @@ export interface CatalogServiceDeps {
    * data). Missing hook → route serves an empty map.
    */
   getCustomerOrderCounts?: (storeId: string, buyerIds: string[]) => Promise<Record<string, number>>;
+  /**
+   * Partner dish ratings (Zomato "View dish ratings"): per-product avg stars
+   * over the store's recent rated orders (KV rating blobs + order items).
+   * Injected at the composition root (KV + prisma live there). Missing hook →
+   * route serves an empty list.
+   */
+  getDishRatings?: (
+    storeId: string,
+    limit: number,
+  ) => Promise<{ productId: string; name: string | null; avg: number; orders: number }[]>;
 }
 
 /** Store before rating + fulfillment are attached. */

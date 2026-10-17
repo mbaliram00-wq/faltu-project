@@ -8,6 +8,7 @@
 import {
   createApiClient,
   type Addon,
+  type AdCampaign,
   type AuthUser,
   type CategoryConfig,
   type Notification,
@@ -103,6 +104,15 @@ let feedbackStars = 0;
 const feedbackReplyDrafts = new Map<string, string>();
 /** buyerId → order count over the store's recent orders (customer ordinal chip). */
 let customerCounts = new Map<string, number>();
+/** Zomato multi-outlet header (shot-1): partner-owned outlets for in-place switching. */
+let myStores: { id: string; name?: string | null }[] = [];
+/** Zomato Grow (shot-5): this store's ad campaigns. */
+let adCampaigns: AdCampaign[] = [];
+/** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
+let dishRatings: { productId: string; name: string | null; avg: number; orders: number }[] = [];
+/** Grow form drafts (survive re-render). */
+let adPid = '';
+let adBid = '';
 /** Zomato Spark: partner assistant state (question draft + latest answer). */
 let sparkQ = '';
 let sparkBusy = false;
@@ -283,16 +293,29 @@ async function refresh() {
     ? new Map(Object.entries(realCounts).map(([k, v]) => [k, Number(v)]))
     : customerOrderCounts(fetchedOrders);
   // The restaurant board only drives orders the kitchen role can still act on.
+  // The restaurant board shows every live lane (New/Preparing/Ready/Out for delivery).
   orders = fetchedOrders.filter((o) => {
     const b = bucketOf(String(o.status));
-    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING';
+    return b === 'NEW' || b === 'ACCEPTED' || b === 'PREPARING' || b === 'READY' || b === 'HANDED_OFF';
   });
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
   try { store = await api.getStore(sid); } catch { store = null; }
-try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
+  try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
+  // denial — miss the section, don't render an empty one.
+  if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
+    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
+    if (sid) {
+      try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
+    }
+  } else {
+    myStores = [];
+    adCampaigns = [];
+  }
+  try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
   // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
   menuLoadError = '';
   menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
@@ -608,8 +631,70 @@ function variantList(pid: string, rows: StoreProduct[]): string {
 }
 
 /** Active orders the partner can still act on (shared KDS order: lane, then oldest first). */
+/** Zomato lanes (shot-1): the primary board nav, with live counts. */
+type BoardLane = 'new' | 'prep' | 'ready' | 'ofd';
+let boardLane: BoardLane = 'new';
+const LANE_BUCKETS: Record<BoardLane, string[]> = {
+  new: ['NEW'],
+  prep: ['ACCEPTED', 'PREPARING'],
+  ready: ['READY'],
+  ofd: ['HANDED_OFF'],
+};
+const LANE_LABELS: Record<BoardLane, string> = {
+  new: 'New',
+  prep: 'Preparing',
+  ready: 'Ready',
+  ofd: 'Out for delivery',
+};
+
 function boardOrders(): Order[] {
-  return sortForKitchen(orders);
+  return sortForKitchen(orders.filter((o) => LANE_BUCKETS[boardLane].includes(bucketOf(String(o.status)))));
+}
+
+/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data). */
+const riderLines = new Map<string, string>();
+async function riderLineFor(o: Order): Promise<void> {
+  const id = String(o.id);
+  const b = bucketOf(String(o.status));
+  if (b !== 'READY' && b !== 'HANDED_OFF' && b !== 'PREPARING') return;
+  if (riderLines.has(id)) return;
+  try {
+    const a = await client().getDispatchAssignment(id);
+    riderLines.set(
+      id,
+      a.riderId
+        ? b === 'HANDED_OFF'
+          ? `Rider ${short(String(a.riderId))} — on the way`
+          : `Rider ${short(String(a.riderId))} — assigned`
+        : b === 'READY'
+          ? 'Waiting for a rider — assigning one soon'
+          : 'Rider will be assigned near pickup',
+    );
+  } catch {
+    // dispatch down → the board's status copy still shows the state
+    riderLines.set(id, '');
+  }
+  render();
+}
+
+/** Zomato speaker button (shot-1): read the ticket aloud for hands-free prep. */
+function ttsTicket(o: Order): void {
+  if (!('speechSynthesis' in window)) {
+    setStatus('Speech not supported in this browser');
+    return;
+  }
+  const lines = ticketLines(o);
+  const text =
+    `Order ${short(String(o.id))}. ` +
+    lines
+      .map((l) => `${l.qty} ${l.name ?? l.productId}${l.mods.length ? `, ${l.mods.join(', ')}` : ''}`)
+      .join('. ') +
+    (o.cookingInstructions ? `. Kitchen note: ${String(o.cookingInstructions)}` : '') +
+    (o.noCutlery ? '. Do not send cutlery' : '') +
+    `. Bill ${paisa(Number(o.totalPaisa ?? 0))}`;
+  const u = new SpeechSynthesisUtterance(text);
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
 }
 
 /** Merchant reject reasons offered on the board (mirrors merchantRejectOrder). */
@@ -626,6 +711,20 @@ const REJECT_REASONS: { code: RejectCode; label: string; needsItems: boolean }[]
 const REJECTABLE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED']);
 
 function renderBoard() {
+  const counts = { new: 0, prep: 0, ready: 0, ofd: 0 };
+  for (const o of orders) {
+    const b = bucketOf(String(o.status));
+    if (b === 'NEW') counts.new += 1;
+    else if (b === 'ACCEPTED' || b === 'PREPARING') counts.prep += 1;
+    else if (b === 'READY') counts.ready += 1;
+    else if (b === 'HANDED_OFF') counts.ofd += 1;
+  }
+  const laneChips = (['new', 'prep', 'ready', 'ofd'] as const)
+    .map(
+      (lane) =>
+        `<button type="button" class="lane-chip${boardLane === lane ? ' is-on' : ''}" data-lane="${lane}" aria-pressed="${boardLane === lane}">${LANE_LABELS[lane]} <span class="lane-count">${counts[lane]}</span></button>`,
+    )
+    .join(' ');
   const shown = boardOrders();
   const rows = shown.length
     ? shown
@@ -641,12 +740,18 @@ function renderBoard() {
                 ? ` <span class="badge status-info" data-timer-new="${id}">—</span>`
                 : '';
           // KPT is declared once, on accept; the steward never re-enters it.
+          const waitCopy =
+            b === 'READY'
+              ? 'Waiting for a rider — assigning one soon'
+              : b === 'HANDED_OFF'
+                ? 'Rider on the way'
+                : 'waiting for rider';
           const accept =
             cta && cta.to === 'STORE_ACCEPTED'
               ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="${escapeHtml(prepDrafts.get(id) ?? '15')}" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
               : cta
                 ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button>`
-                : '<span class="muted">waiting for rider</span>';
+                : `<span class="muted">${waitCopy}</span>`;
           const prep =
             o.prepMinutes != null
               ? ` <span class="badge">prep ${o.prepMinutes}m</span>`
@@ -686,7 +791,9 @@ function renderBoard() {
           const bill = billRows(o);
           const detail = isOpen
             ? `<tr class="ticket-detail"><td colspan="4">
-                <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span></p>
+                <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span>
+                <button type="button" class="ghost" data-tts="${id}" aria-label="Read this ticket aloud">🔊 Speak</button></p>
+                ${riderLines.get(id) ? `<p class="muted" style="margin:.15rem 0">⛟ ${escapeHtml(riderLines.get(id) ?? '')}</p>` : ''}
                 ${
                   count
                     ? `<ul class="ticket-lines">${lines
@@ -724,6 +831,7 @@ function renderBoard() {
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
+      <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
       <table>
         <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -776,6 +884,63 @@ function renderIntake() {
     </section>`;
 }
 
+/** Zomato multi-outlet header (shot-1 "All restaurants"): outlets with in-place switch. */
+function renderOutlets(): string {
+  const role = String(me?.role ?? '');
+  if ((role !== 'partner' && role !== 'admin') || myStores.length === 0) return '';
+  const rows = myStores
+    .filter((s) => String(s.id) !== String(me?.storeId ?? ''))
+    .map(
+      (s) => `<p class="row" style="margin:.2rem 0">
+        <span style="flex:1">${escapeHtml(String(s.name ?? short(String(s.id))))}</span>
+        <button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>
+      </p>`,
+    )
+    .join('');
+  // Only this outlet in the list → nothing to switch to.
+  if (!rows) return '';
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${myStores.length})</h2>
+      ${rows}
+      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
+    </section>`;
+}
+
+/** Zomato Grow (shot-5): real ad campaigns — list, pause/activate, create (bid ₹ → paisa). */
+function renderGrow(): string {
+  const role = String(me?.role ?? '');
+  // /ads/campaigns writes are partner/admin only; a manager 403 is a denial — muted line, not a dead form.
+  if (role !== 'partner' && role !== 'admin') return '';
+  const rows = adCampaigns
+    .map(
+      (c) => `<li class="fb-item">
+        <span class="dish-name">${escapeHtml(String(menuProducts.find((p) => String(p.id) === c.productId)?.name ?? short(c.productId)))}</span>
+        <span class="muted">· bid ${paisa(c.bidPaisa)} · ${escapeHtml(c.status)}</span>
+        <button type="button" class="ghost" data-ad-toggle="${escapeHtml(c.id)}" data-to="${c.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'}"${loading ? ' disabled' : ''}>${c.status === 'ACTIVE' ? 'Pause' : 'Activate'}</button>
+      </li>`,
+    )
+    .join('');
+  const options = menuProducts
+    .map((p) => `<option value="${escapeHtml(String(p.id))}"${String(p.id) === adPid ? ' selected' : ''}>${escapeHtml(String(p.name))}</option>`)
+    .join('');
+  return `
+    <section class="card" id="grow-section">
+      <h2 style="margin:0 0 .3rem;font-size:1rem">Grow<span class="muted" style="font-weight:400"> · sponsored dishes</span></h2>
+      ${rows ? `<ul class="fb-list">${rows}</ul>` : '<p class="muted" style="margin:.2rem 0">No campaigns yet — sponsor a dish to appear at the top of the buyer feed.</p>'}
+      ${
+        menuProducts.length
+          ? `<div class="row" style="margin:.4rem 0;flex-wrap:wrap">
+              <select id="ad-product" aria-label="Dish to sponsor">${options}</select>
+              <input aria-label="Bid in rupees" type="number" id="ad-bid" min="1" step="1" placeholder="Bid ₹/placement" value="${escapeHtml(adBid)}" style="width:9rem">
+              <button type="button" id="ad-create"${loading ? ' disabled' : ''}>Create campaign</button>
+            </div>
+            <p class="muted" style="margin:.1rem 0 0;font-size:.85rem">Bids are per placement, charged in paisa. Only score&nbsp;&gt;&nbsp;0 campaigns enter the buyer feed.</p>`
+          : ''
+      }
+    </section>`;
+}
+
 /** P2 feedback: Zomato Owner's Hub reviews — aggregate, search, star filter, reply. */
 function renderFeedback(): string {
   const q = feedbackQuery.trim().toLowerCase();
@@ -817,16 +982,39 @@ function renderFeedback(): string {
           .join('')}
       </div>
       ${shown.length ? `<ul class="fb-list">${rows}</ul>` : '<p class="muted">No feedback matches this filter</p>'}
+      ${
+        dishRatings.length
+          ? `<details class="bill"><summary>Dish ratings · what diners rate per dish</summary>
+              <ul class="fb-list">${dishRatings
+                .map(
+                  (d) =>
+                    `<li><span class="dish-name">${escapeHtml(d.name ?? short(d.productId))}</span><span class="muted">★ ${d.avg.toFixed(1)} · ${d.orders} rated unit${d.orders === 1 ? '' : 's'}</span></li>`,
+                )
+                .join('')}</ul>
+              <p class="muted" style="font-size:.85rem">Derived from recent rated orders — Faltu rates the order, dishes inherit its stars by units.</p>
+            </details>`
+          : ''
+      }
     </section>`;
 }
 
-/** Zomato Spark: grounded partner assistant (real facts, never invented numbers). */
+/** Suggestion chips (shot-8): one tap → ask. Ordered by partner frequency. */
+const SPARK_SUGGESTIONS = [
+  'How were sales this week?',
+  'What is my best seller?',
+  'How are my ratings?',
+  'Were there many cancellations?',
+];
+
 function renderSpark(): string {
   // Kitchen reads no KPI signal — hide the card instead of a 403 it cannot use.
   if (String(me?.role ?? '') === 'kitchen') return '';
   return `
     <section class="card" id="spark-section">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Spark<span class="muted" style="font-weight:400"> · ask about your store</span></h2>
+      <div class="row" style="margin:.4rem 0;flex-wrap:wrap">
+        ${SPARK_SUGGESTIONS.map((s) => `<button type="button" class="ghost spark-chip" data-spark-q="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join(' ')}
+      </div>
       <div class="row" style="margin:.4rem 0">
         <input aria-label="Ask Spark" type="text" id="spark-q" placeholder="e.g. how were sales this week? top dish? rating?" value="${escapeHtml(sparkQ)}" maxlength="300" style="max-width:24rem">
         <button type="button" id="spark-ask" ${sparkBusy ? 'disabled' : ''}>Ask</button>
@@ -899,7 +1087,7 @@ function render() {
       ${
         me && !CONSOLE_ROLES.has(String(me.role))
           ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderMenu() + renderFeedback() + renderSpark() + renderNotifications()
+          : renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderFeedback() + renderSpark() + renderNotifications() + renderGrow()
       }
     </main>
   `;
@@ -946,6 +1134,23 @@ function render() {
       const id = (btn as HTMLElement).dataset['expand']!;
       if (expandedIds.has(id)) expandedIds.delete(id);
       else expandedIds.add(id);
+      render();
+      // Zomato rider line (shot-1): resolve the dispatch assignment lazily, only
+      // for an expanded ticket. Cached per session; dispatch down → status copy.
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) void riderLineFor(o);
+    });
+  });
+  document.querySelectorAll('[data-tts]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['tts']!;
+      const o = orders.find((x) => String(x.id) === id);
+      if (o) ttsTicket(o);
+    });
+  });
+  document.querySelectorAll('[data-lane]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      boardLane = ((btn as HTMLElement).dataset['lane'] ?? 'new') as BoardLane;
       render();
     });
   });
@@ -1177,11 +1382,7 @@ function render() {
   });
 
   // Spark wiring: draft persists across re-renders; Ask → POST /spark/ask.
-  bindEvent(document.querySelector('#spark-q'), 'input', () => {
-    sparkQ = (document.querySelector('#spark-q') as HTMLInputElement).value;
-  });
-  bindEvent(document.querySelector('#spark-q'), 'change', () => render());
-  bindEvent(document.querySelector('#spark-ask'), 'click', () => {
+  const askSpark = () => {
     if (sparkBusy || !sparkQ.trim()) return;
     sparkBusy = true;
     sparkError = '';
@@ -1196,6 +1397,81 @@ function render() {
       .catch((e) => {
         sparkBusy = false;
         sparkError = friendlyError(e);
+        render();
+      });
+  };
+  bindEvent(document.querySelector('#spark-q'), 'input', () => {
+    sparkQ = (document.querySelector('#spark-q') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#spark-q'), 'change', () => render());
+  bindEvent(document.querySelector('#spark-ask'), 'click', askSpark);
+  document.querySelectorAll('[data-spark-q]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      sparkQ = (btn as HTMLElement).dataset['sparkQ'] ?? '';
+      askSpark();
+    });
+  });
+  // Outlets: switch mints a store-scoped token, then the console reloads on it.
+  document.querySelectorAll('[data-switch-store]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['switchStore']!;
+      void client()
+        .switchStore(id)
+        .then(async (r) => {
+          token = r.token;
+          tokenDraft = token;
+          try { localStorage.setItem('faltu_restaurant_token', token); } catch { /* private mode */ }
+          expandedIds.clear();
+          riderLines.clear();
+          prepDrafts.clear();
+          await refresh();
+          setStatus(`Switched · ${r.storeName}`);
+        })
+        .catch((e) => setStatus(friendlyError(e)));
+    });
+  });
+  // Grow: pause/activate + create (₹ → integer paisa, ADR-005).
+  document.querySelectorAll('[data-ad-toggle]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['adToggle']!;
+      const to = (btn as HTMLElement).dataset['to'] ?? '';
+      loading = true;
+      render();
+      void client()
+        .setAdCampaignStatus(id, to)
+        .then((c) => {
+          adCampaigns = adCampaigns.map((x) => (x.id === c.id ? c : x));
+        })
+        .catch((e) => setStatus(friendlyError(e)))
+        .finally(() => {
+          loading = false;
+          render();
+        });
+    });
+  });
+  bindEvent(document.querySelector('#ad-bid'), 'input', () => {
+    adBid = (document.querySelector('#ad-bid') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#ad-bid'), 'change', () => render());
+  bindEvent(document.querySelector('#ad-create'), 'click', () => {
+    const sid = String(me?.storeId ?? '');
+    const pid = (document.querySelector('#ad-product') as HTMLSelectElement | null)?.value ?? '';
+    const bid = Number(adBid);
+    if (!pid) return setStatus('Pick a dish to sponsor');
+    if (!Number.isFinite(bid) || Math.round(bid * 100) < 1) return setStatus('Bid must be at least ₹0.01');
+    if (loading) return;
+    loading = true;
+    render();
+    void client()
+      .createAdCampaign({ storeId: sid, productId: pid, bidPaisa: Math.round(bid * 100) })
+      .then((c) => {
+        adCampaigns = [...adCampaigns, c];
+        adBid = '';
+        setStatus('Campaign created');
+      })
+      .catch((e) => setStatus(friendlyError(e)))
+      .finally(() => {
+        loading = false;
         render();
       });
   });

@@ -5464,6 +5464,73 @@ paths:
                       type: integer
                       minimum: 0
 
+  /stores/{storeId}/dish-ratings:
+    get:
+      tags:
+      - Catalog
+      summary: Per-dish average stars (feedback drill)
+      description: >-
+        Partner/manager of the store (or admin/support). Dishes scored by the
+        stars of recent rated orders they shipped in (weighted by units).
+        Faltu rates the order, so a dish inherits its order's stars — derived,
+        not per-dish buttons.
+      operationId: dishRatings
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        description: Max dishes returned (1–25).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 25
+          default: 10
+      responses:
+        '200':
+          description: Dishes ranked by rated units
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - storeId
+                - dishes
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+                  dishes:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - productId
+                      - avg
+                      - orders
+                      properties:
+                        productId:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                          nullable: true
+                        avg:
+                          type: number
+                          minimum: 1
+                          maximum: 5
+                        orders:
+                          type: integer
+                          minimum: 1
+                          description: Rated units behind the average
+
   /stores/{storeId}/report:
     get:
       tags:

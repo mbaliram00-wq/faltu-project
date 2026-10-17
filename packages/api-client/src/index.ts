@@ -2273,6 +2273,17 @@ export interface FaltuApiClient {
   patchStoreOutletInfo: (storeId: string, input: { fssaiNumber?: string; bankDetails?: unknown; name?: string; location?: string }) => Promise<Store>;
   /** Zomato parity: dish add-ons (Phase 3). */
   listProductAddons: (storeId: string, productId: string) => Promise<Addon[]>;
+  /** Zomato Grow (shot-5): this store's ad campaigns (partner/admin read). */
+  listAdCampaigns: (storeId: string, status?: string) => Promise<AdCampaign[]>;
+  /** Retail media campaign create — bidPaisa integer (ADR-005). */
+  createAdCampaign: (input: { storeId: string; productId: string; bidPaisa: number }) => Promise<AdCampaign>;
+  /** Retail media campaign state — DRAFT|ACTIVE|PAUSED. */
+  setAdCampaignStatus: (campaignId: string, status: string) => Promise<AdCampaign>;
+  /** Zomato feedback shot-6: per-dish drill — avg stars per dish over rated orders. */
+  dishRatings: (
+    storeId: string,
+    limit?: number,
+  ) => Promise<{ productId: string; name: string | null; avg: number; orders: number }[]>;
   /** ETERNAL_SPLIT retail media: this store's sponsored campaigns, relevance-ranked. */
   rankAds: (storeId: string) => Promise<
     {
@@ -4125,6 +4136,26 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         type,
         campaignId,
       }).catch(() => undefined),
+    /** Zomato Grow (shot-5): partner-facing campaign list/manage (routes: `/ads/campaigns`). */
+    listAdCampaigns: (storeId: string, status?: string) => {
+      const params = new URLSearchParams({ storeId });
+      if (status) params.set('status', status);
+      return request<{ campaigns: AdCampaign[] }>('GET', `/ads/campaigns?${params}`).then((r) => r.campaigns);
+    },
+    /** Retail media campaign create — integer paisa bid (ADR-005). */
+    createAdCampaign: (input: { storeId: string; productId: string; bidPaisa: number }) =>
+      request<{ campaign: AdCampaign }>('POST', '/ads/campaigns', input).then((r) => r.campaign),
+    /** Retail media campaign state — DRAFT|ACTIVE|PAUSED. */
+    setAdCampaignStatus: (campaignId: string, status: string) =>
+      request<{ campaign: AdCampaign }>('PATCH', `/ads/campaigns/${encodeURIComponent(campaignId)}`, {
+        status,
+      }).then((r) => r.campaign),
+    /** Zomato feedback shot-6: per-dish drill — avg stars per dish over rated orders. */
+    dishRatings: (storeId: string, limit = 10) =>
+      request<{ dishes: { productId: string; name: string | null; avg: number; orders: number }[] }>(
+        'GET',
+        `/stores/${encodeURIComponent(storeId)}/dish-ratings?limit=${limit}`,
+      ).then((r) => r.dishes),
     createProductAddon: (storeId: string, productId: string, input: { name: string; pricePaisa: number }) =>
       request<Addon>(
         'POST',
@@ -4193,4 +4224,14 @@ export interface Addon {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** ETERNAL_SPLIT retail media campaign (bids in integer paisa — ADR-005). */
+export interface AdCampaign {
+  id: string;
+  storeId: string;
+  productId: string;
+  bidPaisa: number;
+  status: string;
+  createdAt: string;
 }

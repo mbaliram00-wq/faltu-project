@@ -1904,6 +1904,48 @@ app.use(
     getStoreReport: storeReportFor,
     getCustomerOrderCounts: async (storeId, buyerIds) =>
       buyerOrderCounts(storeId, buyerIds),
+    // Dish ratings (shot-6): rated orders probed like the feedback list, with
+    // each rated order's items folded in — a dish's score is the average stars
+    // of the rated orders that contained it, weighted by units. shortcut: KV
+    // probe caps at 250 orders, same as the feedback scan.
+    getDishRatings: async (storeId, limit) => {
+      const rows = await prisma.order.findMany({
+        where: { storeId, status: { in: [...RATEABLE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(limit * 5, 250),
+        select: { id: true },
+      });
+      const sums = new Map<string, { stars: number; units: number }>();
+      for (const row of rows) {
+        const r = await readRating(row.id, ratingKv);
+        if (!r) continue;
+        const items = await prisma.orderItem.findMany({
+          where: { orderId: row.id },
+          select: { productId: true, quantity: true },
+        });
+        for (const item of items) {
+          const entry = sums.get(item.productId) ?? { stars: 0, units: 0 };
+          entry.stars += r.stars * Math.max(1, Math.floor(item.quantity));
+          entry.units += Math.max(1, Math.floor(item.quantity));
+          sums.set(item.productId, entry);
+        }
+      }
+      const top = [...sums.entries()]
+        .sort((x, y) => y[1].units - x[1].units)
+        .slice(0, limit);
+      if (top.length === 0) return [];
+      const names = await prisma.product.findMany({
+        where: { id: { in: top.map(([pid]) => pid) } },
+        select: { id: true, name: true },
+      });
+      const nameById = new Map(names.map((p) => [p.id, p.name]));
+      return top.map(([pid, s]) => ({
+        productId: pid,
+        name: nameById.get(pid) ?? null,
+        avg: Math.round((s.stars / s.units) * 10) / 10,
+        orders: s.units,
+      }));
+    },
     getAvailableByProduct: storeAvailableMap,
     getStoreFulfillment,
     isMenuStore,

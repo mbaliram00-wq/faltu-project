@@ -960,6 +960,27 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     }),
   );
 
+  /** Partner dish ratings (shot-6 "View dish ratings"): per-product avg over rated orders. */
+  catalogRoutes.get(
+    '/stores/:storeId/dish-ratings',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const allowed =
+        user.role === 'admin' ||
+        user.role === 'support' ||
+        ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+      if (!allowed) throw forbidden('Not allowed to view this store');
+      const limitNum = Number(req.query['limit'] ?? 10);
+      const limit =
+        Number.isInteger(limitNum) && limitNum >= 1 && limitNum <= 25 ? limitNum : 10;
+      const dishes = (await deps.getDishRatings?.(storeId, limit)) ?? [];
+      res.json({ storeId, dishes });
+    }),
+  );
+
   /** Explicit search endpoint (Typesense-ready response envelope). */
   catalogRoutes.get(
     '/catalog/search',

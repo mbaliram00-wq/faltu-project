@@ -29,6 +29,7 @@ import * as Clipboard from 'expo-clipboard';
 import {
   createApiClient,
   type Addon,
+  type AdCampaign,
   type AuthUser,
   type CategoryConfig,
   type LeaveSchedule,
@@ -168,6 +169,14 @@ function bucketTone(b: OrderBucket): Tone {
   }
 }
 
+/** Suggestion chips (shot-8): one tap → ask. Mirrors the web console's list. */
+const SPARK_SUGGESTIONS = [
+  'How were sales this week?',
+  'What is my best seller?',
+  'How are my ratings?',
+  'Were there many cancellations?',
+];
+
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -231,6 +240,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** P2 feedback filters (Zomato Owner's Hub reviews); reply drafts live in ownerForm. */
   const [feedbackQ, setFeedbackQ] = useState('');
   const [feedbackStars, setFeedbackStars] = useState(0);
+  /** Zomato shot-6 dish drill: per-dish avg stars over recent rated orders. */
+  const [dishRatings, setDishRatings] = useState<
+    { productId: string; name: string | null; avg: number; orders: number }[]
+  >([]);
+  /** Zomato Grow (shot-5): this store's ad campaigns (partner/admin). */
+  const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>([]);
   const [myStores, setMyStores] = useState<
     { id: string; name: string; isOpen: boolean; intakeMode: string }[]
   >([]);
@@ -366,6 +381,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setTimelineFor('');
     setRealCounts(null);
     setSparkAnswer('');
+    setDishRatings([]);
+    setAdCampaigns([]);
     say('Signed out');
   }, [say]);
 
@@ -408,6 +425,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setFeedback((await api.listStoreRatings(sid, 10)).items);
           } catch {
             setFeedback([]);
+          }
+          // Zomato shot-6 drill: dishes inherit stars of the rated orders they shipped in.
+          try {
+            setDishRatings(await api.dishRatings(sid, 8));
+          } catch {
+            setDishRatings([]);
+          }
+          // Zomato Grow (shot-5): partner-only campaign read; a 403 here denies,
+          // an empty list means "no campaigns" — never a zeroed KPI.
+          if (u.role === 'partner' || u.role === 'admin') {
+            try {
+              setAdCampaigns(await api.listAdCampaigns(sid));
+            } catch {
+              setAdCampaigns([]);
+            }
+          } else {
+            setAdCampaigns([]);
           }
           if (u.role === 'partner') {
             try {
@@ -2136,6 +2170,24 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             )}
           </View>
         ))}
+        {dishRatings.length ? (
+          <View style={{ marginTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.xs }}>
+            <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '600' }}>DISH RATINGS · per-dish stars</Text>
+            {dishRatings.map((d) => (
+              <View key={d.productId} style={{ flexDirection: 'row', marginTop: 4, alignItems: 'center' }}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                  {d.name ?? short(String(d.productId))}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                  ★ {d.avg.toFixed(1)} · {d.orders} {d.orders === 1 ? 'unit' : 'units'}
+                </Text>
+              </View>
+            ))}
+            <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+              Derived from recent rated orders — dishes inherit the order's stars by units.
+            </Text>
+          </View>
+        ) : null}
       </Card>
         </>
       ) : null}
@@ -2321,6 +2373,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <Text style={{ color: colors.textMuted, fontSize: 12 }}>
               Ask about your store — sales, ratings, best sellers. Answers use real data only.
             </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
+              {SPARK_SUGGESTIONS.map((s) => (
+                <Btn
+                  key={s}
+                  title={s}
+                  compact
+                  variant="ghost"
+                  onPress={() => {
+                    setOwnerForm((f) => ({ ...f, 'spark-q': s }));
+                    void run('spark-ask', async () => {
+                      const r = await api.sparkAsk(storeId, s);
+                      setSparkAnswer(r.answer);
+                      return 'Answered below';
+                    });
+                  }}
+                  accessibilityLabel={`Ask Spark: ${s}`}
+                />
+              ))}
+            </View>
             <TextInput
               style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
               value={ownerForm['spark-q'] ?? ''}
@@ -2350,6 +2421,85 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 </Text>
               ) : null}
             </View>
+          </Card>
+        </>
+      ) : null}
+      {role === 'partner' || role === 'admin' ? (
+        <>
+          <SectionTitle>Grow · sponsored dishes</SectionTitle>
+          <Card>
+            {adCampaigns.length === 0 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                No campaigns yet — sponsor a dish to appear at the top of the buyer feed.
+              </Text>
+            ) : (
+              adCampaigns.map((c) => {
+                const p = products.find((x) => String(x.id) === c.productId);
+                return (
+                  <View key={c.id} style={{ flexDirection: 'row', marginTop: space.xs, alignItems: 'center', gap: 6 }}>
+                    <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                      {p?.name ?? short(String(c.productId))} · {paisa(c.bidPaisa)}
+                    </Text>
+                    <Pill label={c.status} tone={c.status === 'ACTIVE' ? 'success' : 'neutral'} />
+                    <Btn
+                      title={c.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+                      compact
+                      variant="ghost"
+                      loading={busy === `ad-toggle:${c.id}`}
+                      onPress={() =>
+                        void run(`ad-toggle:${c.id}`, async () => {
+                          const next = await api.setAdCampaignStatus(c.id, c.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE');
+                          setAdCampaigns((rows) => rows.map((x) => (x.id === next.id ? next : x)));
+                          return next.status === 'ACTIVE' ? 'Campaign active' : 'Campaign paused';
+                        })
+                      }
+                      accessibilityLabel={`${c.status === 'ACTIVE' ? 'Pause' : 'Activate'} campaign for ${p?.name ?? short(String(c.productId))}`}
+                    />
+                  </View>
+                );
+              })
+            )}
+            <TextInput
+              value={ownerForm['ad-dish'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'ad-dish': v }))}
+              placeholder="Dish to sponsor (exact name)"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Dish to sponsor"
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+            />
+            <TextInput
+              value={ownerForm['ad-bid'] ?? ''}
+              onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'ad-bid': v }))}
+              placeholder="Bid ₹ per placement"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Bid in rupees"
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+            />
+            <Btn
+              title="Create campaign"
+              compact
+              loading={busy === 'ad-create'}
+              onPress={() =>
+                void run('ad-create', async () => {
+                  const name = (ownerForm['ad-dish'] ?? '').trim().toLowerCase();
+                  if (!name) return 'Dish name required';
+                  const p = products.find((x) => String(x.name).toLowerCase() === name);
+                  if (!p) return 'No dish matches that name';
+                  const bid = Number(ownerForm['ad-bid'] ?? '');
+                  if (!Number.isFinite(bid) || Math.round(bid * 100) < 1) return 'Bid must be at least ₹0.01';
+                  const c = await api.createAdCampaign({ storeId, productId: String(p.id), bidPaisa: Math.round(bid * 100) });
+                  setAdCampaigns((rows) => [...rows, c]);
+                  setOwnerForm((f) => ({ ...f, 'ad-dish': '', 'ad-bid': '' }));
+                  return `Campaign created · ${p.name}`;
+                })
+              }
+              accessibilityLabel="Create ad campaign"
+              style={{ marginTop: space.xs, alignSelf: 'flex-start' }}
+            />
+            <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 4 }}>
+              Only score &gt; 0 campaigns enter the buyer feed. Bids are integer paisa.
+            </Text>
           </Card>
         </>
       ) : null}
