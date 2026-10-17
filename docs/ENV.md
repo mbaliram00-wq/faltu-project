@@ -48,7 +48,7 @@ value/fallback lives in the reading code — schema has no default for them:
 | `WS_ALLOWED_ORIGINS` | No | localhost dev ports + native loopback | ws-gateway WS handshake Origin allowlist (comma-separated). Mismatched Origin → close 1008. Unset = `http://localhost:5173–5181` + `127.0.0.1` variants, plus native loopback origins (`http://localhost`, `http://127.0.0.1`, `http://localhost:3001`, `http://127.0.0.1:3001`) — RN/okhttp sends the WS host as Origin |
 | `KAFKA_CONSUMER_GROUP_ID` | No | `faltu-ws-gateway` | ws-gateway Kafka mirror consumer group id (only when `KAFKA_BROKER` set) |
 | `API_URL` | No | `http://localhost:3000` | Primary CORS origin (and API base docs) |
-| `CORS_ORIGINS` | No | :5173–:5181 | Extra comma-separated CORS origins for Vite UIs |
+| `CORS_ORIGINS` | No | :5173–:5182 | Extra comma-separated CORS origins for Vite UIs |
 | `PAYMENT_WEBHOOK_SECRET` | No* | `dev-webhook-secret-change-me` | Header `x-webhook-secret` **or** `x-razorpay-signature` HMAC for `POST /payments/webhook` (**change in production**; production boot refuses the dev default — audit H2) |
 | `AUTH_DEV_LOGIN` | No | `0` | `1` enables `POST /auth/dev-login` JWT mint (any userId; role allowlisted). Always dead in production; outside production it defaults **off** — explicit opt-in only (audit H1) |
 | `TRUST_PROXY` | No | `0` | `1` sets express `trust proxy 1` (one XFF hop). Set ONLY behind a verified reverse proxy, else clients spoof X-Forwarded-For and bypass per-IP rate limits (audit M2) |
