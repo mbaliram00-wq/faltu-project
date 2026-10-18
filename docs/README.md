@@ -29,7 +29,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | **Operate** | [ON_CALL](ON_CALL.md) · [RUNBOOK](RUNBOOK.md) · [OBSERVABILITY](OBSERVABILITY.md) · [TROUBLESHOOTING](TROUBLESHOOTING.md) · [BACKUP_RESTORE](BACKUP_RESTORE.md) · [RELEASE_PROCESS](RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE](CI_CD_ARCHITECTURE.md) |
 | **Secure** | [AUTHENTICATION](AUTHENTICATION.md) · [AUTHORIZATION](AUTHORIZATION.md) · [SECURITY](SECURITY.md) · [PRIVACY](PRIVACY.md) · [COMPLIANCE_MATRIX](COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT](SECRETS_MANAGEMENT.md) |
 | **Planned product/domain** | Domain deep-dives below · [apps/](apps/) · [ROADMAP](ROADMAP.md) |
-| **Research & archive** | [research/](research/) · [archive/](archive/) · [audit/](audit/) |
+| **Research & audit** | [research/](research/) · [audit/](audit/) |
 
 ---
 
@@ -284,9 +284,11 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 ### Archive
 
-| Document | Purpose |
-| --- | --- |
-| [`archive/`](archive/) | Superseded docs retained for reference |
+Superseded docs are no longer retained on disk — `docs/archive/` was removed
+2026-10-18. Historical material (CHANGELOG-through-2026-08-02, migration notes,
+the deprecated dark-store-app spec) is recoverable from git history. New
+superseded docs go straight to a commit message or `docs/CHANGELOG.md`, not a
+long-lived archive folder.
 
 ---
 

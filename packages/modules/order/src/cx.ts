@@ -9,7 +9,7 @@ const STATUS_WORDS = ['status', 'tracking', 'delivered', 'out for', 'where is'];
 const ETA_WORDS = ['eta', 'when', 'timing', 'long'];
 const REFUND_WORDS = ['refund', 'return', 'money back', 'cancel'];
 
-/** Rules-first intent classification (ai-integration-plan.md B.5). ETA wins over status/refund overlap. */
+/** Rules-first intent classification. ETA wins over status/refund overlap. */
 export function cxIntent(text: string): CxIntent {
   const t = text.toLowerCase();
   if (ETA_WORDS.some((w) => t.includes(w))) return 'eta';

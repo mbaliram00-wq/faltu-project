@@ -165,7 +165,7 @@
 
 ### 2026-08-16 — order state machine and CONTEXT.md claimed 1:1 but nothing enforced it
 
-- **Symptom:** CONTEXT.md "Allowed Transitions" claims to mirror `state-machine.ts` 1:1; a drift would silently desync the canonical machine from the glossary (ADR-010 three-dialect rule), and the diagrams we shipped (docs/assets/order-lifecycle-*) would inherit the wrong truth.
+- **Symptom:** CONTEXT.md "Allowed Transitions" claims to mirror `state-machine.ts` 1:1; a drift would silently desync the canonical machine from the glossary (ADR-010 three-dialect rule), and any rendered diagram would inherit the wrong truth.
 - **Root cause:** cross-document contract claims without a machine check are just prose.
 - **Fix:** `docs/scripts/check-order-contract.mjs` parses both sides (regex over `TRANSITIONS`, fenced block in CONTEXT.md) and diffs them; wired into check:docs so `pnpm verify` fails on drift. Negative-tested (injected drift → exit 1).
 - **Prevention rule:** any doc that claims "mirrors X 1:1" gets a checker — prose contracts rot.

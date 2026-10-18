@@ -126,30 +126,10 @@ services:
           memory: 512M
 
   # --- Roadmap platform services (Phase 3). Start with:           ---
-  #   docker compose --profile platform up -d redpanda valhalla flink temporal
-  # Runbook: docs/DEV_INFRA.md
-
-  flink:
-    profiles: ['platform']
-    image: flink:1.19-scala_2.12-java17
-    # SQL jobs live in infra/flink/*.sql and are mounted read-only at
-    # /opt/flink/usrlib. Submit them from the JobManager container:
-    #   docker compose exec flink /opt/flink/bin/sql-client.sh -f \
-    #     /opt/flink/usrlib/01-order-projection.sql
-    command: ["bash", "-c", "exec /docker-entrypoint.sh jobmanager"]
-    ports:
-      - '8081:8081' # Flink Web UI
-    volumes:
-      - ./infra/flink:/opt/flink/usrlib:ro
-    environment:
-      - |
-        FLINK_PROPERTIES=
-        jobmanager.rpc.address: localhost
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
+  #   docker compose --profile platform up -d redpanda valhalla temporal
+  # Flink SQL jobs (order projection, ads dedupe/recon) were deferred and
+  # removed — the analytics they would project is emitted in-process by the
+  # monolith (server.ts analyticsEvent). Runbook: docs/DEV_INFRA.md
 
   redpanda:
     profiles: ['platform']
