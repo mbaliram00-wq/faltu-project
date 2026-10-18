@@ -1,5 +1,5 @@
 /**
- * Faltu Restaurant — partner/manager surface (not kitchen staff).
+ * Faltu Partner — partner/manager surface (not kitchen staff).
  *
  * Home (attention + priority CTA) · Orders (search/filter + detail) ·
  * Menu (price / add / 86) · More. Live via ws-gateway + 60s poll.
@@ -1050,7 +1050,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1, justifyContent: 'center' }}>
           <View style={{ alignItems: 'center', gap: 6 }}>
             <Feather name="home" size={40} color={colors.accent} />
-            <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>Faltu Restaurant</Text>
+            <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>Faltu Partner</Text>
             <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center' }}>
               Partner console · {API_BASE}
             </Text>
@@ -2668,7 +2668,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityHint="Opens the outlet list"
             >
               <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }} numberOfLines={1}>
-                {store?.name || 'Faltu Restaurant'} ▾
+                {store?.name || 'Faltu Partner'} ▾
               </Text>
             </Press>
             <View style={{ flexDirection: 'row', marginTop: 4 }}>
@@ -2679,7 +2679,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             </View>
           </View>
         ) : (
-          <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Faltu Restaurant</Text>
+          <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Faltu Partner</Text>
         )}
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <LiveDot live={live} />

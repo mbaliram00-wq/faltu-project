@@ -1,4 +1,4 @@
-# Faltu Restaurant — partner/manager console
+# Faltu Partner — partner/manager console
 
 **Status:** Partial
 

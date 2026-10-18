@@ -755,7 +755,7 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `picker-packer-app`        | Picker, Packer       | `dark-store-app` (former bundle — now split) |
 | `kitchen-app`              | Chef / Kitchen Staff | `KDS app`, `Kitchen Display System`          |
 | `partner-mobile`           | Partner              | Product name **Faltu Grocery Store Partner**. Code: `apps/partner-mobile`, web twin `apps/partner-web`. Spec: `docs/grocery-store-partner/SPEC.md`. Deprecated: `partner-app`, `store partner-app`, `Faltu Partner` |
-| `restaurant-mobile`        | Restaurant Partner / Manager | Product name **Faltu Restaurant**. Code: `apps/restaurant-mobile` (Expo; no web twin yet). Partner role on a cuisine store. Separate from kitchen staff (`kitchen-app`) and grocery partner (`partner-mobile`). Formerly deprecated alias `restaurant-partner-app` — un-deprecated 2026-10 |
+| `restaurant-mobile`        | Restaurant Partner / Manager | Product name **Faltu Partner**. Code: `apps/restaurant-mobile` (Expo; no web twin yet). Partner role on a cuisine store. Separate from kitchen staff (`kitchen-app`) and grocery partner (`partner-mobile`). Formerly deprecated alias `restaurant-partner-app` — un-deprecated 2026-10 |
 | `manager-app`              | Manager              | —                                            |
 | `admin-app`                | Admin                | `ops dashboard`                              |
 | `support-agent-app`        | Support Agent        | `support app`, `agent app`                   |

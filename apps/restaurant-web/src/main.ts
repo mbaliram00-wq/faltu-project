@@ -1,5 +1,5 @@
 /**
- * Faltu Restaurant — the restaurant partner console (Mode F, Zomato shape).
+ * Faltu Partner — the restaurant partner console (Mode F, Zomato shape).
  * Accept → prepare → ready, plus intake pause/resume. The stock surface is
  * intentionally absent: a cuisine store has no StockSlot rows (ETERNAL_SPLIT),
  * so there is no restock/read path to show. Serves kitchen/partner/manager/admin
@@ -1146,7 +1146,7 @@ function render() {
   root!.innerHTML = `
     <a class="skip-link" href="#restaurant-main">Skip to content</a>
     <main class="wrap" id="restaurant-main" tabindex="-1" aria-busy="${loading}">
-      <h1>Faltu Restaurant</h1>
+      <h1>Faltu Partner</h1>
       <p class="muted">Partner console · ${escapeHtml(API_BASE)} · <code>pnpm mint-token kitchen|partner|manager|admin</code>
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         <button type="button" class="ghost" id="themeToggle" aria-label="${themeLabel} — toggle theme">${themeLabel}</button>
