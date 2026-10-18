@@ -23,6 +23,7 @@ import {
 } from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
 import { bumpPhoneLimit, checkOtp, issueOtp, issueRefreshToken, normalizePhone, OTP_LIMITS, verifyRefreshToken } from './auth-otp.js';
+import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
@@ -1345,7 +1346,9 @@ app.post(
     let user = await prisma.user.findFirst({ where: { phone } });
     if (!user) user = await prisma.user.create({ data: { phone, role: 'buyer' } });
     const requestedRole = rawRole?.trim() || 'buyer';
-    if (requestedRole !== user.role) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not a ' + requestedRole + ' account');
+    // The role string is client-supplied and lands in the error message —
+    // strip anything that isn't a role token before it is echoed back.
+    if (requestedRole !== user.role) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not a ' + requestedRole.replace(/[^a-z-]/gi, '') + ' account');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
@@ -1368,6 +1371,9 @@ app.post(
     if (!userId) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    // Deleted account (Play/DPDP): the row is kept for FK integrity but the
+    // session must not renew — this is the only server-side choke point.
+    if (user.deletedAt) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     let storeId: string | undefined;
     if (user.role === 'partner') {
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
@@ -1712,6 +1718,23 @@ app.get('/auth/me', requireCookieAuth, (req: Request, res: Response) => {
   const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
   res.json({ sub: user.sub, role: user.role, ...(user.restricted ? { restricted: true } : {}) });
 });
+
+// Google Play / DPDP account deletion: buyer self-service from the in-app
+// privacy screen. Same auth model as GET /auth/me (bearer or cookie + CSRF for
+// cookie-authed mutations), requireUnrestricted so a risk-downgraded session
+// can't wipe an account. Partners delete via ops, not this route.
+app.delete(
+  '/auth/me',
+  requireCookieAuth,
+  requireUnrestricted,
+  asyncHandler(async (req: Request, res: Response) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    if (user.role !== 'buyer') throw new AppError(403, 'FORBIDDEN', 'Only buyer accounts self-delete here');
+    await deleteBuyerAccount(prisma, user.sub);
+    clearAuthCookies(res);
+    res.json({ ok: true });
+  }),
+);
 
 // ROADMAP 150: live proof the policy matrix is mounted. Admin-only, limited.
 app.get(
@@ -2221,6 +2244,7 @@ app.use(
 // the faltu.analytics bus topic (warehouse projection stays out of scope).
 app.post(
   '/analytics/events',
+  requireAuth,
   asyncHandler(async (req: Request, res: Response) => {
     const { accepted, rejected } = validateEventBatch(req.body);
     for (const e of accepted) {
@@ -2262,6 +2286,11 @@ let staleRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 // Outbound webhook outbox worker (WEBHOOKS_REFERENCE.md §4) — sweeps due
 // WebhookDelivery rows every 2s; retries survive restarts via the DB outbox.
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
+const WEBHOOK_WORKER_LOCK_KEY = 'faltu:webhooks:outbox-worker-lock';
+// Lock must outlive one delivery round (batch of 50 POSTs); 15s covers a slow
+// round, and if a round truly outlives it the row sweep is still per-row
+// idempotent — the lock's job is to stop the common 2x-delivery case.
+const WEBHOOK_WORKER_LOCK_TTL_SEC = 15;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
@@ -2326,6 +2355,21 @@ function startStaleRiderSweep() {
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
   webhookWorkerTimer = setInterval(async () => {
+    // Single worker per tick across replicas — without this, every monolith
+    // replica sweeps the same due outbox rows and POSTs every partner event
+    // twice (same rationale as the order-events bus publisher NX lock below).
+    try {
+      const acquired = await redis.set(
+        WEBHOOK_WORKER_LOCK_KEY,
+        randomUUID(),
+        'EX',
+        WEBHOOK_WORKER_LOCK_TTL_SEC,
+        'NX',
+      );
+      if (acquired !== 'OK') return;
+    } catch {
+      return; // Redis unavailable — skip this tick, retries survive in the outbox
+    }
     try {
       const handled = await processWebhookDeliveries({
         prisma,

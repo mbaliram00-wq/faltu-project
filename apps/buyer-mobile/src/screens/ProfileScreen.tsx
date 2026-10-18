@@ -76,8 +76,6 @@ export function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [me, setMe] = useState<AuthUser | null>(null);
   const [addresses, setAddresses] = useState<DeliveryPin[]>([]);
-  const [coinsPaisa, setCoinsPaisa] = useState(0);
-  const [coinsLoaded, setCoinsLoaded] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
 
   const api = useBuyerApi();
@@ -98,35 +96,36 @@ export function ProfileScreen() {
     }
   }, [api]);
 
-  const loadMembership = useCallback(async () => {
-    try {
-      const c = await api.getCoins();
-      setCoinsPaisa(c.balancePaisa);
-      setCoinsLoaded(true);
-    } catch {
-      /* wallet row still opens, without a balance */
-    }
-  }, [api]);
-
   useFocusEffect(
     useCallback(() => {
       logEvent('profile_viewed', {});
       void loadProfile();
-      void loadMembership();
       // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
       if (orders.length === 0) void loadOrders();
-    }, [loadProfile, loadMembership, orders.length, loadOrders]),
+    }, [loadProfile, orders.length, loadOrders]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([loadProfile(), loadMembership(), loadOrders()]).finally(() => setRefreshing(false));
-  }, [loadProfile, loadMembership, loadOrders]);
+    void Promise.all([loadProfile(), loadOrders()]).finally(() => setRefreshing(false));
+  }, [loadProfile, loadOrders]);
 
   const handleLogout = useCallback(async () => {
     setLogoutOpen(false);
+    // Revoke server-side so a lost device doesn't keep the session live until
+    // token expiry; the JWT carries no session id, so logout revokes every
+    // still-live session of the account. Failures are not fatal — the local
+    // token is dropped either way.
+    try {
+      const sessions = await api.listSessions().catch(() => []);
+      await Promise.allSettled(
+        sessions.filter((s) => !s.revoked).map((s) => api.revokeSession(s.sessionId)),
+      );
+    } catch {
+      /* best-effort */
+    }
     await clearToken();
-  }, [clearToken]);
+  }, [api, clearToken]);
 
   const onReportIssue = useCallback(() => {
     const subject = encodeURIComponent('Faltu app issue');
@@ -239,7 +238,6 @@ export function ProfileScreen() {
           { label: t('profile.orders'), value: String(orders.length), to: 'orders', testID: 'profile-stat-orders' },
           { label: t('profile.favourites'), value: String(favorites.size), to: 'favorites', testID: 'profile-stat-favourites' },
           { label: t('profile.addresses'), value: String(addresses.length), to: 'addressPicker', testID: 'profile-stat-addresses' },
-          { label: t('profile.wallet'), value: coinsLoaded ? formatPaisa(coinsPaisa) : '—', to: 'wallet', testID: 'profile-stat-wallet' },
         ].map((s) => (
           <TouchableOpacity
             key={s.to}
@@ -322,16 +320,6 @@ export function ProfileScreen() {
           onPress={() => go('addressPicker')}
           hint="Opens your delivery addresses"
           testID="profile-addresses"
-        />
-        {/* ponytail: coins endpoint is a balance, not a ledger — show it only after it loads. */}
-        <SettingsRow
-          icon="credit-card"
-          title={t('profile.wallet')}
-          value={coinsLoaded ? formatPaisa(coinsPaisa) : undefined}
-          interaction="navigation"
-          onPress={() => go('wallet')}
-          hint="Opens your wallet"
-          testID="profile-wallet"
         />
         <SettingsRow
           icon="tag"

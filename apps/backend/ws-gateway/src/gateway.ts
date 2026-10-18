@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage as HttpIncomingMessage } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken, type AuthPayload } from '@faltu/utils/auth';
 import {
@@ -232,7 +232,16 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     res.end(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }));
   });
 
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({
+    server,
+    // Token subprotocol (`faltu-auth,<token>`) keeps the JWT out of proxy/LB
+    // URL logs; the query param stays accepted for older clients. The selected
+    // protocol must be echoed or browsers drop the handshake.
+    handleProtocols: (protocols: Set<string>): string | false => {
+      for (const p of protocols) if (p !== 'faltu-auth' && p.length > 8) return p;
+      return false; // no token subprotocol offered → ws replies without one (query path)
+    },
+  });
 
   wss.on('connection', (ws, req) => {
     // Origin allowlist: browser WS handshakes carry Origin; reject mismatches
@@ -264,7 +273,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       else if (pending.length < 32) pending.push(msg);
     });
 
-    void authenticate(req.url ?? '', verify).then((user) => {
+    void authenticate(req, verify).then((user) => {
       if (!user || ws.readyState !== WebSocket.OPEN) {
         ws.close(4001, 'unauthorized');
         return;
@@ -314,10 +323,14 @@ function applyMessage(subState: Subscription, msg: IncomingMessage): void {
 }
 
 async function authenticate(
-  url: string,
+  req: HttpIncomingMessage,
   verify: (token: string) => Promise<AuthPayload | null>,
 ): Promise<AuthPayload | null> {
-  const token = parseQuery(url, 'token');
+  const proto = String(req.headers['sec-websocket-protocol'] ?? '');
+  const parts = proto.split(',').map((p) => p.trim()).filter(Boolean);
+  // `faltu-auth,<token>` — the token itself rides as the second subprotocol.
+  const token =
+    parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
   if (!token) return null;
   const user = await verify(token);
   if (!user || !user.sub) return null;

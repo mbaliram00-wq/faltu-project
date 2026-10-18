@@ -138,9 +138,11 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({ refreshToken: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
-        const { accessToken } = await res.json() as { accessToken: string };
-        await saveTokens(accessToken, rt);
-        parentSetToken(accessToken);
+        const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
+        // Refresh tokens are single-use: the server consumed rt and issued a
+        // replacement, so save the new one — keeping rt strands the session.
+        await saveTokens(token, refreshToken ?? rt);
+        parentSetToken(token);
         return;
       } catch {
         // refresh failed — fall through: clear tokens, require re-login

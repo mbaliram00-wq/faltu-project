@@ -508,10 +508,29 @@ describe('markRefunded', () => {
     expect(payment.status).toBe('REFUNDED');
     expect(payment.refundedAmountPaisa).toBe(300);
     expect(prisma.payment.update).toHaveBeenCalledWith({
-      where: { id: 'pay-1' },
+      where: { id: 'pay-1', status: 'CONFIRMED' },
       data: { status: 'REFUNDED', refundedAmountPaisa: 300, refundRetryCount: 0 },
     });
     expect(onRefunded).toHaveBeenCalledWith('ord-1', 'support-1');
+  });
+
+  it('rejects a zero-paisa refund (would mark REFUNDED with no money back)', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      id: 'pay-1',
+      orderId: 'ord-1',
+      userId: 'user-1',
+      amountPaisa: 1000,
+      status: 'CONFIRMED',
+      provider: 'razorpay',
+      gatewayTxId: 'gw',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    await expect(markRefunded('pay-1', 'support-1', {}, 0)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'INVALID_REFUND_AMOUNT' },
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
   it('rejects refund amount above charged amount', async () => {

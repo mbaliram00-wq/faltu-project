@@ -155,15 +155,6 @@ export function SettingsScreen() {
           hint="Opens address management"
           testID="settings-addresses"
         />
-        <SettingsRow
-          icon="credit-card"
-          title={t('settings.wallet')}
-          description={t('settings.coins')}
-          interaction="navigation"
-          onPress={() => (navigation as any).navigate('wallet')}
-          hint="Opens your wallet"
-          testID="settings-wallet"
-        />
       </SettingsGroup>
 
       <Text style={styles.section} accessibilityRole="header">{t('settings.privacy')}</Text>

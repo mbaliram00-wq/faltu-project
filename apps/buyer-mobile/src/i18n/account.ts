@@ -11,7 +11,6 @@ const EN: Record<string, string> = {
   'profile.orders': 'Orders',
   'profile.addresses': 'Addresses',
   'profile.favourites': 'Favourites',
-  'profile.wallet': 'Wallet',
   'profile.offers': 'Offers',
   'profile.returns': 'Returns',
   'profile.notifications': 'Notifications',
@@ -44,8 +43,6 @@ const EN: Record<string, string> = {
   'settings.language': 'Language',
   'settings.delivery': 'Delivery & payments',
   'settings.addresses': 'Addresses',
-  'settings.wallet': 'Wallet',
-  'settings.coins': 'Coins',
   'settings.privacy': 'Privacy',
   'settings.privacyRow': 'Privacy & security',
   'settings.location': 'Location access',
@@ -115,7 +112,8 @@ const EN: Record<string, string> = {
   'privacy.emptySessions': 'No sessions on file.',
   'privacy.emptyKeys': 'No passkeys.',
   'privacy.emptyHistory': 'No sign-in history.',
-  'privacy.noDelete': 'Account deletion is not available.',
+  'privacy.deleteAccount': 'Delete account',
+  'privacy.deleteAccountBody': 'This permanently deletes your account. Past orders and payments stay on file for finance and compliance records.',
 };
 
 const HI: Record<string, string> = {
@@ -126,7 +124,6 @@ const HI: Record<string, string> = {
   'profile.orders': 'ऑर्डर',
   'profile.addresses': 'पते',
   'profile.favourites': 'पसंदीदा',
-  'profile.wallet': 'वॉलेट',
   'profile.offers': 'ऑफ़र',
   'profile.returns': 'रिटर्न',
   'profile.notifications': 'सूचनाएँ',
@@ -159,8 +156,6 @@ const HI: Record<string, string> = {
   'settings.language': 'भाषा',
   'settings.delivery': 'डिलीवरी और भुगतान',
   'settings.addresses': 'पते',
-  'settings.wallet': 'वॉलेट',
-  'settings.coins': 'सिक्के',
   'settings.privacy': 'गोपनीयता',
   'settings.privacyRow': 'गोपनीयता और सुरक्षा',
   'settings.location': 'लोकेशन एक्सेस',
@@ -230,7 +225,8 @@ const HI: Record<string, string> = {
   'privacy.emptySessions': 'कोई सेशन नहीं।',
   'privacy.emptyKeys': 'कोई पासकी नहीं।',
   'privacy.emptyHistory': 'कोई साइन-इन इतिहास नहीं।',
-  'privacy.noDelete': 'खाता हटाना उपलब्ध नहीं है।',
+  'privacy.deleteAccount': 'खाता हटाएँ',
+  'privacy.deleteAccountBody': 'यह आपका खाता स्थायी रूप से हटा देगा। कानूनी और वित्तीय रिकॉर्ड हेतु पिछले ऑर्डर और भुगतान फ़ाइल पर रहेंगे।',
 };
 
 const BHO: Record<string, string> = {
@@ -241,7 +237,6 @@ const BHO: Record<string, string> = {
   'profile.orders': 'ऑर्डर',
   'profile.addresses': 'पता',
   'profile.favourites': 'पसंदीदा',
-  'profile.wallet': 'वॉलेट',
   'profile.offers': 'ऑफर',
   'profile.returns': 'वापसी',
   'profile.notifications': 'सूचना',
@@ -274,8 +269,6 @@ const BHO: Record<string, string> = {
   'settings.language': 'भाषा',
   'settings.delivery': 'डिलीवरी आ भुगतान',
   'settings.addresses': 'पता',
-  'settings.wallet': 'वॉलेट',
-  'settings.coins': 'सिक्का',
   'settings.privacy': 'गोपनीयता',
   'settings.privacyRow': 'गोपनीयता आ सुरक्षा',
   'settings.location': 'लोकेशन एक्सेस',
@@ -347,7 +340,8 @@ const BHO: Record<string, string> = {
   'privacy.emptySessions': 'कौनो सेशन नइखे।',
   'privacy.emptyKeys': 'कौनो पासकी नइखे।',
   'privacy.emptyHistory': 'कौनो साइन-इन इतिहास नइखे।',
-  'privacy.noDelete': 'खाता हटावल उपलब्ध नइखे।',
+  'privacy.deleteAccount': 'खाता मिटावल',
+  'privacy.deleteAccountBody': 'ई आपन खाता स्थायी रूप स मिटा देही। कानूनी अउ सेही रिकॉर्ड हेतु पुरान ऑर्डर अउ भुगतान फ़ाइल पर रहत।',
 };
 
 /** Exported so tests can assert every locale carries the same key set. */

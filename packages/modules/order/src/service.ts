@@ -334,10 +334,18 @@ export async function createOrder(
     input.items.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      // Priced add-ons ride on the line: unit price = base + Σ customizations
-      // (integer paisa). Keeps cart totals, charge, and partner bill consistent.
-      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-      return { ...item, unitPricePaisa: price + addonPaisa };
+      // Priced add-ons ride on the line: unit price = base + Σ add-on prices
+      // (integer paisa). Only the server's own Addon prices count — a
+      // client-sent pricePaisa is never trusted (checkout money boundary);
+      // unpriced modifiers (spice level) fold zero.
+      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const customizations = (item.customizations ?? []).map((c) => ({
+        name: c.name,
+        value: c.value,
+        pricePaisa: addonPrices.get(c.name) ?? 0,
+      }));
+      const addonPaisa = customizations.reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+      return { ...item, customizations, unitPricePaisa: price + addonPaisa };
     }),
   );
   const storeIntake = await repo.getStoreIntake(input.storeId);

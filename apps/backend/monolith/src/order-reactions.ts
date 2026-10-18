@@ -124,6 +124,10 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     order: { id: string; buyerId: string; storeId: string; status: string },
     fromStatus: string,
   ): Promise<void> => {
+    // The set exists only to stop park/deny re-fires double-counting metrics;
+    // cap it so a long-lived server doesn't grow unbounded. A cleared set can
+    // re-count one parked legacy order — an acceptable metric blip.
+    if (countedFailures.size >= 20000) countedFailures.clear();
     // A park/deny fires with fromStatus === order.status — not a transition. It
     // exists so open boards refresh: buyer copy and partner effects must not
     // re-run, the ops mirror must.

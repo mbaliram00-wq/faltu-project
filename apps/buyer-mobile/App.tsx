@@ -60,7 +60,14 @@ function AppShell() {
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <NetworkBanner state={networkState} />
-      <RootNavigator cartCount={cartCount} />
+      {/* ponytail: HomeContext used to wrap only the Home stack, but OrdersScreen
+          and SearchScreen call useHome() from their own stacks — that threw
+          "useHome must be used inside HomeProvider" and crashed both tabs on
+          open. Provider now wraps the whole navigator; serviceMode/recentOrders
+          still persist across tab switches because tabs keep their screens mounted. */}
+      <HomeProvider>
+        <RootNavigator cartCount={cartCount} />
+      </HomeProvider>
       <ToastContainer />
     </View>
   );
@@ -82,12 +89,10 @@ export default function App() {
                           <LocationProvider>
                           <ServiceProvider>
                           <SearchProvider>
-                          <HomeProvider>
                             <ErrorBoundary>
                               <StatusBar style="auto" />
                               <AppShell />
                             </ErrorBoundary>
-                          </HomeProvider>
                           </SearchProvider>
                           </ServiceProvider>
                           </LocationProvider>

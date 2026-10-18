@@ -1464,7 +1464,11 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const b = req.body as Record<string, unknown>;
     const data: Record<string, unknown> = {};
     if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 200);
-    if (b.pricePaisa !== undefined) data.pricePaisa = Number(b.pricePaisa);
+    if (b.pricePaisa !== undefined) {
+      const pricePaisa = Number(b.pricePaisa);
+      if (!Number.isInteger(pricePaisa) || pricePaisa < 0) throw badRequest('pricePaisa must be an integer ≥ 0');
+      data.pricePaisa = pricePaisa;
+    }
     if (b.active !== undefined) data.active = Boolean(b.active);
     const updated = await prisma.addon.update({ where: { id }, data });
     res.json(updated);

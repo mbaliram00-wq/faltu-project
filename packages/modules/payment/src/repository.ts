@@ -344,11 +344,17 @@ export async function updateRefunded(
   id: string,
   refundAmountPaisa?: number,
 ): Promise<Payment | null> {
-  const updated = await prisma.payment.update({
-    where: { id },
+  // Guarded CAS: only a CONFIRMED payment may flip to REFUNDED — the service
+  // checks status first; this is the data-layer backstop against concurrent
+  // refunds (P2025 on rule-lost → null).
+  const row = (await prisma.payment.update({
+    where: { id, status: 'CONFIRMED' },
     data: { status: 'REFUNDED', refundedAmountPaisa: refundAmountPaisa ?? null, refundRetryCount: 0 },
-  });
-  return toPayment(updated);
+  }).catch((err: unknown) => {
+    if ((err as { code?: string })?.code !== 'P2025') throw err;
+    return null;
+  })) as { id: string } | null;
+  return row ? toPayment(row as never) : null;
 }
 
 /**

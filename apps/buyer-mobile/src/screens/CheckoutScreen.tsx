@@ -229,7 +229,13 @@ export function CheckoutScreen() {
   }, [token, serviceable, tipRupees, doCheckout, cart, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const store = stores.find((s: any) => String(s.id) === String(cart?.storeId));
+  // Same O(n)-per-render lookup the cart had — indexed once instead.
+  const storeById = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const s of stores as any[]) m.set(String(s.id), s);
+    return m;
+  }, [stores]);
+  const store = storeById.get(String(cart?.storeId ?? ''));
   const minOrderPaisa = store?.minOrderPaisa ?? 0;
   const minOrderGap = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - subtotalPaisa) : 0;
   // The fee the server charges: the city's configured fee (free above the

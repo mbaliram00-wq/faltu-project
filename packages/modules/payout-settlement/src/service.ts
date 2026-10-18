@@ -232,20 +232,68 @@ export async function createPayout(
   });
   if (existing) return existing as Payout;  let payeeId = input.payeeId;
   let payeeType = input.payeeType;
-  if (input.settlementId && (!payeeId || !payeeType)) {
+  if (input.settlementId) {
     const settlement = await prisma.payoutSettlement.findUnique({
       where: { id: input.settlementId },
     });
     if (!settlement) throw notFound('Settlement');
-    payeeId = settlement.payeeId;
-    payeeType = settlement.payeeType as 'rider' | 'partner';
+    payeeId = payeeId ?? settlement.payeeId;
+    payeeType = (payeeType ?? settlement.payeeType) as 'rider' | 'partner';
+    // Ledger truth: a settlement-linked payout pays that settlement's net, and
+    // only a READY settlement may pay (a fresh-key retry on an already-paid
+    // settlement is a double payout — same-key retries early-return above).
+    if (input.amountPaisa !== settlement.netPaisa) {
+      throw conflict(`Payout amount must equal the settlement net`, {
+        code: 'PAYOUT_AMOUNT_MISMATCH',
+        settlementNetPaisa: settlement.netPaisa,
+      });
+    }
+    if (settlement.status !== 'READY') {
+      throw conflict(`Settlement ${input.settlementId} is not READY for payout`, {
+        code: 'SETTLEMENT_NOT_READY',
+        status: settlement.status,
+      });
+    }
   }
   if (!payeeId || !payeeType) {
     throw badRequest('payeeId/payeeType required when no settlementId');
   }
 
-  let gatewayPayoutId: string | undefined;
+  // Ledger row FIRST (PENDING), PSP second: a crash after "PSP accepted" no
+  // longer loses the record — the PENDING row (idempotencyKey) stays visible
+  // to ops and a same-key retry early-returns instead of re-paying.
+  // shortcut: fresh-key retry after a post-PSP crash could still double-send
+  // (PSP-side keying is the second gate); upgrade to a claimed settlement
+  // lock when payouts get their own operator surface.
+  let payout: Payout;
+  try {
+    payout = (await prisma.payout.create({
+      data: {
+        payeeId,
+        payeeType,
+        settlementId: input.settlementId,
+        amountPaisa: input.amountPaisa,
+        method: input.method,
+        accountSnapshot: input.accountSnapshot,
+        status: 'PENDING',
+        idempotencyKey: input.idempotencyKey,
+      },
+    })) as Payout;
+  } catch (err: unknown) {
+    // Concurrent create with the same idempotencyKey → return the winner's row
+    // instead of surfacing a unique-violation 500 (and the loser must not
+    // re-run the PSP below).
+    const code = (err as { code?: string })?.code;
+    if (code !== 'P2002') throw err;
+    const winner = await prisma.payout.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+    });
+    if (!winner) throw err;
+    return winner as Payout;
+  }
+
   let status: PayoutStatus = 'PENDING';
+  let gatewayPayoutId: string | undefined;
 
   if (razorpayProvider && (input.accountSnapshot as Record<string, unknown>)?.razorpayFundAccountId) {
     try {
@@ -265,30 +313,22 @@ export async function createPayout(
     }
   }
 
-  const payout = await prisma.payout.create({
+  const final = {
+    ...payout,
+    status,
+    gatewayPayoutId: gatewayPayoutId ?? null,
+    failureReason: status === 'FAILED' ? 'PSP call failed' : null,
+    processedAt: status === 'SUCCESS' ? new Date() : null,
+  };
+
+  await prisma.payout.update({
+    where: { id: payout.id },
     data: {
-      payeeId,
-      payeeType,
-      settlementId: input.settlementId,
-      amountPaisa: input.amountPaisa,
-      method: input.method,
-      accountSnapshot: input.accountSnapshot,
       status,
-      idempotencyKey: input.idempotencyKey,
-      gatewayPayoutId,
-      failureReason: status === 'FAILED' ? 'PSP call failed' : null,
-      processedAt: status === 'SUCCESS' ? new Date() : null,
+      gatewayPayoutId: final.gatewayPayoutId,
+      failureReason: final.failureReason,
+      processedAt: final.processedAt,
     },
-  }).catch(async (err: unknown) => {
-    // Concurrent create with the same idempotencyKey → return the winner's row
-    // instead of surfacing a unique-violation 500.
-    const code = (err as { code?: string })?.code;
-    if (code !== 'P2002') throw err;
-    const winner = await prisma.payout.findUnique({
-      where: { idempotencyKey: input.idempotencyKey },
-    });
-    if (!winner) throw err;
-    return winner;
   });
 
   // Only a payout that reached the PSP (SUCCESS/PROCESSING) locks the
@@ -302,7 +342,7 @@ export async function createPayout(
     });
   }
 
-  return payout as Payout;
+  return final;
 }
 
 /** C1.4: Get earnings (read-only accrual) for a payee. */

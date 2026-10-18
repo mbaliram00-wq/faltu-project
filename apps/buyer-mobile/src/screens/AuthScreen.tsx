@@ -1,6 +1,5 @@
 /**
- * AuthScreen — phone number + OTP verification flow.
- * Stubs requestOtp/verifyOtp — wire to Firebase Auth or backend OTP endpoint when available.
+ * AuthScreen — phone number + OTP verification flow (wired to /auth/otp/send + /auth/otp/verify).
  * Current backend only supports JWT paste (dev); this screen is the consumer-ready replacement.
  */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
@@ -59,7 +58,7 @@ export function AuthScreen() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${apiBaseUrl()}/auth/otp/request`, {
+      const res = await fetch(`${apiBaseUrl()}/auth/otp/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: clean }),
@@ -85,14 +84,15 @@ export function AuthScreen() {
       const res = await fetch(`${apiBaseUrl()}/auth/otp/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: phone.replace(/\D/g, ''), otp }),
+        // Server contract: { phone, code } → { token, refreshToken, userId, role }
+        body: JSON.stringify({ phone: phone.replace(/\D/g, ''), code: otp }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.message ?? `Verification failed (${res.status})`);
       }
-      const { accessToken, refreshToken } = await res.json();
-      await setToken(accessToken, refreshToken);
+      const { token, refreshToken } = await res.json();
+      await setToken(token, refreshToken);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Verification failed');
     } finally {
