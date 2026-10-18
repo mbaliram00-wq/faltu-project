@@ -344,27 +344,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     [say],
   );
 
-  const devLogin = useCallback(async () => {
-    setDevBusy(true);
-    try {
-      const r = await fetch(`${API_BASE}/auth/dev-login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: '88888888-8888-4888-8888-888888888888',
-          role: 'partner',
-          storeId: '22222222-2222-4222-8222-222222222222',
-        }),
-      });
-      const j = (await r.json()) as { token?: string; message?: string };
-      if (!r.ok || !j.token) throw new Error(j.message ?? `HTTP ${r.status}`);
-      await signIn(j.token);
-    } catch (e) {
-      say(friendlyError(e), 'error');
-    } finally {
-      setDevBusy(false);
-    }
-  }, [signIn, say]);
+  const devLogin = useCallback(
+    async (userId: string, role: string, storeId?: string) => {
+      setDevBusy(true);
+      try {
+        const r = await fetch(`${API_BASE}/auth/dev-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, role, storeId }),
+        });
+        const j = (await r.json()) as { token?: string; message?: string };
+        if (!r.ok || !j.token) throw new Error(j.message ?? `HTTP ${r.status}`);
+        await signIn(j.token);
+      } catch (e) {
+        say(friendlyError(e), 'error');
+      } finally {
+        setDevBusy(false);
+      }
+    },
+    [signIn, say],
+  );
 
   const signOut = useCallback(async () => {
     await AsyncStorage.removeItem(TOKEN_KEY);
@@ -1076,14 +1075,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <View style={{ marginTop: space.sm, gap: space.xs }}>
               <Btn title="Sign in" onPress={() => void signIn(tokenDraft)} accessibilityHint="Validates the token and loads the console" />
               {__DEV__ ? (
-                <Btn
-                  title="Dev login"
-                  variant="soft"
-                  loading={devBusy}
-                  onPress={() => void devLogin()}
-                  accessibilityLabel="Dev login"
-                  accessibilityHint="Mints a seed partner JWT on the dev backend"
-                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  <Btn title="Dev: kitchen" variant="soft" loading={devBusy} onPress={() => void devLogin('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'kitchen', '22222222-2222-4222-8222-222222222222')} accessibilityLabel="Dev login kitchen" />
+                  <Btn title="Dev: partner" variant="soft" loading={devBusy} onPress={() => void devLogin('88888888-8888-4888-8888-888888888888', 'partner', '22222222-2222-4222-8222-222222222222')} accessibilityLabel="Dev login partner" />
+                  <Btn title="Dev: manager" variant="soft" loading={devBusy} onPress={() => void devLogin('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'manager', '22222222-2222-4222-8222-222222222222')} accessibilityLabel="Dev login manager" />
+                  <Btn title="Dev: admin" variant="soft" loading={devBusy} onPress={() => void devLogin('99999999-9999-4999-8999-999999999999', 'admin')} accessibilityLabel="Dev login admin" />
+                </View>
               ) : null}
             </View>
           </Card>
