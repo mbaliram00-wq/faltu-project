@@ -50,8 +50,6 @@
 | `apps/backend/ws-gateway/src/gateway.test.ts` | ws-gateway | 22 tests |
 | `apps/buyer-app/src/basket-goal.test.ts` | buyer-app | 11 tests |
 | `apps/buyer-app/src/cart-stepper.test.ts` | buyer-app | 10 tests |
-| `apps/buyer-app/src/components/WAIBadge.test.ts` | buyer-app | 3 tests |
-| `apps/buyer-app/src/components/WVoiceControl.test.ts` | buyer-app | 9 tests |
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
 | `apps/buyer-app/src/frequently-bought-together.test.ts` | buyer-app | 6 tests |
 | `apps/buyer-app/src/per-unit-price.test.ts` | buyer-app | 13 tests |

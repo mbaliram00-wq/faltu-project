@@ -393,7 +393,6 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     requireAuth,
     validate(applyPromoBodySchema),
     asyncHandler(async (req, res) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const { code } = req.body as { code: string };
       if (!deps.resolvePromo) {
         throw badRequest('Promo not configured');

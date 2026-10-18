@@ -598,7 +598,6 @@ const aiLimiter = makeLimiter(30, 60_000, userIdKey);             // 30 req/min 
 const STUCK_ORDER_STATUSES = SLA_STUCK_STATUSES;
 const STUCK_ORDER_MS = 45 * 60 * 1000;
 // Return requests awaiting ops action (PENDING) older than 2h.
-const STUCK_RETURN_MS = 2 * 60 * 60 * 1000;
 
 app.get('/metrics', async (_req: Request, res: Response) => {
   try {
@@ -703,7 +702,7 @@ app.get('/openapi.yaml', (_req: Request, res: Response) => {
 
 // ponytail: placeholder SVGs for products without uploaded images — uuid ids
 // fall through to imageRoutes (registered below) which serves stored bytes.
-import { categoryColor, placeholderSvg, placeholderEtag } from './placeholder-image.js';
+import { placeholderSvg, placeholderEtag } from './placeholder-image.js';
 
 app.get(
   '/images/:productId',

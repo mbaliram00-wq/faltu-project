@@ -14,7 +14,6 @@ import {
   listCampaigns,
   setCampaignStatus,
   rankCampaigns,
-  relevanceOf,
   AD_STATUSES,
   type RankInput,
 } from './service.js';

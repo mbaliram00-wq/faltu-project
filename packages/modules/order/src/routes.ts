@@ -7,7 +7,6 @@ import { prisma } from '@faltu/db';
 import * as service from './service.js';
 import * as repo from './repository.js';
 import { cxReply } from './cx.js';
-import { noteStore } from './service.js';
 import {
   canAccessOrder,
   canRequestTransition,
@@ -898,7 +897,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       const id = req.params['id'] as string;
       const existing = await service.getOrder(id);
       if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
-      const body = returnPhotoSchema.parse(req.body);
+      // Schema already enforced by validate(returnPhotoSchema); body unused until vision ships.
       // ponytail: vision seam always undefined — inline until multimodal provider ships
       res.json({ verdict: 'unverifiable', confidence: 0, reason: 'no vision model' });
     }),
