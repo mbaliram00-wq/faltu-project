@@ -57,6 +57,7 @@ supported state files and their route owners:
 - `MCP-ENGINEERING-LEARNING.md` is the legacy filename for that same
   `learn-mcp` route, not a separate route.
 - `AGENT-SKILLS-LEARNING.md` belongs to `learn-agent-skills`.
+- `REVERSE-ENGINEERING-LEARNING.md` belongs to `learn-reverse-engineering`.
 - `CLAUDE-CERTIFICATION.md` belongs to `claude-certification`.
 
 If the learner names a route in a resume or continue request, dispatch to its
@@ -98,6 +99,16 @@ copy Agent Skills state into `LEARNING.md`; the dedicated tutor owns the
 five-lesson order, real-host evidence, sandbox boundaries, the Lesson 25 and
 tool-poisoning prerequisite gate before Lesson 26, and the release gate.
 
+## Focused Reverse Engineering handoff
+
+If the learner asks for the Reverse Engineering route, or
+`REVERSE-ENGINEERING-LEARNING.md` exists and they ask to continue or resume it,
+hand off to the portable skill `learn-reverse-engineering`. Its source of truth
+is `learning-paths/reverse-engineering.json`. Render the handoff with the host
+invocation contract. Do not copy its state into `LEARNING.md`; the dedicated
+tutor owns the fourteen-lesson order and the `own-binaries-only` check before
+Lesson 32.
+
 ## Step 0 — Locate state
 
 Read `LEARNING.md` from the current directory.
@@ -124,6 +135,10 @@ picked at random. No stakes, no score — one sentence of feedback per answer.
 Retrieval after a gap is what moves knowledge to long-term memory; that is
 this step's entire job. If the learner gets both wrong, offer to re-do that
 lesson instead of advancing, but let them choose.
+
+Keep each correct option private until the learner answers. Never put a real
+answer letter, a likely answer, or the quiz's answer distribution in a
+reply-format hint. In plain text, use `Reply with one letter: <A|B|C|D>.`
 
 ## Step 2 — Teach the lesson
 
@@ -153,7 +168,8 @@ artifact. Teach it in that order, interactively:
 Fetch `quiz.json` and ask every question whose `stage` is `"post"` (fall
 back to all questions if none are marked). One at a time, lettered options,
 no hints. After each answer, give the verdict and the explanation from the
-file. Report the score as `N/M`.
+file. Do not expose `correct`, the answer index, or a literal answer-letter
+example before the learner responds. Report the score as `N/M`.
 
 ## Step 4 — Record
 

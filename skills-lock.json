@@ -5,55 +5,61 @@
       "source": "tt-a1i/archify",
       "sourceType": "github",
       "skillPath": "archify/SKILL.md",
-      "computedHash": "4317bc82ecb43a3a5279fed696a2f4afd25c189d4412e83d4558ed0f281f7d1e"
+      "computedHash": "55c126d68c1fbef114ccdef8dd0e7f046419dc9203ac7f6dab1728f6bab3ca71"
     },
     "check-understanding": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/check-understanding/SKILL.md",
-      "computedHash": "780529b482c1a3f0474f484eaae1d06bf56d7113d94336fc2597a1d6ae48ddf4"
+      "computedHash": "c6e2e985794e281922872af186dd0aba1920faca1950ecf85e9596b53ced56d9"
     },
     "claude-certification": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/claude-certification/SKILL.md",
-      "computedHash": "75b67ea6a613aacd97fdb527bc3136758d1f1a2dc4a27fcc30a29e05066b9f5c"
+      "computedHash": "88c0ebd8c3b0f499b0862f2660ae182d65565d03cdd1a5399205d828c60ec67b"
     },
     "course-guide": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/course-guide/SKILL.md",
-      "computedHash": "5fc63970ab8ab913a80cf77a0387797e92d18a536450d5f8f53df47938cea45a"
+      "computedHash": "a0c5b9177ada5dc1843f4e289eba0d8b91f25e086404a6a8df04bcae8ea4e9a0"
     },
     "find-your-level": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/find-your-level/SKILL.md",
-      "computedHash": "83549d9d2abb5d0f1a7a4619fd0e24745cb4e17387587bbfe927b19323666f20"
+      "computedHash": "ef03733fc740119b4f63a16311f50ab1c21c6f0314183d198d6df38723507dd3"
     },
     "learn": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/learn/SKILL.md",
-      "computedHash": "3dd04c377085fb30ed6e0b0a127921772c08c2651cd38c5bd68d8380a6f42d64"
+      "computedHash": "2206632ab94aabe191d2ee0626d3211af4c754d3afff319f20f537309c1fb968"
     },
     "learn-agent-skills": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/learn-agent-skills/SKILL.md",
-      "computedHash": "bea5e6a866771cb6276cea92f00b418b26640dfc666681f30dfcf59f7b6ceb0a"
+      "computedHash": "927135e7dc9e46bc2c0dee4fb633462917b6079dec25af0f5796fa44115f28b9"
     },
     "learn-mcp": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/learn-mcp/SKILL.md",
-      "computedHash": "0b03cc15b10b4517ca1aeddf9eef255fab92a4913a65a0710099242c9bdb8e25"
+      "computedHash": "179fd74f575e064bd36e8e7dc57469866dabe981eed2daf75f7160a808097e48"
     },
     "start-learning": {
       "source": "rohitg00/ai-engineering-from-scratch",
       "sourceType": "github",
       "skillPath": "skills/start-learning/SKILL.md",
-      "computedHash": "477e07727a3e38232df3406c6b1bdb76ba24832c2effde37ec78891d947cda6b"
+      "computedHash": "f56ad7d0cce9afe03d6f94489a2cc7d047b8fd8a1f5d25517a7da75f712d44f5"
+    },
+    "learn-reverse-engineering": {
+      "source": "rohitg00/ai-engineering-from-scratch",
+      "sourceType": "github",
+      "skillPath": "skills/learn-reverse-engineering/SKILL.md",
+      "computedHash": "5e11cb113886245f60280e97b8a39c20eb5773c14667320cdb7a2d98aeeb3939"
     }
   }
 }
