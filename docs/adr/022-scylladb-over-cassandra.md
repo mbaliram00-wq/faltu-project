@@ -1,7 +1,7 @@
 # ADR-022: ScyllaDB over Apache Cassandra for Time-Series Data
 
 **Status:** Accepted **Date:** 2026-07-18 **Last Updated:** 2026-07-18 **Cross-reference:**
-[`SCYLLADB_MIGRATION.md`](../archive/SCYLLADB_MIGRATION.md), [`DATA_MODEL.md`](../DATA_MODEL.md),
+`SCYLLADB_MIGRATION.md` (archive removed 2026-10), [`DATA_MODEL.md`](../DATA_MODEL.md),
 [`ARCHITECTURE.md`](../ARCHITECTURE.md)
 
 ## Context

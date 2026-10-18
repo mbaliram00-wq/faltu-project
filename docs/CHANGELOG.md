@@ -5,9 +5,8 @@
 
 Keep a Changelog style. Only real releases / honesty fixes.
 
-Historical micro-stage spam (Stages 6–530 narrative):  
-[`archive/CHANGELOG-through-2026-08-02.md`](./archive/CHANGELOG-through-2026-08-02.md)  
-Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recoverable from git history).
+Historical micro-stage spam (Stages 6–530 narrative): superseded — the full record is in git history (commit before `archive/` was removed 2026-10-18).
+  Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recoverable from git history).
 
 ## [Unreleased]
 

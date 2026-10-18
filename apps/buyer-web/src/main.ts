@@ -3357,7 +3357,8 @@ bindEvent(document.querySelector('#applyPlan'), 'click', () => {
       setStatus('Pick a store first', 'error');
       return;
     }
-    // ponytail: review-before-apply, per ai-plan-interaction-architecture.md
+    // ponytail: review-before-apply — the plan is shown to the buyer before any
+    // cart mutation, so a rejected stage can never have already applied.
     const plan = aiPlan;
     const btn = document.querySelector('#applyPlan') as HTMLButtonElement;
     const confirmMsg = `Apply ${plan.lines.length} items (₹${(planTotalPaisa(plan) / 100).toFixed(2)})? This replaces your current cart.`;

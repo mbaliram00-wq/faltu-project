@@ -953,8 +953,8 @@ const orderStock: OrderServiceDeps = {
     });
   },
   /**
-   * B.5 — Autonomous CX agent (ai-integration-plan.md B.5): local Ollama when
-   * LLM_ENABLED=1 refines the rules-first canned reply, else rules stand.
+   * B.5 — Autonomous CX agent: local Ollama when LLM_ENABLED=1 refines the
+   * rules-first canned reply, else rules stand.
    */
   cxLlm:
     env.LLM_ENABLED === '1'
@@ -2006,8 +2006,8 @@ app.use(
 );
 
 // Content moderation: Stage 1 pre-filter + policy engine + human review queue.
-// Reply suggestions (ai-integration-plan.md B.6): local Ollama when LLM_ENABLED=1,
-// else deterministic canned drafts inside the module.
+// Reply suggestions: local Ollama when LLM_ENABLED=1, else deterministic
+// canned drafts inside the module.
 app.use(
   '/moderation',
   adminLimiter,

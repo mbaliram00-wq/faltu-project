@@ -1414,7 +1414,7 @@ html.dark .liquid-segmented-btn--active {
   outline-offset: 2px;
 }
 
-/* AI plan conversation panel (docs/design/ai-plan-ui-spec.md) */
+/* AI plan conversation panel — composer + turn history, rendered before apply */
 .plan-empty {
   color: var(--color-text-muted);
   font-size: 0.8125rem;

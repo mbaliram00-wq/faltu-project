@@ -1,6 +1,6 @@
 # ADR-012: Delete root `services/` dual-home tree
 
-**Status:** Accepted **Date:** 2026-07-09 **Inventory:** [`docs/archive/services-legacy-inventory-2026-07-09.md`](../archive/services-legacy-inventory-2026-07-09.md)
+**Status:** Accepted **Date:** 2026-07-09 **Inventory:** `docs/archive/services-legacy-inventory-2026-07-09.md` (archive removed 2026-10)
 
 ## Context
 

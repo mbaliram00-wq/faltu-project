@@ -949,11 +949,11 @@ export interface RepositionSuggestion {
 }
 
 /**
- * B.3 Predictive Rider Pre-Positioning (docs/ai-integration-plan.md) — advisory,
- * read-only. Ranks surge zones by multiplier (>= minDemandMultiplier), censuses
- * idle riders in the k-ring around each zone centroid; zones with zero idle
- * riders nearby are reposition targets. Actuation (moving riders to
- * `centroidCell`) is a caller seam.
+ * B.3 Predictive Rider Pre-Positioning — advisory, read-only. Ranks surge
+ * zones by multiplier (>= minDemandMultiplier), censuses idle riders in the
+ * k-ring around each zone centroid; zones with zero idle riders nearby are
+ * reposition targets. Actuation (moving riders to `centroidCell`) is a caller
+ * seam.
  */
 export async function suggestRepositioning(
   deps: DispatchServiceDeps = {},

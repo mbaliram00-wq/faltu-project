@@ -327,7 +327,7 @@ in schema but was unused on the runtime path. Razorpay is at-least-once.
 ## ADR-012: Delete root `services/` dual-home tree
 
 **Status:** Accepted **Date:** 2026-07-09 **Canonical write-up:** [`docs/adr/012-delete-services-dual-home.md`](./adr/012-delete-services-dual-home.md) **Inventory:**
-[`docs/archive/services-legacy-inventory-2026-07-09.md`](./archive/services-legacy-inventory-2026-07-09.md)
+`docs/archive/services-legacy-inventory-2026-07-09.md` (archive removed 2026-10)
 
 ### Context
 
