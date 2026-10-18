@@ -223,7 +223,7 @@ token = jwt.encode(
 | `GET /health` | Not required |
 | `GET /healthz` | Not required |
 | `GET /readyz` | Not required |
-| `POST /analytics/events` | Not required (rate-limited; @faltu/analytics SDK batch ingest) |
+| `POST /analytics/events` | Bearer — any authenticated user (global rate limit applies; @faltu/analytics SDK batch ingest) |
 
 ### Protected endpoints
 
@@ -487,6 +487,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code }` → `{ token, userId, role: "buyer" }`; 401 `OTP_INVALID`; 403 `NOT_A_BUYER` |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
+| `DELETE` | `/auth/me` | Yes (bearer/cookie) | Play/DPDP account self-deletion — buyer only; anonymizes contact data + device tokens, orders/payments retained; clears session cookie |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
 | `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring (`errors.ratio` null below the sample floor — this process only) (REALTIME_OPS_DASHBOARD.md) |
 | `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
@@ -554,7 +555,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/moderation/rules/:id` | admin | Update rule (any of pattern/action/reason/excludeCategories/enabled) |
 | `DELETE` | `/moderation/rules/:id` | admin | Delete rule (204) |
 | `POST` | `/moderation/sla-scan` | admin | Escalate PENDING reviews past SLA (`{ olderThanMs? }`); idempotent → `{ escalated, count }` |
-| `GET` | `/inventory/:storeId` | Yes | Stock; filters · Stage 170 reserved bounds · Stage 173 q |
+| `GET` | `/inventory/:storeId` | Yes | Stock; `?limit=` (1–500). Stage 85–485 filter zoo removed 2026-10 (zero consumers) |
 | `GET` | `/inventory/:storeId/:productId` | Yes | Get available, reserved, consumed stock |
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |

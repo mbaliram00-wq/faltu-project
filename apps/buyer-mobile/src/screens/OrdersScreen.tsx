@@ -103,7 +103,18 @@ export function OrdersScreen() {
       try {
         const o: any = await api.cancelOrder(orderId);
         await refresh();
-        toast('success', o.refund?.paymentStatus === 'REFUNDED' ? 'Cancelled — refund initiated' : 'Order cancelled');
+        // COD and async PSP refunds are not instant: the order is cancelled
+        // before the money moves, so "refund initiated" is the honest line and
+        // "cancelled" alone reads like the buyer lost nothing.
+        const refundStatus = String(o?.refund?.paymentStatus ?? '');
+        toast(
+          'success',
+          refundStatus === 'REFUNDED'
+            ? 'Cancelled — refund initiated'
+            : refundStatus
+              ? `Cancelled — refund ${refundStatus.toLowerCase()}`
+              : 'Cancelled',
+        );
         setStatusMsg('');
       } catch (e) {
         toast('error', 'Cancel failed');

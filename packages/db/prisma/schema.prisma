@@ -244,6 +244,8 @@ model User {
   accountAgeDays         Int                     @default(0)
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
+  /** Non-null once the account self-deletes (Play/DPDP); refresh rejects it, remaining access-token leeway ≤ signToken TTL (24h). */
+  deletedAt              DateTime?
   orders                 Order[]
   payments               Payment[]
   notifications          Notification[]

@@ -1,6 +1,6 @@
 /**
- * Privacy & security — sessions, passkeys, sign-in history.
- * No delete-account API, so that control is absent.
+ * Privacy & security — sessions, passkeys, sign-in history, account deletion
+ * (POST confirm → DELETE /auth/me, then the session ends).
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -8,6 +8,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useSecureAuth } from '../state/SecureAuthProvider';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
 import { SkeletonView } from '../components/SkeletonView';
@@ -29,6 +30,7 @@ export function PrivacyScreen() {
   const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
+  const { clearToken } = useSecureAuth();
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [keys, setKeys] = useState<Credential[] | null>(null);
   const [history, setHistory] = useState<History[] | null>(null);
@@ -71,6 +73,25 @@ export function PrivacyScreen() {
         style: 'destructive',
         onPress: () => {
           void api.deleteCredential(id).then(load).catch((e) => setError(errorMessage(e)));
+        },
+      },
+    ]);
+  };
+
+  const deleteAccount = () => {
+    Alert.alert(t('privacy.deleteAccount'), t('privacy.deleteAccountBody'), [
+      { text: t('addr.cancel'), style: 'cancel' },
+      {
+        text: t('privacy.deleteAccount'),
+        style: 'destructive',
+        onPress: () => {
+          // Server anonymizes the account; dropping the local token ends the
+          // session so the app gates back to sign-in even if the call payload
+          // lingers on screen.
+          void api
+            .deleteAccount()
+            .then(() => clearToken())
+            .catch((e) => setError(errorMessage(e)));
         },
       },
     ]);
@@ -140,7 +161,18 @@ export function PrivacyScreen() {
         </View>
       )}
 
-      <Text style={[styles.hint, { marginTop: 16 }]}>{t('privacy.noDelete')}</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('privacy.deleteAccount')}</Text>
+      <SettingsGroup>
+        <SettingsRow
+          icon="trash"
+          title={t('privacy.deleteAccount')}
+          description={t('privacy.deleteAccountBody')}
+          interaction="action"
+          destructive
+          onPress={deleteAccount}
+          hint={t('privacy.deleteAccount')}
+        />
+      </SettingsGroup>
     </ScrollView>
   );
 }

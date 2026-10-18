@@ -212,8 +212,6 @@ let planHistory: {
 }[] = [];
 let planGenerating = false;
 let returnRequests: { id: string; orderId: string; status: string; reasonCode: string; description: string | null; createdAt: string }[] = [];
-let membership: { tier: string; status: string; expiresAt: string } | null = null;
-let coinsPaisa = 0;
 let notifUnread = 0;
 /** Stage 34: inbox filter — only unread when true. */
 let notifUnreadOnly = false;
@@ -2221,12 +2219,6 @@ function render() {
             .map((g) => `<li>${g.badge} · ${escapeHtml(g.name)} · ₹${(g.pricePaisa / 100).toFixed(2)}</li>`)
             .join('') || '<li class="muted">Gourmet section loads on demand</li>'}
         </ul>
-        <div class="row" style="margin-top:.5rem">
-          <input id="inviteCode" placeholder="INVITE-CODE" style="max-width:10rem" />
-          <button type="button" id="claimInvite" class="ghost" aria-label="Claim Pro membership">Claim Pro</button>
-          <button type="button" id="loadMember" class="ghost" aria-label="Load membership info">My Pro</button>
-        </div>
-        <p class="muted">${membership ? `Pro ${membership.status} till ${new Date(membership.expiresAt).toLocaleDateString()} · coins ₹${(coinsPaisa / 100).toFixed(2)}` : 'No membership yet'}</p>
       </section>
 
       <section class="card">
@@ -3151,8 +3143,6 @@ function render() {
         <h2 class="u-m0">${icon('user', 'icon-sm')} Profile</h2>
         <div class="muted" style="margin:.5rem 0 1rem">
           ${token ? 'Logged in' : 'Not logged in'}
-          ${membership ? ` · Pro ${membership.status} till ${new Date(membership.expiresAt).toLocaleDateString()}` : ''}
-          ${coinsPaisa > 0 ? ` · ${fmtPaisa(coinsPaisa)} coins` : ''}
         </div>
         <div class="row" style="flex-wrap:wrap;gap:.5rem;margin-bottom:1rem">
           <button type="button" id="loadProfileData" class="ghost" aria-label="Load data — load profile data">Load data</button>
@@ -3249,7 +3239,6 @@ function render() {
           <li><strong>What payment methods are accepted?</strong><div class="muted">Cash on Delivery (COD) is the default. More methods coming soon.</div></li>
           <li><strong>How does delivery work?</strong><div class="muted">Orders are delivered within ${selectedCity()?.slaMinutes ?? 10} minutes from the nearest store.</div></li>
           <li><strong>How do I save an address?</strong><div class="muted">Enter lat/lng coordinates and tap Save to book. Use geolocation to auto-detect.</div></li>
-          <li><strong>What is Pro membership?</strong><div class="muted">Pro gives free delivery, exclusive offers, and priority support. Claim an invite code to join.</div></li>
         </ul>
         <div style="margin-top:1rem">
           <h3 style="margin:0 0 .5rem;font-size:0.9rem">Contact</h3>
@@ -3396,33 +3385,6 @@ bindEvent(document.querySelector('#loadGourmet'), 'click', () => {
       })
       .catch((e) => setStatus(friendlyError(e)));
   });
-bindEvent(document.querySelector('#claimInvite'), 'click', () => {
-    const code = (document.querySelector('#inviteCode') as HTMLInputElement).value.trim();
-    if (!code) {
-      setStatus('Enter an invite code');
-      return;
-    }
-    void client()
-      .claimInvite(code)
-      .then(() => {
-        setStatus('Pro claimed!');
-        void client().getCoins().then((c) => { coinsPaisa = c.balancePaisa; });
-      })
-      .catch((e) => setStatus(`Claim failed: ${friendlyError(e)}`));
-  });
-bindEvent(document.querySelector('#loadMember'), 'click', () => {
-    void client()
-      .getMembership()
-      .then((m) => {
-        membership = m;
-        return client().getCoins();
-      })
-      .then((c) => {
-        coinsPaisa = c.balancePaisa;
-        setStatus('Membership loaded');
-      })
-      .catch((e) => setStatus(friendlyError(e)));
-  });
 bindEvent(document.querySelector('#loadSecurity'), 'click', () => {
     void (async () => {
       try {
@@ -3447,8 +3409,6 @@ async function loadProfileData() {
     mySessions = ses;
     myCredentials = cred;
     loginHistory = hist;
-    const c = await client().getCoins().catch(() => ({ balancePaisa: 0 }));
-    coinsPaisa = c.balancePaisa;
     setStatus('Profile data loaded');
     render();
   } catch (e) {

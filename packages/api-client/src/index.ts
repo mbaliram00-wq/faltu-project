@@ -774,87 +774,7 @@ export interface FaltuApiClient {
     webhookSecret: string,
   ) => Promise<Payment>;
   getInventory: (storeId: string, productId: string) => Promise<InventoryLevel>;
-  listStoreInventory: (
-    storeId: string,
-    opts?: {
-      limit?: number;
-      inStock?: boolean;
-      maxAvailable?: number;
-      minAvailable?: number;
-      /** Stage 123 */
-      reservedOnly?: boolean;
-      /** Stage 132 */
-      productIdPrefix?: string;
-      /** Stage 142 */
-      sort?:
-        | 'available_asc'
-        | 'available_desc'
-        | 'reserved_asc'
-        | 'reserved_desc'
-        | 'productId_asc'
-        | 'productId_desc'
-        | 'consumed_asc'
-        | 'consumed_desc'
-        | 'total_asc'
-        | 'total_desc';
-      /** Stage 152 */
-      offset?: number;
-      /** Stage 162 */
-      maxReserved?: number;
-      /** Stage 170 */
-      minReserved?: number;
-      /** Stage 173 */
-      q?: string;
-      /** Stage 213 */
-      productIdSuffix?: string;
-      /** Stage 223 */
-      consumedOnly?: boolean;
-      /** Stage 243 */
-      minConsumed?: number;
-      /** Stage 253 */
-      maxConsumed?: number;
-      /** Stage 263 */
-      productId?: string;
-      /** Stage 273 */
-      zeroAvailable?: boolean;
-      /** Stage 281 */
-      zeroReserved?: boolean;
-      /** Stage 293 */
-      zeroConsumed?: boolean;
-      /** Stage 301 */
-      excludeProductId?: string;
-      /** Stage 313 */
-      excludeProductIdPrefix?: string;
-      /** Stage 321 */
-      excludeProductIdSuffix?: string;
-          /** Stage 333 */
-      excludeProductIdContains?: string;
-      /** Stage 353 */
-      zeroTotal?: boolean;
-      /** Stage 373 */
-      hasStock?: boolean;
-      /** Stage 393 */
-      positiveAvailable?: boolean;
-      /** Stage 401 */
-      positiveReserved?: boolean;
-      /** Stage 413 */
-      minTotal?: number;
-      /** Stage 422 */
-      maxTotal?: number;
-      /** Stage 433 */
-      productIdContains?: string;
-      /** Stage 453 */
-      notInStock?: boolean;
-      /** Stage 478 */
-      exactTotal?: number;
-      /** Stage 483 */
-      exactReserved?: number;
-      /** Stage 484 */
-      exactAvailable?: number;
-      /** Stage 485 */
-      exactConsumed?: number;
-},
-  ) => Promise<InventoryLevel[]>;
+  listStoreInventory: (storeId: string, opts?: { limit?: number }) => Promise<InventoryLevel[]>;
   restockInventory: (storeId: string, productId: string, quantity: number) => Promise<InventoryLevel>;
   postInventoryCount: (
     storeId: string,
@@ -1566,6 +1486,8 @@ export interface FaltuApiClient {
   >;
   /** Security Center: revoke one session. */
   revokeSession: (sessionId: string) => Promise<void>;
+  /** Play/DPDP account self-deletion: anonymizes contact data, keeps order history for retention. */
+  deleteAccount: () => Promise<{ ok: boolean }>;
   /** Security Center: list own passkeys. */
   listCredentials: () => Promise<
     { credentialId: string; userId: string; counter: number; createdAt: string }[]
@@ -1591,12 +1513,6 @@ export interface FaltuApiClient {
     abortedStage?: string;
     stages: { name: string; kind: 'llm' | 'deterministic'; ms: number; timedOut?: boolean }[];
   }>;
-  /** Subscription: claim invite code. */
-  claimInvite: (code: string) => Promise<{ userId: string; tier: string; status: string; expiresAt: string }>;
-  /** Subscription: my membership (null when none). */
-  getMembership: () => Promise<{ userId: string; tier: string; status: string; expiresAt: string } | null>;
-  /** Subscription: Z-Coins balance. */
-  getCoins: () => Promise<{ balancePaisa: number; totalEarnedPaisa: number; totalRedeemedPaisa: number }>;
   /** Supplier: my supply orders. */
   listSupplyOrders: () => Promise<
     {
@@ -1650,8 +1566,6 @@ export interface FaltuApiClient {
   drStatus: () => Promise<{ state: string; failureStreak: number; reason?: string; replayOffset?: string }>;
   /** DR: manual tick. */
   drTick: () => Promise<{ state: string; failureStreak: number; reason?: string }>;
-  /** Subscriptions: ops issues an invite code. */
-  issueInvite: (code: string, maxUses?: number) => Promise<{ code: string; maxUses: number; uses: number }>;
   /** Gourmet: curate a product into the section. */
   curateProduct: (productId: string, rank: number, badge?: string, pricePaisa?: number) => Promise<unknown>;
   /** Pharmacy: list pharmacies. */
@@ -2981,52 +2895,6 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     listStoreInventory: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
-      if (opts?.inStock) params.set('inStock', 'true');
-      if (opts?.maxAvailable !== undefined) {
-        params.set('maxAvailable', String(opts.maxAvailable));
-      }
-      if (opts?.minAvailable !== undefined) {
-        params.set('minAvailable', String(opts.minAvailable));
-      }
-      if (opts?.reservedOnly) params.set('reservedOnly', 'true');
-      if (opts?.productIdPrefix) params.set('productIdPrefix', opts.productIdPrefix);
-      if (opts?.sort) params.set('sort', opts.sort);
-      if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
-      if (opts?.maxReserved !== undefined) {
-        params.set('maxReserved', String(opts.maxReserved));
-      }
-      if (opts?.minReserved !== undefined) {
-        params.set('minReserved', String(opts.minReserved));
-      }
-      if (opts?.q) params.set('q', opts.q);
-      if (opts?.productIdSuffix) params.set('productIdSuffix', opts.productIdSuffix);
-      if (opts?.consumedOnly) params.set('consumedOnly', 'true');
-      if (opts?.minConsumed !== undefined) {
-        params.set('minConsumed', String(opts.minConsumed));
-      }
-      if (opts?.maxConsumed !== undefined) {
-        params.set('maxConsumed', String(opts.maxConsumed));
-      }
-      if (opts?.productId) params.set('productId', opts.productId);
-      if (opts?.zeroAvailable) params.set('zeroAvailable', 'true');
-      if (opts?.zeroReserved) params.set('zeroReserved', 'true');
-      if (opts?.zeroConsumed) params.set('zeroConsumed', 'true');
-      if (opts?.zeroTotal) params.set('zeroTotal', 'true');
-      if (opts?.hasStock) params.set('hasStock', 'true');
-      if (opts?.positiveAvailable) params.set('positiveAvailable', 'true');
-      if (opts?.positiveReserved) params.set('positiveReserved', 'true');
-      if (opts?.minTotal !== undefined) params.set('minTotal', String(opts.minTotal));
-      if (opts?.maxTotal !== undefined) params.set('maxTotal', String(opts.maxTotal));
-      if (opts?.productIdContains) params.set('productIdContains', opts.productIdContains);
-      if (opts?.notInStock) params.set('notInStock', 'true');
-      if (opts?.exactTotal !== undefined) params.set('exactTotal', String(opts.exactTotal));
-      if (opts?.exactReserved !== undefined) params.set('exactReserved', String(opts.exactReserved));
-      if (opts?.exactAvailable !== undefined) params.set('exactAvailable', String(opts.exactAvailable));
-      if (opts?.exactConsumed !== undefined) params.set('exactConsumed', String(opts.exactConsumed));
-      if (opts?.excludeProductId) params.set('excludeProductId', opts.excludeProductId);
-      if (opts?.excludeProductIdPrefix) params.set('excludeProductIdPrefix', opts.excludeProductIdPrefix);
-      if (opts?.excludeProductIdSuffix) params.set('excludeProductIdSuffix', opts.excludeProductIdSuffix);
-      if (opts?.excludeProductIdContains) params.set('excludeProductIdContains', opts.excludeProductIdContains);
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<InventoryLevel[]>('GET', `/inventory/${storeId}${q}`);
     },
@@ -3597,6 +3465,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       }>('POST', '/cart/reorder-ai', {}),
     listSessions: () => request('GET', '/auth/sessions'),
     revokeSession: (sessionId) => request('DELETE', `/auth/sessions/${encodeURIComponent(sessionId)}`),
+    deleteAccount: () => request<{ ok: boolean }>('DELETE', '/auth/me'),
     listCredentials: () => request('GET', '/auth/passkey/credentials'),
     deleteCredential: (credentialId) =>
       request('DELETE', `/auth/passkey/credentials/${encodeURIComponent(credentialId)}`),
@@ -3611,9 +3480,6 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         priorLines: prior?.lines,
         storeId,
       }),
-    claimInvite: (code) => request('POST', '/subscriptions/claim', { code }),
-    getMembership: () => request('GET', '/subscriptions/me'),
-    getCoins: () => request('GET', '/subscriptions/coins'),
     listSupplyOrders: () => request('GET', '/supplier/orders'),
     transitionSupplyOrder: (id, to) => request('POST', `/supplier/orders/${encodeURIComponent(id)}/transition`, { to }),
     listSupplierStatements: () => request('GET', '/supplier/statements'),
@@ -3628,7 +3494,6 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     receiveReplenishment: (input) => request('POST', '/supplier/receipts', input),
     drStatus: () => request('GET', '/dr/status'),
     drTick: () => request('POST', '/dr/tick'),
-    issueInvite: (code, maxUses) => request('POST', '/subscriptions/invites', { code, maxUses }),
     curateProduct: (productId, rank, badge, pricePaisa) =>
       request('POST', '/gourmet/curate', { productId, rank, badge, pricePaisa }),
     runExperiment: (metric, baseline, variant, mdePct) =>

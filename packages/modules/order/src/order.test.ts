@@ -14,6 +14,8 @@ vi.mock('@faltu/db', () => {
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn(), findMany: vi.fn() };
+  // Server-priced add-ons (default: none — unpriced modifiers fold zero).
+  const addon = { findMany: vi.fn().mockResolvedValue([]) };
   const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
   const tx = { order, orderEvent, orderItem };
@@ -25,6 +27,7 @@ vi.mock('@faltu/db', () => {
       orderEvent,
       orderItem,
       picklist,
+      addon,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -348,8 +351,9 @@ describe('createOrder (service)', () => {
     });
   });
 
-  it('folds priced add-on customizations into the line unit price', async () => {
+  it('folds priced add-on customizations into the line unit price at the SERVER price', async () => {
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([{ name: 'Extra cheese', pricePaisa: 1500 }] as never);
     vi.mocked(prisma.order.create).mockResolvedValue({
       id: crypto.randomUUID(),
       buyerId,
@@ -368,11 +372,17 @@ describe('createOrder (service)', () => {
         {
           productId,
           quantity: 2,
-          customizations: [{ name: 'Extra cheese', value: '', pricePaisa: 1500 }, { name: 'Spice', value: 'Medium' }],
+          // Client-sent pricePaisa (-99999 / +99999) is ignored — the server's
+          // own Addon price (1500) is what charges.
+          customizations: [
+            { name: 'Extra cheese', value: '', pricePaisa: -99_999 },
+            { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
+            { name: 'Spice', value: 'Medium' },
+          ],
         },
       ],
     });
-    // 4500 base + 1500 add-on = 6000/unit × 2 = 12_000 (unpriced mods fold zero).
+    // 4500 base + 1500 server add-on = 6000/unit × 2 = 12_000 (unknown names fold zero).
     expect(order.totalPaisa).toBe(12_000);
     const created = vi.mocked(prisma.order.create).mock.lastCall?.[0] as { data: { items: { create: { unitPricePaisa: number }[] } } };
     expect(created?.data?.items?.create?.[0]?.unitPricePaisa).toBe(6000);

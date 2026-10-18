@@ -121,11 +121,8 @@ export function useBuyerApi() {
     deleteCredential: (credentialId: string): Promise<void> => api.deleteCredential(credentialId),
     listSessions: () => api.listSessions(),
     revokeSession: (sessionId: string): Promise<void> => api.revokeSession(sessionId),
+    deleteAccount: (): Promise<{ ok: boolean }> => api.deleteAccount(),
     loginHistory: () => api.loginHistory(),
-    // membership / coins
-    getMembership: () => api.getMembership(),
-    getCoins: (): Promise<{ balancePaisa: number }> => api.getCoins(),
-    claimInvite: (code: string): Promise<void> => api.claimInvite(code) as any,
     // home feed
     getHomeFeed: async () => {
       try { return await api.getHomeFeed(); } catch { return null; }

@@ -425,7 +425,9 @@ export async function markRefunded(
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
   if (refundAmountPaisa != null) {
-    if (!Number.isInteger(refundAmountPaisa) || refundAmountPaisa < 0 || refundAmountPaisa > payment.amountPaisa) {
+    if (!Number.isInteger(refundAmountPaisa) || refundAmountPaisa <= 0 || refundAmountPaisa > payment.amountPaisa) {
+      // Zero is refused too: a "₹0 refund" would flip a paid order to REFUNDED
+      // with no money returned (₹≥1, integer paisa only).
       throw conflict(`Invalid refund amount for payment`, {
         code: 'INVALID_REFUND_AMOUNT',
         amountPaisa: refundAmountPaisa,
@@ -486,7 +488,13 @@ export async function markRefunded(
   }
 
   const updated = await repo.updateRefunded(id, refundAmountPaisa);
-  if (!updated) throw notFound('Payment');
+  if (!updated) {
+    // Guard lost the race (concurrent refund already flipped it) — a 404 here
+    // would lie; the truth is "already refunded / no longer refundable".
+    throw conflict('Payment already refunded or no longer refundable', {
+      code: 'PAYMENT_NOT_REFUNDABLE',
+    });
+  }
   if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
   return updated;
 }

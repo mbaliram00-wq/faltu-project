@@ -97,7 +97,8 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ accessToken: 'renewed-jwt' }),
+      // Server contract: { token, refreshToken } — refresh is rotated on use
+      json: async () => ({ token: 'renewed-jwt', refreshToken: 'renewed-refresh-jwt' }),
     })));
     await signedIn('valid-jwt', 'refresh-jwt');
 
@@ -105,7 +106,7 @@ describe('SecureAuthProvider — 401 (unauthorized) path', () => {
 
     expect(ctx.token).toBe('renewed-jwt');
     expect(store.get('faltu_auth_token')).toBe('renewed-jwt');
-    expect(store.get('faltu_refresh_token')).toBe('refresh-jwt');
+    expect(store.get('faltu_refresh_token')).toBe('renewed-refresh-jwt');
   });
 
   it('ends the session when refresh is rejected by the server', async () => {

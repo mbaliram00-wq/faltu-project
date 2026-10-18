@@ -209,7 +209,14 @@ export function CartScreen() {
   );
   const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
   const savingsPaisa = cartLines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
-  const cartStore = stores.find((s: any) => String(s.id) === String(cart?.storeId));
+  // ponytail: index once instead of O(n) per render — the cart store lookup
+  // re-ran on every cart mutation and grew with catalog size.
+  const storeById = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const s of stores as any[]) m.set(String(s.id), s);
+    return m;
+  }, [stores]);
+  const cartStore = storeById.get(String(cart?.storeId ?? ''));
   const minOrderPaisa = cartStore?.minOrderPaisa ?? 0;
   const minOrderGapPaisa = minOrderPaisa > 0 ? Math.max(0, minOrderPaisa - subtotalPaisa) : 0;
 

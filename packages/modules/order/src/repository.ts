@@ -154,6 +154,18 @@ export async function lookupProductPrice(productId: string, storeId: string): Pr
   return product ? product.pricePaisa : null;
 }
 
+/** Server-side add-on prices per name (checkout must not trust client-sent addon prices). */
+export async function lookupAddonPrices(
+  storeId: string,
+  productId: string,
+): Promise<Map<string, number>> {
+  const rows = await prisma.addon.findMany({
+    where: { storeId, productId, active: true },
+    select: { name: true, pricePaisa: true },
+  });
+  return new Map(rows.map((r) => [r.name, r.pricePaisa]));
+}
+
 export interface ProductForSubstitute {
   productId: string;
   pricePaisa: number;

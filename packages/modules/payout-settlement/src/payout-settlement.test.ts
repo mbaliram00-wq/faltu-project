@@ -199,6 +199,9 @@ describe('createPayout', () => {
 
   it('creates PENDING payout and marks settlement PAYOUT_CREATED', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
     vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'p1', ...args.data })) as never);
     vi.mocked(prisma.payoutSettlement.update).mockResolvedValue({} as never);
@@ -262,6 +265,9 @@ describe('createPayout', () => {
 
   it('keeps settlement READY (retryable) when PSP payout fails', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 12_750,
+    } as never);
     const razorpayProvider = {
       createPayout: vi.fn().mockRejectedValue(new Error('down')),
     };
@@ -538,7 +544,7 @@ describe('createPayout edge cases', () => {
   it('resolves payeeId/payeeType from settlementId when not provided', async () => {
     vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
     vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
-      id: 's1', payeeId: 'r1', payeeType: 'rider',
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 5000,
     } as never);
     vi.mocked(prisma.payout.create).mockImplementation(((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'p1', ...args.data })) as never);
@@ -562,6 +568,36 @@ describe('createPayout edge cases', () => {
       accountSnapshot: {},
       idempotencyKey: 'k2',
     })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('rejects an amount that is not the settlement net', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'READY', netPaisa: 5000,
+    } as never);
+    await expect(createPayout({
+      settlementId: 's1',
+      amountPaisa: 999,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'k5',
+    })).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYOUT_AMOUNT_MISMATCH' } });
+    expect(prisma.payout.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to pay a settlement that is not READY (double-payout guard)', async () => {
+    vi.mocked(prisma.payout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.payoutSettlement.findUnique).mockResolvedValue({
+      id: 's1', payeeId: 'r1', payeeType: 'rider', status: 'PAYOUT_CREATED', netPaisa: 5000,
+    } as never);
+    await expect(createPayout({
+      settlementId: 's1',
+      amountPaisa: 5000,
+      method: 'bank',
+      accountSnapshot: {},
+      idempotencyKey: 'k6',
+    })).rejects.toMatchObject({ statusCode: 409, details: { code: 'SETTLEMENT_NOT_READY' } });
+    expect(prisma.payout.create).not.toHaveBeenCalled();
   });
 
   it('throws 400 when no payeeId/payeeType and no settlementId', async () => {

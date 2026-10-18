@@ -171,8 +171,8 @@ paths:
       description: 'Batched events from the @faltu/analytics SDK. Each event needs
         event_id, ISO timestamp, snake_case event name; properties must be flat.
         PII-looking keys (phone/email/address) are scrubbed server-side. Accepted
-        events are mirrored onto the faltu.analytics bus topic. No auth — global
-        rate limiter applies.
+        events are mirrored onto the faltu.analytics bus topic. Requires any
+        authenticated user.
 
         '
       operationId: ingestAnalyticsEvents
@@ -204,6 +204,8 @@ paths:
                         type: string
                       properties:
                         type: object
+      security:
+      - bearerAuth: []
       responses:
         '202':
           description: Batch processed (per-event accept/reject counts)
@@ -588,6 +590,35 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+    delete:
+      tags:
+      - Auth
+      summary: Delete account (Play / DPDP self-service)
+      description: 'Buyer self-service deletion. Anonymizes contact data (phone/name/email),
+        drops device tokens and notification rows; orders/payments stay on file for
+        finance/compliance retention. Ends the cookie session; remaining access-token
+        leeway <= 24h (stateless JWT, refresh rejects deleted accounts).
+        Partners are deleted via ops, not here.
+        '
+      operationId: deleteAuthMe
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Account deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /ops/metrics:
     get:
       tags:
@@ -3414,10 +3445,7 @@ paths:
       summary: List inventory levels for a store
       description: 'Returns available/reserved/consumed for every product that has StockSlot rows in the store.
 
-        Stage 79: optional `?limit=` (1–500).
-
-        Stage 85: optional `?inStock=true` (available > 0).
-
+        Stage 79: optional `?limit=` (1–500). The Stage 85–485 query-filter zoo was removed 2026-10 (zero consumers ever sent one).
         '
       operationId: listStoreInventory
       security:
@@ -3437,234 +3465,6 @@ paths:
           type: integer
           minimum: 1
           maximum: 500
-      - name: inStock
-        in: query
-        required: false
-        description: Stage 85 — only available > 0
-        schema:
-          type: boolean
-      - name: maxAvailable
-        in: query
-        required: false
-        description: Stage 92 — available ≤ N (low stock)
-        schema:
-          type: integer
-          minimum: 0
-      - name: minAvailable
-        in: query
-        required: false
-        description: Stage 109 — available ≥ N
-        schema:
-          type: integer
-          minimum: 0
-      - name: reservedOnly
-        in: query
-        required: false
-        description: Stage 123 — only reserved > 0
-        schema:
-          type: boolean
-      - name: productIdPrefix
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 132 — productId startsWith
-      - name: sort
-        in: query
-        required: false
-        schema:
-          type: string
-          enum:
-          - available_asc
-          - available_desc
-          - reserved_asc
-          - reserved_desc
-          - productId_asc
-          - productId_desc
-          - consumed_asc
-          - consumed_desc
-          - total_asc
-          - total_desc
-        description: Stage 142 sort
-      - name: offset
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-          maximum: 10000
-        description: Stage 152
-      - name: maxReserved
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-        description: Stage 162
-      - name: minReserved
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-        description: Stage 170
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 173 productId contains
-      - name: productIdSuffix
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 213
-      - name: consumedOnly
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 223
-      - name: minConsumed
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-        description: Stage 243
-      - name: maxConsumed
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-        description: Stage 253
-      - name: productId
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 263
-      - name: zeroAvailable
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 273
-      - name: zeroReserved
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 281
-      - name: zeroConsumed
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 293
-      - name: notInStock
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 453 — available === 0
-      - name: exactTotal
-        in: query
-        required: false
-        schema: { type: integer, minimum: 0 }
-        description: Stage 478
-      - name: exactReserved
-        in: query
-        required: false
-        schema: { type: integer, minimum: 0 }
-        description: Stage 483
-      - name: exactAvailable
-        in: query
-        required: false
-        schema: { type: integer, minimum: 0 }
-        description: Stage 484
-      - name: exactConsumed
-        in: query
-        required: false
-        schema: { type: integer, minimum: 0 }
-        description: Stage 485
-      - name: excludeProductId
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 301
-      - name: excludeProductIdPrefix
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 313
-      - name: excludeProductIdSuffix
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 321
-      - name: excludeProductIdContains
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 333
-      - name: zeroTotal
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 353
-      - name: hasStock
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 373
-      - name: positiveAvailable
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 393
-      - name: positiveReserved
-        in: query
-        required: false
-        schema:
-          type: boolean
-        description: Stage 401
-      - name: minTotal
-        in: query
-        required: false
-        schema:
-          type: integer
-        description: Stage 413
-      - name: maxTotal
-        in: query
-        required: false
-        schema:
-          type: integer
-        description: Stage 422
-      - name: productIdContains
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 64
-        description: Stage 433
       responses:
         '200':
           description: Array of inventory levels

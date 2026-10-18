@@ -20,7 +20,6 @@ import { OrderSuccessScreen } from '../screens/OrderSuccessScreen';
 import { OrderTrackingScreen } from '../screens/OrderTrackingScreen';
 import { OffersScreen } from '../screens/OffersScreen';
 import { FavoritesScreen } from '../screens/FavoritesScreen';
-import { WalletScreen } from '../screens/WalletScreen';
 import { ReturnsScreen } from '../screens/ReturnsScreen';
 import { HelpScreen } from '../screens/HelpScreen';
 import { PrivacyScreen } from '../screens/PrivacyScreen';
@@ -87,7 +86,6 @@ export function ProfileStack() {
       <Stack.Screen name="notifications" component={NotificationsScreen} />
       <Stack.Screen name="settings" component={SettingsScreen} />
       <Stack.Screen name="notificationSettings" component={NotificationSettingsScreen} />
-      <Stack.Screen name="wallet" component={WalletScreen} />
       <Stack.Screen name="favorites" component={FavoritesScreen} />
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="offers" component={OffersScreen} />

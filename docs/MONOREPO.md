@@ -26,7 +26,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/utils` | `packages/utils` | Subpath exports — [modules/utils.md](./modules/utils.md) |
 | `@faltu/api-client` | `packages/api-client` | Fetch client |
 | `@faltu/analytics` | `packages/analytics` | Client analytics SDK (batched, offline-tolerant) + ingest validation — [ANALYTICS_INSTRUMENTATION.md](./ANALYTICS_INSTRUMENTATION.md) |
-| `@faltu/ai-gateway` · `@faltu/session-manager` | `packages/*` | Cross-cutting seams (prototype-grade); `feature-flags` + `mcp-gateway` removed 2026-08 (zero consumers) |
+| `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
 | `@faltu/modules/*` (36) | `packages/modules/*` | 8 spine (order, payment, inventory, notification, dispatch, catalog, cart, config — see [modules/README.md](./modules/README.md)) + prototypes per [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) |
 
 **Client apps:** `*-web` Vite UIs (buyer-web = React UI, vanilla actions) and `*-mobile` Expo apps are runnable; `buyer-app`/`delivery-app` hold TDD'd headless UX logic.

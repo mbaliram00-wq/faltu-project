@@ -37,7 +37,9 @@ export function createRiderSocket(options: RiderSocketOptions): RiderSocket {
     setStatus('connecting');
     let socket: WebSocket;
     try {
-      socket = new WebSocket(`${options.url}?token=${encodeURIComponent(options.token)}`);
+      // Token rides as a subprotocol (`faltu-auth,<token>`) — kept out of
+      // proxy/LB URL logs; the gateway falls back to ?token= for older clients.
+      socket = new WebSocket(options.url, ['faltu-auth', options.token]);
     } catch {
       scheduleRetry();
       return;
