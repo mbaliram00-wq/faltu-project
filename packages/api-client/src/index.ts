@@ -2561,6 +2561,11 @@ export interface DispatchQueueItem {
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  // Last 200 body per GET path. React Native's fetch revalidates with
+  // If-None-Match, so a 304 arrives with an empty body; without this cache
+  // every poll looks like "no data" and callers clear their lists (the rider
+  // app lost live dispatch offers this way).
+  const responseCache = new Map<string, unknown>();
 
   async function request<T>(
     method: string,
@@ -2605,6 +2610,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       }
     }
 
+    const cacheKey = `${method} ${path} ${token ?? ''}`;
+    if (res.status === 304) {
+      // "Not modified" — the cached body is still current. Serve it instead of
+      // throwing: an empty 304 body reads as "no data" to every caller.
+      const cached = responseCache.get(cacheKey);
+      if (cached !== undefined) return cached as T;
+    }
+
     if (!res.ok) {
       const err = data as ApiErrorBody | null;
       const code = err?.error?.code ?? 'HTTP_ERROR';
@@ -2631,6 +2644,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       throw new ApiError(res.status, code, message, err?.error?.details);
     }
 
+    if (method === 'GET' || method === 'HEAD') {
+      // Bound the cache: dynamic GET paths would otherwise grow it forever.
+      if (responseCache.size >= 200) {
+        const oldest = responseCache.keys().next().value;
+        if (oldest !== undefined) responseCache.delete(oldest);
+      }
+      responseCache.set(cacheKey, data);
+    }
     return data as T;
   }
 
