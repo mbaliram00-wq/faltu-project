@@ -35,3 +35,5 @@ Seed partner for demos: phone `+918888888888` → partner `88888888-8888-4888-88
 | Swiggy rider app is the same phone-first auth surface | Google Play listing `in.swiggy.deliveryapp` ("Swiggy Delivery Partner App"), fetched 2026-10-19: "earn up to ₹60,000 per month… **24×7 Emergency & Live Order Support, Easy Weekly Payouts** with an Opportunity to Cash Out Daily" |
 
 Faltu rider app: `apps/delivery-mobile` AuthGate now opens with the same "Sign in with phone" card (`requestRiderOtp`/`verifyRiderOtp` in `src/api.ts`, `role=rider`; `src/phone.ts` `toPhoneE164` + `phone.test.ts`). Seed rider: `+916666666666`. Verified on device (2026-10-19): send → `POST /auth/otp/send` 200 → webhook capture → `verify` 200 → Home loads the seeded assignment (Order 05c520f7, ₹90).
+
+Swiggy rider "24×7 Emergency & Live Order Support" parity: rider Home carries the emergency call action (`sosUrl()` → `tel:` EMERGENCY_NUMBER) plus a full Support surface (`POST /support`, riders allowed). Curl evidence 2026-10-19: rider `POST /support {subject:"Rider emergency"}` → **201 `{status:"OPEN", intent:"delivery"}`** (moderation classifier tags it `delivery`).
