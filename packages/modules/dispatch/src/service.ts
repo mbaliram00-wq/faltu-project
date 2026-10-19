@@ -1444,17 +1444,36 @@ export async function createOffers(
     where: { orderId, status: 'OFFERED' },
     data: { status: 'WITHDRAWN' },
   });
-  return (
-    await prisma.dispatchOffer.createManyAndReturn({
-      data: chosen.map((r) => ({
-        orderId,
-        riderId: r.riderId,
+  const rows = chosen.map((r) => ({
+    orderId,
+    riderId: r.riderId,
+    expiresAt,
+    score: Math.round(r.score * 10_000) / 10_000,
+    factors: r.factors,
+  }));
+  try {
+    return (await prisma.dispatchOffer.createManyAndReturn({ data: rows })).map(mapOfferRow);
+  } catch (e) {
+    // @@unique([orderId, riderId]): a spent row (EXPIRED/DECLINED/…) for the same
+    // pair blocks the insert — ops re-offer must revive it, not add a second.
+    if ((e as { code?: string }).code !== 'P2002') throw e;
+  }
+  const revived: DispatchOffer[] = [];
+  for (const row of rows) {
+    const saved = await prisma.dispatchOffer.upsert({
+      where: { orderId_riderId: { orderId, riderId: row.riderId } },
+      create: row,
+      update: {
+        status: 'OFFERED',
+        score: row.score,
+        factors: row.factors,
         expiresAt,
-        score: Math.round(r.score * 10_000) / 10_000,
-        factors: r.factors,
-      })),
-    })
-  ).map(mapOfferRow);
+        createdAt: new Date(),
+      },
+    });
+    revived.push(mapOfferRow(saved));
+  }
+  return revived;
 }
 
 /** Rider accepts an offer → order becomes ASSIGNED (first acceptance wins). */

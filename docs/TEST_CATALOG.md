@@ -110,6 +110,7 @@
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
 | `apps/delivery-app/src/cod-collect.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-app/src/earnings-trust.test.ts` | delivery-app | 15 tests |
+| `apps/delivery-app/src/error-copy.test.ts` | delivery-app | 4 tests |
 | `apps/delivery-app/src/geofence.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/i18n.test.ts` | delivery-app | 6 tests |
 | `apps/delivery-app/src/location-cadence.test.ts` | delivery-app | 8 tests |
@@ -119,6 +120,7 @@
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 26 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
+| `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 8 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
 | `apps/manager-web/src/main.test.ts` | manager-web | 1 tests |
@@ -172,7 +174,7 @@
 | `packages/modules/dispatch/src/h3-index.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/location-throttle.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/matching.test.ts` | dispatch | 16 tests |
-| `packages/modules/dispatch/src/offers.test.ts` | dispatch | 21 tests |
+| `packages/modules/dispatch/src/offers.test.ts` | dispatch | 22 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |

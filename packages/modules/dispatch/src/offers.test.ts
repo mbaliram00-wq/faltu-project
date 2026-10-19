@@ -9,6 +9,7 @@ vi.mock('@faltu/db', () => {
     update: vi.fn(),
     updateMany: vi.fn(),
     createManyAndReturn: vi.fn(),
+    upsert: vi.fn(),
   };
   return { prisma: { order, dispatchAssignment, dispatchOffer } };
 });
@@ -142,6 +143,24 @@ describe('createOffers', () => {
   it('rejects orders that are not PACKED', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: ORDER_ID, status: 'IN_TRANSIT' } as never);
     await expect(createOffers(ORDER_ID, [RIDER_A])).rejects.toThrow('Order must be PACKED to offer');
+  });
+
+  it('re-offer revives the spent (orderId, riderId) row instead of 500ing on the unique pair', async () => {
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }) as never,
+    );
+    vi.mocked(prisma.dispatchOffer.upsert).mockResolvedValue({
+      id: 'o9', orderId: ORDER_ID, riderId: RIDER_A, status: 'OFFERED',
+      expiresAt: new Date(Date.now() + OFFER_TTL_MS), createdAt: new Date(),
+    } as never);
+    const offers = await createOffers(ORDER_ID, [RIDER_A]);
+    expect(offers).toHaveLength(1);
+    expect(prisma.dispatchOffer.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { orderId_riderId: { orderId: ORDER_ID, riderId: RIDER_A } },
+        update: expect.objectContaining({ status: 'OFFERED' }),
+      }),
+    );
   });
 
   it('uses injected etaProvider for ETA factors (Valhalla seam)', async () => {
