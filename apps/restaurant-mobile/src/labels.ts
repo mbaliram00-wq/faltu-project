@@ -317,3 +317,11 @@ export function billRows(order: {
     { label: 'Order Total', paisa: Math.round(order.totalPaisa ?? 0) },
   ];
 }
+
+/** Normalize a partner phone to E.164 for /auth/otp (India default +91). */
+export function toPhoneE164(raw: string): string | null {
+  const digits = raw.replace(/[\s()-]/g, '').trim();
+  if (!/^\+?\d{10,15}$/.test(digits)) return null;
+  if (digits.startsWith('+')) return digits;
+  return digits.length === 10 ? `+91${digits}` : `+${digits}`;
+}

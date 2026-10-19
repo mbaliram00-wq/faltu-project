@@ -126,6 +126,7 @@ interface BtnProps {
   loading?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  accessibilityState?: { selected?: boolean };
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -138,6 +139,7 @@ export function Btn({
   loading,
   accessibilityLabel,
   accessibilityHint,
+  accessibilityState,
   compact,
   style,
 }: BtnProps) {
@@ -162,7 +164,7 @@ export function Btn({
       disabled={isDisabled}
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      accessibilityState={{ disabled: isDisabled, busy: loading, ...(accessibilityState ?? {}) }}
       style={[
         styles.btn,
         { borderRadius: radius.md, backgroundColor: bg, opacity: isDisabled ? 0.5 : 1 },

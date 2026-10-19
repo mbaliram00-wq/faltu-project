@@ -40,8 +40,10 @@ import {
   type StoreProduct,
   type StoreReport,
   type SupportCase,
+  type MetricsResult,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import { EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WS_URL } from './src/env';
 import { relativeTime } from '@faltu/utils/time';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
@@ -77,18 +79,21 @@ import {
   restockIds,
   riderStatusLabel,
   storeStatusLabel,
+  toPhoneE164,
   type MerchantRejectCode,
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
 import { registerForPush, subscribeToOrderPush, type PushSetup } from './src/push';
 import { ticketHtml } from './src/ticket-format';
 import { printTicket, shareTicket } from './src/ticket';
 
-const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-const API_BASE = env?.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
-const WS_URL = env?.EXPO_PUBLIC_WS_URL || 'ws://localhost:3001';
+// Env URLs come from src/env.js (plain JS) so Expo's babel env inliner sees the
+// exact static path process.env.EXPO_PUBLIC_* — TS casts/assertions break it.
+const API_BASE = EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const WS_URL = EXPO_PUBLIC_WS_URL || 'ws://localhost:3001';
 
 const TOKEN_KEY = 'faltu_restaurant_token';
 const THEME_KEY = 'faltu_restaurant_theme';
@@ -214,6 +219,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const [token, setToken] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
+  /** Swiggy Partner-style phone + SMS OTP login (reuses /auth/otp/*). */
+  const [authPhone, setAuthPhone] = useState('');
+  const [authOtp, setAuthOtp] = useState('');
+  const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
+  const [otpBusy, setOtpBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -250,9 +260,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     { id: string; name: string; isOpen: boolean; intakeMode: string }[]
   >([]);
   const [report, setReport] = useState<StoreReport | null>(null);
+  const [metrics, setMetrics] = useState<MetricsResult | null>(null);
   /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
   const [reportDays, setReportDays] = useState(7);
   const reportDaysRef = useRef(7);
+  /** Owner's Hub tab (Overview/Sales/Funnel/Dishes). */
+  const [hubTab, setHubTab] = useState<HubTab>('overview');
   const [timeline, setTimeline] = useState<{ id: string; toStatus: string; createdAt: string }[]>([]);
   const [timelineFor, setTimelineFor] = useState('');
   const [tab, setTab] = useState<Tab>('home');
@@ -365,6 +378,64 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     [signIn, say],
   );
 
+  /** POST /auth/otp/send — phone-only step. */
+  const requestOtp = useCallback(
+    async () => {
+      const phone = toPhoneE164(authPhone);
+      if (!phone) {
+        say('Enter a valid 10-digit phone', 'warning');
+        return;
+      }
+      setOtpBusy(true);
+      try {
+        const r = await fetch(`${API_BASE}/auth/otp/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone }),
+        });
+        const j = (await r.json()) as { ok?: boolean; message?: string };
+        if (!r.ok || !j.ok) throw new Error(j.message ?? `HTTP ${r.status}`);
+        setAuthStage('otp');
+        say(`OTP sent to ${phone}`, 'info');
+      } catch (e) {
+        say(friendlyError(e), 'error');
+      } finally {
+        setOtpBusy(false);
+      }
+    },
+    [authPhone, say],
+  );
+
+  /** POST /auth/otp/verify (role=partner matches the DB user) — then signIn token. */
+  const verifyOtp = useCallback(
+    async () => {
+      const phone = toPhoneE164(authPhone);
+      const code = authOtp.trim();
+      if (!phone || code.length !== 6) {
+        say('Enter the 6-digit OTP', 'warning');
+        return;
+      }
+      setOtpBusy(true);
+      try {
+        const r = await fetch(`${API_BASE}/auth/otp/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, code, role: 'partner' }),
+        });
+        const j = (await r.json()) as { token?: string; message?: string };
+        if (!r.ok || !j.token) throw new Error(j.message ?? `HTTP ${r.status}`);
+        await signIn(j.token);
+        setAuthStage('phone');
+        setAuthOtp('');
+      } catch (e) {
+        say(friendlyError(e), 'error');
+      } finally {
+        setOtpBusy(false);
+      }
+    },
+    [authPhone, authOtp, signIn, say],
+  );
+
   const signOut = useCallback(async () => {
     await AsyncStorage.removeItem(TOKEN_KEY);
     setToken('');
@@ -453,6 +524,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setReport(await api.getStoreReport(sid, reportDaysRef.current));
           } catch {
             setReport(null);
+          }
+          try {
+            setMetrics(await api.getStoreMetrics(sid, reportDaysRef.current));
+          } catch {
+            setMetrics(null);
           }
           if (OWNER_ROLES.has(String(u.role))) {
             try {
@@ -625,6 +701,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       .getStoreReport(storeId, d)
       .then(setReport)
       .catch(() => say('Report unavailable', 'error'));
+    void api
+      .getStoreMetrics(storeId, d)
+      .then(setMetrics)
+      .catch(() => {});
   };
 
   /** Put every 86'd dish back on the menu (86 is manual — nothing resets at open). */
@@ -1056,7 +1136,61 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             </Text>
           </View>
           <Card>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Sign in with phone</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
+              Registered restaurant number + SMS OTP (Swiggy Partner style). Stored on device only.
+            </Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+              keyboardType="phone-pad"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={authPhone}
+              onChangeText={setAuthPhone}
+              placeholder="9876543210"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Phone number"
+            />
+            {authStage === 'otp' ? (
+              <TextInput
+                style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={authOtp}
+                onChangeText={setAuthOtp}
+                placeholder="6-digit OTP"
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel="OTP code"
+              />
+            ) : null}
+            <View style={{ marginTop: space.sm, gap: space.xs }}>
+              <Btn
+                title={authStage === 'phone' ? 'Send OTP' : 'Verify & sign in'}
+                loading={otpBusy}
+                onPress={() => void (authStage === 'phone' ? requestOtp() : verifyOtp())}
+                accessibilityHint="Phone + SMS OTP login"
+              />
+              {authStage === 'otp' ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  <Btn title="Resend OTP" variant="soft" loading={otpBusy} onPress={() => void requestOtp()} accessibilityLabel="Resend OTP" />
+                  <Btn
+                    title="Change number"
+                    variant="soft"
+                    onPress={() => {
+                      setAuthStage('phone');
+                      setAuthOtp('');
+                    }}
+                    accessibilityLabel="Change phone number"
+                  />
+                </View>
+              ) : null}
+            </View>
+          </Card>
+          <Card>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Sign in with token (dev)</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
               Mint with <Text style={{ fontFamily: 'monospace' }}>pnpm mint-token partner</Text> scoped to your cuisine
               store. Stored on device only.
@@ -1497,6 +1631,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   <SectionTitle>
                     Owner's Hub · {report.windowDays === 1 ? 'today' : `last ${report.windowDays} days`}
                   </SectionTitle>
+                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs, flexWrap: 'wrap' }}>
+                    {HUB_TABS.map((t) => (
+                      <Btn
+                        key={t.id}
+                        title={t.label}
+                        compact
+                        variant={hubTab === t.id ? 'primary' : 'soft'}
+                        onPress={() => setHubTab(t.id)}
+                        accessibilityLabel={`Hub tab ${t.label}`}
+                        accessibilityState={{ selected: hubTab === t.id }}
+                      />
+                    ))}
+                  </View>
                   <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs }}>
                     {[
                       { d: 1, label: 'Today' },
@@ -1514,6 +1661,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     ))}
                   </View>
                   <Card>
+                    {hubTab === 'overview' && (
+                      <>
                     {rows.map((r) => (
                       <View key={r.label} style={[styles.detailRow, { alignItems: 'center' }]}>
                         <Text style={{ color: colors.textMuted, fontSize: 13 }}>{r.label}</Text>
@@ -1535,6 +1684,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         </View>
                       </View>
                     ))}
+                      </>
+                    )}
+                    {hubTab === 'sales' && (
+                      <>
                     <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: space.xs }}>
                       Daily sales · this {report.windowDays}d vs previous {report.windowDays}d
                     </Text>
@@ -1588,11 +1741,48 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         />
                       ))}
                     </View>
+                      </>
+                    )}
                   </Card>
                 </>
               );
             })()
           : null}
+        {metrics ? (
+          hubTab === 'funnel' ? (
+          <Card style={{ marginTop: space.sm }}>
+            <SectionTitle>Funnel</SectionTitle>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Buyers {metrics.customerFunnel.uniqueBuyers} · Returning {metrics.customerFunnel.returningBuyers} ({funnelPct(metrics.customerFunnel.uniqueBuyers, metrics.customerFunnel.returningBuyers)}%)
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Bad orders {metrics.badOrders} · Delivered {metrics.deliveredOrders}/{metrics.totalOrders} · AOV {paisa(metrics.aovPaisa)}
+            </Text>
+          </Card>
+          ) : hubTab === 'dishes' && metrics.dishTrends.length ? (
+          <Card style={{ marginTop: space.sm }}>
+            <SectionTitle>Dishes</SectionTitle>
+            {metrics.dishTrends.slice(0, 5).map((d, i) => (
+              <View key={`${d.name}:${i}`} style={styles.detailRow}>
+                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                  {d.name}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View
+                    style={{
+                      width: Math.max(4, Math.round((d.qty / barScaleMax(metrics.dishTrends.map((x) => x.qty))) * 60)),
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.accent,
+                    }}
+                  />
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>{d.qty}</Text>
+                </View>
+              </View>
+            ))}
+          </Card>
+          ): null
+        ) : null}
       </View>
       <View style={{ paddingHorizontal: space.md }}>
         <SectionTitle>Priority</SectionTitle>
@@ -2810,3 +3000,9 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: { flex: 1, justifyContent: 'center' },
 });
+
+// bump: force js bundle rebuild (env read from .env file at bundle time)
+
+// bump2: rebuild bundle after root .env EXPO_PUBLIC_URL change
+
+// bump3: usb-reverse build (localhost via adb reverse)

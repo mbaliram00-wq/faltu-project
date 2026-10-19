@@ -2,7 +2,7 @@
 
 **Status:** Partial
 
-Restaurant partner surface (accept/prep/ready + menu + intake). Separate from kitchen staff (`kitchen-mobile`) and grocery partner (`partner-mobile`).
+Restaurant partner surface (accept/prep/ready + menu + intake). Separate from kitchen staff (`kitchen-mobile`) and grocery partner (`dark-store-mobile`).
 
 ## Run
 
@@ -18,6 +18,8 @@ pnpm mint-token partner
 ```
 
 Paste the JWT on first launch. Stored on device only.
+
+**Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
 
 ## Screens
 
@@ -62,6 +64,6 @@ Server owns the state machine. `PREPARING` is a label for `PICKING`/`PACKING`, n
 
 ## Scope notes
 
-- No grocery picker/catalog flows — that is `partner-mobile`.
+- No grocery picker/catalog flows — that is `dark-store-mobile`.
 - No kitchen prep board — that is `kitchen-mobile`.
 - No design-tokens JSON, mock scenarios, or web twin in v1.
