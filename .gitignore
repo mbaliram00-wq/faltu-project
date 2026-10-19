@@ -36,3 +36,4 @@ e2e-artifacts/
 **/android/local.properties
 *.apk
 *.aab
+packages/db/prisma/dev.db
