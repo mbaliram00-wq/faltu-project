@@ -6,9 +6,14 @@
 
 ```bash
 make dev
-# monolith needs AUTH_DEV_LOGIN=1 for POST /auth/dev-login
+# monolith needs AUTH_DEV_LOGIN=1 only for the dev-login button
 pnpm --filter @faltu/buyer-mobile start
 ```
+
+Sign-in: **phone + SMS OTP** (`POST /auth/otp/send` + `/auth/otp/verify`,
+default role `buyer`; unknown numbers auto-create a buyer user). Dev fallback
+"Continue as seed buyer (dev)" appears only with `EXPO_PUBLIC_DEV_LOGIN=1` and
+`__DEV__`.
 
 Physical device:
 

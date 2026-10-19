@@ -65,7 +65,7 @@ export function AuthScreen() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? `Request failed (${res.status})`);
+        throw new Error(body.error?.message ?? body.message ?? `Request failed (${res.status})`);
       }
       setPhase('otp');
       startCooldown();
@@ -89,7 +89,7 @@ export function AuthScreen() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? `Verification failed (${res.status})`);
+        throw new Error(body.error?.message ?? body.message ?? `Verification failed (${res.status})`);
       }
       const { token, refreshToken } = await res.json();
       await setToken(token, refreshToken);
