@@ -65,6 +65,14 @@ import {
   WS_BASE,
 } from './api';
 import { orderIdFromLastNotification, registerForPush, subscribeNotificationTaps } from './push';
+import {
+  getBackgroundPermission,
+  requestBackgroundPermission,
+  shouldTrackInBackground,
+  startBackgroundLocation,
+  stopBackgroundLocation,
+  type BackgroundPermission,
+} from './backgroundLocation';
 import { createRiderSocket, type SocketStatus } from './ws';
 
 export type LocationPermission = 'granted' | 'denied' | 'undetermined';
@@ -128,6 +136,10 @@ export interface RiderData {
   collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
   pingLocation(requestIfDenied?: boolean): Promise<void>;
+  /** Android "Allow all the time" state for background tracking. */
+  backgroundPermission: BackgroundPermission;
+  /** Start the native background tracker (active delivery). */
+  enableBackgroundTracking(): Promise<boolean>;
   markArrived(kind: 'pickup' | 'customer'): void;
   selectOrder(id: string | null): void;
   markRead(id: string): Promise<void>;
@@ -239,6 +251,8 @@ export function useRiderData(): RiderData {
   const [gpsEnabled, setGpsEnabled] = useState(true);
   /** Native: false ⇒ the OS will never prompt again — rider needs Settings. */
   const [canAskAgain, setCanAskAgain] = useState<boolean | null>(null);
+  /** Android "Allow all the time" state — gates background tracking. */
+  const [backgroundPermission, setBackgroundPermission] = useState<BackgroundPermission>('undetermined');
   const [lastFix, setLastFix] = useState<{ lat: number; lng: number } | null>(null);
   /** Offline transitions that already advanced the UI but not yet the server. */
   const [optimisticStatus, setOptimisticStatus] = useState<Record<string, string>>({});
@@ -969,6 +983,82 @@ export function useRiderData(): RiderData {
     return () => clearInterval(timer);
   }, [authed, availability.online, activeDeliveryId, pingLocation]);
 
+  // Background tracking: a rider with a live delivery stays locatable even
+  // with the app in the background (native foreground service). Started only
+  // for active deliveries and only with the "Allow all the time" permission.
+  useEffect(() => {
+    if (!authed) return;
+    let cancelled = false;
+    void (async () => {
+      // The OS permission, not our "we have a fix" flag: indoors a fix times
+      // out, and the rider must still be tracked through the delivery.
+      const ready = await checkLocationReadiness();
+      const bg = await getBackgroundPermission();
+      if (cancelled) return;
+      setBackgroundPermission(bg);
+      const wanted = shouldTrackInBackground({
+        online: availability.online,
+        hasActiveDelivery: activeOrder != null,
+        permission: ready.permission,
+        backgroundPermission: bg,
+      });
+      if (wanted) await startBackgroundLocation();
+      else await stopBackgroundLocation();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, availability.online, activeOrder?.id, backgroundPermission]);
+
+  // Coming back from Settings (the rider picked "Allow all the time") must
+  // start the service without another tap.
+  useEffect(() => {
+    if (!authed) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void (async () => {
+        const ready = await checkLocationReadiness();
+        const bg = await getBackgroundPermission();
+        setBackgroundPermission(bg);
+        if (
+          shouldTrackInBackground({
+            online: availability.online,
+            hasActiveDelivery: activeOrder != null,
+            permission: ready.permission,
+            backgroundPermission: bg,
+          })
+        ) {
+          await startBackgroundLocation();
+        }
+      })();
+    });
+    return () => sub.remove();
+  }, [authed, availability.online, activeOrder?.id]);
+
+  /** Rider-triggered "keep location on in background" (active delivery). */
+  const enableBackgroundTracking = useCallback(async (): Promise<boolean> => {
+    try {
+      let bg = await requestBackgroundPermission();
+      if (bg !== 'granted') {
+        // Android 11+ has no system dialog for "Allow all the time" — the
+        // rider picks it in Settings; the AppState listener picks it up.
+        await openLocationSettings();
+        bg = await getBackgroundPermission();
+      }
+      setBackgroundPermission(bg);
+      if (bg === 'granted') {
+        await startBackgroundLocation();
+        setStatus({ copy: null });
+        return true;
+      }
+      setStatus({ code: 'LOCATION_PERMISSION', copy: errorCopy('LOCATION_PERMISSION') });
+      return false;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }, [fail]);
+
   const position: DeliveryPosition = useMemo(
     () => ({
       status: String(activeOrder?.status ?? ''),
@@ -1158,6 +1248,8 @@ export function useRiderData(): RiderData {
     collectCod,
     failCod,
     pingLocation,
+    backgroundPermission,
+    enableBackgroundTracking,
     markArrived,
     selectOrder,
     markRead,

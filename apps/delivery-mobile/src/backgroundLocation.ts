@@ -1,0 +1,185 @@
+/**
+ * Background location for active deliveries.
+ *
+ * Foreground pings stop the moment the app is backgrounded (JS timers are
+ * throttled), so dispatch loses sight of a rider who is navigating with the
+ * maps app open. `startLocationUpdatesAsync` keeps a native foreground
+ * service alive instead — Android needs ACCESS_BACKGROUND_LOCATION +
+ * FOREGROUND_SERVICE(_LOCATION) (expo-location plugin, see app.json), iOS
+ * needs the `location` background mode.
+ *
+ * The headless task posts to the SAME endpoint the app uses
+ * (POST /dispatch/location), authenticated with the token from the keychain.
+ */
+import { Platform } from 'react-native';
+import * as TaskManager from 'expo-task-manager';
+import { API_BASE, logGps } from './api';
+
+export const RIDER_LOCATION_TASK = 'faltu-rider-location';
+
+/** Task payload shape expo hands us (LocationTaskData subset). */
+interface BackgroundFix {
+  coords: { latitude: number; longitude: number; accuracy?: number | null };
+}
+
+export type BackgroundPermission = 'granted' | 'denied' | 'undetermined';
+
+/**
+ * Background tracking follows the DELIVERY, not the shift: a rider mid-
+ * delivery must stay locatable for dispatch even if their availability
+ * lapsed. An idle rider gets no foreground service.
+ */
+export function shouldTrackInBackground(s: {
+  online: boolean;
+  hasActiveDelivery: boolean;
+  permission: 'granted' | 'denied' | 'undetermined';
+  backgroundPermission: BackgroundPermission;
+}): boolean {
+  if (!s.hasActiveDelivery) return false;
+  if (s.permission !== 'granted') return false;
+  // Web has no background location at all — never claim it.
+  if (Platform.OS === 'web') return false;
+  return s.backgroundPermission === 'granted';
+}
+
+/** Read the token from the keychain (native) or localStorage (web). */
+async function readToken(): Promise<string> {
+  try {
+    const store = await import('expo-secure-store');
+    return (await store.getItemAsync('faltu_rider_token')) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Post one fix to the real ingest endpoint. */
+async function postFix(lat: number, lng: number): Promise<boolean> {
+  const token = await readToken();
+  if (!token) {
+    logGps('background_no_token');
+    return false;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/dispatch/location`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ lat, lng }),
+    });
+    logGps('background_post', { status: res.status });
+    return res.ok;
+  } catch (e) {
+    logGps('background_post_failed', { message: e instanceof Error ? e.message.slice(0, 120) : 'unknown' });
+    return false;
+  }
+}
+
+/**
+ * The task body: one OS-delivered fix → one POST to the ingest endpoint.
+ * Exported so it can be tested without an OS-delivered location.
+ */
+export async function handleBackgroundLocationUpdate(
+  data: BackgroundFix | undefined,
+  error?: unknown,
+): Promise<void> {
+  if (error) {
+    logGps('background_error', { message: String(error).slice(0, 120) });
+    return;
+  }
+  const lat = data?.coords?.latitude;
+  const lng = data?.coords?.longitude;
+  if (typeof lat !== 'number' || typeof lng !== 'number') return;
+  logGps('background_fix', { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) });
+  await postFix(lat, lng);
+}
+
+/**
+ * Registered at app start (imported from index.js) so the headless service
+ * can find the task when the OS wakes the app in the background.
+ */
+export function registerBackgroundLocationTask(): void {
+  if (Platform.OS === 'web') return;
+  if (TaskManager.isTaskDefined(RIDER_LOCATION_TASK)) return;
+  TaskManager.defineTask<BackgroundFix>(RIDER_LOCATION_TASK, async ({ data, error }) => {
+    await handleBackgroundLocationUpdate(data, error);
+  });
+}
+
+/** Android background permission state. Web has none (always 'granted'). */
+export async function getBackgroundPermission(): Promise<BackgroundPermission> {
+  if (Platform.OS === 'web') return 'granted';
+  try {
+    const Location = await import('expo-location');
+    const { status } = await Location.getBackgroundPermissionsAsync();
+    return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+  } catch {
+    return 'undetermined';
+  }
+}
+
+/**
+ * Ask for background location. Android 11+ removed the system dialog for
+ * "Allow all the time" — the rider has to pick it in Settings, so we open
+ * Settings and tell them exactly what to choose.
+ */
+export async function requestBackgroundPermission(): Promise<BackgroundPermission> {
+  if (Platform.OS === 'web') return 'granted';
+  try {
+    const Location = await import('expo-location');
+    const { status } = await Location.requestBackgroundPermissionsAsync();
+    const result = status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+    logGps('background_permission', { status: result });
+    return result;
+  } catch {
+    return 'undetermined';
+  }
+}
+
+/** True when the native location service is already running for our task. */
+export async function isBackgroundTrackingOn(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const Location = await import('expo-location');
+    return await Location.hasStartedLocationUpdatesAsync(RIDER_LOCATION_TASK);
+  } catch {
+    return false;
+  }
+}
+
+/** Start the foreground service that keeps the rider locatable. */
+export async function startBackgroundLocation(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const Location = await import('expo-location');
+    if (await Location.hasStartedLocationUpdatesAsync(RIDER_LOCATION_TASK)) return true;
+    await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
+      accuracy: Location.Accuracy.Balanced,
+      // 15s cadence matches the foreground ping cadence (PING_INTERVAL_MS).
+      timeInterval: 15_000,
+      distanceInterval: 30,
+      foregroundService: {
+        notificationTitle: 'Faltu Rider',
+        notificationBody: 'Sharing your location with dispatch for this delivery',
+        notificationColor: '#00D1B2',
+      },
+      showsBackgroundLocationIndicator: true,
+    });
+    logGps('background_started');
+    return true;
+  } catch (e) {
+    logGps('background_start_failed', { message: e instanceof Error ? e.message.slice(0, 120) : 'unknown' });
+    return false;
+  }
+}
+
+/** Stop the service (delivery finished, or the rider went offline). */
+export async function stopBackgroundLocation(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const Location = await import('expo-location');
+    if (!(await Location.hasStartedLocationUpdatesAsync(RIDER_LOCATION_TASK))) return;
+    await Location.stopLocationUpdatesAsync(RIDER_LOCATION_TASK);
+    logGps('background_stopped');
+  } catch {
+    // best effort — the service is stopped by the OS when the app is killed
+  }
+}

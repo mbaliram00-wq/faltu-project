@@ -120,6 +120,8 @@
 | `apps/delivery-app/src/profile-utils.test.ts` | delivery-app | 19 tests |
 | `apps/delivery-app/src/rider-ux.test.ts` | delivery-app | 26 tests |
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
+| `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
+| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 4 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 11 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
@@ -155,7 +157,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 14 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 15 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 6 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 84 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 47 tests |

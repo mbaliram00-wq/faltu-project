@@ -26,7 +26,17 @@
     "owner": "mandal21",
     "plugins": [
       "expo-asset",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Faltu Rider to use your location while you are on shift.",
+          "locationAlwaysAndWhenInUsePermission": "Allow Faltu Rider to use your location during an active delivery, even when the app is in the background.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
     ]
   }
 }

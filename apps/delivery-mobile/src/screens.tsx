@@ -1056,6 +1056,27 @@ export function ActiveDeliveryScreen({
         </Card>
       ) : null}
 
+      {/* Background tracking: without it dispatch loses the rider the moment
+          the maps app takes over the screen. */}
+      <Card tone={data.backgroundPermission === 'granted' ? 'success' : 'info'}>
+        <SectionTitle>Keep location on in background</SectionTitle>
+        <Body muted>
+          {data.backgroundPermission === 'granted'
+            ? 'Dispatch can see you while this delivery is live, even with the app in the background.'
+            : 'Android needs "Allow all the time" so dispatch can see you while you navigate with the maps app.'}
+        </Body>
+        {data.backgroundPermission === 'granted' ? (
+          <StatusChip label="Background tracking on" tone="success" />
+        ) : (
+          <ActionButton
+            label="Enable background tracking"
+            icon="map-pin"
+            onPress={() => void data.enableBackgroundTracking()}
+            accessibilityHint="Asks for always-on location so dispatch can see you during this delivery"
+          />
+        )}
+      </Card>
+
       {showReasons ? (
         <Card tone="warning">
           <SectionTitle>{i18n('report.heading')}</SectionTitle>
