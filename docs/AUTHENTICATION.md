@@ -42,7 +42,7 @@ Authorization: Bearer <jwt>
   handler (may check ownership / role)
 ```
 
-Invalid signatures do **not** return 401 at `expressAuth`; they fall through as anonymous, then `requireAuth` rejects.
+Invalid or expired Bearer tokens now return 401 directly from `expressAuth`; a missing header stays anonymous.
 
 ## 2. Token minting (local)
 

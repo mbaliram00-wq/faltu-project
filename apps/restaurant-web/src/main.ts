@@ -1,10 +1,3 @@
-/**
- * Faltu Partner — the restaurant partner console (Mode F, Zomato shape).
- * Accept → prepare → ready, plus intake pause/resume. The stock surface is
- * intentionally absent: a cuisine store has no StockSlot rows (ETERNAL_SPLIT),
- * so there is no restock/read path to show. Serves kitchen/partner/manager/admin
- * JWTs; other roles get a signpost instead of a board (CONSOLE_ROLES).
- */
 import {
   createApiClient,
   type Addon,
@@ -17,6 +10,7 @@ import {
   type StoreOrderRating,
   type StoreProduct,
   type StoreReport,
+  type MetricsResult,
 } from '@faltu/api-client';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
@@ -37,7 +31,7 @@ import {
 } from '@faltu/utils/kds';
 import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal } from './labels.js';
+import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { ticketPrintHtml } from './ticket-print.js';
 
@@ -71,6 +65,7 @@ const prepDrafts = new Map<string, string>();
 let loading = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLive = false;
+let opsSocket: { close(): void } | null = null;
 /** Order ids last seen awaiting acceptance — drives the new-order chime. */
 let seenNew: Set<string> | null = null;
 /** Kitchen tickets the steward has expanded on the board. */
@@ -106,15 +101,19 @@ const feedbackReplyDrafts = new Map<string, string>();
 /** buyerId → order count over the store's recent orders (customer ordinal chip). */
 let customerCounts = new Map<string, number>();
 /** Zomato multi-outlet header (shot-1): partner-owned outlets for in-place switching. */
-let myStores: { id: string; name?: string | null }[] = [];
+let myStores: { id: string; name?: string | null; isOpen?: boolean; intakeMode?: string }[] = [];
 /** Zomato Grow (shot-5): this store's ad campaigns. */
 let adCampaigns: AdCampaign[] = [];
 /** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
 let dishRatings: { productId: string; name: string | null; avg: number; orders: number }[] = [];
 /** Owner's Hub range shortcut (Today/7/30 days). */
 let reportDays: number = 7;
+/** Owner's Hub active tab (UI). */
+let hubTab: 'overview' | 'sales' | 'funnel' | 'dishes' = 'overview';
 /** Store report from /stores/:id/report?days=N. */
 let storeReport: StoreReport | null = null;
+/** Business metrics from /stores/:id/metrics (Owner's Hub v2). */
+let storeMetrics: MetricsResult | null = null;
 /** Grow form drafts (survive re-render). */
 let adPid = '';
 let adBid = '';
@@ -328,6 +327,7 @@ async function refresh() {
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
+  try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
   // Menu read: partner/manager/admin only — a kitchen 403 is a denial, not an empty list.
   menuLoadError = '';
   menuProducts = (await api.listStoreProducts(sid, { includeUnlisted: true }).catch((e) => {
@@ -903,20 +903,27 @@ function renderIntake() {
 function renderOutlets(): string {
   const role = String(me?.role ?? '');
   if ((role !== 'partner' && role !== 'admin') || myStores.length === 0) return '';
+  const { total, online } = outletOnlineSummary(myStores);
+  const pill = total > 1 ? `<span class="badge" role="status">${online}/${total} online</span>` : '';
   const rows = myStores
-    .filter((s) => String(s.id) !== String(me?.storeId ?? ''))
-    .map(
-      (s) => `<p class="row" style="margin:.2rem 0">
+    .map((s) => {
+      const isCurrent = String(s.id) === String(me?.storeId ?? '');
+      const badge = s.isOpen ? '<span class="badge status-success">Open</span>' : '<span class="badge status-warning">Paused</span>';
+      const switchBtn = isCurrent
+        ? '<span class="muted" style="font-size:.8rem">current</span>'
+        : `<button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>`;
+      return `<p class="row" style="margin:.2rem 0">
         <span style="flex:1">${escapeHtml(String(s.name ?? short(String(s.id))))}</span>
-        <button type="button" class="ghost" data-switch-store="${escapeHtml(String(s.id))}" aria-label="Switch to ${escapeHtml(String(s.name ?? 'outlet'))}">Switch</button>
-      </p>`,
-    )
+        ${badge}
+        ${switchBtn}
+      </p>`;
+    })
     .join('');
-  // Only this outlet in the list → nothing to switch to.
-  if (!rows) return '';
+  // Single outlet and nothing to switch to → still show the rollup pill? Only if >1.
+  if (myStores.length === 1) return '';
   return `
     <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${myStores.length})</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${total}) ${pill}</h2>
       ${rows}
       <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
     </section>`;
@@ -958,67 +965,134 @@ function renderGrow(): string {
     </section>`;
 }
 
-/** Zomato Owner's Hub (shot-6): trailing sales/orders, AOV, deltas, per-day + today-by-hour bars. */
+/** Owner's Hub v2 (Swiggy/Zomato): business metrics — bad orders, dish trends, customer funnel. */
+function renderOwnerHubMetrics(): string {
+  if (!storeMetrics) return '';
+  const m = storeMetrics;
+  const dishRows = (m.dishTrends ?? [])
+    .map((d) => `<li>${escapeHtml(d.name)} — ${d.qty}</li>`)
+    .join('');
+  const funnel = m.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
+  return `
+      <div style="margin-top:.6rem;border-top:1px solid var(--border,#e8e8e8);padding-top:.6rem">
+        <strong>Business metrics (${m.days}d)</strong>
+        <div class="row" style="gap:.8rem;margin:.3rem 0">
+          <div><strong>Bad orders</strong> ${m.badOrders}</div>
+          <div><strong>Delivered</strong> ${m.deliveredOrders}/${m.totalOrders}</div>
+          <div><strong>AOV</strong> ₹${(m.aovPaisa / 100).toFixed(2)}</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin:.3rem 0">
+          <div><strong>Unique buyers</strong> ${funnel.uniqueBuyers}</div>
+          <div><strong>Returning</strong> ${funnel.returningBuyers}</div>
+        </div>
+        ${dishRows ? `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">${dishRows}</ul>` : ''}
+      </div>`;
+}
+
+
+
+
 function renderOwnerHub(): string {
   if (!storeReport) return '';
   const role = String(me?.role ?? '');
-  // Kitchen role: show a friendly-error card instead of zeros/empty.
   if (role === 'kitchen') return `<section class="card" style="margin-top:1rem"><h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · data restricted for kitchen role</h2><p class="muted">KPI data is not visible to kitchen role — partner/manager/admin can view full metrics.</p></section>`;
   const { today, window, prevWindow, byHour, byDay, prevByDay } = storeReport;
   const daysLabel = reportDays === 1 ? 'Today' : reportDays === 7 ? '7d' : '30d';
-  // Trailing sales/orders (window, i.e. last 7d minus today)
   const trailingSales = Number(window.salesPaisa) / 100;
   const trailingOrders = Number(window.orders);
   const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : 0;
-  // Today's sales/orders/cancelled
   const todaySales = Number(today.salesPaisa) / 100;
   const todayOrders = Number(today.orders);
   const todayCancelled = Number(today.cancelled);
-  // Delta vs previous window
   const prevSales = Number(prevWindow.salesPaisa) / 100;
   const prevOrders = Number(prevWindow.orders);
   const salesDeltaPct = prevOrders > 0 ? ((trailingSales / prevSales) - 1) * 100 : null;
   const ordersDeltaPct = prevOrders > 0 ? ((trailingOrders / prevOrders) - 1) * 100 : null;
-  // Today-by-hour bars (index 0–23)
-  const hourBars = byHour.map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`).join('');
-  // Per-day bars (byDay vs prevByDay) — simple difference sparkline
-  const dayBars = byDay.map((d, di) => {
-    const pd = prevByDay[di] ?? 0;
-    const diff = d - pd;
-    const pct = pd > 0 ? (diff / pd) * 100 : 0;
-    const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
-    return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
-  }).join('');
+  const funnel = storeMetrics?.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
+  const returningPct = funnelPct(funnel.uniqueBuyers, funnel.returningBuyers);
+  const dishMax = barScaleMax((storeMetrics?.dishTrends ?? []).map((d) => d.qty));
+  const tabs: { id: typeof hubTab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'sales', label: 'Sales' },
+    { id: 'funnel', label: 'Funnel' },
+    { id: 'dishes', label: 'Dishes' },
+  ];
+  const tabButtons = tabs
+    .map(
+      (t) =>
+        `<button type="button" class="ghost" data-hub-tab="${t.id}" role="tab" aria-selected="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
+    )
+    .join('');
+  let body = '';
+  if (hubTab === 'overview') {
+    body = `
+      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)</div>
+        <div><strong>Orders (${daysLabel})</strong> ${trailingOrders}</div>
+        <div><strong>Δ vs prev</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}</div>
+      </div>
+      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+        <div><strong>Today</strong> ₹${todaySales.toFixed(2)} · ${todayOrders} orders · ${todayCancelled} cancelled</div>
+        <div><strong>Δ orders</strong> ${ordersDeltaPct !== null ? ordersDeltaPct.toFixed(1) + '%' : '—'}</div>
+      </div>
+      ${renderOwnerHubMetrics()}`;
+  } else if (hubTab === 'sales') {
+    const hourBars = byHour
+      .map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`)
+      .join('');
+    const dayBars = byDay
+      .map((d, di) => {
+        const pd = prevByDay[di] ?? 0;
+        const diff = d - pd;
+        const pct = pd > 0 ? (diff / pd) * 100 : 0;
+        const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
+        return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
+      })
+      .join('');
+    body = `
+      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">${hourBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour</p>
+      <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">${dayBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">This ${daysLabel} (filled) vs previous ${daysLabel}</p>`;
+  } else if (hubTab === 'funnel') {
+    if (!storeMetrics) {
+      body = `<p class="muted">Metrics unavailable — try again later.</p>`;
+    } else {
+      body = `
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>Unique buyers</strong> ${funnel.uniqueBuyers}</div>
+          <div><strong>Returning</strong> ${funnel.returningBuyers} (${returningPct}%)</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>Bad orders</strong> ${storeMetrics.badOrders}</div>
+          <div><strong>Delivered</strong> ${storeMetrics.deliveredOrders}/${storeMetrics.totalOrders}</div>
+        </div>
+        <div class="row" style="gap:.8rem;margin-bottom:.4rem">
+          <div><strong>AOV</strong> ₹${(storeMetrics.aovPaisa / 100).toFixed(2)}</div>
+          <div><strong>Cancelled</strong> ${storeMetrics.cancelledOrders}</div>
+        </div>`;
+    }
+  } else {
+    if (!storeMetrics || !(storeMetrics.dishTrends ?? []).length) {
+      body = `<p class="muted">No dish trend data yet.</p>`;
+    } else {
+      body = `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">
+        ${(storeMetrics.dishTrends ?? [])
+          .map((d) => `<li>${escapeHtml(d.name)} — <span style="display:inline-block;width:${Math.max(4, Math.round((d.qty / dishMax) * 60))}px;height:.6rem;background:var(--primary);vertical-align:middle"></span> ${d.qty}</li>`)
+          .join('')}
+      </ul>`;
+    }
+  }
   return `
-    <section class="card" style="margin-top:1rem">
+    <section class="card" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · ${daysLabel}</h2>
-      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div>
-          <strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)
-        </div>
-        <div>
-          <strong>Orders (${daysLabel})</strong> ${trailingOrders}
-        </div>
-        <div>
-          <strong>Δ vs prev ${daysLabel}</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}
-        </div>
+      <div role="tablist" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
+        ${tabButtons}
       </div>
-      <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div>
-          <strong>Today</strong> ₹${todaySales.toFixed(2)} · ${todayOrders} orders · ${todayCancelled} cancelled
-        </div>
-        <div>
-          <strong>Δ vs prev window</strong> ${ordersDeltaPct !== null ? ordersDeltaPct.toFixed(1) + '%' : '—'}
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">
-        ${hourBars}
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">
-        ${dayBars}
-      </div>
+      <div role="tabpanel">${body}</div>
     </section>`;
 }
+
 
 /** P2 feedback: Zomato Owner's Hub reviews — aggregate, search, star filter, reply. */
 function renderFeedback(): string {
@@ -1183,6 +1257,7 @@ function render() {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
     localStorage.setItem('faltu_restaurant_token', token);
+    restartOpsSocket();
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
@@ -1490,6 +1565,12 @@ function render() {
       askSpark();
     });
   });
+  document.querySelectorAll('[data-hub-tab]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      hubTab = (btn as HTMLElement).dataset['hubTab'] as typeof hubTab;
+      render();
+    });
+  });
   // Outlets: switch mints a store-scoped token, then the console reloads on it.
   document.querySelectorAll('[data-switch-store]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
@@ -1500,6 +1581,7 @@ function render() {
           token = r.token;
           tokenDraft = token;
           try { localStorage.setItem('faltu_restaurant_token', token); } catch { /* private mode */ }
+          restartOpsSocket();
           expandedIds.clear();
           riderLines.clear();
           prepDrafts.clear();
@@ -1593,15 +1675,21 @@ render();
 if (token) void refresh().catch((e) => setStatus(friendlyError(e)));
 startTimer();
 
-connectOpsSocket({
-  url: WS_URL,
-  getToken: () => token || null,
-  onEvent: () => { if (token) void refresh().catch(() => undefined); },
-  onStatus: (state) => {
-    wsLive = state === 'open';
-    const badge = document.querySelector('#live');
-    if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
-  },
-});
+function restartOpsSocket(): void {
+  opsSocket?.close();
+  opsSocket = null;
+  if (!token) return;
+  opsSocket = connectOpsSocket({
+    url: WS_URL,
+    getToken: () => token || null,
+    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+    onStatus: (state) => {
+      wsLive = state === 'open';
+      const badge = document.querySelector('#live');
+      if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
+    },
+  });
+}
+restartOpsSocket();
 setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
 setInterval(chimeTick, 5_000);

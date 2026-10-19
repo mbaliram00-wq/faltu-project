@@ -605,36 +605,47 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (!IDEMPOTENCY_KEY_RE.test(key)) {
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
-      const existing = await resolveIdempotentOrder(key, kv, service.getOrder, user.sub);
+      // Scope the Redis key to the buyer so one buyer's in-flight claim can
+      // never be clobbered (or read) by another buyer sharing the same header.
+      const scopedKey = `${user.sub}:${key}`;
+      const existing = await resolveIdempotentOrder(scopedKey, kv, service.getOrder, user.sub);
       if (existing) {
         res.status(200).json(existing);
         return;
       }
-      const claimed = await kv.setNx(key, IDEM_CLAIM_MARKER, 30);
+      const claimed = await kv.setNx(scopedKey, IDEM_CLAIM_MARKER, 30);
       if (!claimed) {
-        const winner = await awaitIdempotentWinner(key, kv, service.getOrder, user.sub);
+        const winner = await awaitIdempotentWinner(scopedKey, kv, service.getOrder, user.sub);
         if (winner) {
           res.status(200).json(winner);
           return;
         }
-        const raw = await kv.get(key);
+        const raw = await kv.get(scopedKey);
         if (raw && raw !== IDEM_CLAIM_MARKER) {
-          // Key claimed by a different buyer — key is buyer-scoped, so proceed
-          // with a fresh create (historical semantics).
-        } else {
-          throw conflict('Concurrent same-key create still in flight — retry', {
-            code: 'IDEMPOTENCY_IN_FLIGHT',
-          });
+          // Claim resolved to a real order while we were waiting — return it.
+          const order = await service.getOrder(raw);
+          if (order && order.buyerId === user.sub) {
+            res.status(200).json(order);
+            return;
+          }
         }
+        // Either still in flight (marker present) or the claim expired (winner
+        // crashed) — never create a second order while a claim is live.
+        throw conflict('Concurrent same-key create still in flight — retry', {
+          code: 'IDEMPOTENCY_IN_FLIGHT',
+        });
       }
+      // Write the real orderId under the scoped key (overwrites the claim marker).
+      // (Done below after create.)
     }
     const order = await service.createOrder(input, deps);
     if (idemKey !== undefined && kv) {
       const key = String(idemKey);
+      const scopedKey = `${user.sub}:${key}`;
       if (kv.set) {
-        await kv.set(key, order.id, 86_400);
+        await kv.set(scopedKey, order.id, 86_400);
       } else {
-        await kv.setNx(key, order.id, 86_400);
+        await kv.setNx(scopedKey, order.id, 86_400);
       }
     }
     res.status(201).json(order);

@@ -212,8 +212,8 @@ export async function listPayments(
   const where: Record<string, unknown> = {};
   // Stage 532
   if (filter.exactAmountPaisa !== undefined) {
-    const n = Math.floor(Number(filter.exactAmountPaisa));
-    if (Number.isFinite(n) && n >= 0) where.amountPaisa = n;
+    const n = Number(filter.exactAmountPaisa);
+    if (Number.isInteger(n) && n >= 0) where.amountPaisa = n;
   } else {
     const amount: { gte?: number; lte?: number } = {};
     if (filter.minAmountPaisa !== undefined) amount.gte = filter.minAmountPaisa;

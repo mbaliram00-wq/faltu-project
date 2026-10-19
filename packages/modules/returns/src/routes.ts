@@ -108,7 +108,7 @@ export function createReturnRoutes(deps: ReturnsServiceDeps): ReturnType<typeof 
     requireAuth,
     asyncHandler(async (req, res) => {
       const user = userOf(req);
-      const ret = await service.cancelReturnRequest(req.params['id'] as string, user.sub);
+      const ret = await service.cancelReturnRequest(req.params['id'] as string, user.sub, deps);
       res.json(ret);
     }),
   );

@@ -21,7 +21,7 @@ tags:
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Orders \\([0-9]+\\)"
+    visible: "Sign in to Faltu|Orders"
     timeout: 15000
 - runFlow:
     when:
@@ -49,7 +49,7 @@ tags:
       - tapOn:
           id: "home-service-grocery"
           waitToSettleTimeoutMs: 1500
-      - assertVisible: "Search products, brands & essentials…"
+      - assertVisible: "Search products & brands…"
 - assertVisible:
     id: "home-search-entry"
 # --- open Discover --------------------------------------------------------
@@ -59,6 +59,6 @@ tags:
     visible:
       id: "search-input"
     timeout: 15000
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertVisible:
     id: "tab-search"

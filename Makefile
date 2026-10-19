@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web partner-web support-web picker-web rider-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile partner-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
+.PHONY: setup dev gate verify polish db-reset clean help lint test typecheck build check-api-contract check-docs check-workspace check-monorepo health buyer-web admin-web dark-store-web support-web picker-web rider-web manager-web restaurant-web supplier-web demo-e2e ws-smoke typesense-up typesense-reindex buyer-mobile delivery-mobile picker-mobile dark-store-mobile manager-mobile restaurant-mobile support-mobile supplier-mobile admin-mobile
 
 help:
 	@echo "Faltu Development Commands"
@@ -7,7 +7,7 @@ help:
 	@echo "  make dev       — Build packages + start monolith + WS gateway"
 	@echo "  make buyer-web — Vite buyer UI on :5173 (API on :3000)"
 	@echo "  make admin-web — Vite admin ops UI on :5174"
-	@echo "  make partner-web — Faltu Grocery Store Partner (Vite) on :5175"
+	@echo "  make dark-store-web — Faltu Dark Store (Vite) on :5175"
 	@echo "  make support-web — Vite support CS UI on :5176"
 	@echo "  make picker-web — Vite picker UI on :5177"
 	@echo "  make rider-web — Vite rider UI on :5178"
@@ -21,7 +21,7 @@ help:
 	@echo "  make buyer-mobile — Expo buyer app (pnpm --filter @faltu/buyer-mobile start)"
 	@echo "  make delivery-mobile — Expo rider shell (pnpm --filter @faltu/delivery-mobile start)"
 	@echo "  make picker-mobile — Expo picker shell (pnpm --filter @faltu/picker-mobile start)"
-	@echo "  make partner-mobile — Faltu Grocery Store Partner (pnpm --filter @faltu/partner-mobile start)"
+	@echo "  make dark-store-mobile — Faltu Dark Store (pnpm --filter @faltu/dark-store-mobile start)"
 	@echo "  make restaurant-mobile — Faltu Partner partner console (pnpm --filter @faltu/restaurant-mobile start)"
 	@echo "  make manager-mobile — Expo manager shell (pnpm --filter @faltu/manager-mobile start)"
 	@echo "  make support-mobile — Expo support CS shell (pnpm --filter @faltu/support-mobile start)"
@@ -69,8 +69,8 @@ buyer-web:
 admin-web:
 	pnpm --filter @faltu/admin-web dev
 
-partner-web:
-	pnpm --filter @faltu/partner-web dev
+dark-store-web:
+	pnpm --filter @faltu/dark-store-web dev
 
 support-web:
 	pnpm --filter @faltu/support-web dev
@@ -112,8 +112,8 @@ delivery-mobile:
 picker-mobile:
 	pnpm --filter @faltu/picker-mobile start
 
-partner-mobile:
-	pnpm --filter @faltu/partner-mobile start
+dark-store-mobile:
+	pnpm --filter @faltu/dark-store-mobile start
 
 restaurant-mobile:
 	pnpm --filter @faltu/restaurant-mobile start

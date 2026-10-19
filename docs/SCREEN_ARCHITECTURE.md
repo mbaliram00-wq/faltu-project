@@ -140,7 +140,7 @@ All routes are `PascalCase` strings used with `react-navigation` native stack + 
 
 ### partner-app
 
-> **Status: Partial — dark-store ops console.** Shipped `partner-web`/`partner-mobile` surface store
+> **Status: Partial — dark-store ops console.** Shipped `dark-store-web`/`dark-store-mobile` surface store
 > ops (Orders, Dispatch, Inventory, Supply, Statements, Notifications, Profile), not a restaurant
 > menu OS. Menu/Modifiers/Promotions/Staff rows below are **Planned**, not live.
 

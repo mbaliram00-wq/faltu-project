@@ -31,7 +31,7 @@ tags:
     visible:
       id: "search-input"
     timeout: 15000
-- assertVisible: "Search products, brands & essentials…"
+- assertVisible: "Search products & brands…"
 - assertVisible: "Sort and filter"
 
 # --- stepper label on a real product card ----------------------------------

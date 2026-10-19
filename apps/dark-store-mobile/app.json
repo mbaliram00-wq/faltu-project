@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Faltu Dark Store",
+    "slug": "faltu-partner",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.faltu.partner"
+    },
+    "android": {
+      "package": "app.faltu.partner"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Faltu Partner uses the camera to scan product barcodes."
+        }
+      ]
+    ]
+  }
+}

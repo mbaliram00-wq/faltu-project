@@ -71,7 +71,7 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       const ok = deps.razorpay.verifyWebhookSignature(rawBody ?? '', razorpaySignature);
       if (!ok) throw unauthorized('Invalid webhook authentication');
       authInput.preVerified = true;
-    } else if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+    } else if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
       throw unauthorized('Invalid webhook authentication');
     }
     // PAYMENT_ARCHITECTURE.md 3DS table: payment.failed → FAILED + cancel order;

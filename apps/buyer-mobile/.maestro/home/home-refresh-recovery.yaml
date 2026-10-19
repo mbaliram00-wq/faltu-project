@@ -12,7 +12,7 @@ tags:
     visible: "Network request failed"
     timeout: 10000
 - scrollUntilVisible:
-    element: "What do you need today?|Search restaurants, dishes & cuisines…"
+    element: "What do you need today?|Search dishes & cuisines…"
     direction: UP
     timeout: 30000
 - swipe:
@@ -38,7 +38,7 @@ tags:
       - assertVisible: "Shop by category"
 - runFlow:
     when:
-      visible: "Search restaurants, dishes & cuisines…"
+      visible: "Search dishes & cuisines…"
     commands:
       - assertVisible: "Delivering now"
 - takeScreenshot: "home-refresh-recovery"

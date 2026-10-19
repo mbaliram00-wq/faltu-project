@@ -42,7 +42,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 | **Architect** | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) → [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`DECISIONS.md`](DECISIONS.md) → [`adr/`](adr/) → [`CONTEXT.md`](CONTEXT.md) |
 | **Operator / SRE** | [`ON_CALL.md`](ON_CALL.md) → [`OBSERVABILITY.md`](OBSERVABILITY.md) → [`RUNBOOK.md`](RUNBOOK.md) → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) |
 | **Security** | [`AUTHENTICATION.md`](AUTHENTICATION.md) → [`AUTHORIZATION.md`](AUTHORIZATION.md) → [`SECURITY.md`](SECURITY.md) → [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) |
-| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`grocery-store-partner/SPEC.md`](grocery-store-partner/SPEC.md) for the partner console |
+| **Mobile developer** | [`apps/APP_ARCHITECTURE.md`](apps/APP_ARCHITECTURE.md) → [`apps/APP_INTERNALS.md`](apps/APP_INTERNALS.md) → [`dark-store/SPEC.md`](dark-store/SPEC.md) for the partner console |
 | **Backend developer** | [`BACKEND_CANONICAL.md`](BACKEND_CANONICAL.md) → [`modules/`](modules/) → [`API.md`](API.md) → [`DATA_MIGRATION.md`](DATA_MIGRATION.md) → [`TEST_CATALOG.md`](TEST_CATALOG.md) |
 | **Technical writer** | [`standards/`](standards/) → [`NAMING.md`](NAMING.md) → [`API.md`](API.md) → this index |
 

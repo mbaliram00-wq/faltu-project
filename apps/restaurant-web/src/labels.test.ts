@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { bucketOf, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines } from './labels.js';
+import { bucketOf, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines, funnelPct, barScaleMax } from './labels.js';
 
 describe('restaurant partner bucket', () => {
   it('maps the four live prep states', () => {
@@ -156,4 +156,18 @@ describe('ticketLines priced add-ons', () => {
 it('labels the first sight as new and later ones as ordinals', () => {
   expect(customerOrdinal(1)).toBe('New customer');
   expect(customerOrdinal(3)).toBe('Order #3');
+});
+
+
+describe('Owner Hub helpers', () => {
+  it('funnelPct', () => {
+    expect(funnelPct(0, 0)).toBe(0);
+    expect(funnelPct(10, 4)).toBe(40);
+    expect(funnelPct(10, 10)).toBe(100);
+  });
+  it('barScaleMax', () => {
+    expect(barScaleMax([])).toBe(1);
+    expect(barScaleMax([0, 0])).toBe(1);
+    expect(barScaleMax([3, 7])).toBe(7);
+  });
 });

@@ -1096,9 +1096,12 @@ async function hideEmptyShelves(
   if (!deps.isMenuStore || !deps.getAvailableByProduct) return products;
   const storeIds = new Set(products.map((p) => p.storeId));
   const dark = new Set<string>();
-  for (const storeId of storeIds) {
-    if (!(await deps.isMenuStore(storeId))) dark.add(storeId);
-  }
+  const isMenuStore = deps.isMenuStore;
+  await Promise.all(
+    [...storeIds].map(async (storeId) => {
+      if (!(await isMenuStore(storeId))) dark.add(storeId);
+    }),
+  );
   if (dark.size === 0) return products;
   return products.filter(
     (p) => !dark.has(p.storeId) || (typeof p.available === 'number' && p.available > 0),

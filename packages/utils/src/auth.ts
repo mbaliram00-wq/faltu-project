@@ -19,7 +19,7 @@ function getSecretKey(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-export async function expressAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
+export async function expressAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers['authorization'];
   if (!header?.startsWith('Bearer ')) {
     next();
@@ -27,9 +27,11 @@ export async function expressAuth(req: Request, _res: Response, next: NextFuncti
   }
   const token = header.slice(7);
   const user = await verifyToken(token);
-  if (user) {
-    (req as unknown as Record<string, unknown>).user = user;
+  if (!user) {
+    res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired token' } });
+    return;
   }
+  (req as unknown as Record<string, unknown>).user = user;
   next();
 }
 

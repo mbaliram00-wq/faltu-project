@@ -180,7 +180,7 @@ All paths in this document are relative to the base URL (for example `POST /orde
 | Default role claim | `buyer` if `role` is absent from the token |
 | Token lifetime (when signed via `signToken`) | 24 hours |
 
-Global middleware `expressAuth` attempts to parse a Bearer token on every request. Invalid or missing tokens do not fail the request by themselves; protected routes call `requireAuth`, which returns `401` if no authenticated user is attached.
+Global middleware `expressAuth` attempts to parse a Bearer token on every request. A missing header stays anonymous; an invalid or expired Bearer token returns `401` directly. Protected routes also call `requireAuth`, which returns `401` if no authenticated user is attached.
 
 ### Obtaining a token
 

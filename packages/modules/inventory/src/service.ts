@@ -4,6 +4,8 @@ import type { Prisma } from '@faltu/db';
 import { toInventoryLevel, type StockGroupRow } from './aggregate.js';
 
 export async function getLevel(storeId: string, productId: string): Promise<InventoryLevel> {
+  // Lazy sweep: expired soft holds must return to AVAILABLE even with no reserve/promote traffic.
+  try { await expireSoftReservations(); } catch { /* best-effort; read path must not fail */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['status'],
     where: { storeId, productId },
@@ -21,6 +23,7 @@ export async function listStoreLevels(
   storeId: string,
   opts: { limit?: number } = {},
 ): Promise<InventoryLevel[]> {
+  try { await expireSoftReservations(); } catch { /* best-effort */ }
   const grouped = await prisma.stockSlot.groupBy({
     by: ['productId', 'status'],
     where: { storeId },
@@ -258,6 +261,7 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
   const expired = await prisma.stockSlot.findMany({
     where: { status: 'SOFT', reservedUntil: { lt: now } },
     select: { id: true, productId: true, storeId: true, quantity: true },
+    take: 500,
   });
   if (expired.length === 0) return 0;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {

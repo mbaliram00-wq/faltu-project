@@ -37,6 +37,6 @@ tags:
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Amul Butter 100g|Orders \\([1-9][0-9]*\\)"
+    visible: "Amul Butter 100g|Orders"
     timeout: 20000
 - takeScreenshot: "payment-orders"

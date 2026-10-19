@@ -35,6 +35,7 @@ export {
   requestReturn,
   completeReturn,
   rejectOrder,
+  cancelReturnRequest,
   cancelOrder,
   merchantRejectOrder,
   requestMerchantCancel,

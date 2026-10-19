@@ -30,7 +30,7 @@ Package `exports` in `package.json` point at `dist/*`.
 | Algorithm | HS256 (`jose`), secret `JWT_SECRET` |
 | Claims | `sub`, `role` (default buyer), optional `storeId` |
 | TTL | 24h on `signToken` |
-| expressAuth | Bad/missing Bearer → continue **anonymous** (no 401) |
+| expressAuth | Missing Bearer → anonymous; invalid/expired Bearer → 401 |
 | requireAuth | No `req.user` → 401 `UNAUTHORIZED` |
 | Local mint | ONBOARDING uses `signToken` with seed buyer UUID |
 

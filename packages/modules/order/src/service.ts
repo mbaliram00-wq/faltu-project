@@ -950,6 +950,32 @@ export async function rejectOrder(
   return updated;
 }
 
+/**
+ * Stage 6: buyer withdraws a pending return request → order back to DELIVERED.
+ * Without this the order sits in RETURN_REQUESTED until ops acts, and the
+ * unique ReturnRequest row blocks any re-request.
+ */
+export async function cancelReturnRequest(
+  orderId: string,
+  buyerId: string,
+  deps: OrderServiceDeps = {},
+): Promise<Order> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== buyerId) throw notFound('Order');
+  if (order.status !== 'RETURN_REQUESTED') {
+    throw conflict(`Can only cancel a return when RETURN_REQUESTED (got ${order.status})`, {
+      code: 'RETURN_CANCEL_INVALID_STATUS',
+      status: order.status,
+    });
+  }
+  const updated = await transitionOrder(orderId, 'DELIVERED', buyerId, deps, {
+    note: 'Return request withdrawn by buyer',
+  });
+  if (!updated) throw notFound('Order');
+  return updated;
+}
+
 export interface ListOrdersFilter {
   status?: string;
   limit?: number;

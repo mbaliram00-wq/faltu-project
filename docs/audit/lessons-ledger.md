@@ -438,7 +438,7 @@
 
 ### 2026-10-07 — RN Android dev build: native `RNCSafeAreaView` doesn't pad + `Press` drops its style → tab bar collapses to the top, labels under the gesture pill
 
-- **Symptom:** partner-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
+- **Symptom:** dark-store-mobile (and identically kitchen-mobile) tab bar rendered right under the header with left-clustered, squashed labels, content invisible, labels colliding with the Android gesture pill; layout logs showed tab bar height 892.8dp / wrap 0dp while the phone showed the opposite.
 - **Root cause:** three stacked traps: (1) no `SafeAreaProvider` in these apps (buyer has it at `App.tsx:71`) so insets were zero; (2) even with the provider, the native `RNCSafeAreaView` in this APK build applies no padding (classes exist, padding doesn't) — verified via runtime insets log `{"top":43.2,"bottom":24}` while the view stayed flush; (3) the shared `Press` component (`src/ui.tsx`) wraps children in `<Animated.View style={{transform}}>` and never forwards `style`, so `styles.tab` landed on the inner `Pressable` — the tab-bar row's actual children were unstyled wrappers (natural width, collapsed height).
 - **Fix:** wrap app root in `SafeAreaProvider`; replace every `SafeAreaView` with `<View style={[…, safePad]}>` where `safePad` is `useSafeAreaInsets()`-derived (ponytail comment kept); give every tab-content `ScrollView` `style={{flex:1}}`; wrap each tab `<Press>` in `<View style={styles.tab}>` and give Press an inner `{alignSelf:'stretch', flex:1}` style; pin `tabBar` to `height: 64, flexShrink: 0` for a deterministic bar. Verify with pixel color-band scan (surface `(30,41,59)` vs bg `(15,23,42)`) + `onLayout` logs, then remove the debug loggers.
 - **Prevention rule:** any RN screen in this repo that shows a bottom bar must have (a) `SafeAreaProvider` at the root, (b) JS-inset padding (never trust `SafeAreaView` on this build), (c) content `ScrollView` with `flex:1` — and a new shared `Press`-style wrapper must not assume `style` reaches the outer wrapper until `ui.tsx` forwards it.
@@ -449,7 +449,7 @@
 - **Hooks after early return:** `useMemo` placed after auth-gate return crashed render ("Rendered more hooks than during the previous render"). Rule: all hooks above early returns.
 - **Maestro `assertVisible` is full-string regex,** not substring — `"Earnings"` does not match `"· Earnings"`. Match breadcrumb text explicitly.
 - **E2E data seeding:** zeroing the first AVAILABLE StockSlot row hit another store and then the Amul Butter row that the `count` flow depends on. Scope seeding by `storeid` AND exclude the count-flow SKU.
-- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in partner-web/style.css — keep CSS on token values.
+- **web-tokens tokens.test.ts** fails on any banned hex (`#ffffff`) in dark-store-web/style.css — keep CSS on token values.
 
 ## 2026-10-08 — Home V2
 
@@ -513,3 +513,17 @@
 
 - **Root typecheck is green while buyer-mobile has never compiled:** root `tsconfig.json` excludes ALL web/mobile apps, and the account-deletion slice added `PrivacyScreen → api.deleteAccount()` with no `useBuyerApi` wrapper plus a no-arg `revokeSession?.()` call (JWT carries no `sid`, so "revoke my session" isn't even addressable) — root tsc, vitest, and api-contract all passed while the app could not build. Fix: wrapper added; logout now revokes every live session of the account (`listSessions` → `revokeSession` each, allSettled, best-effort) then drops the token. Rule: a change touching `apps/*-web|*-mobile` runs that app's own `tsc -b` (or `build`) before the slice is called verified — root `pnpm typecheck` covers packages + monolith + ws-gateway only.
 - **Delete-first beats grep-first for dead surfaces (member of the emit family):** the subscription/membership UI cut left stale tracked-on-disk builds in `packages/api-client/src/` (`index.d.ts`, `.map` sidecars — untracked, gitignored) — deleted along with the call sites. Same rule as the 275-artifact lesson: after deleting or regenerating, `ls` the src dir; sidecars lie.
+
+## 2026-10-19 — rate-limit-redis v6 + lazy adapter: windowMs never reached the inner store
+
+- **Symptom:** host-run monolith 500'd every limited request (`Cannot read properties of undefined (reading 'toString')` inside `rate-limit-redis` evalCommand). Docker's old image ran fine — its node_modules still had the old rate-limit-redis, masking the break.
+- **Root cause:** express-rate-limit calls `store.init({ windowMs })` on the OUTER store object only. `lazyRateLimitStore()` is a plain adapter delegating to `new RedisStore({ sendCommand })` built on first request — rate-limit-redis v6 needs `windowMs` via its own `init()` (v5 read it from constructor options), so the inner store got `undefined` and EVALSHA x windowMs blew up. The v5-style `sendCommand: (cmd, ...args)` wrapper is still correct — v6's constructor does `sendCommandFn(...command)`.
+- **Fix:** adapter stores `windowMs` (own `init` override for the honored value) and awaits `redisStore.init({ windowMs })` after constructing, before first `increment`.
+- **Rule:** any store passed through a plain-object adapter must forward `init()`/windowMs to the real library store — verify with a direct `node --input-type=module` increment probe, not only through the express chain where MemoryStore fallback hides it.
+
+## 2026-10-19 — device OTP drift: release manifests, tsconfig exclude inheritance, Metro exports fallthrough
+
+- **Release APKs block cleartext HTTP by default** — RN/Expo only ship `usesCleartextTraffic="true"` in the `src/debug` manifest, so every release-build fetch (partner AND rider apps) died as "Network request failed"/silent before hitting the wire; server logs stayed empty while Maestro taps "succeeded". Fix: add the attribute to `android/app/src/main/AndroidManifest.xml` in each device-tested app. Rule: a device flow that taps green but logs zero server hits ⇒ check the manifest, not the button.
+- **Child tsconfigs inherit the parent's `exclude` unless they declare their own** — root's `exclude: apps/*` reduced `apps/delivery-app` and `apps/backend/ws-gateway` to `Files: 0` (`tsc -b` exited 0 emitting only the .tsbuildinfo, no JS). Symptom downstream: Metro couldn't resolve the package's `exports: dist` and fell back to literal `src` imports whose NodeNext `./x.js` specifiers don't exist as files. Fix: per-app `"exclude": ["<root>/node_modules", "dist"]` (delivery-app, ws-gateway). Diagnosis: `tsc -p tsconfig.json --showConfig` shows the merged (not declared) exclude; `--diagnostics` shows `Files: 0`.
+- **`allowDefaultProject` in this `typescript-eslint` wants an array of globs**, not the documented object form (`allowDefaultProject?.some is not a function`); once a file gains its own tsconfig coverage, listing it there too is a parse error ("included by allowDefaultProject but also found in the project").
+

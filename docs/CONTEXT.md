@@ -74,7 +74,7 @@ IN_TRANSIT         → DELIVERED | FAILED_DELIVERY
 FAILED_DELIVERY    → RE_ATTEMPT | RETURNED
 RE_ATTEMPT         → IN_TRANSIT | RETURNED
 DELIVERED          → RETURN_REQUESTED
-RETURN_REQUESTED   → RETURNED | REJECTED
+RETURN_REQUESTED   → RETURNED | REJECTED | DELIVERED
 RETURNED           → SETTLEMENT_PENDING
 REJECTED           → (terminal)
 CANCELLED          → REFUNDED
@@ -156,10 +156,10 @@ facility kind:
 
 | Type              | Facility                      | App Surface            |
 | ----------------- | ----------------------------- | ---------------------- |
-| `restaurant`      | Restaurant Kitchen            | Faltu Grocery Store Partner |
-| `dark_store`      | Standard / Gourmet Dark Store | Faltu Grocery Store Partner |
-| `qcom_dark_store` | QCom Dark Store               | Faltu Grocery Store Partner |
-| `kirana`          | Kirana Node                   | Faltu Grocery Store Partner |
+| `restaurant`      | Restaurant Kitchen            | Faltu Dark Store |
+| `dark_store`      | Standard / Gourmet Dark Store | Faltu Dark Store |
+| `qcom_dark_store` | QCom Dark Store               | Faltu Dark Store |
+| `kirana`          | Kirana Node                   | Faltu Dark Store |
 
 _Deprecated aliases:_ `vendor`, `merchant`, `store partner`, `restaurant partner`
 
@@ -754,8 +754,8 @@ All canonical app names use `kebab-case` matching the Expo app directory. No abb
 | `rider-onboarding-app`     | Prospective Rider    | —                                            |
 | `picker-packer-app`        | Picker, Packer       | `dark-store-app` (former bundle — now split) |
 | `kitchen-app`              | Chef / Kitchen Staff | `KDS app`, `Kitchen Display System`          |
-| `partner-mobile`           | Partner              | Product name **Faltu Grocery Store Partner**. Code: `apps/partner-mobile`, web twin `apps/partner-web`. Spec: `docs/grocery-store-partner/SPEC.md`. Deprecated: `partner-app`, `store partner-app`, `Faltu Partner` |
-| `restaurant-mobile`        | Restaurant Partner / Manager | Product name **Faltu Partner**. Code: `apps/restaurant-mobile` (Expo; no web twin yet). Partner role on a cuisine store. Separate from kitchen staff (`kitchen-app`) and grocery partner (`partner-mobile`). Formerly deprecated alias `restaurant-partner-app` — un-deprecated 2026-10 |
+| `dark-store-mobile`           | Partner              | Product name **Faltu Dark Store**. Code: `apps/dark-store-mobile`, web twin `apps/dark-store-web`. Spec: `docs/dark-store/SPEC.md`. Deprecated: `partner-app`, `store partner-app`, `Faltu Partner` |
+| `restaurant-mobile`        | Restaurant Partner / Manager | Product name **Faltu Partner**. Code: `apps/restaurant-mobile` (Expo; no web twin yet). Partner role on a cuisine store. Separate from kitchen staff (`kitchen-app`) and grocery partner (`dark-store-mobile`). Formerly deprecated alias `restaurant-partner-app` — un-deprecated 2026-10 |
 | `manager-app`              | Manager              | —                                            |
 | `admin-app`                | Admin                | `ops dashboard`                              |
 | `support-agent-app`        | Support Agent        | `support app`, `agent app`                   |

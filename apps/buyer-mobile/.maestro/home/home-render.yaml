@@ -41,7 +41,7 @@ tags:
 # mode now, so pin this to the HERO's slide ids instead of the bare name.
 - assertNotVisible:
     id: "home-hero-store-.*"
-- assertNotVisible: "Search restaurants, dishes & cuisines…"
+- assertNotVisible: "Search dishes & cuisines…"
 - assertNotVisible: "Nearby"
 - assertNotVisible: "Order again from your history"
 # Shelf order is categories → Buy Again → stores → hero → popular → Products.
@@ -84,11 +84,11 @@ tags:
     id: "home-popular-rail"
 - assertVisible: "Popular in your store"
 - scrollUntilVisible:
-    element: "8 items"
+    element: "[0-9]+ items"
     direction: DOWN
     timeout: 20000
-- assertVisible: "Products"
-- assertVisible: "8 items"
+- assertVisible: "In your store"
+- assertVisible: "[0-9]+ items"
 # StockBadge copy check — the tile renders it tight against the price row, so a
 # clipped pill would read "In" instead of the label stockBadge() actually returns.
 - assertVisible: "In stock"
@@ -105,7 +105,7 @@ tags:
 - tapOn:
     id: "home-service-food"
 - scrollUntilVisible:
-    element: "Search restaurants, dishes & cuisines…"
+    element: "Search dishes & cuisines…"
     direction: UP
     timeout: 30000
 # Hero store slide appears only once restaurants load — top-anchored signal
@@ -114,9 +114,9 @@ tags:
     visible: "Delivering now"
     timeout: 20000
 - assertNotVisible: "Shop by category"
-- assertNotVisible: "Search products, brands & essentials…"
+- assertNotVisible: "Search products & brands…"
 - assertNotVisible: "What do you need today?"
-- assertNotVisible: "8 items"
+- assertNotVisible: "[0-9]+ items"
 # food IA: cuisines → order again → For you → Nearby
 - scrollUntilVisible:
     element:

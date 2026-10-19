@@ -24,7 +24,7 @@ const FLOORS = {
   'admin-web': 15,
   'buyer-web': 15,
   'manager-web': 15,
-  'partner-web': 15,
+  'dark-store-web': 15,
   'picker-web': 15,
   'rider-web': 15,
   'supplier-web': 15,

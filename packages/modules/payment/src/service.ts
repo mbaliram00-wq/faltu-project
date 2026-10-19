@@ -33,6 +33,8 @@ export interface PaymentServiceDeps {
   onFailed?: (orderId: string, actorId: string) => Promise<void>;
   /** Shared secret for POST /payments/webhook (Stage 1 sim / future PSP). */
   webhookSecret?: string;
+  /** Dedicated Razorpay webhook secret for HMAC verification (never reuse shared secret). */
+  razorpayWebhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
   /** PSP fingerprint resolver — default {@link mockCardFingerprint}. */
@@ -193,10 +195,10 @@ export async function syncAmountToOrderTotal(
 ): Promise<Payment | null> {
   const payment = await repo.findByOrderId(orderId);
   if (!payment) return null;
-  if (payment.status === 'REFUNDED' || payment.status === 'FAILED') {
+  if (payment.status === 'REFUNDED' || payment.status === 'FAILED' || payment.status === 'CONFIRMED') {
     return payment;
   }
-  if (orderTotalPaisa <= payment.amountPaisa) return payment;
+  if (orderTotalPaisa === payment.amountPaisa) return payment;
   return repo.updateAmount(payment.id, orderTotalPaisa);
 }
 
@@ -208,9 +210,7 @@ export async function confirmPayment(
 ): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
-    if (deps.onConfirmed && existing.status === 'CONFIRMED') {
-      await deps.onConfirmed(existing.orderId, actorId);
-    }
+    // Replay: do not re-fire onConfirmed (idempotent side effect).
     return existing;
   }
 
@@ -244,13 +244,13 @@ export async function confirmFromWebhook(
   const authInput: WebhookAuthInput =
     typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
 
-  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
     throw unauthorized('Invalid webhook authentication');
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
   if (payment.status === 'CONFIRMED') {
-    if (deps.onConfirmed) await deps.onConfirmed(payment.orderId, 'webhook');
+    // Replay: side effect already fired on first confirm.
     return payment;
   }
   const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
@@ -274,12 +274,12 @@ export async function markFailedFromWebhook(
   const authInput: WebhookAuthInput =
     typeof auth === 'string' || auth === undefined ? { sharedSecret: auth } : auth;
 
-  if (!authorizeWebhook(deps.webhookSecret, authInput)) {
+  if (!authorizeWebhook(deps.webhookSecret, authInput, deps.razorpayWebhookSecret)) {
     throw unauthorized('Invalid webhook authentication');
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
-  if (payment.status === 'FAILED') return payment; // idempotent
+  if (payment.status === 'FAILED') return payment; // idempotent (no re-fire)
   if (payment.status !== 'PENDING') {
     throw conflict(`Cannot fail payment in status ${payment.status}`, {
       code: 'PAYMENT_NOT_FAILABLE',
