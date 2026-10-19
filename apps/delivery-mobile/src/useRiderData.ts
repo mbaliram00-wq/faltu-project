@@ -1002,8 +1002,25 @@ export function useRiderData(): RiderData {
         permission: ready.permission,
         backgroundPermission: bg,
       });
-      if (wanted) await startBackgroundLocation();
-      else await stopBackgroundLocation();
+      logGps('background_gate', {
+        online: availability.online,
+        hasActiveDelivery: activeOrder != null,
+        permission: ready.permission,
+        backgroundPermission: bg,
+        wanted,
+      });
+      // expo refuses to start a foreground service from the background
+      // ("Foreground service cannot be started when the application is in the
+      // background"). The AppState listener starts it on the next foreground.
+      if (!wanted) {
+        await stopBackgroundLocation();
+        return;
+      }
+      if (AppState.currentState !== 'active') {
+        logGps('background_start_deferred');
+        return;
+      }
+      await startBackgroundLocation();
     })();
     return () => {
       cancelled = true;

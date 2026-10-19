@@ -110,7 +110,9 @@ export async function getBackgroundPermission(): Promise<BackgroundPermission> {
   try {
     const Location = await import('expo-location');
     const { status } = await Location.getBackgroundPermissionsAsync();
-    return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+    const result = status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+    logGps('background_permission_state', { status: result });
+    return result;
   } catch {
     return 'undetermined';
   }
@@ -150,7 +152,12 @@ export async function startBackgroundLocation(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
     const Location = await import('expo-location');
-    if (await Location.hasStartedLocationUpdatesAsync(RIDER_LOCATION_TASK)) return true;
+    if (await Location.hasStartedLocationUpdatesAsync(RIDER_LOCATION_TASK)) {
+      // expo reuses a persisted task (options only) — after the process was
+      // killed its consumer is dead and no service is ever started. Unregister
+      // first so the next call builds a fresh consumer + foreground service.
+      await Location.stopLocationUpdatesAsync(RIDER_LOCATION_TASK);
+    }
     await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
       accuracy: Location.Accuracy.Balanced,
       // 15s cadence matches the foreground ping cadence (PING_INTERVAL_MS).
@@ -166,7 +173,8 @@ export async function startBackgroundLocation(): Promise<boolean> {
     logGps('background_started');
     return true;
   } catch (e) {
-    logGps('background_start_failed', { message: e instanceof Error ? e.message.slice(0, 120) : 'unknown' });
+    const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : 'unknown';
+    logGps('background_start_failed', { code, message: e instanceof Error ? e.message.split('\n')[0].slice(0, 60) : 'unknown' });
     return false;
   }
 }
