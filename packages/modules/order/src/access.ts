@@ -130,6 +130,9 @@ export function canRequestTransition(
     return toStatus === 'CANCELLED' || toStatus === 'RETURN_REQUESTED';
   }
   if (user.role === 'support') return SUPPORT_TO.has(toStatus);
+  // Rider is dispatch-attached, not store-scoped (no storeId claim); ownership
+  // lives in riderOwnsAssignment + the assignment seam, not store matching.
+  if (user.role === 'rider') return RIDER_TO.has(toStatus);
 
   const storeOk = Boolean(user.storeId && order?.storeId === user.storeId);
   if (!storeOk) return false;
@@ -137,7 +140,6 @@ export function canRequestTransition(
   if (user.role === 'partner') return PARTNER_TO.has(toStatus);
   if (user.role === 'picker') return PICKER_TO.has(toStatus);
   if (user.role === 'packer') return PACKER_TO.has(toStatus);
-  if (user.role === 'rider') return RIDER_TO.has(toStatus);
   if (user.role === 'kitchen') return KITCHEN_TO.has(toStatus);
   if (user.role === 'manager') return MANAGER_TO.has(toStatus);
   return false;

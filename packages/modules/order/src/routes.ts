@@ -528,7 +528,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
    */
   const assertRiderOrOps = async (user: AuthPayload, orderId: string): Promise<void> => {
     const existing = await service.getOrder(orderId);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    // Riders own their active assignment (asserted below) — not store claims.
+    if (!existing || (user.role !== 'rider' && !canAccessOrder(user, existing, deps.enforce?.(user)))) throw notFound('Order');
     if (user.role === 'rider') {
       if (!deps.assignedRiderOf) throw forbidden('Rider assignment check not configured');
       const assigned = await deps.assignedRiderOf(orderId);
@@ -1082,7 +1083,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
-    if (!existing || !canAccessOrder(user, existing, deps.enforce?.(user))) throw notFound('Order');
+    // Riders gate on assignment ownership below (riderOwnsAssignment), never on
+    // store claims — their OTP token carries no storeId (dispatch-attached).
+    if (!existing || (user.role !== 'rider' && !canAccessOrder(user, existing, deps.enforce?.(user)))) throw notFound('Order');
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
       throw forbidden('Transition not allowed for this role');
     }
