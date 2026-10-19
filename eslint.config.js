@@ -19,7 +19,13 @@ export default tseslint.config(
     ],
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        // Vitest scaffolds that live outside their app's tsconfig `include`.
+        projectService: {
+          allowDefaultProject: [
+            'apps/buyer-app/vitest.config.ts',
+            'apps/delivery-app/vitest.setup.ts',
+          ],
+        },
       },
       globals: {
         console: 'readonly',

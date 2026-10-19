@@ -54,6 +54,35 @@ export async function devLogin(): Promise<string> {
 }
 
 /**
+ * Swiggy Partner-style phone + SMS OTP sign-in (role=rider), reusing the
+ * monolith's /auth/otp/* endpoints — same contract as the partner app.
+ */
+export async function requestRiderOtp(phone: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/auth/otp/send`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { ok?: boolean; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body?.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+}
+
+export async function verifyRiderOtp(phone: string, otp: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/auth/otp/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone, code: otp, role: 'rider' }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { token?: string; error?: { message?: string } }
+    | null;
+  if (!res.ok || !body?.token) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  return body.token;
+}
+
+/**
  * Server-side sign-out. The dev-login response also sets a session cookie in
  * the device cookie jar; skipping this leaves that cookie behind, and the next
  * unauthenticated POST (the next dev sign-in) then fails the CSRF guard.

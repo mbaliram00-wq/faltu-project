@@ -25,6 +25,9 @@ const FORCED = {
   'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
   'react-native': path.resolve(__dirname, 'node_modules/react-native'),
   'react-native-web': path.resolve(__dirname, 'node_modules/react-native-web'),
+  // Metro bypasses this package's exports and falls back to src/index.ts
+  // (whose NodeNext './x.js' imports don't exist as literal .js). Pin dist.
+  '@faltu/delivery-app': path.resolve(__dirname, '../delivery-app/dist/index.js'),
 };
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {

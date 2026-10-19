@@ -47,7 +47,8 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, requestRiderOtp, verifyRiderOtp } from './api';
+import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
 import {
   ActionButton,
@@ -127,8 +128,55 @@ function phaseLabel(phase: DeliveryPhase, t: (key: string) => string): string {
 export function AuthGate({ data }: { data: RiderData }) {
   const t = useAppTheme();
   const i18n = data.t;
+  const [phone, setPhone] = useState('');
+  const [authOtp, setAuthOtp] = useState('');
+  const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
+
+  const requestOtp = async () => {
+    const normalized = toPhoneE164(phone);
+    if (!normalized) {
+      setAuthNotice('Enter a valid 10-digit phone number');
+      setAuthStage('phone');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthNotice('');
+    try {
+      await requestRiderOtp(normalized);
+      setAuthStage('otp');
+      setAuthNotice(`OTP sent to ${normalized}`);
+    } catch (e) {
+      setAuthNotice(e instanceof Error ? e.message : 'Could not send OTP');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    const normalized = toPhoneE164(phone);
+    const code = authOtp.trim();
+    if (!normalized || code.length !== 6) {
+      setAuthNotice('Enter the 6-digit OTP from the SMS');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthNotice('');
+    try {
+      const jwt = await verifyRiderOtp(normalized, code);
+      await data.signIn(jwt);
+      setAuthStage('phone');
+      setAuthOtp('');
+      setAuthNotice('');
+    } catch (e) {
+      setAuthNotice(e instanceof Error ? e.message : 'Sign-in failed');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
   return (
     <Screen>
       <View style={{ paddingTop: t.space.xl, alignItems: 'center', gap: t.space.sm }}>
@@ -163,9 +211,53 @@ export function AuthGate({ data }: { data: RiderData }) {
         />
       ) : null}
 
-      {/* Dev sign-in first: on a local stack this is the whole login story. */}
+      {/* Swiggy Partner-style phone + OTP is the primary rider login. */}
       <Card tone="info">
-        <SectionTitle>{i18n('auth.devHeading')}</SectionTitle>
+        <SectionTitle>Sign in with phone</SectionTitle>
+        <Body muted>SMS OTP from your registered rider number — same as Swiggy Partner. Stored on device only.</Body>
+        <LabeledInput
+          id="rider-phone"
+          label="Phone number"
+          value={phone}
+          onChangeText={(v) => {
+            setPhone(v);
+            if (authStage === 'otp' && v.trim() !== phone) setAuthStage('phone');
+          }}
+          placeholder="Phone number"
+          testID="rider-phone"
+        />
+        {authStage === 'otp' ? (
+          <LabeledInput
+            id="rider-otp"
+            label="OTP code"
+            value={authOtp}
+            onChangeText={setAuthOtp}
+            placeholder="6-digit code"
+            testID="rider-otp"
+          />
+        ) : null}
+        <ActionButton
+          label={authStage === 'phone' ? 'Send OTP' : 'Verify & sign in'}
+          loading={authBusy || data.booting}
+          onPress={() => void (authStage === 'phone' ? requestOtp() : verifyOtp())}
+          accessibilityHint={authStage === 'phone' ? 'Requests an SMS OTP' : 'Verifies the OTP and signs in'}
+        />
+        {authStage === 'otp' ? (
+          <ListRow
+            icon="edit"
+            title="Change number / resend"
+            onPress={() => {
+              setAuthStage('phone');
+              setAuthOtp('');
+            }}
+          />
+        ) : null}
+        {authNotice ? <Body muted>{authNotice}</Body> : null}
+      </Card>
+
+      {/* Dev sign-in fallback: on a local stack this is the whole login story. */}
+      <Card>
+        <SectionTitle>{i18n('auth.devHeading')} (dev)</SectionTitle>
         <Body muted>{i18n('auth.devHint')}</Body>
         <ActionButton
           label={i18n('auth.devButton')}
