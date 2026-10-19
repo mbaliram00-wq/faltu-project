@@ -53,9 +53,12 @@ import {
   devLogin,
   errorCode,
   errorMessage,
+  GPS_DISABLED_CODE,
   getDevicePosition,
+  logGps,
   loadLocalePref,
   loadToken,
+  openLocationSettings,
   saveLocalePref,
   saveToken,
   serverLogout,
@@ -92,7 +95,16 @@ export interface RiderData {
   selectedOrderId: string | null;
   activeOrder: Order | null;
   position: DeliveryPosition;
-  location: { lastPingAt: number | null; pinging: boolean; permission: LocationPermission; deviceSupported: boolean };
+  location: {
+    lastPingAt: number | null;
+    pinging: boolean;
+    permission: LocationPermission;
+    deviceSupported: boolean;
+    /** Device GPS switch as last observed by a ping/readiness check. */
+    gpsEnabled: boolean;
+    /** false (native only) ⇒ the OS will never prompt again — open Settings. */
+    canAskAgain: boolean | null;
+  };
   pendingAction: string | null;
   unreadCount: number;
   /** Queued offline transitions awaiting replay (0 = all synced). */
@@ -223,7 +235,10 @@ export function useRiderData(): RiderData {
   /** OS-level notification permission — distinct from app preferences. */
   const [osNotificationPermission, setOsNotificationPermission] =
     useState<'granted' | 'denied' | 'undetermined'>('undetermined');
-  /** Last accepted GPS fix — drives the pickup arrival fence. */
+  /** Device GPS switch, as last observed by a ping — drives the "GPS off" chip. */
+  const [gpsEnabled, setGpsEnabled] = useState(true);
+  /** Native: false ⇒ the OS will never prompt again — rider needs Settings. */
+  const [canAskAgain, setCanAskAgain] = useState<boolean | null>(null);
   const [lastFix, setLastFix] = useState<{ lat: number; lng: number } | null>(null);
   /** Offline transitions that already advanced the UI but not yet the server. */
   const [optimisticStatus, setOptimisticStatus] = useState<Record<string, string>>({});
@@ -398,6 +413,8 @@ export function useRiderData(): RiderData {
     setOperational(OPERATIONAL_INITIAL);
     operationalRef.current = OPERATIONAL_INITIAL;
     setUnreadFromServer(null);
+    setGpsEnabled(true);
+    setCanAskAgain(null);
     queue.clear();
     setOptimisticStatus({});
     setSocketStatus('closed');
@@ -441,6 +458,9 @@ export function useRiderData(): RiderData {
         setPendingAction('availability');
         try {
           const ready = await checkLocationReadiness();
+          setGpsEnabled(ready.gpsEnabled);
+          if (ready.permission === 'granted') setCanAskAgain(null);
+          else setCanAskAgain(ready.canAskAgain);
           dispatchOperational({ type: 'READINESS', permission: ready.permission, gpsEnabled: ready.gpsEnabled });
           // Gate requires granted permission — undetermined is not enough.
           // Explicit "Enable location" is the request path; "Go online" never
@@ -458,6 +478,7 @@ export function useRiderData(): RiderData {
             pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
             setLastPingAt(at);
             setPermission('granted');
+            if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
             setLastFix(pos);
             dispatchOperational({ type: 'FIX', ok: true, ageMs: 0 });
             await client.updateDispatchLocation(pos.lat, pos.lng);
@@ -698,18 +719,33 @@ export function useRiderData(): RiderData {
       pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
       setLastPingAt(at);
       setPermission('granted');
+      if (!gpsEnabled) setGpsEnabled(true); // a real fix proves the switch is on
       setLastFix(pos);
       setStatus({ copy: null });
     } catch (e) {
       const msg = errorMessage(e);
       const denied = /denied|permission/i.test(msg);
+      const eCode = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : undefined;
       pingRef.current = {
         ...pingRef.current,
         pinging: false,
         permission: denied ? 'denied' : pingRef.current.permission,
       };
-      if (denied) setPermission('denied');
-      fail({ message: msg });
+      if (denied) {
+        setPermission('denied');
+        if (typeof (e as { canAskAgain?: unknown })?.canAskAgain === 'boolean') {
+          setCanAskAgain((e as { canAskAgain: boolean }).canAskAgain);
+        }
+      }
+      // GPS switch state feeds the Home chip ("GPS off") — only the real
+      // switch can set it back to true (readiness probe on next online/retry).
+      if (eCode === GPS_DISABLED_CODE) setGpsEnabled(false);
+      // Dev telemetry: failure stage + code, no tokens (§4).
+      logGps('fix_failed', { code: eCode ?? 'UNKNOWN', message: msg.slice(0, 120) });
+      // Keep the typed code (GPS_DISABLED/GPS_TIMEOUT/LOCATION_PERMISSION)
+      // so the banner shows the right copy — fail() drops it.
+      if (eCode) fail({ code: eCode, message: msg });
+      else fail({ message: msg });
     } finally {
       setPinging(false);
     }
@@ -1098,6 +1134,8 @@ export function useRiderData(): RiderData {
       pinging,
       permission,
       deviceSupported: canUseDeviceLocation(),
+      gpsEnabled,
+      canAskAgain,
     },
     pendingAction,
     unreadCount,

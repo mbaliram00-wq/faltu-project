@@ -47,7 +47,7 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF, requestRiderOtp, verifyRiderOtp } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
 import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
 import {
@@ -319,6 +319,7 @@ export function HomeScreen({
     now: Date.now(),
     pinging: data.location.pinging,
     permission: data.location.permission,
+    gpsEnabled: data.location.gpsEnabled,
   });
   const online = data.availability.online;
   const active = data.activeOrder;
@@ -381,7 +382,14 @@ export function HomeScreen({
           safe={data.status.copy.safe}
           next={data.status.copy.next}
           retryLabel={i18n('common.retry')}
-          onRetry={isRetryable(data.status.code) ? () => void data.refresh() : undefined}
+          onRetry={
+            data.status.code === 'GPS_TIMEOUT'
+              ? // GPS retry re-attempts the fix, not a data reload.
+                () => void data.pingLocation()
+              : isRetryable(data.status.code)
+                ? () => void data.refresh()
+                : undefined
+          }
         />
       ) : null}
 
@@ -487,15 +495,27 @@ export function HomeScreen({
           tone={isLocationUsable(loc) ? 'success' : 'warning'}
         />
         {operationalRecovery(ops) === 'ENABLE_LOCATION' || locationRecoveryAction(loc) ? (
-          <ActionButton
-            label={i18n('home.enableLocation')}
-            // Only an online rider is blocked by a missing fix; while offline the
-            // next step is "Go online", so this stays a secondary action.
-            tone={online || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'warning' : 'neutral'}
-            loading={data.location.pinging}
-            onPress={() => void data.pingLocation(true)}
-            accessibilityHint="Opens the location permission prompt so dispatch can see you"
-          />
+          <>
+            <ActionButton
+              label={i18n('home.enableLocation')}
+              // Only an online rider is blocked by a missing fix; while offline the
+              // next step is "Go online", so this stays a secondary action.
+              tone={online || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'warning' : 'neutral'}
+              loading={data.location.pinging}
+              onPress={() => void data.pingLocation(true)}
+              accessibilityHint="Opens the location permission prompt so dispatch can see you"
+            />
+            {/* Permanently denied: the OS will never prompt again — Settings only. */}
+            {data.location.permission === 'denied' && data.location.canAskAgain === false ? (
+              <ActionButton
+                label="Open device settings"
+                icon="settings"
+                tone="neutral"
+                onPress={() => void openLocationSettings()}
+                accessibilityHint="Opens app settings to restore location permission"
+              />
+            ) : null}
+          </>
         ) : (
           <ActionButton
             label={i18n('home.sendLocation')}
@@ -1262,6 +1282,7 @@ export function ProfileScreen({
     now: Date.now(),
     pinging: data.location.pinging,
     permission: data.location.permission,
+    gpsEnabled: data.location.gpsEnabled,
   });
   const summary = availabilitySummary({
     online: data.availability.online,

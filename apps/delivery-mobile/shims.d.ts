@@ -104,11 +104,12 @@ declare module 'expo' {
 }
 declare module 'expo-location' {
   export const Accuracy: { Balanced: number };
-  export function getForegroundPermissionsAsync(): Promise<{ status: string }>;
-  export function requestForegroundPermissionsAsync(): Promise<{ status: string }>;
+  export function getForegroundPermissionsAsync(): Promise<{ status: string; canAskAgain: boolean }>;
+  export function requestForegroundPermissionsAsync(): Promise<{ status: string; canAskAgain: boolean }>;
   export function getCurrentPositionAsync(opts?: {
     accuracy?: number;
-  }): Promise<{ coords: { latitude: number; longitude: number } }>;
+    mayShowUserSettingsDialog?: boolean;
+  }): Promise<{ coords: { latitude: number; longitude: number; accuracy?: number | null } }>;
   export function hasServicesEnabledAsync(): Promise<boolean>;
 }
 declare module 'expo-secure-store' {

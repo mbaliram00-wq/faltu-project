@@ -74,6 +74,12 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'You are still offline — dispatch cannot see you.',
     next: 'Enable device location, then try again.',
   },
+  /** getCurrentPositionAsync has no built-in timeout; the app caps it (GPS_FIX_TIMEOUT_MS). */
+  GPS_TIMEOUT: {
+    title: 'GPS is slow to lock',
+    safe: 'Nothing was sent yet.',
+    next: 'Move under open sky and retry.',
+  },
 };
 
 const GENERIC: ErrorCopy = {
@@ -82,7 +88,7 @@ const GENERIC: ErrorCopy = {
   next: 'Retry, or contact support.',
 };
 
-const RETRYABLE = new Set(['ORDER_TRANSITION_FAILED', 'RATE_LIMITED', 'NETWORK']);
+const RETRYABLE = new Set(['ORDER_TRANSITION_FAILED', 'RATE_LIMITED', 'NETWORK', 'GPS_TIMEOUT']);
 
 export function errorCopy(code: string | undefined, message?: string): ErrorCopy {
   const key = (code ?? '').toUpperCase();

@@ -232,24 +232,112 @@ export function canUseDeviceLocation(): boolean {
   return true;
 }
 
-export async function getDevicePosition(opts?: { requestIfDenied?: boolean }): Promise<{ lat: number; lng: number }> {
+/**
+ * One-shot fix cap. expo-location's `getCurrentPositionAsync` has no timeout:
+ * with GPS off or no fix (indoor, airplane) it can hang forever, and the hung
+ * promise is why the rider sees "Location unavailable" with nothing sent.
+ * 30s: a first fix indoors can legitimately take 30–60s (cold GPS, no AGPS
+ * network assist); steady-state fixes answer in <3s, so the cap only ever
+ * touches the pathological case. Fail loud at 30s, never hang silently.
+ */
+export const GPS_FIX_TIMEOUT_MS = 30_000;
+
+/** Typed GPS failure codes — `useRiderData.fail` maps them via errorCopy(). */
+export const GPS_DISABLED_CODE = 'GPS_DISABLED';
+export const GPS_TIMEOUT_CODE = 'GPS_TIMEOUT';
+
+export interface DevicePositionError extends Error {
+  code?: string;
+  canAskAgain?: boolean;
+}
+
+/** Dev-only telemetry (§4): permission, fix outcome, no tokens/secrets. */
+export function logGps(event: string, data?: Record<string, unknown>): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  // eslint-disable-next-line no-console -- RN device debug channel (ADR-007 covers server-side only)
+  console.log(`[gps] ${event}`, data ?? '');
+}
+
+async function askForegroundPermission(
+  Location: typeof import('expo-location'),
+  request: boolean,
+): Promise<{ status: string; canAskAgain: boolean }> {
+  const current = await Location.getForegroundPermissionsAsync();
+  // First-ever (undetermined) asks always; a denial re-asks only behind the
+  // explicit rider intent ("Enable location") so pings stay silent.
+  if (current.status === 'granted' || (current.status === 'denied' && !request) || (current.status !== 'undetermined' && current.status !== 'denied')) {
+    return { status: current.status, canAskAgain: current.canAskAgain };
+  }
+  const asked = await Location.requestForegroundPermissionsAsync();
+  return { status: asked.status, canAskAgain: asked.canAskAgain };
+}
+
+export async function getDevicePosition(opts?: {
+  requestIfDenied?: boolean;
+}): Promise<{ lat: number; lng: number }> {
   const Location = await import('expo-location');
+
+  // GPS switch first: with it off, getCurrentPositionAsync hangs (no valid
+  // provider) — this is the silent "Location unavailable" failure.
+  let servicesOn = true;
+  try {
+    servicesOn = await Location.hasServicesEnabledAsync();
+  } catch {
+    // Web has no switch to read — browser geolocation errors apply instead.
+  }
+  if (!servicesOn) {
+    logGps('services_off');
+    throw Object.assign(new Error('Device location services are off'), {
+      code: GPS_DISABLED_CODE,
+    }) as DevicePositionError;
+  }
+
   // Ask once, when the OS has not been asked yet. Re-requesting on every ping
   // pops the permission dialog mid-shift (the ping cadence is 15s) and blocks
   // the whole screen — the rider's next action matters more than a re-ask.
   // `requestIfDenied` is the explicit rider intent behind "Enable location".
-  let { status } = await Location.getForegroundPermissionsAsync();
-  if (status !== 'granted' && (status !== 'denied' || opts?.requestIfDenied)) {
-    status = (await Location.requestForegroundPermissionsAsync()).status;
+  const perm = await askForegroundPermission(Location, opts?.requestIfDenied === true);
+  logGps('permission', { status: perm.status, canAskAgain: perm.canAskAgain });
+  if (perm.status !== 'granted') {
+    throw Object.assign(new Error('Location permission denied'), {
+      code: 'LOCATION_PERMISSION',
+      canAskAgain: perm.canAskAgain,
+    }) as DevicePositionError;
   }
-  if (status !== 'granted') throw new Error('Location permission denied');
-  const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-  return { lat: loc.coords.latitude, lng: loc.coords.longitude };
+
+  // No OS "improved accuracy" dialog mid-shift: the off-GPS path is handled
+  // above; a dialog popping every 15s while the rider is driving is worse.
+  const fix = await Promise.race([
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+      mayShowUserSettingsDialog: false,
+    }),
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(Object.assign(new Error('GPS fix timed out'), { code: GPS_TIMEOUT_CODE }) as DevicePositionError),
+        GPS_FIX_TIMEOUT_MS,
+      ),
+    ),
+  ]);
+  const { latitude, longitude } = fix.coords;
+  logGps('fix', { lat: Number(latitude.toFixed(5)), lng: Number(longitude.toFixed(5)), accuracyM: fix.coords.accuracy ?? null });
+  return { lat: latitude, lng: longitude };
+}
+
+/** Rider-facing recovery for a permanently-denied location prompt. */
+export async function openLocationSettings(): Promise<void> {
+  try {
+    await (await import('react-native')).Linking.openSettings();
+  } catch {
+    // Web has no settings surface — the copy tells the rider what to do.
+  }
 }
 
 export interface LocationReadiness {
   permission: 'granted' | 'denied' | 'undetermined';
   gpsEnabled: boolean;
+  /** false ⇒ the OS will never prompt again — direct the rider to Settings. */
+  canAskAgain: boolean;
 }
 
 /**
@@ -259,7 +347,7 @@ export interface LocationReadiness {
  */
 export async function checkLocationReadiness(): Promise<LocationReadiness> {
   const Location = await import('expo-location');
-  const { status } = await Location.getForegroundPermissionsAsync();
+  const { status, canAskAgain } = await Location.getForegroundPermissionsAsync();
   const permission: LocationReadiness['permission'] =
     status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
   let gpsEnabled = true;
@@ -269,5 +357,5 @@ export async function checkLocationReadiness(): Promise<LocationReadiness> {
     // Web has no GPS switch — treat as enabled (browser geolocation applies).
     gpsEnabled = true;
   }
-  return { permission, gpsEnabled };
+  return { permission, gpsEnabled, canAskAgain };
 }
