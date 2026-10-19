@@ -92,6 +92,27 @@ describe('getDevicePosition', () => {
     expect(fix).toHaveBeenCalledWith(expect.objectContaining({ mayShowUserSettingsDialog: false }));
   });
 
+  it('native "current location is unavailable" → LOCATION_UNAVAILABLE (field report)', async () => {
+    fix.mockRejectedValue(
+      Object.assign(new Error('Current location is unavailable. Make sure that location services are enabled'), {
+        code: 'ERR_CURRENT_LOCATION_IS_UNAVAILABLE',
+      }),
+    );
+    await expect(getDevicePosition()).rejects.toMatchObject({ code: 'LOCATION_UNAVAILABLE' });
+  });
+
+  it('native "location unknown" → LOCATION_UNAVAILABLE', async () => {
+    fix.mockRejectedValue(Object.assign(new Error('Current location is unknown'), { code: 'ERR_LOCATION_UNKNOWN' }));
+    await expect(getDevicePosition()).rejects.toMatchObject({ code: 'LOCATION_UNAVAILABLE' });
+  });
+
+  it('native "not authorized" → LOCATION_PERMISSION', async () => {
+    fix.mockRejectedValue(
+      Object.assign(new Error('Not authorized to use location services'), { code: 'ERR_LOCATION_UNAUTHORIZED' }),
+    );
+    await expect(getDevicePosition()).rejects.toMatchObject({ code: 'LOCATION_PERMISSION' });
+  });
+
   it('device location is supported on this build', () => {
     expect(canUseDeviceLocation()).toBe(true);
   });

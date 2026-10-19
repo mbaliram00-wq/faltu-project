@@ -245,10 +245,48 @@ export const GPS_FIX_TIMEOUT_MS = 30_000;
 /** Typed GPS failure codes — `useRiderData.fail` maps them via errorCopy(). */
 export const GPS_DISABLED_CODE = 'GPS_DISABLED';
 export const GPS_TIMEOUT_CODE = 'GPS_TIMEOUT';
+/** The OS is up but cannot hand over a position right now (no fix / no provider). */
+export const LOCATION_UNAVAILABLE_CODE = 'LOCATION_UNAVAILABLE';
 
 export interface DevicePositionError extends Error {
   code?: string;
   canAskAgain?: boolean;
+}
+
+/**
+ * expo-location's native error codes (Android LocationExceptions.kt) mapped
+ * onto app states. Unmapped native codes leak raw strings to the rider
+ * ("Current location is unavailable. Make sure that location services are
+ * enabled") — that is the message the field report quoted, so it gets a
+ * state of its own instead of generic copy.
+ */
+const NATIVE_UNAVAILABLE_CODES = new Set([
+  'ERR_CURRENT_LOCATION_IS_UNAVAILABLE',
+  'ERR_LOCATION_UNAVAILABLE',
+  'ERR_LOCATION_UNKNOWN',
+  'ERR_LOCATION_SETTINGS_UNSATISFIED',
+  'ERR_LOCATION_REQUEST_CANCELLED',
+  'ERR_LOCATION_REQUEST_REJECTED',
+]);
+
+/** Normalise a native location error into an app code. */
+export function normalizeLocationError(e: unknown): DevicePositionError {
+  const raw = e as { code?: string; message?: string } | null;
+  const code = typeof raw?.code === 'string' ? raw.code : '';
+  if (code === GPS_TIMEOUT_CODE || code === GPS_DISABLED_CODE || code === 'LOCATION_PERMISSION') {
+    return e as DevicePositionError;
+  }
+  if (code === 'ERR_LOCATION_UNAUTHORIZED') {
+    return Object.assign(new Error('Location permission denied'), {
+      code: 'LOCATION_PERMISSION',
+    }) as DevicePositionError;
+  }
+  if (NATIVE_UNAVAILABLE_CODES.has(code)) {
+    return Object.assign(new Error(raw?.message ?? 'Current location is unavailable'), {
+      code: LOCATION_UNAVAILABLE_CODE,
+    }) as DevicePositionError;
+  }
+  return e as DevicePositionError;
 }
 
 /** Dev-only telemetry (§4): permission, fix outcome, no tokens/secrets. */
@@ -318,7 +356,9 @@ export async function getDevicePosition(opts?: {
         GPS_FIX_TIMEOUT_MS,
       ),
     ),
-  ]);
+  ]).catch((e) => {
+    throw normalizeLocationError(e);
+  });
   const { latitude, longitude } = fix.coords;
   logGps('fix', { lat: Number(latitude.toFixed(5)), lng: Number(longitude.toFixed(5)), accuracyM: fix.coords.accuracy ?? null });
   return { lat: latitude, lng: longitude };

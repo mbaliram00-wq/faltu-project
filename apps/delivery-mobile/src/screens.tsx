@@ -383,7 +383,7 @@ export function HomeScreen({
           next={data.status.copy.next}
           retryLabel={i18n('common.retry')}
           onRetry={
-            data.status.code === 'GPS_TIMEOUT'
+            data.status.code === 'GPS_TIMEOUT' || data.status.code === 'LOCATION_UNAVAILABLE'
               ? // GPS retry re-attempts the fix, not a data reload.
                 () => void data.pingLocation()
               : isRetryable(data.status.code)

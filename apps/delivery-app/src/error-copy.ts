@@ -80,6 +80,12 @@ const COPY: Record<string, ErrorCopy> = {
     safe: 'Nothing was sent yet.',
     next: 'Move under open sky and retry.',
   },
+  /** The OS is up but has no position for us right now (expo native error). */
+  LOCATION_UNAVAILABLE: {
+    title: "Can't get a position",
+    safe: 'Nothing was sent yet.',
+    next: 'Turn on device location, step outside, and retry.',
+  },
 };
 
 const GENERIC: ErrorCopy = {
@@ -88,7 +94,13 @@ const GENERIC: ErrorCopy = {
   next: 'Retry, or contact support.',
 };
 
-const RETRYABLE = new Set(['ORDER_TRANSITION_FAILED', 'RATE_LIMITED', 'NETWORK', 'GPS_TIMEOUT']);
+const RETRYABLE = new Set([
+  'ORDER_TRANSITION_FAILED',
+  'RATE_LIMITED',
+  'NETWORK',
+  'GPS_TIMEOUT',
+  'LOCATION_UNAVAILABLE',
+]);
 
 export function errorCopy(code: string | undefined, message?: string): ErrorCopy {
   const key = (code ?? '').toUpperCase();

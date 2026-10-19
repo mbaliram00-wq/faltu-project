@@ -10,8 +10,13 @@ describe('errorCopy — GPS states', () => {
     expect(errorCopy('GPS_TIMEOUT')).toMatchObject({ title: 'GPS is slow to lock' });
   });
 
+  it('LOCATION_UNAVAILABLE has its own copy (expo native error)', () => {
+    expect(errorCopy('LOCATION_UNAVAILABLE')).toMatchObject({ title: "Can't get a position" });
+  });
+
   it('GPS_TIMEOUT is retryable; GPS_DISABLED is a settings fix, not retryable', () => {
     expect(isRetryable('GPS_TIMEOUT')).toBe(true);
+    expect(isRetryable('LOCATION_UNAVAILABLE')).toBe(true);
     expect(isRetryable('GPS_DISABLED')).toBe(false);
   });
 
