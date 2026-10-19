@@ -60,3 +60,22 @@ Swiggy rider "24×7 Emergency & Live Order Support" parity: rider Home carries t
 ### Peak-mode discovery
 
 `PATCH /dispatch/batch/peak {peak:false}` (admin) — the fleet was in batch/peak mode (surge multiplier ≥ threshold), causing every PACKED order to be Hungarian-auto-assigned instantly. Offers only surface when peak mode is off (or no good match). For the offer-path demo, peak was toggled off.
+
+### Physical Accept tap — device-verified (2026-10-19)
+
+| Step | Evidence |
+| --- | --- |
+| Rider goes online (device tap) | Tapped "Go online" on the Offers tab → button showed "Working…" → empty state switched to "No offers right now / New delivery requests appear here" (the online state). Needed a location fix first: indoor device has no GPS, so a mock fix was injected (`cmd location providers add-test-provider gps|fused` + `set-test-provider-location 28.6139,77.2090`) — the app's own "Go online" path requires a fix. |
+| Offer reaches the device | Order 834d4d8b packed by the kitchen (PICKING→PACKING→PACKED) with batch/peak off → `GET /dispatch/my-offers` 200 → card on screen: "9s left" countdown, NEW badge, SURGE 3.0×, Accept/Decline, Offers badge = 1 |
+| **Physical Accept tap** | `adb shell input tap` on the Accept button → device-issued `POST /dispatch/offers/834d4d8b-e7bf-460c-b826-50b34056a724/accept` → **200**; Order → `ASSIGNED`; `DispatchAssignment` → rider `bbbb…`, `ASSIGNED` |
+| Rider transition from the same app | Device tap drove `PATCH /orders/fc1696ee-a29d-44f6-ba66-9284241a0c75/status` → **200**, Order → `IN_TRANSIT`, app chip "On the way", NEXT ACTION "I'm here" |
+
+### App-side bug found on the way: 304 wiped the offers list (`bed67b9`)
+
+**Symptom:** an offer appeared on the device for one poll cycle and then vanished — the Offers tab went back to "No offers right now" while the server still held an `OFFERED` row. Server log showed only `304` responses for `GET /dispatch/my-offers` during the offer's entire 30s life.
+
+**Root cause:** React Native's fetch revalidates with `If-None-Match`; a 304 arrives with an **empty body**. `packages/api-client` treated every non-2xx as an error (`throw new ApiError`) and the app's list reads turn a failed read into "no data" (`listMyDispatchOffers().catch(() => [])`) — so every poll after the first 200 **wiped the list**. The 30s offer TTL was therefore unreachable: the card could never be tapped.
+
+**Fix:** the api-client keeps the last 200 body per GET path (method+path+token, GET only, bounded at 200 entries) and serves it on a 304; real errors still throw. Regression test in `packages/api-client/src/api-client.test.ts`.
+
+**Device build used for this verification:** release APK (`./gradlew assembleRelease`, debug keystore) with the embedded bundle — the RN dev client requests `/index.bundle` while this monorepo's Metro serves `/apps/delivery-mobile/index.bundle`, so the dev-server path 404s ("Unable to load script").
