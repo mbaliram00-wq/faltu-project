@@ -37,3 +37,26 @@ Seed partner for demos: phone `+918888888888` → partner `88888888-8888-4888-88
 Faltu rider app: `apps/delivery-mobile` AuthGate now opens with the same "Sign in with phone" card (`requestRiderOtp`/`verifyRiderOtp` in `src/api.ts`, `role=rider`; `src/phone.ts` `toPhoneE164` + `phone.test.ts`). Seed rider: `+916666666666`. Verified on device (2026-10-19): send → `POST /auth/otp/send` 200 → webhook capture → `verify` 200 → Home loads the seeded assignment (Order 05c520f7, ₹90).
 
 Swiggy rider "24×7 Emergency & Live Order Support" parity: rider Home carries the emergency call action (`sosUrl()` → `tel:` EMERGENCY_NUMBER) plus a full Support surface (`POST /support`, riders allowed). Curl evidence 2026-10-19: rider `POST /support {subject:"Rider emergency"}` → **201 `{status:"OPEN", intent:"delivery"}`** (moderation classifier tags it `delivery`).
+
+## Offer-path evidence (2026-10-19) — device + backend
+
+| Step | Evidence |
+| --- | --- |
+| Rider online, offers poll active | Device Home: "Waiting for offers", Online chip, offers poll every 15s (`useRiderData.ts` L914–925) |
+| Offer created (ops force) | `POST /dispatch/offers {orderId, riderId}` as admin → 201 `{count:1, offers:[{status:"OFFERED", score:0.5, expiresAt:…+30s}]}` |
+| Offer TTL | `OFFER_TTL_MS = 30_000` (`service.ts:1059`) — countdown badge on device |
+| Offer on device | Offers tab: "27s left" countdown, NEW badge, surge 3.0×, Accept/Decline buttons (screenshot `rider-offer5.png`, `rider-offer7.png`) |
+| Accept (API) | `POST /dispatch/offers/:orderId/accept` as rider → 200 `{status:"ACCEPTED"}`; DB: Order→ASSIGNED, DispatchAssignment→ASSIGNED |
+| App shows active delivery | Home tab: ACTIVE DELIVERY card (Order fc1696ee, Picked up, ₹90) — queued assignments roll over as current completes |
+
+### Backend bug found & fixed (`7f03e7d`)
+
+**Symptom:** `POST /dispatch/offers` (ops re-offer) → 500 `PrismaClientKnownRequestError` at `createManyAndReturn` (service.ts:1448).
+
+**Root cause:** `DispatchOffer` has `@@unique([orderId, riderId])` (schema.prisma:482). Once an offer for a pair expires, the spent row blocks any new insert — the documented "ops re-offer via createOffers" path (service.ts:1552 comment) 500'd forever after the first offer expired.
+
+**Fix:** On `P2002`, fall back to per-row `upsert` keyed by `orderId_riderId` — revives the spent row (status→OFFERED, new score/factors/expiresAt). Happy path (`createManyAndReturn`) unchanged. Regression test added in `offers.test.ts`.
+
+### Peak-mode discovery
+
+`PATCH /dispatch/batch/peak {peak:false}` (admin) — the fleet was in batch/peak mode (surge multiplier ≥ threshold), causing every PACKED order to be Hungarian-auto-assigned instantly. Offers only surface when peak mode is off (or no good match). For the offer-path demo, peak was toggled off.
