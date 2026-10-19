@@ -1,7 +1,7 @@
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, MemoryStore, type Store } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
@@ -39,6 +39,7 @@ import {
   requestReturn,
   completeReturn,
   rejectOrder,
+  cancelReturnRequest,
   advanceToPaymentConfirmed,
   advanceToRefunded,
   advanceToSettled,
@@ -73,6 +74,7 @@ import {
   consumeLines,
   restockLines,
   listStoreLevels,
+  expireSoftReservations,
 } from '@faltu/modules/inventory';
 import {
   createNotificationRoutes,
@@ -168,6 +170,42 @@ const app = express();
 // and bypass per-IP rate limits).
 if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+// Lazy store: pick Redis when it is ready, otherwise per-process memory.
+// Built lazily so a slow Redis at boot does not permanently downgrade limits.
+function lazyRateLimitStore() {
+  let mem: MemoryStore | undefined;
+  let redisStore: RedisStore | undefined;
+  let redisStoreReady: Promise<void> | undefined;
+  // express-rate-limit only calls init() on this outer adapter — hand the
+  // real RedisStore its windowMs when it is built (rate-limit-redis v6+).
+  let windowMs = 60_000;
+  const pick = () => {
+    if (redis.status === 'ready') {
+      if (!redisStore) {
+        redisStore = new RedisStore({
+          sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
+        });
+        redisStoreReady = redisStore.init({ windowMs } as unknown as Parameters<RedisStore['init']>[0]);
+      }
+      return redisStore;
+    }
+    if (!mem) mem = new MemoryStore();
+    return mem;
+  };
+  const store = {
+    init: (options: { windowMs?: number }) => {
+      if (options.windowMs) windowMs = options.windowMs;
+    },
+    increment: async (key: string) => {
+      const s = pick();
+      if (redisStoreReady) await redisStoreReady;
+      return s.increment(key);
+    },
+    decrement: (key: string) => pick().decrement(key),
+    resetKey: (key: string) => pick().resetKey(key),
+  };
+  return store as Store;
+}
 // Event bus (roadmap 126): Kafka mirror for ws:broadcast events when
 // KAFKA_BROKER is set (Redpanda in dev compose). Best-effort — Redis
 // pub/sub stays the source of truth for the WS gateway.
@@ -541,12 +579,8 @@ const limiter = rateLimit({
   max: env.RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  store:
-    redis.status === 'ready'
-      ? new RedisStore({
-          sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
-        })
-      : undefined,
+  keyGenerator: userIdKey,
+  store: lazyRateLimitStore(),
 });
 
 app.use(limiter);
@@ -563,12 +597,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
-    store:
-      redis.status === 'ready'
-        ? new RedisStore({
-            sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
-          })
-        : undefined,
+    store: lazyRateLimitStore(),
     handler: (req, res) => {
       const retryAfter = Math.ceil(windowMs / 1000);
       res.set('Retry-After', String(retryAfter));
@@ -599,7 +628,11 @@ const STUCK_ORDER_STATUSES = SLA_STUCK_STATUSES;
 const STUCK_ORDER_MS = 45 * 60 * 1000;
 // Return requests awaiting ops action (PENDING) older than 2h.
 
-app.get('/metrics', async (_req: Request, res: Response) => {
+app.get('/metrics', (req: Request, res: Response, next: NextFunction) => {
+  const envToken = process.env['METRICS_TOKEN'];
+  if (envToken && req.headers['x-metrics-token'] === envToken) return next();
+  requireAuth(req, res, () => requireRole('admin')(req, res, next));
+}, async (_req: Request, res: Response) => {
   try {
     // Scrape-time gauges: orders stuck in an active status for > 45 min.
     const stuck = await prisma.order.groupBy({
@@ -1188,19 +1221,23 @@ app.use(
   (req, res, next) => {
     if (req.method === 'POST' && req.path === '/checkout') {
       void (async () => {
-        if (await isFeatureEnabled('dpop_required')) {
-          requireDpop({
-            proofKeyToJkt: async (token) => {
-              const payload = await verifyToken(token);
-              return payload?.cnf?.jkt ?? null;
-            },
-            seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
-            rememberJti: async (jti) => {
-              await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
-            },
-          })(req, res, next);
-        } else {
-          next();
+        try {
+          if (await isFeatureEnabled('dpop_required')) {
+            await requireDpop({
+              proofKeyToJkt: async (token) => {
+                const payload = await verifyToken(token);
+                return payload?.cnf?.jkt ?? null;
+              },
+              seenJti: async (jti) => (await redis.get(`faltu:dpop:jti:${jti}`)) !== null,
+              rememberJti: async (jti) => {
+                await redis.set(`faltu:dpop:jti:${jti}`, '1', 'EX', 60, 'NX');
+              },
+            })(req, res, next);
+          } else {
+            next();
+          }
+        } catch (err) {
+          next(err);
         }
       })();
       return;
@@ -1209,6 +1246,7 @@ app.use(
   },
   createPaymentRoutes({
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
     // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
     // return their own network token — swap this dep when one is configured.
@@ -1266,7 +1304,14 @@ app.use(
       }
       return counts;
     },
-    onAdEvent: busEvents ? (event, data) => busEvents.emit(event, data) : undefined,
+    onAdEvent: async (event, data) => {
+      if (busEvents) void busEvents.emit(event, data).catch(() => undefined);
+      const campaignId = (data as { campaignId?: string } | undefined)?.campaignId;
+      if (campaignId && (event === 'ads:impression' || event === 'ads:click')) {
+        const kind = event === 'ads:impression' ? 'impression' : 'click';
+        try { await redis.incr(`faltu:ads:count:${campaignId}:${kind}`); } catch { /* best-effort */ }
+      }
+    },
   }),
 );
 app.use('/notifications', createNotificationRoutes());
@@ -1447,6 +1492,8 @@ app.use(
       completeReturn(orderId, actorId, orderStock, refundAmountPaisa, restockItemIds),
     rejectOrder: (orderId: string, actorId: string, reason: string | undefined) =>
       rejectOrder(orderId, actorId, orderStock, reason),
+    cancelReturn: (orderId: string, buyerId: string) =>
+      cancelReturnRequest(orderId, buyerId, orderStock),
   }),
 );
 // Support cases: buyer ticket intake; intent from moderation's deterministic
@@ -1877,8 +1924,9 @@ app.use(
         reply?: string | null;
         repliedAt?: string | null;
       }[] = [];
-      for (const row of rows) {
-        const r = await readRating(row.id, ratingKv);
+      const ratings = await Promise.all(rows.map((row) => readRating(row.id, ratingKv)));
+      for (let i = 0; i < rows.length; i++) {
+        const r = ratings[i];
         if (r) {
           items.push({
             orderId: r.orderId,
@@ -1937,14 +1985,27 @@ app.use(
         take: Math.min(limit * 5, 250),
         select: { id: true },
       });
+      // Batched reads: one concurrent readRating round + one findMany for all
+      // items of the rated orders (was one round trip per order).
+      const ratings = await Promise.all(rows.map((row) => readRating(row.id, ratingKv)));
+      const ratedIds = rows.filter((_, i) => ratings[i]).map((r) => r.id);
+      const allItems = ratedIds.length
+        ? await prisma.orderItem.findMany({
+            where: { orderId: { in: ratedIds } },
+            select: { orderId: true, productId: true, quantity: true },
+          })
+        : [];
+      const itemsByOrder = new Map<string, { productId: string; quantity: number }[]>();
+      for (const it of allItems) {
+        const arr = itemsByOrder.get(it.orderId) ?? [];
+        arr.push({ productId: it.productId, quantity: it.quantity });
+        itemsByOrder.set(it.orderId, arr);
+      }
       const sums = new Map<string, { stars: number; units: number }>();
-      for (const row of rows) {
-        const r = await readRating(row.id, ratingKv);
+      for (let i = 0; i < rows.length; i++) {
+        const r = ratings[i];
         if (!r) continue;
-        const items = await prisma.orderItem.findMany({
-          where: { orderId: row.id },
-          select: { productId: true, quantity: true },
-        });
+        const items = itemsByOrder.get(rows[i]!.id) ?? [];
         for (const item of items) {
           const entry = sums.get(item.productId) ?? { stars: 0, units: 0 };
           entry.stars += r.stars * Math.max(1, Math.floor(item.quantity));
@@ -2295,7 +2356,9 @@ let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
 // Acceptance-SLA sweeper (ORDER_STATE_MACHINE.md) — cancels orders the store
 // never accepted within 90s. Batched per tick so a backlog cannot stall the loop.
 const ACCEPT_SWEEP_INTERVAL_MS = 15_000;
+const SOFT_HOLD_SWEEP_INTERVAL_MS = 15_000;
 let acceptSweepTimer: ReturnType<typeof setInterval> | null = null;
+let softHoldSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
@@ -2315,40 +2378,10 @@ function startSurgePrecompute() {
 }
 
 function startStaleRiderSweep() {
-  if (staleRiderSweepTimer) return;
-  staleRiderSweepTimer = setInterval(async () => {
-    try {
-      const pattern = 'faltu:rider:loc:*';
-      let cursor = '0';
-      let swept = 0;
-      do {
-        const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
-        cursor = nextCursor;
-        for (const key of keys) {
-          const ttl = await redis.ttl(key);
-          if (ttl === -2) { // key doesn't exist (expired)
-            const riderId = key.replace('faltu:rider:loc:', '');
-            // Clean geo-index (geohash) - best effort
-            try {
-              const gKey = `faltu:geo:rider:${riderId}`;
-              const cell = await redis.get(gKey);
-              if (cell) await redis.del(gKey);
-            } catch { /* ignore */ }
-            // Clean H3 index - best effort
-            try {
-              const h3Key = `faltu:h3:rider:${riderId}`;
-              const cell = await redis.get(h3Key);
-              if (cell) await redis.del(h3Key);
-            } catch { /* ignore */ }
-            swept++;
-          }
-        }
-      } while (cursor !== '0');
-      if (swept > 0) logger.debug({ swept }, 'Stale rider sweep completed');
-    } catch (err) {
-      logger.warn({ err }, 'Stale rider sweep failed');
-    }
-  }, STALE_RIDER_SWEEP_INTERVAL_MS);
+  // Dead code removed: SCAN never returns expired keys, so this never fired,
+  // and the deleted key names (faltu:geo:rider/h3:rider) never matched the
+  // real track keys (faltu:geo:idx/h3:idx). Geo/H3 buckets rely on read-time
+  // freshness filtering (STALE_MS in dispatch/src/geo-index.ts).
 }
 
 function startWebhookWorker() {
@@ -2472,6 +2505,18 @@ function startAcceptanceSweep() {
   }, ACCEPT_SWEEP_INTERVAL_MS);
 }
 
+function startSoftHoldSweep() {
+  if (softHoldSweepTimer) return;
+  softHoldSweepTimer = setInterval(async () => {
+    try {
+      const expired = await expireSoftReservations();
+      if (expired > 0) logger.debug({ expired }, 'Expired soft holds');
+    } catch (err) {
+      logger.warn({ err }, 'Soft-hold sweep failed');
+    }
+  }, SOFT_HOLD_SWEEP_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2489,10 +2534,10 @@ setImmediate(() => {
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'faltu monolith started');
   startSurgePrecompute();
-  startStaleRiderSweep();
   startWebhookWorker();
   startOrderEventsBusPublisher();
   startAcceptanceSweep();
+  startSoftHoldSweep();
 });
 
 function shutdown(signal: string) {
@@ -2501,6 +2546,8 @@ function shutdown(signal: string) {
   if (staleRiderSweepTimer) clearInterval(staleRiderSweepTimer);
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
+  if (acceptSweepTimer) clearInterval(acceptSweepTimer);
+  if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');

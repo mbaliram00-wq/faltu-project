@@ -17,13 +17,3 @@ export const adminKey: RateLimitKey = (req) => {
   const auth = authOf(req);
   return auth?.role === 'admin' ? `admin:${auth.sub}` : ipKeyGenerator(req.ip ?? 'unknown');
 };
-
-export const supportKey: RateLimitKey = (req) => {
-  const auth = authOf(req);
-  return auth?.role === 'support' || auth?.role === 'admin' ? `support:${auth.sub}` : ipKeyGenerator(req.ip ?? 'unknown');
-};
-
-export const deviceKey: RateLimitKey = (req) => {
-  const deviceId = req.headers['x-device-id'] ?? ipKeyGenerator(req.ip ?? 'unknown');
-  return `device:${authOf(req)?.sub ?? 'anon'}:${deviceId}`;
-};
