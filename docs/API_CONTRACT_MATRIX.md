@@ -95,7 +95,8 @@ Mount prefix: `/orders`
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
 | `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
-| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote |
+| `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote. Adds `liveEtaMin`/`liveEtaMax` + `etaBasis` (`rider-position`\|`sla`) + `etaMode` (`road`\|`straight-line`) + `etaDistanceKm` + `etaLastFixAt` |
+| `order-eta` | GET | `/orders/:id/eta` | `packages/modules/order/src/routes.ts` | same as get | `getOrderEta` | Live customer ETA: arrival window from the rider's live fix (`basis: rider-position`) or the status estimate (`basis: sla`); `mode` says how the travel time was computed |
 | `order-rate` | POST | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `rateOrder` | Stage 17 1–5 stars once; Redis |
 | `order-rating-get` | GET | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | same as get | `getOrderRating` | Stage 17 read rating |
 | `order-rating-patch` | PATCH | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderRating` | Stage 51 edit stars/comment |

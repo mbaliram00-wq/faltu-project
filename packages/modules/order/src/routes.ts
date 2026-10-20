@@ -699,6 +699,21 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     }),
   );
 
+  /**
+   * Live customer ETA — poll-friendly. The number says where it came from:
+   * `basis` 'rider-position' (computed from the rider's live fix) or 'sla'
+   * (status estimate), `mode` how the travel time was computed.
+   */
+  orderRoutes.get(
+    '/:id/eta',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const id = req.params['id'] as string;
+      res.json(await service.getOrderEta(id, user, deps));
+    }),
+  );
+
   /** Stage 17 lite: submit order rating (buyer, post-delivery, once). */
   orderRoutes.post(
     '/:id/rating',

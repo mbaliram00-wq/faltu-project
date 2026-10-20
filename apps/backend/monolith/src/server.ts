@@ -91,7 +91,7 @@ import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
 import { createSupplierRoutes } from '@faltu/modules/supplier';
 import { createAdsRoutes } from '@faltu/modules/ads';
-import { createEtaProvider } from '@faltu/modules/eta';
+import { createEtaProvider, createDetailedEtaProvider } from '@faltu/modules/eta';
 import {
   createComplianceRoutes,
   accrueDelivery,
@@ -148,7 +148,7 @@ import {
 import { createWebhookRoutes, enqueueWebhookDelivery, processWebhookDeliveries } from '@faltu/modules/webhooks';
 import { createModerationRoutes } from '@faltu/modules/moderation';
 import { conflict } from '@faltu/utils/error';
-import { WS_BROADCAST_CHANNEL } from '@faltu/utils/ws-channels';
+import { WS_BROADCAST_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
 import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
@@ -1146,6 +1146,15 @@ app.use(
 // anonymous requests resolved buyerId=null → repository listed ALL orders).
 app.get('/orders', requireAuth, ordersListFork);
 
+// One travel-time source for the whole composition root. The detailed
+// provider labels every answer ('road' from Valhalla, 'straight-line' when the
+// engine is down or unconfigured) so no consumer can present a straight-line
+// estimate as a road ETA.
+const detailedEtaProvider = createDetailedEtaProvider({
+  valhallaUrl: process.env['VALHALLA_URL'],
+});
+
+
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
@@ -1163,6 +1172,9 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
     const loc = await getRiderLocation(a.riderId, { locationKv: redisTtlKv });
     return loc ? { lat: loc.lat, lng: loc.lng, updatedAt: loc.updatedAt } : null;
   },
+  // Live customer ETA: travel time from the rider's fix to the drop-off,
+  // with the mode it was computed in.
+  etaProvider: detailedEtaProvider,
   // Phase 4: delivery OTP goes to the buyer through the shared notifier.
   notifyDeliveryOtp: async ({ orderId, buyerId, otp }) => {
     await notifier({

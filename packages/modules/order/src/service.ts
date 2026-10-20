@@ -2,6 +2,7 @@ import * as repo from './repository.js';
 import { canTransition } from './state-machine.js';
 import { canAccessOrder, canRequestTransition } from './access.js';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
+import { haversineKm } from '@faltu/utils/geo';
 import type { AuthPayload } from '@faltu/utils/auth';
 import type { Order, CreateOrderInput } from './types.js';
 import { rankCandidates } from './acceptance.js';
@@ -244,6 +245,15 @@ export interface OrderServiceDeps {
    * Injected at the composition root (order must not import dispatch).
    */
   getRiderFix?: (orderId: string) => Promise<{ lat: number; lng: number; updatedAt: string } | null>;
+  /**
+   * Live customer ETA seam (composition root): travel minutes from the rider's
+   * fix to the drop-off, plus how it was computed. Missing → the SLA estimate
+   * with basis 'sla' (the order module must not import a sibling module).
+   */
+  etaProvider?: (
+    from: { lat: number; lng: number },
+    to: { lat: number; lng: number },
+  ) => Promise<{ minutes: number; mode: 'road' | 'straight-line' }>;
 }
 
 /** Shared refund meta on cancel / return complete. */
@@ -300,6 +310,121 @@ export function normalizeTipPaisa(raw: number | undefined): number {
 
 export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined {
   return deps.noteKv ?? deps.ratingKv;
+}
+
+/** Where an ETA number came from — the customer sees this, never a mystery number. */
+export type EtaBasis = 'rider-position' | 'sla';
+/** How the travel time was computed. null when no travel computation happened. */
+export type EtaMode = 'road' | 'straight-line';
+
+/** Live customer ETA for one order. */
+export interface OrderEta {
+  orderId: string;
+  status: string;
+  /** Arrival window in minutes. */
+  etaMin: number;
+  etaMax: number;
+  /** 'rider-position' = computed from the rider's live fix; 'sla' = status estimate. */
+  basis: EtaBasis;
+  /** null when the number came from the SLA (no travel time was computed). */
+  mode: EtaMode | null;
+  /** Straight-line rider→dropoff distance (km), null when unknown. */
+  distanceKm: number | null;
+  /** When the rider's position was captured, null when there was no fix. */
+  lastFixAt: string | null;
+  /** The rider's last fix, when we have one. */
+  riderFix: { lat: number; lng: number; updatedAt: string } | null;
+}
+
+/** A fix older than this is not a position — the ETA falls back to the SLA. */
+export const MAX_ETA_FIX_AGE_MIN = 10;
+
+/**
+ * The customer's live ETA.
+ *
+ * Preferred basis is the rider's live position: travel time from the rider's
+ * last fix to the order's drop-off. When either side is missing — or the fix
+ * is stale — the SLA estimate stands, and `basis` says so. Never a fabricated
+ * number and never a silent fallback.
+ */
+export async function getOrderEta(
+  orderId: string,
+  user: AuthPayload,
+  deps: OrderServiceDeps = {},
+): Promise<OrderEta> {
+  const order = await repo.findOrderById(orderId);
+  if (!order) throw notFound('Order');
+  if (!canAccessOrder(user, order)) throw forbidden('Not allowed');
+  const fix = await riderFixFor(order, deps);
+  return computeOrderEta(order, fix, deps);
+}
+
+/** The rider's live fix, only while the order is on the move. */
+async function riderFixFor(
+  order: { id: string; status: string },
+  deps: OrderServiceDeps,
+): Promise<{ lat: number; lng: number; updatedAt: string } | null> {
+  const TRACKING_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
+  if (!TRACKING_STATUSES.includes(order.status) || !deps.getRiderFix) return null;
+  return deps.getRiderFix(order.id).catch(() => null);
+}
+
+/**
+ * The ETA number itself, given the order and (optionally) the rider's fix.
+ * Shared by the timeline and GET /orders/:id/eta so both say the same thing.
+ */
+async function computeOrderEta(
+  order: Order,
+  fix: { lat: number; lng: number; updatedAt: string } | null,
+  deps: OrderServiceDeps,
+): Promise<OrderEta> {
+  const sla = (await deps.getSlaMinutes?.(order.storeId).catch(() => null)) ?? DEFAULT_SLA_MINUTES;
+  const point = estimateEtaMinutes(order.status, sla);
+  const window = estimateEtaWindowMinutes(order.status, sla) ?? {
+    etaMin: point ?? 0,
+    etaMax: point ?? 0,
+  };
+  const dropoff =
+    order.deliveryLat != null && order.deliveryLng != null
+      ? { lat: order.deliveryLat, lng: order.deliveryLng }
+      : null;
+  const fixAgeMin = fix ? (Date.now() - Date.parse(fix.updatedAt)) / 60_000 : null;
+  const fixFresh = fix != null && fixAgeMin != null && fixAgeMin <= MAX_ETA_FIX_AGE_MIN;
+  const slaAnswer: OrderEta = {
+    orderId: order.id,
+    status: order.status,
+    etaMin: window.etaMin,
+    etaMax: window.etaMax,
+    basis: 'sla',
+    mode: null,
+    distanceKm: null,
+    lastFixAt: fix?.updatedAt ?? null,
+    riderFix: fix ?? null,
+  };
+  if (!fix || !dropoff || !fixFresh || !deps.etaProvider) return slaAnswer;
+  try {
+    const { minutes, mode } = await deps.etaProvider(fix, dropoff);
+    const etaMin = Math.max(1, Math.round(minutes));
+    return {
+      orderId: order.id,
+      status: order.status,
+      etaMin,
+      etaMax: etaMin + 1,
+      basis: 'rider-position',
+      mode,
+      distanceKm: roundKm(haversineKm(fix, dropoff)),
+      lastFixAt: fix.updatedAt,
+      riderFix: fix,
+    };
+  } catch {
+    // Travel time unavailable → the SLA estimate, and the basis says so.
+    return slaAnswer;
+  }
+}
+
+/** Two decimals is enough for a customer-facing distance. */
+function roundKm(km: number): number {
+  return Math.round(km * 100) / 100;
 }
 
 /**
@@ -1351,11 +1476,10 @@ export async function getOrderTimeline(
   const returnMeta = await readReturnMeta(orderId, noteStore(deps));
 
   // Live rider fix — only while the order is on the move (ASSIGNED → IN_TRANSIT).
-  const TRACKING_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];
-  const riderFix =
-    TRACKING_STATUSES.includes(order.status) && deps.getRiderFix
-      ? await deps.getRiderFix(order.id).catch(() => null)
-      : null;
+  const riderFix = await riderFixFor(order, deps);
+  // Live ETA from that fix (rider-position) or the SLA estimate — the basis
+  // travels with the number so the customer view can say which it is.
+  const liveEta = await computeOrderEta(order, riderFix, deps).catch(() => null);
 
   // Mode Q (Blinkit shape): the buyer loses the self-serve cancel once the bag is
   // sealed and the rider is being assigned. A missing seam must not close the button.
@@ -1395,6 +1519,18 @@ export async function getOrderTimeline(
     etaMinutes: estimateEtaMinutes(order.status, sla),
     etaMin: estimateEtaWindowMinutes(order.status, sla)?.etaMin ?? null,
     etaMax: estimateEtaWindowMinutes(order.status, sla)?.etaMax ?? null,
+    // Live ETA — from the rider's position when we have a fresh fix, else the
+    // SLA estimate. `etaBasis`/`etaMode` say which, so the UI never has to guess.
+    ...(liveEta
+      ? {
+          liveEtaMin: liveEta.etaMin,
+          liveEtaMax: liveEta.etaMax,
+          etaBasis: liveEta.basis,
+          etaMode: liveEta.mode,
+          etaDistanceKm: liveEta.distanceKm,
+          etaLastFixAt: liveEta.lastFixAt,
+        }
+      : {}),
     phase: orderPhase(order.status),
     rating,
     deliveryNote: formatDeliveryNote(noteMeta),

@@ -225,7 +225,7 @@
           "Analytics"
         ],
         "summary": "Ingest a batch of client analytics events",
-        "description": "Batched events from the @faltu/analytics SDK. Each event needs event_id, ISO timestamp, snake_case event name; properties must be flat. PII-looking keys (phone/email/address) are scrubbed server-side. Accepted events are mirrored onto the faltu.analytics bus topic. No auth \u2014 global rate limiter applies.\n",
+        "description": "Batched events from the @faltu/analytics SDK. Each event needs event_id, ISO timestamp, snake_case event name; properties must be flat. PII-looking keys (phone/email/address) are scrubbed server-side. Accepted events are mirrored onto the faltu.analytics bus topic. Requires any authenticated user.\n",
         "operationId": "ingestAnalyticsEvents",
         "requestBody": {
           "required": true,
@@ -269,6 +269,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "202": {
             "description": "Batch processed (per-event accept/reject counts)",
@@ -815,6 +820,45 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Delete account (Play / DPDP self-service)",
+        "description": "Buyer self-service deletion. Anonymizes contact data (phone/name/email), drops device tokens and notification rows; orders/payments stay on file for finance/compliance retention. Ends the cookie session; remaining access-token leeway <= 24h (stateless JWT, refresh rejects deleted accounts). Partners are deleted via ops, not here. ",
+        "operationId": "deleteAuthMe",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -1843,6 +1887,50 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/orders/{id}/eta": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Live customer ETA",
+        "description": "Poll-friendly arrival window for the order. `basis` says where the number came from: `rider-position` (travel time from the rider's live fix to the drop-off) or `sla` (status estimate). `mode` says how the travel time was computed: `road` (Valhalla) or `straight-line`; null when no travel time was computed.\n",
+        "operationId": "getOrderEta",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live ETA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEta"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4911,7 +4999,7 @@
           "Inventory"
         ],
         "summary": "List inventory levels for a store",
-        "description": "Returns available/reserved/consumed for every product that has StockSlot rows in the store.\nStage 79: optional `?limit=` (1\u2013500).\nStage 85: optional `?inStock=true` (available > 0).\n",
+        "description": "Returns available/reserved/consumed for every product that has StockSlot rows in the store.\nStage 79: optional `?limit=` (1\u2013500). The Stage 85\u2013485 query-filter zoo was removed 2026-10 (zero consumers ever sent one). ",
         "operationId": "listStoreInventory",
         "security": [
           {
@@ -4938,345 +5026,6 @@
               "minimum": 1,
               "maximum": 500
             }
-          },
-          {
-            "name": "inStock",
-            "in": "query",
-            "required": false,
-            "description": "Stage 85 \u2014 only available > 0",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "maxAvailable",
-            "in": "query",
-            "required": false,
-            "description": "Stage 92 \u2014 available \u2264 N (low stock)",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "minAvailable",
-            "in": "query",
-            "required": false,
-            "description": "Stage 109 \u2014 available \u2265 N",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "reservedOnly",
-            "in": "query",
-            "required": false,
-            "description": "Stage 123 \u2014 only reserved > 0",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "productIdPrefix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 132 \u2014 productId startsWith"
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "available_asc",
-                "available_desc",
-                "reserved_asc",
-                "reserved_desc",
-                "productId_asc",
-                "productId_desc",
-                "consumed_asc",
-                "consumed_desc",
-                "total_asc",
-                "total_desc"
-              ]
-            },
-            "description": "Stage 142 sort"
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000
-            },
-            "description": "Stage 152"
-          },
-          {
-            "name": "maxReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 162"
-          },
-          {
-            "name": "minReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 170"
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 173 productId contains"
-          },
-          {
-            "name": "productIdSuffix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 213"
-          },
-          {
-            "name": "consumedOnly",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 223"
-          },
-          {
-            "name": "minConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 243"
-          },
-          {
-            "name": "maxConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 253"
-          },
-          {
-            "name": "productId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 263"
-          },
-          {
-            "name": "zeroAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 273"
-          },
-          {
-            "name": "zeroReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 281"
-          },
-          {
-            "name": "zeroConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 293"
-          },
-          {
-            "name": "notInStock",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 453 \u2014 available === 0"
-          },
-          {
-            "name": "exactTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 478"
-          },
-          {
-            "name": "exactReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 483"
-          },
-          {
-            "name": "exactAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 484"
-          },
-          {
-            "name": "exactConsumed",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Stage 485"
-          },
-          {
-            "name": "excludeProductId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 301"
-          },
-          {
-            "name": "excludeProductIdPrefix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 313"
-          },
-          {
-            "name": "excludeProductIdSuffix",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 321"
-          },
-          {
-            "name": "excludeProductIdContains",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 333"
-          },
-          {
-            "name": "zeroTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 353"
-          },
-          {
-            "name": "hasStock",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 373"
-          },
-          {
-            "name": "positiveAvailable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 393"
-          },
-          {
-            "name": "positiveReserved",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Stage 401"
-          },
-          {
-            "name": "minTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Stage 413"
-          },
-          {
-            "name": "maxTotal",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Stage 422"
-          },
-          {
-            "name": "productIdContains",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "description": "Stage 433"
           }
         ],
         "responses": {
@@ -21325,6 +21074,20 @@
             "minimum": 0,
             "description": "Surge uplift on the delivery fee (0 = free or no surge)"
           },
+          "deliveryLat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Drop-off latitude (buyer pin / saved delivery pin). null = the order has no geographic destination; travel-time consumers degrade."
+          },
+          "deliveryLng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Drop-off longitude (see deliveryLat)."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -21502,6 +21265,18 @@
             "type": "boolean",
             "default": false,
             "description": "Zomato parity \u2014 \"don't send cutlery\" preference"
+          },
+          "deliveryLat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Drop-off latitude (both coordinates or neither). Enables travel-time scoring (etaToBuyer) and the live customer ETA."
+          },
+          "deliveryLng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Drop-off longitude (see deliveryLat)"
           }
         }
       },
@@ -21720,6 +21495,91 @@
           }
         }
       },
+      "OrderEta": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "status",
+          "etaMin",
+          "etaMax",
+          "basis"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "etaMin": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Arrival window lower bound, in minutes"
+          },
+          "etaMax": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Arrival window upper bound, in minutes"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "rider-position",
+              "sla"
+            ],
+            "description": "`rider-position` = travel time from the rider's live fix to the drop-off; `sla` = the status-based estimate (no travel time computed)."
+          },
+          "mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "road",
+              "straight-line"
+            ],
+            "description": "How the travel time was computed; null when no travel time was computed."
+          },
+          "distanceKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
+          },
+          "lastFixAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the rider's position was captured (null when there was no fix)"
+          },
+          "riderFix": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RiderFix"
+              }
+            ]
+          }
+        }
+      },
+      "RiderFix": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lng",
+          "updatedAt"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OrderTimeline": {
         "type": "object",
         "required": [
@@ -21870,6 +21730,44 @@
             "type": "integer",
             "nullable": true,
             "description": "Stage 13 ETA window upper bound \u2014 widens while the order is early (null when terminal)"
+          },
+          "liveEtaMin": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Live arrival window lower bound \u2014 from the rider's live fix when there is a fresh one, else the SLA estimate (see etaBasis)"
+          },
+          "liveEtaMax": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Live arrival window upper bound"
+          },
+          "etaBasis": {
+            "type": "string",
+            "enum": [
+              "rider-position",
+              "sla"
+            ],
+            "description": "Where the live ETA came from: `rider-position` (travel time from the rider's live fix) or `sla` (status estimate)."
+          },
+          "etaMode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "road",
+              "straight-line"
+            ],
+            "description": "How the travel time was computed; null when no travel time was computed."
+          },
+          "etaDistanceKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
+          },
+          "etaLastFixAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the rider's position was captured (null when there was no fix)"
           },
           "phase": {
             "type": "string",

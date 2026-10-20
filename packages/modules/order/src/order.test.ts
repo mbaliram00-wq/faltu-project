@@ -51,6 +51,7 @@ import {
   advanceToSettled,
   settleOrder,
   getOrderTimeline,
+  getOrderEta,
   updateDeliveryNote,
   rateOrder,
   getOrderRating,
@@ -472,8 +473,107 @@ describe('createOrder (service)', () => {
     expect(tl.deliveryNote).toBe('Leave at door');
   });
 
-  it('rejects delivery note over 200 chars', async () => {
+  it('live ETA: rider position basis when the fix is fresh and the order has a drop-off', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      deliveryLat: 28.47,
+      deliveryLng: 77.04,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    const getRiderFix = vi.fn().mockResolvedValue({
+      lat: 28.5,
+      lng: 77.05,
+      updatedAt: new Date().toISOString(),
+    });
+    const etaProvider = vi.fn().mockResolvedValue({ minutes: 6.4, mode: 'straight-line' });
+    const eta = await getOrderEta(
+      orderId,
+      { sub: buyerId, role: 'buyer' },
+      { getRiderFix, etaProvider },
+    );
+    expect(eta.basis).toBe('rider-position');
+    expect(eta.mode).toBe('straight-line');
+    expect(eta.etaMin).toBe(6);
+    expect(eta.etaMax).toBe(7);
+    expect(eta.distanceKm).toBeGreaterThan(0);
+    expect(eta.lastFixAt).not.toBeNull();
+  });
+
+  it('live ETA: falls back to the SLA basis when the rider fix is stale', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      deliveryLat: 28.47,
+      deliveryLng: 77.04,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    const getRiderFix = vi.fn().mockResolvedValue({
+      lat: 28.5,
+      lng: 77.05,
+      updatedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    });
+    const etaProvider = vi.fn().mockResolvedValue({ minutes: 6, mode: 'road' });
+    const eta = await getOrderEta(
+      orderId,
+      { sub: buyerId, role: 'buyer' },
+      { getRiderFix, etaProvider },
+    );
+    // A 30-minute-old fix is not a position — the SLA stands and says so.
+    expect(eta.basis).toBe('sla');
+    expect(eta.mode).toBeNull();
+    expect(etaProvider).not.toHaveBeenCalled();
+    expect(eta.lastFixAt).not.toBeNull();
+  });
+
+  it('live ETA: SLA basis when the order has no drop-off coordinates', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
+    const etaProvider = vi.fn().mockResolvedValue({ minutes: 6, mode: 'road' });
+    const eta = await getOrderEta(orderId, { sub: buyerId, role: 'buyer' }, { etaProvider });
+    expect(eta.basis).toBe('sla');
+    expect(etaProvider).not.toHaveBeenCalled();
+  });
+
+  it('live ETA: another buyer cannot read it', async () => {
+    const orderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'IN_TRANSIT',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [],
+    } as never);
     await expect(
+      getOrderEta(orderId, { sub: 'someone-else', role: 'buyer' }),
+    ).rejects.toMatchObject({ statusCode: 403 } satisfies Partial<AppError>);
+  });
+
+  it('rejects delivery note over 200 chars', async () => {    await expect(
       createOrder({
         buyerId,
         storeId,

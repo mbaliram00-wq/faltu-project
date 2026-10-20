@@ -503,7 +503,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
 | `GET` | `/orders/:id/events` | Yes | Order events + annotated notes (e.g. substitution); Stage 74 `?limit=` · Stage 89 `?offset=` |
-| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) · `riderFix` live GPS from ASSIGNED through IN_TRANSIT (null otherwise) |
+| `GET` | `/orders/:id/timeline` | Yes | Timeline; Stage 112 `?eventsLimit=` · `etaMinutes`/`etaMin`/`etaMax` heuristic ETA (null when terminal) · `riderFix` live GPS from ASSIGNED through IN_TRANSIT (null otherwise) · `liveEtaMin`/`liveEtaMax` + `etaBasis` + `etaMode` + `etaDistanceKm` + `etaLastFixAt` (live ETA) |
+| `GET` | `/orders/:id/eta` | Yes | Live customer ETA — arrival window plus where it came from: `basis` `rider-position` (travel time from the rider's live fix to the drop-off) or `sla` (status estimate); `mode` `road`/`straight-line` (null when no travel time was computed); `distanceKm` + `lastFixAt` when known |
 | `POST` | `/orders/:id/rating` | Buyer owner | Stage 17: rate delivered order (1–5 stars, once) |
 | `GET` | `/orders/:id/rating` | Yes | Stage 17: get rating (`404` if none) |
 | `PATCH` | `/orders/:id/rating` | Buyer owner | Stage 51: edit existing rating |

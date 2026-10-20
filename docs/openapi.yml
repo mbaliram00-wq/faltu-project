@@ -1350,6 +1350,38 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /orders/{id}/eta:
+    get:
+      tags:
+      - Orders
+      summary: Live customer ETA
+      description: 'Poll-friendly arrival window for the order. `basis` says where the
+        number came from: `rider-position` (travel time from the rider''s live fix
+        to the drop-off) or `sla` (status estimate). `mode` says how the travel
+        time was computed: `road` (Valhalla) or `straight-line`; null when no travel
+        time was computed.
+
+        '
+      operationId: getOrderEta
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Live ETA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderEta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /orders/{id}/rating:
     post:
       tags:
@@ -14810,6 +14842,69 @@ components:
         createdAt:
           type: string
           format: date-time
+    OrderEta:
+      type: object
+      required:
+      - orderId
+      - status
+      - etaMin
+      - etaMax
+      - basis
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        etaMin:
+          type: integer
+          minimum: 0
+          description: Arrival window lower bound, in minutes
+        etaMax:
+          type: integer
+          minimum: 0
+          description: Arrival window upper bound, in minutes
+        basis:
+          type: string
+          enum:
+          - rider-position
+          - sla
+          description: '`rider-position` = travel time from the rider''s live fix to
+            the drop-off; `sla` = the status-based estimate (no travel time computed).'
+        mode:
+          type: string
+          nullable: true
+          enum:
+          - road
+          - straight-line
+          description: 'How the travel time was computed; null when no travel time was computed.'
+        distanceKm:
+          type: number
+          nullable: true
+          description: Straight-line rider → drop-off distance in km (null when unknown)
+        lastFixAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the rider's position was captured (null when there was no fix)
+        riderFix:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/RiderFix'
+    RiderFix:
+      type: object
+      required:
+      - lat
+      - lng
+      - updatedAt
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        updatedAt:
+          type: string
+          format: date-time
     OrderTimeline:
       type: object
       required:
@@ -14928,6 +15023,39 @@ components:
           type: integer
           nullable: true
           description: Stage 13 ETA window upper bound — widens while the order is early (null when terminal)
+        liveEtaMin:
+          type: integer
+          nullable: true
+          description: >-
+            Live arrival window lower bound — from the rider's live fix when
+            there is a fresh one, else the SLA estimate (see etaBasis)
+        liveEtaMax:
+          type: integer
+          nullable: true
+          description: Live arrival window upper bound
+        etaBasis:
+          type: string
+          enum:
+          - rider-position
+          - sla
+          description: 'Where the live ETA came from: `rider-position` (travel time
+            from the rider''s live fix) or `sla` (status estimate).'
+        etaMode:
+          type: string
+          nullable: true
+          enum:
+          - road
+          - straight-line
+          description: 'How the travel time was computed; null when no travel time was computed.'
+        etaDistanceKm:
+          type: number
+          nullable: true
+          description: Straight-line rider → drop-off distance in km (null when unknown)
+        etaLastFixAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the rider's position was captured (null when there was no fix)
         phase:
           type: string
           description: Stage 13 UI phase (preparing, out_for_delivery, delivered, …)
