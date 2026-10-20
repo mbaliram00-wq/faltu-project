@@ -953,7 +953,8 @@ async function placeAndPay(productId: string) {
     const api = client();
     // Buy-now has no cart checkout, so the dropoff comes from the saved
     // delivery pin (same source the cart path uses).
-    if (!pinLoaded) await loadDeliveryPin();
+    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
+    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
     const lat = Number(pinLat);
     const lng = Number(pinLng);
     const order = await api.createOrder(
@@ -1176,7 +1177,8 @@ async function checkoutCartAndPay() {
   try {
     const api = client();
     // Only consumer of the saved pin — fetch lazily here, never on boot (404 noise).
-    if (!pinLoaded) await loadDeliveryPin();
+    // Selection wins: don't let the lazy pin refetch stomp a just-picked address.
+    if (!pinLoaded && !checkoutAddress) await loadDeliveryPin();
     const lat = Number(pinLat);
     const lng = Number(pinLng);
     const { order, pricing } = await api.checkoutCart({
