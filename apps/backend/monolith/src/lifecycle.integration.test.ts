@@ -114,7 +114,11 @@ describe('lifecycle integration (optional)', () => {
     const orderAfter = (await fetch(`${BASE}/orders/${order.id}`, { headers }).then((r) =>
       r.json(),
     )) as { status: string };
-    expect(orderAfter.status).toBe('PAYMENT_CONFIRMED');
+    // Mode Q (CONTEXT.md "Auto-accept"): the seeded demo store is dark
+    // (cuisine null), so a paid order has no human accept step and moves
+    // straight to STORE_ACCEPTED (actor system:auto-accept). A menu store
+    // would stop at PAYMENT_CONFIRMED for the kitchen.
+    expect(orderAfter.status).toBe('STORE_ACCEPTED');
 
     const invMid = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
       headers,
@@ -122,7 +126,7 @@ describe('lifecycle integration (optional)', () => {
     expect(invMid.available).toBe(invBefore.available - 1);
     expect(invMid.reserved).toBe(invBefore.reserved + 1);
 
-    // Buyer may cancel from PAYMENT_CONFIRMED → releases HARD stock
+    // Buyer may cancel from STORE_ACCEPTED → releases the HARD reserve
     const cancelRes = await fetch(`${BASE}/orders/${order.id}/status`, {
       method: 'PATCH',
       headers,
@@ -456,7 +460,9 @@ describe('lifecycle integration (optional)', () => {
     // Mapping lives in Redis with the documented 24h TTL.
     const redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379');
     try {
-      const ttl = await redis.ttl(`faltu:idem:orders:${key}`);
+      // The Redis key is buyer-scoped: faltu:idem:orders:<buyerId>:<key>
+      // (so one buyer's in-flight claim can never be read by another).
+      const ttl = await redis.ttl(`faltu:idem:orders:${SEED.buyerId}:${key}`);
       expect(ttl).toBeGreaterThan(86_000);
       expect(ttl).toBeLessThanOrEqual(86_400);
     } finally {

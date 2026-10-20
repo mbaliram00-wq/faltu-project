@@ -107,6 +107,15 @@ export async function setup(): Promise<void> {
           return fromEnv.length >= 32 && fromEnv !== '<your-jwt-secret>' ? fromEnv : 'development-secret-not-for-production';
         })(),
         ...(rootEnv('RATE_LIMIT_MAX') ? { RATE_LIMIT_MAX: rootEnv('RATE_LIMIT_MAX') } : { RATE_LIMIT_MAX: '100000' }),
+        // The integration server must behave like the suite expects:
+        //  - RATE_LIMIT_MAX > 5000 turns on the 1000x limiter scale (the
+        //    suite mints a dev token per test; 10/min would 429 it). A local
+        //    .env with RATE_LIMIT_MAX=200 must not disable that.
+        //  - AUTH_DEV_LOGIN=1 enables POST /auth/dev-login (404 without it,
+        //    since it is dev-only). CI exports it; a dev machine's .env does
+        //    not reach the spawned process.
+        RATE_LIMIT_MAX: '100000',
+        AUTH_DEV_LOGIN: rootEnv('AUTH_DEV_LOGIN') ?? '1',
       },
     });
     if (!(await waitForServer(SERVER_PORT, 60_000))) {
