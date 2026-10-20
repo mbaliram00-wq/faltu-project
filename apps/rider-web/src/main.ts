@@ -236,7 +236,9 @@ function render() {
           .catch((e) => setStatus(errText(e), 'err')).finally(() => { loading = false; render(); });
       },
       (err) => { loading = false; render(); setStatus(`Location error: ${err.message}`, 'err'); },
-      { enableHighAccuracy: true, timeout: 10_000 },
+      // First indoors fix takes 30-60s (lesson from GPS_FIX_TIMEOUT_MS in
+      // delivery-mobile/src/api.ts) — 10s fails almost every time.
+      { enableHighAccuracy: true, timeout: 30_000, maximumAge: 15_000 },
     );
   });
   document.querySelectorAll('[data-tab]').forEach((btn) => {
