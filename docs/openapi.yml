@@ -367,10 +367,14 @@ paths:
     post:
       tags:
       - Auth
-      summary: Send buyer OTP
+      summary: Send buyer or partner OTP
       description: 'Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev).
         Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether
-        the phone is registered.
+        the phone is registered — except with role=partner, where the server answers
+        404 PARTNER_NOT_REGISTERED so the console can offer restaurant registration.
+
+        The OTP policy (length, expiry, resend cooldown, remaining attempts) is
+        server-driven: the client renders the countdown, it never decides it.
 
         '
       operationId: sendOtp
@@ -385,6 +389,9 @@ paths:
               properties:
                 phone:
                   type: string
+                role:
+                  type: string
+                  description: 'Optional. "partner" asks for the partner login path.'
       responses:
         '200':
           description: OTP sent
@@ -397,18 +404,102 @@ paths:
                 properties:
                   ok:
                     type: boolean
+                  otpLength:
+                    type: integer
+                  expiresIn:
+                    type: integer
+                  resendAfter:
+                    type: integer
+                  remainingAttempts:
+                    type: integer
         '400':
           $ref: '#/components/responses/BadRequest'
+        '404':
+          description: PARTNER_NOT_REGISTERED — no restaurant on this phone
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/partner/register:
+    post:
+      tags:
+      - Auth
+      summary: Register a restaurant (partner account)
+      description: 'Swiggy-style partner onboarding: the phone OTP proves ownership, the
+        restaurant details are staged for 15 minutes, and the OTP sent here activates
+        the account on POST /auth/otp/verify with role=partner. The restaurant starts
+        closed (isOpen=false, intakeMode=CLOSED) and unapproved — an admin approves it
+        with POST /stores/{storeId}/approve before it can take orders. A phone that
+        already has a non-partner account is refused (409 ALREADY_REGISTERED); an
+        existing partner may register another outlet. Rate-limited per IP and per phone
+        (5/hour).
+
+        '
+      operationId: registerPartner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - phone
+              - restaurantName
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                restaurantName:
+                  type: string
+                location:
+                  type: string
+                  nullable: true
+                cuisine:
+                  type: string
+                  nullable: true
+                state:
+                  type: string
+                  nullable: true
+      responses:
+        '202':
+          description: Registration staged, OTP sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+                  otpLength:
+                    type: integer
+                  expiresIn:
+                    type: integer
+                  resendAfter:
+                    type: integer
+                  remainingAttempts:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: ALREADY_REGISTERED — the phone has a non-partner account
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/otp/verify:
     post:
       tags:
       - Auth
-      summary: Verify buyer OTP and issue JWT
-      description: 'Verifies the OTP, finds or creates a buyer User by phone, and
-        issues a 24h buyer JWT (no storeId). Rate-limited per IP and per phone
-        (5/15min). Wrong code is 401. Non-buyer phone is 403.
+      summary: Verify OTP and issue JWT
+      description: 'Verifies the OTP and issues a 24h JWT (no storeId for buyers).
+        Rate-limited per IP and per phone (5/15min). Wrong code is 401.
+
+        role=buyer (default): finds or creates a buyer User by phone; a non-buyer
+        phone is 403 ROLE_MISMATCH. role=partner: completes a staged restaurant
+        registration (creating the partner + its first restaurant), adds an outlet
+        for an existing partner, or signs in a known partner — the response then
+        carries the outlet list. A phone with no restaurant and no staged
+        registration is 404 PARTNER_NOT_REGISTERED.
 
         '
       operationId: verifyOtp
@@ -426,9 +517,12 @@ paths:
                   type: string
                 code:
                   type: string
+                role:
+                  type: string
+                  description: 'Optional. "partner" runs the partner login path.'
       responses:
         '200':
-          description: Buyer JWT issued
+          description: JWT issued
           content:
             application/json:
               schema:
@@ -440,16 +534,120 @@ paths:
                 properties:
                   token:
                     type: string
+                  refreshToken:
+                    type: string
                   userId:
                     type: string
                   role:
                     type: string
+                  storeId:
+                    type: string
+                    nullable: true
+                  outlets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        isOpen:
+                          type: boolean
+                        intakeMode:
+                          type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           description: OTP_INVALID
         '403':
-          description: NOT_A_BUYER
+          description: ROLE_MISMATCH — the phone is not the requested role
+        '404':
+          description: PARTNER_NOT_REGISTERED — no restaurant on this phone
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/refresh:
+    post:
+      tags:
+      - Auth
+      summary: Refresh the session
+      description: 'Exchanges a refresh token for a new access token. The refresh token
+        is single-use (rotated on every call) and lives 7 days. The refreshed token
+        keeps the same session id, so logout revokes both.
+
+        '
+      operationId: refreshSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              properties:
+                token:
+                  type: string
+                  description: Refresh token
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                properties:
+                  token:
+                    type: string
+                  refreshToken:
+                    type: string
+                  userId:
+                    type: string
+                  role:
+                    type: string
+                  storeId:
+                    type: string
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: OTP_INVALID — refresh token invalid, expired, or revoked
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: End the session
+      description: 'Revokes the session server-side (the session id is written to a
+        deny-list, so every token minted for that login dies), drops the presented
+        refresh token, and clears the HttpOnly session + CSRF cookies. The access
+        token is read from the Authorization header or the session cookie.
+
+        '
+      operationId: logout
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: Refresh token to drop
+      responses:
+        '200':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/register:
@@ -4296,6 +4494,40 @@ paths:
           $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/ValidationError'
+  /stores/{storeId}/approve:
+    post:
+      tags:
+      - Catalog
+      summary: Approve a self-registered restaurant
+      description: 'Stamps `Store.approvedAt`. A restaurant registered through
+        POST /auth/partner/register starts closed and unapproved: until an admin
+        approves it, the partner cannot open intake (403) and it takes no orders.
+        Admin only.'
+      operationId: approveStore
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Approved store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /stores/{storeId}/intake:
     patch:
       tags:
@@ -4409,6 +4641,11 @@ paths:
                           type: string
                           enum: [OPEN, BUSY, PAUSED, CLOSED]
                           description: Intake mode — anything but OPEN/BUSY pauses new orders
+                        approvedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                          description: Admin approval stamp — null while the restaurant is pending approval
         '401':
           $ref: '#/components/responses/Unauthorized'
   /me/switch-store:
@@ -15156,6 +15393,11 @@ components:
           description: Operator intake OPEN / BUSY / PAUSED / CLOSED. BUSY and PAUSED block creation like closed, but kept distinct for display.
           nullable: false
           default: 'OPEN'
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Admin approval stamp for self-registered restaurants — null while pending approval.
         location:
           type: string
           nullable: true

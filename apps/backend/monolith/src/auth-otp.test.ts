@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bumpPhoneLimit, checkOtp, hashOtp, issueOtp, normalizePhone } from './auth-otp.js';
+import {
+  bumpPhoneLimit,
+  checkOtp,
+  hashOtp,
+  issueOtp,
+  issueRefreshToken,
+  normalizePhone,
+  OTP_POLICY,
+  otpSendKey,
+  otpVerifyKey,
+  verifyRefreshToken,
+} from './auth-otp.js';
 
 function memKv() {
   const m = new Map<string, string>();
@@ -59,5 +70,44 @@ describe('bumpPhoneLimit', () => {
       expect(await bumpPhoneLimit(kv, 'k', 5, 3600)).toBe(true);
     }
     expect(await bumpPhoneLimit(kv, 'k', 5, 3600)).toBe(false);
+  });
+});
+
+describe('OTP_POLICY', () => {
+  it('is server-driven: length, expiry and resend cooldown', () => {
+    expect(OTP_POLICY.otpLength).toBe(6);
+    expect(OTP_POLICY.expiresIn).toBe(300);
+    expect(OTP_POLICY.resendAfter).toBe(60);
+  });
+});
+
+describe('rate-limit keys', () => {
+  it('namespaces send and verify counters per phone', () => {
+    expect(otpSendKey('9876543210')).toBe('faltu:auth:otp:send:9876543210');
+    expect(otpVerifyKey('9876543210')).toBe('faltu:auth:otp:verify:9876543210');
+  });
+});
+
+describe('refresh tokens', () => {
+  it('carries the session id so a refresh stays in the same session', async () => {
+    const kv = memKv();
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    const session = await verifyRefreshToken(kv, token);
+    expect(session).toEqual({ userId: 'u1', jti: 'jti-1' });
+  });
+
+  it('still works without a session id', async () => {
+    const kv = memKv();
+    const token = await issueRefreshToken(kv, 'u1');
+    const session = await verifyRefreshToken(kv, token);
+    expect(session?.userId).toBe('u1');
+    expect(session?.jti).toBeUndefined();
+  });
+
+  it('is single-use', async () => {
+    const kv = memKv();
+    const token = await issueRefreshToken(kv, 'u1', 'jti-1');
+    expect(await verifyRefreshToken(kv, token)).not.toBeNull();
+    expect(await verifyRefreshToken(kv, token)).toBeNull();
   });
 });

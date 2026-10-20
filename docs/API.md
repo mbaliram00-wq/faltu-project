@@ -483,8 +483,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/me` | Yes | JWT principal (`sub`, `role`, optional `storeId`) + profile fields (`name`, `phone`, `email`, best-effort) |
 | `PATCH` | `/me` | Yes | Update own `name` (≤60) and/or `email` (validated); empty string clears; phone not updatable |
 | `POST` | `/auth/register` | No | Register buyer `{ email?, phone? }` (≥1) → 201 `{ userId, email, phone }`; 409 `ALREADY_REGISTERED` |
-| `POST` | `/auth/otp/send` | No | Send buyer OTP `{ phone }` → `{ ok: true }`; 5/phone/hour + 10/IP/min |
-| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code }` → `{ token, userId, role: "buyer" }`; 401 `OTP_INVALID`; 403 `NOT_A_BUYER` |
+| `POST` | `/auth/otp/send` | No | Send OTP `{ phone, role? }` → `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }` (server-driven policy); 5/phone/hour + 10/IP/min; `role: "partner"` on a phone with no restaurant → 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/otp/verify` | No | Verify OTP `{ phone, code, role? }` → `{ token, refreshToken, userId, role, storeId }`; `role: "partner"` → partner session + `outlets[]` (completes a staged registration, adds an outlet, or signs in a known partner); 401 `OTP_INVALID`; 403 `ROLE_MISMATCH`; 404 `PARTNER_NOT_REGISTERED` |
+| `POST` | `/auth/partner/register` | No | Register a restaurant `{ name, phone, restaurantName, location?, cuisine?, state? }` → 202 `{ ok, otpLength, expiresIn, resendAfter, remainingAttempts }`; the account + first restaurant (closed, unapproved) are created on `/auth/otp/verify` with `role: "partner"`; 409 `ALREADY_REGISTERED` for a phone with a non-partner account |
+| `POST` | `/auth/refresh` | No | Exchange the single-use 7-day refresh token `{ token }` → `{ token, refreshToken, userId, role, storeId }` (same session id — logout revokes it); 401 `OTP_INVALID` |
+| `POST` | `/auth/logout` | No | End the session — revokes the session id server-side, drops the presented refresh token `{ token? }`, clears the session+CSRF cookies; read the access token from the `Authorization` header or the session cookie |
 | `POST` | `/auth/dev-login` | No | Dev-only JWT mint `{ userId, role?, storeId?, cookie? }` — dead in production; elsewhere only with `AUTH_DEV_LOGIN=1` |
 | `GET` | `/auth/me` | Yes (bearer/cookie) | Current principal (`sub`, `role`, optional `restricted`) — ADR-024 cookie mode |
 | `DELETE` | `/auth/me` | Yes (bearer/cookie) | Play/DPDP account self-deletion — buyer only; anonymizes contact data + device tokens, orders/payments retained; clears session cookie |
@@ -575,10 +578,11 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/feed/home` | Yes | Personalised home feed — time-of-day + order-history rails (trending, fast delivery, top rated, recently ordered); empty sections omitted |
 | `GET` | `/stores` | Yes | List stores; filters · Stage 169 hasRating · Stage 180 hasLocation · `cuisine`/`imageUrl` (FOOD_HOME: null cuisine = grocery) · fulfillment from city anchor: `etaMinutes`/`openNow`/`openLocal`/`closeLocal`/`timezone`/`deliveryFeePaisa`/`freeDeliveryAbovePaisa` (all nullable — null = no city anchor, show no promise) |
 | `GET` | `/stores/:storeId` | Yes | Store profile + `rating` `{ average, count }` + `cuisine`/`imageUrl` + same fulfillment fields as `GET /stores` (server-clock `openNow`; address-dependent serviceability stays on `GET /config/serviceability?storeId=`) |
-| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. |
-| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. |
+| `PATCH` | `/stores/:storeId/open` | partner, manager, admin | Body `{ isOpen: boolean }`. Manual intake. Not Busy/Paused. 403 while the store is unapproved. |
+| `PATCH` | `/stores/:storeId/intake` | partner, manager, admin | Body `{ mode: 'OPEN'|'BUSY'|'PAUSED'|'CLOSED' }`. Non-OPEN pauses intake. 403 while the store is unapproved. |
+| `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
 | `GET` | `/stores/:storeId/scan?barcode=` | JWT | Exact GTIN → product, 404 unknown. |
-| `GET` | `/me/stores` | JWT | Stores owned by this partner. |
+| `GET` | `/me/stores` | JWT | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
 | `POST` | `/me/switch-store` | JWT | Body `{ storeId }` → new token scoped to that store. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |

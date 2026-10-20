@@ -22,7 +22,28 @@ import {
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
-import { bumpPhoneLimit, checkOtp, issueOtp, issueRefreshToken, normalizePhone, OTP_LIMITS, verifyRefreshToken } from './auth-otp.js';
+import {
+  bumpPhoneLimit,
+  checkOtp,
+  issueOtp,
+  issueRefreshToken,
+  normalizePhone,
+  OTP_LIMITS,
+  OTP_POLICY,
+  otpSendKey,
+  otpVerifyKey,
+  verifyRefreshToken,
+} from './auth-otp.js';
+import {
+  createPartnerOutlet,
+  createPartnerWithStore,
+  listPartnerOutlets,
+  pendingKey,
+  readPendingPartner,
+  startPartnerRegistration,
+  type PartnerPrisma,
+} from './auth-partner.js';
+import { revocationGuard, revokeSession } from './auth-revoke.js';
 import { deleteBuyerAccount } from './account-delete.js';
 import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -151,7 +172,7 @@ import { conflict } from '@faltu/utils/error';
 import { WS_BROADCAST_CHANNEL, userChannel } from '@faltu/utils/ws-channels';
 import type { Request, Response, NextFunction } from 'express';
 import { policyEnforcer } from './policy.js';
-import { attachCookieAuth, clearAuthCookies, csrfGuard, requireCookieAuth, setAuthCookies } from './cookies.js';
+import { attachCookieAuth, clearAuthCookies, csrfGuard, readCookie, requireCookieAuth, setAuthCookies, SESSION_COOKIE } from './cookies.js';
 
 function maskPhone(phone: string): string {
   if (!phone) return phone;
@@ -572,6 +593,8 @@ app.use(expressAuth);
 // ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
 // double-submit guards mutating cookie-authed calls (bearer skips).
 app.use(attachCookieAuth);
+// Revoked session ids die here — logout is server-side, not just a cookie wipe.
+app.use(revocationGuard(redisKv));
 app.use(csrfGuard);
 
 const limiter = rateLimit({
@@ -1364,30 +1387,87 @@ const otpKv = {
   expire: (k: string, ttlSec: number) => redis.expire(k, ttlSec),
 };
 
+/** Narrow prisma surface the partner flow needs (keeps auth-partner unit-testable). */
+const partnerPrisma: PartnerPrisma = {
+  user: {
+    findFirst: (args) => prisma.user.findFirst(args),
+    create: (args) => prisma.user.create(args),
+  },
+  store: {
+    findMany: (args) => prisma.store.findMany(args),
+    create: (args) => prisma.store.create(args),
+  },
+};
+
+/** Deliver the OTP over the configured SMS webhook. */
+async function sendOtpSms(phone: string, code: string): Promise<void> {
+  if (process.env['SMS_WEBHOOK_URL']) {
+    try {
+      await fetch(process.env['SMS_WEBHOOK_URL'], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch (err) {
+      logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
+    }
+  } else {
+    logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
+  }
+}
+
+/** Server-driven OTP policy — the client renders the countdown, never decides. */
+function otpPolicyResponse(remainingAttempts: number): Record<string, unknown> {
+  return {
+    ok: true,
+    otpLength: OTP_POLICY.otpLength,
+    expiresIn: OTP_POLICY.expiresIn,
+    resendAfter: OTP_POLICY.resendAfter,
+    remainingAttempts,
+  };
+}
+
 app.post(
   '/auth/otp/send',
   authLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const phone = normalizePhone((req.body as { phone?: string })?.phone ?? '');
+    const body = (req.body ?? {}) as { phone?: string; role?: string };
+    const phone = normalizePhone(body.phone ?? '');
     if (!phone) throw new AppError(400, 'BAD_REQUEST', 'phone required');
-    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:send:${phone}`, OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    // Partner login: the server decides the mode (Swiggy's password-policy
+    // probe). A phone with no restaurant yet is told to register.
+    if ((body.role ?? '').trim() === 'partner') {
+      const user = await prisma.user.findFirst({ where: { phone }, select: { id: true, role: true } });
+      const pending = await readPendingPartner(otpKv, phone);
+      if ((!user || user.role !== 'partner') && !pending) {
+        throw new AppError(404, 'PARTNER_NOT_REGISTERED', 'No restaurant registered for this phone');
+      }
+    }
+    const allowed = await bumpPhoneLimit(otpKv, otpSendKey(phone), OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
     if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
     const code = await issueOtp(otpKv, phone);
-    if (process.env['SMS_WEBHOOK_URL']) {
-      try {
-        await fetch(process.env['SMS_WEBHOOK_URL'], {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ to: phone, body: `Your Faltu OTP is ${code}` }),
-          signal: AbortSignal.timeout(3000),
-        });
-      } catch (err) {
-        logger.warn({ err, phone: maskPhone(phone) }, 'OTP SMS send failed');
-      }
-    } else {
-      logger.info({ phone: maskPhone(phone) }, 'OTP issued (no SMS webhook configured)');
-    }
-    res.json({ ok: true });
+    await sendOtpSms(phone, code);
+    const used = Number((await otpKv.get(otpVerifyKey(phone))) ?? 0);
+    res.json(otpPolicyResponse(Math.max(0, OTP_LIMITS.VERIFY_MAX - used)));
+  }),
+);
+
+/**
+ * Partner restaurant registration (Swiggy: phone -> OTP -> restaurant details).
+ * Stages the details and sends the OTP; the account is created on verify.
+ */
+app.post(
+  '/auth/partner/register',
+  authLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const reg = await startPartnerRegistration({ prisma: partnerPrisma, kv: otpKv }, req.body);
+    const allowed = await bumpPhoneLimit(otpKv, otpSendKey(reg.phone), OTP_LIMITS.SEND_MAX, OTP_LIMITS.SEND_TTL_SEC);
+    if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP requests');
+    const code = await issueOtp(otpKv, reg.phone);
+    await sendOtpSms(reg.phone, code);
+    logger.info({ phone: maskPhone(reg.phone) }, 'Partner registration staged');
+    res.status(202).json(otpPolicyResponse(OTP_LIMITS.VERIFY_MAX));
   }),
 );
 
@@ -1398,13 +1478,43 @@ app.post(
     const { phone: rawPhone, code, role: rawRole } = req.body as { phone?: string; code?: string; role?: string };
     const phone = normalizePhone(rawPhone ?? '');
     if (!phone || !code) throw new AppError(400, 'BAD_REQUEST', 'phone and code required');
-    const allowed = await bumpPhoneLimit(otpKv, `faltu:auth:otp:verify:${phone}`, OTP_LIMITS.VERIFY_MAX, OTP_LIMITS.VERIFY_TTL_SEC);
+    const allowed = await bumpPhoneLimit(otpKv, otpVerifyKey(phone), OTP_LIMITS.VERIFY_MAX, OTP_LIMITS.VERIFY_TTL_SEC);
     if (!allowed) throw new AppError(429, 'OTP_RATE_LIMITED', 'Too many OTP attempts');
     const ok = await checkOtp(otpKv, phone, code);
     if (!ok) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired OTP');
+    const requestedRole = rawRole?.trim() || 'buyer';
+
+    if (requestedRole === 'partner') {
+      const pending = await readPendingPartner(otpKv, phone);
+      const existing = await prisma.user.findFirst({ where: { phone } });
+      let partnerId: string;
+      let createdStoreId: string | null = null;
+      if (pending && !existing) {
+        const created = await createPartnerWithStore({ prisma: partnerPrisma, kv: otpKv }, phone);
+        partnerId = created.userId;
+        createdStoreId = created.storeId;
+      } else if (pending && existing?.role === 'partner') {
+        // Existing partner adding another outlet (one login, many restaurants).
+        createdStoreId = await createPartnerOutlet(partnerPrisma, existing.id, pending);
+        await otpKv.del(pendingKey(phone));
+        partnerId = existing.id;
+      } else if (existing?.role === 'partner') {
+        partnerId = existing.id;
+      } else {
+        throw new AppError(404, 'PARTNER_NOT_REGISTERED', 'No restaurant registered for this phone');
+      }
+      const outlets = await listPartnerOutlets(partnerPrisma, partnerId);
+      const storeId = createdStoreId ?? outlets[0]?.id;
+      const jti = randomUUID();
+      const token = await signToken({ sub: partnerId, role: 'partner', storeId, jti });
+      const refreshToken = await issueRefreshToken(otpKv, partnerId, jti);
+      setAuthCookies(res, token);
+      res.json({ token, refreshToken, userId: partnerId, role: 'partner', storeId: storeId ?? null, outlets });
+      return;
+    }
+
     let user = await prisma.user.findFirst({ where: { phone } });
     if (!user) user = await prisma.user.create({ data: { phone, role: 'buyer' } });
-    const requestedRole = rawRole?.trim() || 'buyer';
     // The role string is client-supplied and lands in the error message —
     // strip anything that isn't a role token before it is echoed back.
     if (requestedRole !== user.role) throw new AppError(403, 'ROLE_MISMATCH', 'This phone is not a ' + requestedRole.replace(/[^a-z-]/gi, '') + ' account');
@@ -1413,8 +1523,9 @@ app.post(
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
     }
-    const token = await signToken({ sub: user.id, role: user.role, storeId });
-    const refreshToken = await issueRefreshToken(otpKv, user.id);
+    const jti = randomUUID();
+    const token = await signToken({ sub: user.id, role: user.role, storeId, jti });
+    const refreshToken = await issueRefreshToken(otpKv, user.id, jti);
     setAuthCookies(res, token);
     res.json({ token, refreshToken, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -1426,9 +1537,9 @@ app.post(
   asyncHandler(async (req: Request, res: Response) => {
     const refreshToken = (req.body as { token?: string })?.token;
     if (!refreshToken) throw new AppError(400, 'BAD_REQUEST', 'token required');
-    const userId = await verifyRefreshToken(otpKv, refreshToken);
-    if (!userId) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const session = await verifyRefreshToken(otpKv, refreshToken);
+    if (!session) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
+    const user = await prisma.user.findUnique({ where: { id: session.userId } });
     if (!user) throw new AppError(401, 'OTP_INVALID', 'Invalid or expired refresh token');
     // Deleted account (Play/DPDP): the row is kept for FK integrity but the
     // session must not renew — this is the only server-side choke point.
@@ -1438,8 +1549,9 @@ app.post(
       const store = await prisma.store.findFirst({ where: { partnerId: user.id }, select: { id: true } });
       storeId = store?.id;
     }
-    const token = await signToken({ sub: user.id, role: user.role, storeId });
-    const nextRefresh = await issueRefreshToken(otpKv, user.id);
+    // Same session id as the token being refreshed — logout revokes it all.
+    const token = await signToken({ sub: user.id, role: user.role, storeId, jti: session.jti });
+    const nextRefresh = await issueRefreshToken(otpKv, user.id, session.jti);
     setAuthCookies(res, token);
     res.json({ token, refreshToken: nextRefresh, userId: user.id, role: user.role, storeId: storeId ?? null });
   }),
@@ -1484,13 +1596,26 @@ app.post(
   }),
 );
 /**
- * POST /auth/logout — clear HttpOnly session + CSRF cookies.
- * Bearer-authed clients can also call this to expire cookies they may have received.
+ * POST /auth/logout — end the session for real.
+ * Revokes the session id (every token minted for this login dies), drops the
+ * presented refresh token, and clears the HttpOnly session + CSRF cookies.
  */
 app.post(
   '/auth/logout',
   publicLimiter,
-  asyncHandler(async (_req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { token?: string };
+    if (body.token) {
+      await otpKv.del(`faltu:auth:refresh:${body.token}`);
+    }
+    // The session id lives in the token the caller presented (bearer or cookie).
+    const presented =
+      (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].slice(7) : undefined) ??
+      readCookie(req, SESSION_COOKIE);
+    if (presented) {
+      const session = await verifyToken(presented);
+      if (session?.jti) await revokeSession(otpKv, session.jti);
+    }
     clearAuthCookies(res);
     res.json({ ok: true });
   }),

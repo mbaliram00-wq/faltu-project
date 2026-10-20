@@ -52,8 +52,11 @@ Historical multi-service catalogues (catalog, dispatch, search, B2B, etc.) were 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
-| `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send buyer OTP; code hashed in Redis (5min TTL); 5/phone/hour |
-| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer, issue JWT; 401/403/429 |
+| `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send OTP; code hashed in Redis (5min TTL); 5/phone/hour; server-driven policy `{ otpLength, expiresIn, resendAfter, remainingAttempts }`; `role=partner` → 404 `PARTNER_NOT_REGISTERED` when the phone has no restaurant |
+| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer, issue JWT; 401/403/429; `role=partner` → completes a staged registration, adds an outlet, or signs in a known partner (response carries `outlets`) |
+| `auth-partner-register` | POST | `/auth/partner/register` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `registerPartner` | Partner onboarding: stages `{ name, phone, restaurantName, location?, cuisine? }` for 15min and sends the OTP; the account + first restaurant are created on verify (closed, unapproved); 409 `ALREADY_REGISTERED` for a non-partner phone |
+| `auth-refresh` | POST | `/auth/refresh` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `refreshSession` | Exchange the single-use 7-day refresh token for a new access token; same session id, so logout revokes it |
+| `auth-logout` | POST | `/auth/logout` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `logout` | Revokes the session id server-side (deny-list), drops the presented refresh token, clears session+csrf cookies |
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
 | `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie (+CSRF for cookie) | `deleteAccount` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
@@ -256,8 +259,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | JWT | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
 | `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed; `cuisine`/`imageUrl` |
 | `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
-| `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused |
-| `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED |
+| `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused. 403 while the store is unapproved |
+| `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED. 403 while the store is unapproved |
+| `store-approve` | POST | `/stores/:storeId/approve` | `packages/modules/catalog/src/routes.ts` | admin | `approveStore` | Stamps `Store.approvedAt` — a self-registered restaurant can then open intake |
 | `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
 | `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |

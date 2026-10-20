@@ -56,6 +56,11 @@ function parseCookies(req: Request): Record<string, string> {
   return out;
 }
 
+/** Read one cookie off the request (no cookie-parser dep). */
+export function readCookie(req: Request, name: string): string | undefined {
+  return parseCookies(req)[name];
+}
+
 /** Bearer first (expressAuth ran already), then HttpOnly session cookie. */
 async function resolveUser(req: Request): Promise<AuthPayload | undefined> {
   const existing = (req as unknown as Record<string, unknown>).user as AuthPayload | undefined;

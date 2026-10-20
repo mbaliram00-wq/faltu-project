@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '@faltu/utils/auth';
+import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
 import { short } from '@faltu/utils/ui';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -444,6 +444,9 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         user.role === 'admin' ||
         ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
       if (!allowed) throw forbidden('Not allowed to change this store');
+      if (user.role !== 'admin' && !(await service.isStoreApproved(storeId))) {
+        throw forbidden('Store is pending admin approval');
+      }
       const isOpen = (req.body as { isOpen?: unknown } | undefined)?.isOpen;
       if (typeof isOpen !== 'boolean') throw badRequest('isOpen must be a boolean');
       const ok = await service.setStoreOpen(storeId, isOpen);
@@ -465,6 +468,9 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         user.role === 'admin' ||
         ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
       if (!allowed) throw forbidden('Not allowed to change this store');
+      if (user.role !== 'admin' && !(await service.isStoreApproved(storeId))) {
+        throw forbidden('Store is pending admin approval');
+      }
       const mode = String((req.body as { mode?: unknown } | undefined)?.mode ?? '').toUpperCase();
       if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(mode)) {
         throw badRequest('mode must be OPEN, BUSY, PAUSED, CLOSED, or SCHEDULED');
@@ -474,6 +480,24 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         throw badRequest('resumeAt (ISO timestamp) required for SCHEDULED');
       }
       const ok = await service.setStoreIntake(storeId, mode, typeof resumeAt === 'string' ? resumeAt : null);
+      if (!ok) throw notFound('Store');
+      const store = await service.getStore(storeId, deps);
+      if (!store) throw notFound('Store');
+      res.json(store);
+    }),
+  );
+
+  /**
+   * Admin approval for a self-registered restaurant. Until this lands the
+   * store stays closed and cannot take orders.
+   */
+  catalogRoutes.post(
+    '/stores/:storeId/approve',
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const storeId = req.params['storeId'] as string;
+      if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+      const ok = await service.approveStore(storeId);
       if (!ok) throw notFound('Store');
       const store = await service.getStore(storeId, deps);
       if (!store) throw notFound('Store');
@@ -503,7 +527,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const where = user.role === 'admin' ? {} : { partnerId: user.sub };
       const stores = await prisma.store.findMany({
         where,
-        select: { id: true, name: true, isOpen: true, intakeMode: true },
+        select: { id: true, name: true, isOpen: true, intakeMode: true, approvedAt: true },
       });
       res.json({ stores });
     }),
@@ -522,7 +546,14 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       });
       if (!store) throw forbidden('Not your store');
       const token = await signToken(
-        { sub: user.sub, role: user.role, storeId: store.id, ...(user.restricted ? { restricted: true } : {}) },
+        {
+          sub: user.sub,
+          role: user.role,
+          storeId: store.id,
+          // Same session id — logout revokes the switched token too.
+          ...(user.jti ? { jti: user.jti } : {}),
+          ...(user.restricted ? { restricted: true } : {}),
+        },
         user.cnf ? { cnf: user.cnf } : {},
       );
       res.json({ token, storeId: store.id, storeName: store.name });

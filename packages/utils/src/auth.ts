@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import type { Request, Response, NextFunction } from 'express';
 
@@ -5,6 +6,11 @@ export interface AuthPayload {
   sub: string;
   role: string;
   storeId?: string;
+  /**
+   * Session id (JWT `jti`). Tokens re-minted for the same login (refresh,
+   * outlet switch) keep it, so logout can revoke the whole session at once.
+   */
+  jti?: string;
   /** RFC 9449: proof-of-possession key thumbprint when token is DPoP-bound. */
   cnf?: { jkt: string };
   /** True when risk engine downgraded the session (step-up/high-risk login). */
@@ -74,6 +80,7 @@ export async function signToken(payload: AuthPayload, opts: { cnf?: { jkt: strin
     ...(opts.cnf ? { cnf: { jkt: opts.cnf.jkt } } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
+    .setJti(payload.jti ?? randomUUID())
     .setIssuedAt()
     .setExpirationTime('24h')
     .sign(getSecretKey());
@@ -89,6 +96,7 @@ export async function verifyToken(token: string): Promise<AuthPayload | null> {
       sub: payload['sub'],
       role: (payload['role'] as string) ?? 'buyer',
       storeId: payload['storeId'] as string | undefined,
+      ...(typeof payload['jti'] === 'string' ? { jti: payload['jti'] } : {}),
       ...(payload['restricted'] === true ? { restricted: true } : {}),
       ...(cnf && typeof cnf.jkt === 'string' ? { cnf: { jkt: cnf.jkt } } : {}),
     };

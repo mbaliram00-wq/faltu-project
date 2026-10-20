@@ -7,6 +7,16 @@ const SEND_TTL_SEC = 3600;
 const VERIFY_TTL_SEC = 900;
 const REFRESH_TTL_SEC = 7 * 24 * 3600;
 
+/**
+ * Server-driven OTP policy (Swiggy parity): the client renders the countdown
+ * and never decides length/expiry itself.
+ */
+export const OTP_POLICY = {
+  otpLength: 6,
+  expiresIn: OTP_TTL_SEC,
+  resendAfter: 60,
+} as const;
+
 export function normalizePhone(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -14,12 +24,16 @@ export function normalizePhone(raw: string): string | null {
   return trimmed;
 }
 
+/** Redis key namespaces (rate-limit counters, one per phone). */
+export const otpSendKey = (phone: string): string => `faltu:auth:otp:send:${phone}`;
+export const otpVerifyKey = (phone: string): string => `faltu:auth:otp:verify:${phone}`;
+
 export function hashOtp(phone: string, code: string): string {
   return createHash('sha256').update(`${phone}:${code}`).digest('hex');
 }
 
 export async function issueOtp(kv: { set: (k: string, v: string, ttlSec: number) => Promise<unknown> }, phone: string): Promise<string> {
-  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const code = String(randomInt(0, 10 ** OTP_POLICY.otpLength)).padStart(OTP_POLICY.otpLength, '0');
   await kv.set(`faltu:auth:otp:${phone}`, hashOtp(phone, code), OTP_TTL_SEC);
   return code;
 }
@@ -40,17 +54,28 @@ export async function bumpPhoneLimit(kv: { incr: (k: string) => Promise<number>;
   return n <= max;
 }
 
-export async function issueRefreshToken(kv: { set: (k: string, v: string, ttlSec: number) => Promise<unknown> }, userId: string): Promise<string> {
+export async function issueRefreshToken(
+  kv: { set: (k: string, v: string, ttlSec: number) => Promise<unknown> },
+  userId: string,
+  jti?: string,
+): Promise<string> {
   const token = randomBytes(32).toString('hex');
-  await kv.set(`faltu:auth:refresh:${token}`, userId, REFRESH_TTL_SEC);
+  // The session id rides along so a refresh re-mints into the same session
+  // (logout revokes it).
+  await kv.set(`faltu:auth:refresh:${token}`, jti ? `${userId}:${jti}` : userId, REFRESH_TTL_SEC);
   return token;
 }
 
-export async function verifyRefreshToken(kv: { get: (k: string) => Promise<string | null>; del: (k: string) => Promise<unknown> }, token: string): Promise<string | null> {
-  const userId = await kv.get(`faltu:auth:refresh:${token}`);
-  if (!userId) return null;
+export async function verifyRefreshToken(
+  kv: { get: (k: string) => Promise<string | null>; del: (k: string) => Promise<unknown> },
+  token: string,
+): Promise<{ userId: string; jti?: string } | null> {
+  const raw = await kv.get(`faltu:auth:refresh:${token}`);
+  if (!raw) return null;
   await kv.del(`faltu:auth:refresh:${token}`);
-  return userId;
+  const sep = raw.indexOf(':');
+  if (sep === -1) return { userId: raw };
+  return { userId: raw.slice(0, sep), jti: raw.slice(sep + 1) };
 }
 
 export const OTP_LIMITS = { SEND_MAX, VERIFY_MAX, SEND_TTL_SEC, VERIFY_TTL_SEC, REFRESH_TTL_SEC };

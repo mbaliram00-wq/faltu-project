@@ -38,6 +38,11 @@ model Store {
    */
   isOpen               Boolean                @default(true)
   /**
+   * Admin approval stamp for self-registered partner restaurants. Null = the
+   * store is pending and must not open intake (partner cannot self-approve).
+   */
+  approvedAt           DateTime?
+  /**
    * Operator intake: OPEN accepts, BUSY/PAUSED reject new orders. Not a display-only chip.
    */
   intakeMode           String                 @default("OPEN")

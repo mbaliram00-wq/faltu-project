@@ -522,6 +522,7 @@ export async function getStore(
       isOpen: true,
       intakeMode: true,
       intakeResumeAt: true,
+      approvedAt: true,
     },
   });
   if (!store) return null;
@@ -543,9 +544,30 @@ export async function getStore(
       isOpen: store.isOpen,
       intakeMode: store.intakeMode,
       intakeResumeAt: store.intakeResumeAt ? store.intakeResumeAt.toISOString() : null,
+      approvedAt: store.approvedAt ? store.approvedAt.toISOString() : null,
     },
     deps,
   );
+}
+
+/**
+ * Admin approval gate for self-registered restaurants: a store without
+ * `approvedAt` may not open intake (the partner cannot approve themselves).
+ */
+export async function isStoreApproved(storeId: string): Promise<boolean> {
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { approvedAt: true } });
+  return store?.approvedAt != null;
+}
+
+/** Admin stamps the approval — the store may then open intake. */
+export async function approveStore(storeId: string): Promise<boolean> {
+  const updated = await prisma.store.updateMany({
+    where: { id: storeId, approvedAt: null },
+    data: { approvedAt: new Date() },
+  });
+  if (updated.count === 1) return true;
+  const existing = await prisma.store.findUnique({ where: { id: storeId }, select: { id: true } });
+  return existing != null;
 }
 
 /** Stage 63: product sort keys. */

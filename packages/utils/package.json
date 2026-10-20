@@ -91,6 +91,11 @@
       "types": "./dist/ops-incidents.d.ts",
       "import": "./dist/ops-incidents.js",
       "default": "./dist/ops-incidents.js"
+    },
+    "./phone": {
+      "types": "./dist/phone.d.ts",
+      "import": "./dist/phone.js",
+      "default": "./dist/phone.js"
     }
   },
   "files": [

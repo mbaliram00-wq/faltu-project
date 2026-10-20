@@ -68,6 +68,8 @@ export interface Store {
   isOpen?: boolean;
   /** Partner intake switch OPEN/BUSY/PAUSED/CLOSED/SCHEDULED; absent = unset (treated as open). */
   intakeMode?: string;
+  /** Admin approval stamp for self-registered restaurants; null = pending approval. */
+  approvedAt?: string | null;
   /** When intakeMode is SCHEDULED: auto-open instant. null = none. */
   intakeResumeAt?: string | null;
   /** Delivery ETA (city anchor); null = no promise. */

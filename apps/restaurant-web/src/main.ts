@@ -1,5 +1,6 @@
 import {
   createApiClient,
+  ApiError,
   type Addon,
   type AdCampaign,
   type AuthUser,
@@ -34,6 +35,14 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { ticketPrintHtml } from './ticket-print.js';
+import {
+  endPartnerSession,
+  refreshPartnerSession,
+  registerPartner,
+  requestPartnerOtp,
+  verifyPartnerOtp,
+  type OtpPolicy,
+} from './login.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -55,6 +64,19 @@ const ALERTS_KEY = 'faltu_restaurant_alerts';
 const CHIME_REPEAT_MS = 20_000;
 
 let token = (() => { try { return localStorage.getItem('faltu_restaurant_token') ?? ''; } catch { return ''; } })();
+/** Refresh token: in memory only (an OTP session does not touch localStorage). */
+let refreshToken = '';
+/** Sign-in card state: phone -> OTP -> (register) -> session. */
+let authStage: 'phone' | 'otp' | 'register' = 'phone';
+let authPhone = '';
+let authCode = '';
+let authPolicy: OtpPolicy | null = null;
+let authBusy = false;
+let authError = '';
+let authName = '';
+let authRestaurant = '';
+let authLocation = '';
+let authCuisine = '';
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let orders: Order[] = [];
@@ -137,9 +159,21 @@ const MENU_DRAFT_FIELDS = [
 const SPICE_LEVELS = ['mild', 'medium', 'hot', 'extra-hot'] as const;
 const MEAT_TYPES = ['chicken', 'mutton', 'fish', 'prawn', 'paneer', 'egg', 'other'] as const;
 
-/** 401 on a bearer request: wipe the stored session back to the login card. */
-function sessionExpired(): void {
+/** 401 on a bearer request: refresh the session, else wipe it back to the login card. */
+async function sessionExpired(): Promise<void> {
+  // The refresh token lives in memory only — a closed tab ends the session.
+  if (refreshToken) {
+    try {
+      const next = await refreshPartnerSession(API_BASE, refreshToken);
+      token = next.token;
+      refreshToken = next.refreshToken;
+      return;
+    } catch {
+      /* refresh failed — fall through to a full sign-out */
+    }
+  }
   token = '';
+  refreshToken = '';
   tokenDraft = '';
   me = null;
   store = null;
@@ -1215,6 +1249,73 @@ function renderRoleNotice() {
     </section>`;
 }
 
+/**
+ * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
+ * A phone with no restaurant yet is offered the registration form.
+ */
+function renderAuthCard(): string {
+  if (token && me) {
+    return `
+      <section class="card">
+        <p class="muted" style="margin:0">
+          Signed in as <span class="badge">${escapeHtml(String(me.role))}</span>
+          ${me.storeId ? `· store <code>${escapeHtml(String(me.storeId))}</code>` : ''}
+        </p>
+        <div class="row">
+          <button type="button" id="signout" class="ghost">Sign out</button>
+        </div>
+      </section>`;
+  }
+  const policy = authPolicy
+    ? `<p class="muted">${authPolicy.otpLength}-digit code · expires in ${Math.round(authPolicy.expiresIn / 60)} min · ${authPolicy.remainingAttempts} attempt(s) left</p>`
+    : '';
+  if (authStage === 'otp') {
+    return `
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Enter the OTP</h2>
+        <p class="muted" style="margin:0 0 .6rem">Sent to ${escapeHtml(authPhone)}</p>
+        ${policy}
+        <label for="authCode">OTP code</label>
+        <input id="authCode" inputmode="numeric" autocomplete="one-time-code" value="${escapeHtml(authCode)}" />
+        ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <div class="row">
+          <button type="button" id="authVerify" ${authBusy ? 'disabled' : ''}>Verify</button>
+          <button type="button" id="authBack" class="ghost">Change number</button>
+        </div>
+      </section>`;
+  }
+  if (authStage === 'register') {
+    return `
+      <section class="card">
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Register your restaurant</h2>
+        <p class="muted" style="margin:0 0 .6rem">${escapeHtml(authPhone)} has no restaurant yet. It starts closed until an admin approves it.</p>
+        <label for="authName">Your name</label>
+        <input id="authName" autocomplete="name" value="${escapeHtml(authName)}" />
+        <label for="authRestaurant">Restaurant name</label>
+        <input id="authRestaurant" value="${escapeHtml(authRestaurant)}" />
+        <label for="authLocation">Location</label>
+        <input id="authLocation" value="${escapeHtml(authLocation)}" />
+        <label for="authCuisine">Cuisine</label>
+        <input id="authCuisine" value="${escapeHtml(authCuisine)}" />
+        ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <div class="row">
+          <button type="button" id="authRegister" ${authBusy ? 'disabled' : ''}>Send OTP</button>
+          <button type="button" id="authBack" class="ghost">Back</button>
+        </div>
+      </section>`;
+  }
+  return `
+    <section class="card">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Sign in with phone</h2>
+      <label for="authPhone">Registered phone number</label>
+      <input id="authPhone" inputmode="tel" autocomplete="tel" value="${escapeHtml(authPhone)}" />
+      ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
+      <div class="row">
+        <button type="button" id="authSend" ${authBusy ? 'disabled' : ''}>Send OTP</button>
+      </div>
+    </section>`;
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
@@ -1227,13 +1328,18 @@ function render() {
         <button type="button" class="ghost" id="alertToggle" aria-pressed="${muted}" aria-label="New-order alert sound">${muted ? 'Alerts muted' : 'Alerts on'}</button>
       </p>
 
+      ${renderAuthCard()}
+
       <section class="card">
-        <label for="token">Staff JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
-        <div class="row">
-          <button type="button" id="save">Save &amp; load</button>
-          <button type="button" id="reload" class="ghost">Reload</button>
-        </div>
+        <details>
+          <summary>Dev sign-in (paste a staff JWT)</summary>
+          <label for="token">Staff JWT</label>
+          <textarea id="token" rows="2">${escapeHtml(tokenDraft)}</textarea>
+          <div class="row">
+            <button type="button" id="save">Save &amp; load</button>
+            <button type="button" id="reload" class="ghost">Reload</button>
+          </div>
+        </details>
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>` : ''}
       </section>
 
@@ -1248,6 +1354,118 @@ function render() {
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
   });
+  // Sign-in card: phone -> OTP -> session.
+  bindEvent(document.querySelector('#authPhone'), 'input', () => {
+    authPhone = (document.querySelector('#authPhone') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authCode'), 'input', () => {
+    authCode = (document.querySelector('#authCode') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authName'), 'input', () => {
+    authName = (document.querySelector('#authName') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authRestaurant'), 'input', () => {
+    authRestaurant = (document.querySelector('#authRestaurant') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authLocation'), 'input', () => {
+    authLocation = (document.querySelector('#authLocation') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authCuisine'), 'input', () => {
+    authCuisine = (document.querySelector('#authCuisine') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#authSend'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void requestPartnerOtp(API_BASE, authPhone)
+      .then((policy) => {
+        authPolicy = policy;
+        authStage = 'otp';
+        setStatus('OTP sent');
+      })
+      .catch((e) => {
+        // No restaurant for this phone yet — offer the registration form.
+        if (e instanceof ApiError && e.code === 'PARTNER_NOT_REGISTERED') {
+          authStage = 'register';
+          authError = 'No restaurant on this number yet — register it.';
+        } else {
+          authError = friendlyError(e);
+        }
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authRegister'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void registerPartner(API_BASE, {
+      name: authName,
+      phone: authPhone,
+      restaurantName: authRestaurant,
+      location: authLocation,
+      cuisine: authCuisine,
+    })
+      .then((policy) => {
+        authPolicy = policy;
+        authStage = 'otp';
+        setStatus('OTP sent');
+      })
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authVerify'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void verifyPartnerOtp(API_BASE, authPhone, authCode)
+      .then((session) => {
+        token = session.token;
+        refreshToken = session.refreshToken;
+        tokenDraft = session.token;
+        authStage = 'phone';
+        authCode = '';
+        authError = '';
+        restartOpsSocket();
+        return refresh();
+      })
+      .then(() => setStatus('Signed in'))
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authBack'), 'click', () => {
+    authStage = 'phone';
+    authError = '';
+    authCode = '';
+    render();
+  });
+  bindEvent(document.querySelector('#signout'), 'click', () => {
+    void endPartnerSession(API_BASE, token, refreshToken).then(() => {
+      token = '';
+      refreshToken = '';
+      tokenDraft = '';
+      me = null;
+      store = null;
+      orders = [];
+      notifications = [];
+      try { localStorage.removeItem('faltu_restaurant_token'); } catch { /* private mode */ }
+      restartOpsSocket();
+      render();
+      setStatus('Signed out');
+    });
+  });
   document.querySelectorAll('[data-prep]').forEach((el) => {
     bindEvent(el, 'input', () => {
       prepDrafts.set((el as HTMLElement).dataset['prep']!, (el as HTMLInputElement).value);
@@ -1256,6 +1474,8 @@ function render() {
   bindEvent(document.querySelector('#save'), 'click', () => {
     token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
     tokenDraft = token;
+    // A pasted dev token is its own session — drop the OTP refresh token.
+    refreshToken = '';
     localStorage.setItem('faltu_restaurant_token', token);
     restartOpsSocket();
     void refresh().then(() => setStatus('Loaded')).catch((e) => setStatus(friendlyError(e)));

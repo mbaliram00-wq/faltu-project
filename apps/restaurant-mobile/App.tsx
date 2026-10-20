@@ -393,8 +393,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone }),
         });
-        const j = (await r.json()) as { ok?: boolean; message?: string };
-        if (!r.ok || !j.ok) throw new Error(j.message ?? `HTTP ${r.status}`);
+        const j = (await r.json()) as { ok?: boolean; message?: string; error?: { message?: string } };
+        if (!r.ok || !j.ok) throw new Error(j.error?.message ?? j.message ?? `HTTP ${r.status}`);
         setAuthStage('otp');
         say(`OTP sent to ${phone}`, 'info');
       } catch (e) {
@@ -422,8 +422,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone, code, role: 'partner' }),
         });
-        const j = (await r.json()) as { token?: string; message?: string };
-        if (!r.ok || !j.token) throw new Error(j.message ?? `HTTP ${r.status}`);
+        const j = (await r.json()) as { token?: string; message?: string; error?: { message?: string } };
+        if (!r.ok || !j.token) throw new Error(j.error?.message ?? j.message ?? `HTTP ${r.status}`);
         await signIn(j.token);
         setAuthStage('phone');
         setAuthOtp('');

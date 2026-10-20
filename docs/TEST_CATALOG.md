@@ -33,7 +33,9 @@
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
-| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 7 tests |
+| `apps/backend/monolith/src/auth-otp.test.ts` | monolith | 12 tests |
+| `apps/backend/monolith/src/auth-partner.test.ts` | monolith | 10 tests |
+| `apps/backend/monolith/src/auth-revoke.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
@@ -95,6 +97,7 @@
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
+| `apps/buyer-web/src/lib/maps.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/media.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/lib/orderHelp.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/preview-payable.test.ts` | buyer-web | 1 tests |
@@ -122,7 +125,7 @@
 | `apps/delivery-app/src/ux.test.ts` | delivery-app | 7 tests |
 | `apps/delivery-mobile/src/backgroundLocation.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
-| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 4 tests |
+| `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 5 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 11 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
@@ -141,6 +144,7 @@
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 18 tests |
+| `apps/restaurant-web/src/login.test.ts` | restaurant-web | 9 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
@@ -202,6 +206,7 @@
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
+| `packages/modules/payment/src/amount-sync.test.ts` | payment | 3 tests |
 | `packages/modules/payment/src/checkout.test.ts` | payment | 32 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
@@ -217,13 +222,14 @@
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
-| `packages/utils/src/auth.test.ts` | utils | 11 tests |
+| `packages/utils/src/auth.test.ts` | utils | 13 tests |
 | `packages/utils/src/dpop.test.ts` | utils | 10 tests |
 | `packages/utils/src/env.test.ts` | utils | 4 tests |
 | `packages/utils/src/error.test.ts` | utils | 4 tests |
 | `packages/utils/src/kds.test.ts` | utils | 23 tests |
 | `packages/utils/src/logger.test.ts` | utils | 2 tests |
 | `packages/utils/src/ops.test.ts` | utils | 14 tests |
+| `packages/utils/src/phone.test.ts` | utils | 4 tests |
 | `packages/utils/src/search.test.ts` | utils | 7 tests |
 | `packages/utils/src/time.test.ts` | utils | 7 tests |
 | `packages/utils/src/ui.test.ts` | utils | 21 tests |
@@ -235,6 +241,7 @@
 
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
+| `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 22 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
