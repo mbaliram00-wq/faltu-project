@@ -347,7 +347,7 @@ export async function getDevicePosition(opts?: {
   // above; a dialog popping every 15s while the rider is driving is worse.
   const fix = await Promise.race([
     Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
+      accuracy: Location.Accuracy.High,
       mayShowUserSettingsDialog: false,
     }),
     new Promise<never>((_, reject) =>

@@ -17,9 +17,18 @@ import { API_BASE, logGps } from './api';
 
 export const RIDER_LOCATION_TASK = 'faltu-rider-location';
 
-/** Task payload shape expo hands us (LocationTaskData subset). */
+/** Task payload shape expo hands us. expo-location delivers
+ *  `{ locations: [LocationObject] }`; older builds used `{ coords }`. */
 interface BackgroundFix {
-  coords: { latitude: number; longitude: number; accuracy?: number | null };
+  locations?: Array<{ coords: { latitude: number; longitude: number; accuracy?: number | null } }>;
+  coords?: { latitude: number; longitude: number; accuracy?: number | null };
+}
+
+/** First usable fix from either payload shape. */
+function pickFix(data: BackgroundFix | undefined): { latitude: number; longitude: number; accuracy?: number | null } | null {
+  const eff = data?.locations?.[0]?.coords ?? data?.coords;
+  if (typeof eff?.latitude === 'number' && typeof eff?.longitude === 'number') return eff;
+  return null;
 }
 
 export type BackgroundPermission = 'granted' | 'denied' | 'undetermined';
@@ -85,11 +94,14 @@ export async function handleBackgroundLocationUpdate(
     logGps('background_error', { message: String(error).slice(0, 120) });
     return;
   }
-  const lat = data?.coords?.latitude;
-  const lng = data?.coords?.longitude;
-  if (typeof lat !== 'number' || typeof lng !== 'number') return;
-  logGps('background_fix', { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) });
-  await postFix(lat, lng);
+  const fix = pickFix(data);
+  if (!fix) {
+    // Not a location delivery (e.g. task-manager heartbeat) — drop quietly.
+    logGps('background_task_fire', { hasData: !!data, hasCoords: !!data?.coords, hasError: !!error });
+    return;
+  }
+  logGps('background_fix', { lat: Number(fix.latitude.toFixed(5)), lng: Number(fix.longitude.toFixed(5)) });
+  await postFix(fix.latitude, fix.longitude);
 }
 
 /**
@@ -166,7 +178,7 @@ export async function startBackgroundLocation(): Promise<boolean> {
     }
     try {
       await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: Location.Accuracy.High,
         // 15s cadence matches the foreground ping cadence (PING_INTERVAL_MS).
         timeInterval: 15_000,
         distanceInterval: 30,
@@ -189,7 +201,7 @@ export async function startBackgroundLocation(): Promise<boolean> {
       // after the next foreground transition.
       logGps('background_start_without_notification');
       await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: Location.Accuracy.High,
         timeInterval: 15_000,
         distanceInterval: 30,
       });
