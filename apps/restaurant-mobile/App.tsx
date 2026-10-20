@@ -13,6 +13,8 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Image,
+  SectionList,
   Modal,
   RefreshControl,
   ScrollView,
@@ -31,6 +33,7 @@ import {
   type Addon,
   type AdCampaign,
   type AuthUser,
+  type BusinessReport,
   type CategoryConfig,
   type LeaveSchedule,
   type Order,
@@ -275,6 +278,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }[]
   >([]);
   const [report, setReport] = useState<StoreReport | null>(null);
+  /** Swiggy "All Outlets" business card: one report across the selected outlets. */
+  const [business, setBusiness] = useState<BusinessReport | null>(null);
   const [metrics, setMetrics] = useState<MetricsResult | null>(null);
   /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
   const [reportDays, setReportDays] = useState(7);
@@ -509,6 +514,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const scope = scopedOutletIds(outlets, outletSelectionRef.current);
         const boardScope = u.role === 'partner' && scope.length > 0 ? scope : undefined;
         const all = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
+        // Business card (Swiggy "All Outlets"): one report for the scope.
+        if (u.role === 'partner' && boardScope) {
+          try {
+            setBusiness(await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope }));
+          } catch {
+            setBusiness(null);
+          }
+        } else {
+          setBusiness(null);
+        }
         // Foreign roles get a notice, not a board — their own orders must not drive
         // the KDS, badges or the ringer.
         const inRoles = RESTAURANT_ROLES.has(String(u.role));
@@ -727,6 +742,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pickReportDays = (d: number) => {
     reportDaysRef.current = d;
     setReportDays(d);
+    // Business card follows the same range (Swiggy: one window for the scope).
+    const scope = scopedOutletIds(myStores, outletSelectionRef.current);
+    if (me?.role === 'partner' && scope.length > 0) {
+      void api
+        .getBusinessReport({ days: d, storeIds: scope })
+        .then(setBusiness)
+        .catch(() => setBusiness(null));
+    }
     if (!storeId) return;
     void api
       .getStoreReport(storeId, d)
@@ -1092,6 +1115,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }).length;
   /** Outlets the board shows: the selection, or every outlet when nothing is picked. */
   const scoped = useMemo(() => scopedOutletIds(myStores, outletSelection), [myStores, outletSelection]);
+  /** Product image: relative paths are served by the API host. */
+  const imageUri = (path: string): string =>
+    /^https?:\/\//.test(path) ? path : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
   /** Outlet per order — the card names the restaurant it came from (Swiggy). */
   const outletById = useMemo(() => new Map(myStores.map((o) => [o.id, o])), [myStores]);
   const pctDelta = (cur: number, prev: number): string | null =>
@@ -1146,6 +1172,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return true;
     });
   }, [products, search, catFilter]);
+
+  /** Menu grouped by category — Swiggy's menu screen (sections, not a flat list). */
+  const menuSections = useMemo(() => {
+    const byCategory = new Map<string, StoreProduct[]>();
+    for (const p of filteredProducts) {
+      const key = (p.category || '').trim() || 'Other';
+      const bucket = byCategory.get(key);
+      if (bucket) bucket.push(p);
+      else byCategory.set(key, [p]);
+    }
+    return [...byCategory.entries()].map(([title, data]) => ({ title, data }));
+  }, [filteredProducts]);
 
   if (booting) {
     return (
@@ -1588,6 +1626,76 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </Press>
     ) : null;
 
+  /**
+   * Swiggy's Business card: the scope ("All Outlets"), the window, the money
+   * pair (Sales / Cancellations) and the way into the details.
+   */
+  const renderBusinessCard = () => {
+    const scopeLabel =
+      business!.outlets.length > 1
+        ? `${business!.outlets.length} outlets`
+        : business!.outlets[0]?.name || 'Outlet';
+    const b = business!.window;
+    return (
+      <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
+        <Card>
+          <View style={styles.rowBetween}>
+            <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Business</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{scopeLabel}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: space.xs, flexWrap: 'wrap' }}>
+            {[
+              { d: 1, label: 'Today' },
+              { d: 7, label: '7 days' },
+              { d: 30, label: '30 days' },
+            ].map((o) => (
+              <Btn
+                key={o.d}
+                title={o.label}
+                compact
+                variant={reportDays === o.d ? 'primary' : 'soft'}
+                onPress={() => pickReportDays(o.d)}
+                accessibilityLabel={`Business range ${o.label}`}
+                accessibilityState={{ selected: reportDays === o.d }}
+              />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Sales</Text>
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
+                {paisa(b.salesPaisa)}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {b.orders} {b.orders === 1 ? 'order' : 'orders'}
+              </Text>
+            </View>
+            <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Cancellations</Text>
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{b.cancelled}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}
+              </Text>
+            </View>
+          </View>
+          <View style={{ marginTop: space.sm }}>
+            <Btn
+              title="See business details"
+              variant="soft"
+              onPress={() => {
+                setHubTab('overview');
+                say('Business details below');
+              }}
+              accessibilityLabel="See business details"
+              accessibilityHint="Opens the Owner's Hub overview for this scope"
+            />
+          </View>
+        </Card>
+      </View>
+    );
+  };
+
   const renderHome = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
       <View style={[styles.rowBetween, { paddingHorizontal: space.md, paddingTop: space.sm }]}>
@@ -1620,6 +1728,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ) : null}
       </View>
       {silenceBanner}
+      {business ? renderBusinessCard() : null}
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <View style={styles.kpiGrid}>
           <Kpi value={String(buckets.NEW)} label="New" tone={buckets.NEW ? 'warning' : 'neutral'} />
@@ -1932,7 +2041,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     borderColor: orderFilter === f.key ? colors.accent : colors.border,
                   }}
                 >
-                  <Text style={{ color: orderFilter === f.key ? (theme.isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  <Text style={{ color: orderFilter === f.key ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                     {n > 0 ? `${f.label} (${n})` : f.label}
                   </Text>
                 </Press>
@@ -2043,19 +2152,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 borderColor: catFilter === c ? colors.accent : colors.border,
               }}
             >
-              <Text style={{ color: catFilter === c ? (theme.isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+              <Text style={{ color: catFilter === c ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                 {c || 'All'}
               </Text>
             </Press>
           ))}
         </View>
       </View>
-      <FlatList
+      <SectionList
         style={{ flex: 1 }}
-        data={filteredProducts}
+        sections={menuSections}
         keyExtractor={(p) => String(p.id)}
         refreshControl={refreshControl}
         contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.md }}>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{section.title}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{section.data.length}</Text>
+          </View>
+        )}
         renderItem={({ item: p }) => {
           const hidden = p.listed === false;
           const isEditing = editPriceFor === String(p.id);
@@ -2064,6 +2180,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1, gap: 4 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {p.imageUrl ? (
+                      <Image
+                        source={{ uri: imageUri(p.imageUrl) }}
+                        style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}
+                        accessibilityIgnoresInvertColors
+                      />
+                    ) : null}
                     {p.veg === true || p.veg === 'true' ? (
                       <View style={{ width: 14, height: 14, borderRadius: 3, borderWidth: 1.5, borderColor: colors.statusSuccess, alignItems: 'center', justifyContent: 'center' }}>
                         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.statusSuccess }} />

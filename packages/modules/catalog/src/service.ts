@@ -76,6 +76,11 @@ export interface CatalogServiceDeps {
    */
   getStoreReport?: (storeId: string, days: number) => Promise<StoreReport>;
   /**
+   * Partner business report across the selected outlets (Swiggy "All
+   * Outlets" card): one login, many restaurants, one set of numbers.
+   */
+  getBusinessReport?: (storeIds: string[], days: number) => Promise<StoreReport>;
+  /**
    * Partner customer ordinals: real per-buyer order counts for the ticket
    * list's buyers. Injected at the composition root (order module owns the
    * data). Missing hook → route serves an empty map.

@@ -213,6 +213,13 @@ export interface StoreReportBucket {
   cancelled: number;
 }
 
+/** Partner business report across the selected outlets (GET /business/report). */
+export interface BusinessReport extends Omit<StoreReport, 'storeId'> {
+  /** Outlets in scope (the partner's own; `storeIds` narrows it). */
+  outlets: { id: string; name: string }[];
+  days: number;
+}
+
 /** Partner Owner's Hub report (GET /stores/{storeId}/report). */
 export interface StoreReport {
   storeId: string;
@@ -998,6 +1005,8 @@ export interface FaltuApiClient {
   ) => Promise<StoreOrderRating>;
   /** Partner Owner's Hub: trailing-window sales/orders + today by hour. */
   getStoreReport: (storeId: string, days?: number) => Promise<StoreReport>;
+  /** Swiggy "All Outlets" business card: one report across the selected outlets. */
+  getBusinessReport: (opts?: { days?: number; storeIds?: string[] }) => Promise<BusinessReport>;
   /** Zomato parity: real per-buyer order counts for the ticket list (ordinals). */
   customerOrderCounts: (storeId: string, buyerIds: string[]) => Promise<Record<string, number>>;
   /** Zomato Spark parity: partner console assistant (grounded facts; LLM-glossed when enabled). */
@@ -3079,6 +3088,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getStoreReport: (storeId, days = 7) =>
       request<StoreReport>('GET', `/stores/${storeId}/report?days=${days}`),
+    /** Swiggy "All Outlets" business card: one report across the selected outlets. */
+    getBusinessReport: (opts?: { days?: number; storeIds?: string[] }) => {
+      const params = new URLSearchParams();
+      if (opts?.days !== undefined) params.set('days', String(opts.days));
+      if (opts?.storeIds && opts.storeIds.length > 0) params.set('storeIds', opts.storeIds.join(','));
+      const q = params.toString() ? `?${params.toString()}` : '';
+      return request<BusinessReport>('GET', `/business/report${q}`);
+    },
     sparkAsk: (storeId, question) =>
       request<{ answer: string; source: string; facts?: Record<string, unknown> }>(
         'POST',

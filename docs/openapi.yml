@@ -5610,6 +5610,58 @@ paths:
                           minimum: 1
                           description: Rated units behind the average
 
+  /business/report:
+    get:
+      tags:
+      - Catalog
+      summary: Partner business report across the selected outlets
+      description: >-
+        The Swiggy partner "All Outlets" business card: one report for the
+        whole scope instead of per-outlet numbers. A partner sees the outlets
+        they own, narrowed by `storeIds` (ids they do not own are dropped);
+        admin/support may scope any outlets; store staff get their own store.
+        Same payload as GET /stores/{storeId}/report plus the outlets in scope.
+      operationId: getBusinessReport
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: days
+        in: query
+        required: false
+        description: Trailing window in days (1–30, default 7)
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 30
+      - name: storeIds
+        in: query
+        required: false
+        description: Comma-separated outlet uuids that narrow the scope
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Business report for the scope
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  outlets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                  days:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /stores/{storeId}/report:
     get:
       tags:

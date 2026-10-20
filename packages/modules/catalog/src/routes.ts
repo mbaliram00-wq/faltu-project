@@ -965,6 +965,66 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     }),
   );
 
+  /**
+   * Partner business report across the selected outlets — the Swiggy
+   * "All Outlets" card (one login, many restaurants, one set of numbers).
+   * A partner only ever sees the outlets they own; `?storeIds=` narrows that
+   * set and never widens it.
+   */
+  catalogRoutes.get(
+    '/business/report',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const days =
+        req.query['days'] !== undefined && req.query['days'] !== ''
+          ? Number(req.query['days'])
+          : 7;
+      if (!Number.isInteger(days) || days < 1 || days > 30) {
+        throw badRequest('days must be an integer 1–30');
+      }
+      const requested = String(req.query['storeIds'] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => service.isUuid(s));
+      const pick = (rows: { id: string; name: string }[]) =>
+        requested.length ? rows.filter((r) => requested.includes(r.id)) : rows;
+
+      let outlets: { id: string; name: string }[] = [];
+      if (user.role === 'partner') {
+        const owned = await prisma.store.findMany({
+          where: { partnerId: user.sub },
+          select: { id: true, name: true },
+          orderBy: { createdAt: 'asc' },
+        });
+        outlets = pick(owned);
+      } else if (user.role === 'admin' || user.role === 'support') {
+        const all = await prisma.store.findMany({
+          select: { id: true, name: true },
+          orderBy: { createdAt: 'asc' },
+        });
+        outlets = pick(all);
+      } else if (user.storeId) {
+        const own = await prisma.store.findUnique({
+          where: { id: user.storeId },
+          select: { id: true, name: true },
+        });
+        outlets = own ? [own] : [];
+      }
+      const report =
+        (outlets.length ? await deps.getBusinessReport?.(outlets.map((o) => o.id), days) : undefined) ?? {
+          windowDays: days,
+          today: { salesPaisa: 0, orders: 0, cancelled: 0 },
+          window: { salesPaisa: 0, orders: 0, cancelled: 0 },
+          prevWindow: { salesPaisa: 0, orders: 0 },
+          byHour: Array.from({ length: 24 }, () => 0),
+          byDay: Array.from({ length: days }, () => 0),
+          prevByDay: Array.from({ length: days }, () => 0),
+        };
+      res.json({ outlets, days, ...report });
+    }),
+  );
+
   /** Partner customer ordinals: real per-buyer order counts (Zomato #n badge). */
   catalogRoutes.get(
     '/stores/:storeId/customer-counts',

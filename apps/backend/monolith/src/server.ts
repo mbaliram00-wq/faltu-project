@@ -2044,10 +2044,17 @@ async function getStoreFulfillment(storeId: string) {
 // window before it (deltas). Aggregation math lives in @faltu/modules/order.
 // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
 // store's order volume crosses that.
-const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> => {
+const storeReportFor = async (storeId: string, days: number): Promise<StoreReport> =>
+  storeReportForStores([storeId], days);
+
+/** Same report across several outlets (Swiggy "All Outlets" business card). */
+const storeReportForStores = async (storeIds: string[], days: number): Promise<StoreReport> => {
+  if (storeIds.length === 0) {
+    return buildStoreReport([], Date.now(), days);
+  }
   const nowMs = Date.now();
   const rows = await prisma.order.findMany({
-    where: { storeId, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
+    where: { storeId: { in: storeIds }, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
     select: { id: true, status: true, totalPaisa: true, createdAt: true },
     take: 20_000,
   });
@@ -2141,6 +2148,7 @@ app.use(
     // shortcut: caps at 20k rows/store/request — move to SQL aggregates if a
     // store's order volume crosses that.
     getStoreReport: storeReportFor,
+    getBusinessReport: storeReportForStores,
     getCustomerOrderCounts: async (storeId, buyerIds) =>
       buyerOrderCounts(storeId, buyerIds),
     // Dish ratings (shot-6): rated orders probed like the feedback list, with

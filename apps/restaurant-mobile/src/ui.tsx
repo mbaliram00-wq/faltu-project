@@ -25,7 +25,8 @@ export type Theme = FaltuTheme & { isDark: boolean };
 const ThemeCtx = createContext<Theme | null>(null);
 
 export function ThemeProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
-  const theme = useFaltuTheme({ dark });
+  // Partner palette (Swiggy partner app: navy surfaces, orange accent).
+  const theme = useFaltuTheme({ dark, palette: 'partner' });
   return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
 }
 
@@ -151,7 +152,7 @@ export function Btn({
     : variant === 'soft' ? colors.statusInfoSurface
     : 'transparent';
   const fg =
-    variant === 'primary' ? (theme.isDark ? colors.accentDeep : colors.textOnAccent)
+    variant === 'primary' ? colors.textOnAccentPrimary
     : variant === 'danger' ? colors.textOnError
     : variant === 'soft' ? colors.text
     : colors.accent;
