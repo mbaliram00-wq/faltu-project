@@ -183,7 +183,7 @@ async function main() {
 
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
-    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId },
+    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId, cuisine: null },
     create: {
       id: SEED.storeId,
       name: 'Faltu Demo Store',
