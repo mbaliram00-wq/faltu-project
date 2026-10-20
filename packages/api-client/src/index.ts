@@ -75,6 +75,9 @@ export interface Order {
   /** Stage 35: live return window on reads (DELIVERED only; 0 when expired). */
   returnWindowMsRemaining?: number;
   returnExpiresAt?: string;
+  /** Drop-off coordinates (null = address only). */
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
   /** Hydrated store on rider-facing reads; absent on plain order payloads. */
   store?: {
     id?: string;
@@ -97,6 +100,9 @@ export interface CreateOrderInput {
   cookingInstructions?: string;
   /** Zomato parity: buyer "don't send cutlery". */
   noCutlery?: boolean;
+  /** Drop-off coordinates (both or neither) — travel-time scoring + live ETA. */
+  deliveryLat?: number;
+  deliveryLng?: number;
 }
 
 export interface Payment {

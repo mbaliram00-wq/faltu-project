@@ -222,6 +222,23 @@ describe('cart store', () => {
     );
   });
 
+  it('checkout forwards the dropoff coordinates to createOrder', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn().mockResolvedValue({
+      id: 'oGeo',
+      status: 'CREATED',
+      totalPaisa: 4500,
+      subtotalPaisa: 4500,
+      appliedDeliveryFeePaisa: 0,
+    });
+    await checkout('u1', { createOrder }, { lat: 28.4595, lng: 77.0266 });
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveryLat: 28.4595, deliveryLng: 77.0266 }),
+    );
+  });
+
   it('checkout passes city delivery fees', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';

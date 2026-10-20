@@ -147,6 +147,12 @@ export async function isBackgroundTrackingOn(): Promise<boolean> {
   }
 }
 
+/** True when expo refused a foreground-service start because it is cold-started. */
+function isForegroundStartRefused(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  return /cannot be started when the application is in the background/i.test(msg);
+}
+
 /** Start the foreground service that keeps the rider locatable. */
 export async function startBackgroundLocation(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
@@ -158,20 +164,37 @@ export async function startBackgroundLocation(): Promise<boolean> {
       // first so the next call builds a fresh consumer + foreground service.
       await Location.stopLocationUpdatesAsync(RIDER_LOCATION_TASK);
     }
-    await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
-      accuracy: Location.Accuracy.Balanced,
-      // 15s cadence matches the foreground ping cadence (PING_INTERVAL_MS).
-      timeInterval: 15_000,
-      distanceInterval: 30,
-      foregroundService: {
-        notificationTitle: 'Faltu Rider',
-        notificationBody: 'Sharing your location with dispatch for this delivery',
-        notificationColor: '#00D1B2',
-      },
-      showsBackgroundLocationIndicator: true,
-    });
-    logGps('background_started');
-    return true;
+    try {
+      await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
+        accuracy: Location.Accuracy.Balanced,
+        // 15s cadence matches the foreground ping cadence (PING_INTERVAL_MS).
+        timeInterval: 15_000,
+        distanceInterval: 30,
+        foregroundService: {
+          notificationTitle: 'Faltu Rider',
+          notificationBody: 'Sharing your location with dispatch for this delivery',
+          notificationColor: '#00D1B2',
+        },
+        showsBackgroundLocationIndicator: true,
+      });
+      logGps('background_started');
+      return true;
+    } catch (e) {
+      if (!isForegroundStartRefused(e)) throw e;
+      // Cold start: expo's foreground flag is set by OnActivityEntersForeground,
+      // which fires BEFORE the JS bundle loads — so the first start is refused
+      // ("Foreground service cannot be started when the application is in the
+      // background"). Fall back to the background-permission path so the
+      // delivery is tracked from the first second; the notification arrives
+      // after the next foreground transition.
+      logGps('background_start_without_notification');
+      await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
+        accuracy: Location.Accuracy.Balanced,
+        timeInterval: 15_000,
+        distanceInterval: 30,
+      });
+      return true;
+    }
   } catch (e) {
     const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : 'unknown';
     logGps('background_start_failed', { code, message: e instanceof Error ? e.message.split('\n')[0].slice(0, 60) : 'unknown' });

@@ -36,6 +36,9 @@ export const createOrderSchema = z.object({
   /** Fraud velocity fingerprints — optional (missing → rule skipped). */
   deviceId: z.string().trim().max(128).optional(),
   deliveryAddress: z.string().trim().max(500).optional(),
+  /** Drop-off coordinates — both or neither; out-of-range is a 400. */
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
   /** PREPAID (default) or COD — COD sets codDuePaisa to the order total. */
   paymentMethod: z.enum(['PREPAID', 'COD']).optional(),
 });

@@ -33,6 +33,12 @@ export interface Order {
    * (maps handoff); store-scoped staff already see the order.
    */
   deliveryAddress?: string | null;
+  /**
+   * Drop-off coordinates (buyer-supplied / saved delivery pin). null = the
+   * order has no geographic destination — travel-time consumers degrade.
+   */
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
   /** Zomato parity: buyer kitchen instructions (≤500); merchant can edit later. */
   cookingInstructions?: string | null;
   /** Zomato parity: buyer "don't send cutlery". */
@@ -102,6 +108,9 @@ export interface CreateOrderInput {
   /** Fraud velocity fingerprints (FRAUD_DETECTION.md Tier 1). */
   deviceId?: string;
   deliveryAddress?: string;
+  /** Drop-off coordinates — both or neither; range-checked at the boundary. */
+  deliveryLat?: number;
+  deliveryLng?: number;
   /** Stage 20 lite — buyer delivery instruction (stored in Redis, not Prisma). */
   deliveryNote?: string;
   /** Zomato parity — buyer kitchen instructions persisted on the order (≤500 chars). */

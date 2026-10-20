@@ -951,10 +951,16 @@ async function placeAndPay(productId: string) {
   setStatus('Creating order…');
   try {
     const api = client();
+    // Buy-now has no cart checkout, so the dropoff comes from the saved
+    // delivery pin (same source the cart path uses).
+    if (!pinLoaded) await loadDeliveryPin();
+    const lat = Number(pinLat);
+    const lng = Number(pinLng);
     const order = await api.createOrder(
       {
         storeId: selectedStoreId,
         items: [{ productId, quantity: 1 }],
+        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
       },
       { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
     );

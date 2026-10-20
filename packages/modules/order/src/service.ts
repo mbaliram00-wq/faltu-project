@@ -302,6 +302,32 @@ export function noteStore(deps: OrderServiceDeps): NoteKv | RatingKv | undefined
   return deps.noteKv ?? deps.ratingKv;
 }
 
+/**
+ * Drop-off coordinates for the order. Both or neither — a half-specified
+ * destination is a bug, not a partial answer. Range-checked here as well as
+ * at the route: the service is exported and called from other packages.
+ */
+export function normalizeDropoff(
+  lat: number | undefined,
+  lng: number | undefined,
+): { lat: number; lng: number } | null {
+  if (lat === undefined || lat === null) {
+    if (lng !== undefined && lng !== null) {
+      throw badRequest('deliveryLng requires deliveryLat');
+    }
+    return null;
+  }
+  if (lng === undefined || lng === null) {
+    throw badRequest('deliveryLat requires deliveryLng');
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    throw badRequest('deliveryLat and deliveryLng must be finite numbers');
+  }
+  if (lat < -90 || lat > 90) throw badRequest('deliveryLat must be −90…90');
+  if (lng < -180 || lng > 180) throw badRequest('deliveryLng must be −180…180');
+  return { lat, lng };
+}
+
 export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
   const normalized = String(mode).toUpperCase();
   if (!['OPEN', 'BUSY', 'PAUSED', 'CLOSED', 'SCHEDULED'].includes(normalized)) {
@@ -330,6 +356,7 @@ export async function createOrder(
   }
   const deliveryNote = formatDeliveryNote(noteMeta);
   const deliveryNoteCode = noteMeta?.code ?? null;
+  const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
   const items = await Promise.all(
     input.items.map(async (item) => {
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
@@ -419,7 +446,11 @@ export async function createOrder(
     );
     const totalPaisa = Math.max(0, priced.totalPaisa - discountPaisa) + tipPaisa;
     const order = await repo.createOrder(
-      input,
+      {
+        ...input,
+        deliveryLat: dropoff?.lat,
+        deliveryLng: dropoff?.lng,
+      },
       items,
       totalPaisa,
       priced.appliedDeliveryFeePaisa,

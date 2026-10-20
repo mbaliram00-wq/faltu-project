@@ -30,6 +30,9 @@ export type CreateOrderFromCart = (input: {
   noCutlery?: boolean;
   /** COD = pay at delivery; order confirms without a PSP capture. */
   paymentMethod?: 'PREPAID' | 'COD';
+  /** Drop-off coordinates — travel-time scoring + live ETA input. */
+  deliveryLat?: number;
+  deliveryLng?: number;
 }) => Promise<{
   id: string;
   status: string;
@@ -820,6 +823,9 @@ export async function checkout(
     cookingInstructions: opts.cookingInstructions,
     noCutlery: opts.noCutlery,
     paymentMethod: opts.paymentMethod,
+    // The dropoff we already resolved (request pin or saved delivery pin) —
+    // travel-time scoring and the live customer ETA need it on the order.
+    ...(lat !== undefined && lng !== undefined ? { deliveryLat: lat, deliveryLng: lng } : {}),
   });
   const tipApplied = order.tipPaisa ?? tipPaisa;
   const discountApplied = order.discountPaisa ?? discountPaisa;

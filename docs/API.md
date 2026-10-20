@@ -498,7 +498,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload `{ data: base64, productId?, contentType? }` (≤5MB decoded) → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve uploaded image bytes (webp/png; placeholder fallback when resolvable) |
-| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; line `customizations[]` supported (priced add-ons fold into the line unit price) |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; optional `deliveryLat`/`deliveryLng` (both or neither) persist the drop-off pin; line `customizations[]` supported (priced add-ons fold into the line unit price) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
@@ -632,7 +632,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
+| `POST` | `/cart/checkout` | Yes | Cart → order; Stage 28 pin; the resolved drop-off pin is persisted on the order as `deliveryLat`/`deliveryLng`; Stage 38 note codes; Stage 46 `trimStock`; surge applied to delivery fee (DYNAMIC_PRICING.md); optional `paymentMethod: COD` (pay at delivery, order confirms without PSP capture); Zomato parity: forwards `cookingInstructions` (≤500) + `noCutlery` onto the order |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -843,8 +843,11 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | `items` | array | Yes | Min length 1 |
 | `items[].productId` | string (UUID) | Yes | UUID |
 | `items[].quantity` | integer | Yes | Positive integer (`> 0`) |
+| `deliveryLat` | number | No | Drop-off latitude, −90…90. Send with `deliveryLng` or not at all — a half-specified destination is **400** |
+| `deliveryLng` | number | No | Drop-off longitude, −180…180 |
 
 `buyerId` is **not** accepted from the client; it is set from JWT `sub`.
+`deliveryLat`/`deliveryLng` are the buyer's drop-off pin — the travel-time input for dispatch scoring (`etaToBuyer`) and the live customer ETA. Absent ⇒ the order has no geographic destination and those consumers degrade to an address-only estimate.
 
 #### Success response `201` — `Order`
 

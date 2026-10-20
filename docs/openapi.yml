@@ -14490,6 +14490,20 @@ components:
           type: integer
           minimum: 0
           description: Surge uplift on the delivery fee (0 = free or no surge)
+        deliveryLat:
+          type: number
+          nullable: true
+          minimum: -90
+          maximum: 90
+          description: >-
+            Drop-off latitude (buyer pin / saved delivery pin). null = the order
+            has no geographic destination; travel-time consumers degrade.
+        deliveryLng:
+          type: number
+          nullable: true
+          minimum: -180
+          maximum: 180
+          description: Drop-off longitude (see deliveryLat).
         createdAt:
           type: string
           format: date-time
@@ -14625,6 +14639,18 @@ components:
           type: boolean
           default: false
           description: Zomato parity — "don't send cutlery" preference
+        deliveryLat:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: >-
+            Drop-off latitude (both coordinates or neither). Enables travel-time
+            scoring (etaToBuyer) and the live customer ETA.
+        deliveryLng:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: Drop-off longitude (see deliveryLat)
     UpdateOrderStatusRequest:
       type: object
       required:

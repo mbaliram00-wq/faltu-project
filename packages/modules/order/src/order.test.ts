@@ -218,6 +218,53 @@ describe('createOrder (service)', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('persists the dropoff coordinates on the order', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(),
+      buyerId,
+      storeId,
+      status: 'CREATED',
+      totalPaisa: 4500,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    await createOrder({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1 }],
+      deliveryLat: 28.4595,
+      deliveryLng: 77.0266,
+    });
+    expect(prisma.order.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ deliveryLat: 28.4595, deliveryLng: 77.0266 }),
+      }),
+    );
+  });
+
+  it('rejects a half-specified dropoff and out-of-range coordinates', async () => {
+    await expect(
+      createOrder({
+        buyerId,
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        deliveryLat: 28.4595,
+      }),
+    ).rejects.toThrow('deliveryLat requires deliveryLng');
+    await expect(
+      createOrder({
+        buyerId,
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        deliveryLat: 91,
+        deliveryLng: 77,
+      }),
+    ).rejects.toThrow('deliveryLat must be −90…90');
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
   it('COD: advances to PAYMENT_CONFIRMED at creation (store can accept without PSP)', async () => {
     vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
     const id = crypto.randomUUID();

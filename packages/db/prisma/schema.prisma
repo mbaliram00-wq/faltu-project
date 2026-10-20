@@ -305,6 +305,13 @@ model Order {
   deviceId          String?
   deliveryAddress   String?
   /**
+   * Drop-off coordinates (buyer-supplied at checkout, or the saved delivery
+   * pin). Enables travel-time scoring (etaToBuyer) and the live customer ETA.
+   * null = address only — every consumer must degrade honestly.
+   */
+  deliveryLat       Float?
+  deliveryLng       Float?
+  /**
    * Payment method at checkout: PREPAID (PSP captured) or COD (cash on delivery).
    */
   paymentMethod     String              @default("PREPAID")

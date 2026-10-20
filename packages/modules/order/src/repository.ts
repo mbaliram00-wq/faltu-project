@@ -94,6 +94,9 @@ function toOrder(row: {
   codCollectedPaisa?: number;
   codStatus?: string;
   deliveryAddress?: string | null;
+  /** Drop-off coordinates (null = address only). */
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
   cookingInstructions?: string | null;
   noCutlery?: boolean;
   store?: { name: string; lat: number | null; lng: number | null } | null;
@@ -127,6 +130,8 @@ function toOrder(row: {
     codCollectedPaisa: row.codCollectedPaisa ?? 0,
     codStatus: row.codStatus ?? 'NONE',
     deliveryAddress: row.deliveryAddress ?? null,
+    deliveryLat: (row as { deliveryLat?: number | null }).deliveryLat ?? null,
+    deliveryLng: (row as { deliveryLng?: number | null }).deliveryLng ?? null,
     cookingInstructions: row.cookingInstructions ?? null,
     noCutlery: row.noCutlery ?? false,
     store: row.store ?? null,
@@ -580,6 +585,9 @@ export async function createOrder(
       surgeFeePaisa: Math.min(input.surgeFeePaisa ?? 0, appliedDeliveryFeePaisa),
       deviceId: input.deviceId,
       deliveryAddress: input.deliveryAddress,
+      // Drop-off coordinates — the travel-time input for scoring + live ETA.
+      deliveryLat: input.deliveryLat ?? null,
+      deliveryLng: input.deliveryLng ?? null,
       // Zomato parity: buyer kitchen note + cutlery preference travel with the order.
       cookingInstructions: input.cookingInstructions ?? null,
       noCutlery: input.noCutlery ?? false,
