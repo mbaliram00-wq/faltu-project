@@ -330,6 +330,20 @@ export interface OrderTimeline {
   etaMin: number | null;
   /** Stage 13: ETA window upper bound (null when terminal). */
   etaMax: number | null;
+  /** Live arrival window lower bound (from the rider's position, else the SLA estimate). */
+  liveEtaMin?: number | null;
+  /** Live arrival window upper bound. */
+  liveEtaMax?: number | null;
+  /** 'rider-position' (travel time from the rider's fix) or 'sla' (status estimate). */
+  etaBasis?: 'rider-position' | 'sla' | null;
+  /** How the travel time was computed: 'road' | 'straight-line' (null = no travel time). */
+  etaMode?: 'road' | 'straight-line' | null;
+  /** Straight-line rider → drop-off distance in km (null when unknown). */
+  etaDistanceKm?: number | null;
+  /** When the rider's position was captured (null when there was no fix). */
+  etaLastFixAt?: string | null;
+  /** The rider's live fix, when there is one (tracking statuses only). */
+  riderFix?: { lat: number; lng: number; updatedAt: string; vehicleType?: string } | null;
   /** Stage 13: UI phase chip. */
   phase: string;
   /** Stage 17: existing rating if any. */

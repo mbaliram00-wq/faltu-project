@@ -149,13 +149,28 @@ export function OrderTrackingScreen() {
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const phase = tl?.phase ?? 'unknown';
-  const eta = tl?.etaMinutes ?? null;
+  // Live ETA (computed from the rider's position) wins over the status
+  // estimate when the server says so — the basis travels with the number.
+  const liveEtaMin = tl?.liveEtaMin ?? null;
+  const liveEtaMax = tl?.liveEtaMax ?? null;
+  const eta = liveEtaMin ?? tl?.etaMinutes ?? null;
   // Window from the timeline payload; null until the server sends both bounds
   // (or on a terminal status) — never fabricated client-side.
   const etaRange =
-    tl && tl.etaMin != null && tl.etaMax != null
-      ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
-      : null;
+    liveEtaMin != null && liveEtaMax != null
+      ? etaRangeLabel({ etaMin: liveEtaMin, etaMax: liveEtaMax })
+      : tl && tl.etaMin != null && tl.etaMax != null
+        ? etaRangeLabel({ etaMin: tl.etaMin, etaMax: tl.etaMax })
+        : null;
+  // What the arrival number is based on — an estimate and a rider-derived
+  // time must not read the same.
+  const etaBasis = tl?.etaBasis ?? 'sla';
+  const etaSource =
+    etaBasis === 'rider-position'
+      ? tl?.etaMode === 'road'
+        ? 'from your rider (road route)'
+        : 'from your rider'
+      : 'estimate — rider position not available yet';
   const active = Boolean(tl) && !TERMINAL.has(status);
   // Live countdown (Blinkit-style). Only phases where the estimate is a real
   // arrival promise — awaiting payment would tick against an unpaid order.
@@ -204,10 +219,14 @@ export function OrderTrackingScreen() {
     ]);
   }, [api, orderId, load]);
 
+  // The timeline's fix is the live one (it refreshes with every poll); the
+  // one-shot dispatch read is the fallback.
+  const liveFix = tl?.riderFix ?? null;
+  const riderPos = liveFix ?? riderLoc;
   const openMaps = useCallback(() => {
-    if (!riderLoc) return;
-    void Linking.openURL(riderMapsUrl(riderLoc.lat, riderLoc.lng, Platform.OS));
-  }, [riderLoc]);
+    if (!riderPos) return;
+    void Linking.openURL(riderMapsUrl(riderPos.lat, riderPos.lng, Platform.OS));
+  }, [riderPos]);
 
   return (
     <ScrollView
@@ -264,7 +283,7 @@ export function OrderTrackingScreen() {
                   </>
                 )}
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  estimated arrival
+                  {etaSource}
                 </Text>
               </View>
             ) : null}
@@ -285,7 +304,7 @@ export function OrderTrackingScreen() {
           </View>
 
           {/* Rider / delivery partner */}
-          {riderLoc ? (
+          {riderPos ? (
             <TouchableOpacity
               style={[styles.card, styles.row]}
               onPress={openMaps}
@@ -298,10 +317,11 @@ export function OrderTrackingScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {vehicleLabel(riderLoc.vehicleType)}
+                  {vehicleLabel(riderPos.vehicleType)}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  Delivery partner · updated {relTime(riderLoc.updatedAt)}
+                  Delivery partner · updated {relTime(riderPos.updatedAt)}
+                  {tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : ''}
                 </Text>
               </View>
               <Text style={[type.label, { color: colors.accent }]}>Open in Maps</Text>

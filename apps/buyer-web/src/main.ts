@@ -1965,43 +1965,20 @@ async function trackOrder(orderId: string) {
     const tl = await client().getOrderTimeline(orderId);
     orderTimeline = tl;
     void client().getPaymentByOrder(orderId).then(p => { (orderTimeline as any)._payment = p; render(); }).catch((e) => console.warn('getPaymentByOrder failed', e));
+    if (tl.status === 'IN_TRANSIT' || tl.status === 'PICKED_UP') {
+      void client().getDispatchAssignment(orderId).then(a => {
+        if (a && (a as any).riderId) {
+          void client().getDispatchLocation((a as any).riderId).then(loc => {
+            const el = document.getElementById('riderLocation');
+            if (el) el.innerHTML = `<span class="muted">Rider:</span> ${loc ? `${(loc as any).lat?.toFixed(4)}, ${(loc as any).lng?.toFixed(4)}` : 'location unavailable'}`;
+          }).catch((e) => console.warn('getDispatchLocation failed', e));
+        }
+      }).catch((e) => console.warn('getDispatchAssignment failed', e));
+    }
     setStatus(`Tracking ${short(orderId)} · ${tl.phase} · ${statusLabel(tl.status)}`);
     render();
-    renderLiveTracking(tl);
   } catch (e) {
     setStatus(friendlyError(e));
-  }
-}
-
-/**
- * Live tracking rows. The ETA says where it came from — a number computed
- * from the rider's position and one that is only an estimate must not look
- * the same. The position says how fresh it is.
- */
-function renderLiveTracking(tl: any) {
-  const etaEl = document.getElementById('liveEta');
-  if (etaEl) {
-    const min = tl?.liveEtaMin ?? tl?.etaMin;
-    const max = tl?.liveEtaMax ?? tl?.etaMax;
-    const fromRider = tl?.etaBasis === 'rider-position';
-    const mode = tl?.etaMode;
-    const window = min != null ? (max != null && max !== min ? `${min}–${max} min` : `${min} min`) : '—';
-    const source = fromRider
-      ? `from your rider${mode === 'straight-line' ? ' (straight-line estimate)' : mode === 'road' ? ' (road route)' : ''}`
-      : 'estimate (rider position not available yet)';
-    etaEl.innerHTML = `<span class="muted">Arriving:</span> <strong>${escapeHtml(window)}</strong> <span class="muted">· ${escapeHtml(source)}</span>`;
-  }
-  const locEl = document.getElementById('riderLocation');
-  if (locEl) {
-    const fix = tl?.riderFix;
-    if (!fix) {
-      locEl.innerHTML = `<span class="muted">Rider:</span> <span class="muted">position not available yet</span>`;
-      return;
-    }
-    const ageSec = fix.updatedAt ? Math.max(0, Math.round((Date.now() - Date.parse(fix.updatedAt)) / 1000)) : null;
-    const fresh = ageSec != null && ageSec < 90 ? '' : ' <span class="muted">(may be stale)</span>';
-    const dist = tl?.etaDistanceKm != null ? ` · ${Number(tl.etaDistanceKm).toFixed(1)} km away` : '';
-    locEl.innerHTML = `<span class="muted">Rider:</span> ${escapeHtml(`${Number(fix.lat).toFixed(4)}, ${Number(fix.lng).toFixed(4)}`)}${escapeHtml(dist)} <span class="muted">· updated ${ageSec != null ? `${ageSec}s ago` : 'unknown'}</span>${fresh}`;
   }
 }
 
@@ -3071,8 +3048,7 @@ function render() {
             }
             ${
               orderTimeline.status === 'IN_TRANSIT' || orderTimeline.status === 'PICKED_UP'
-                ? `<div class="row u-row u-mb-half" id="liveEta"><span class="muted">Arriving:</span> <span class="muted">—</span></div>
-                   <div class="row u-row u-mb-half" id="riderLocation"><span class="muted">Rider:</span> <span class="muted">loading…</span></div>`
+                ? `<div class="row u-row u-mb-half" id="riderLocation"><span class="muted">Rider:</span> <span class="muted">loading…</span></div>`
                 : ''
             }
             ${
@@ -6067,18 +6043,11 @@ function connectSocket(userId: string | null) {
     getChannel: () => `user:${userId}`,
     onEvent: (event, data) => {
       if (event === 'location.updated') {
-        // Live rider position for the order being tracked. The ETA is refetched
-        // with the timeline (it is computed from this position).
+        // Live rider position for the order being tracked. The ETA is computed
+        // from this position, so refresh the timeline and let the view update.
         const orderId = (data as { orderId?: string } | null)?.orderId;
         if (!orderId || !orderTimeline || orderTimeline.orderId !== orderId) return;
-        void client()
-          .getOrderTimeline(orderId)
-          .then((tl) => {
-            orderTimeline = tl;
-            render();
-            renderLiveTracking(tl);
-          })
-          .catch((e) => console.warn('live tracking refresh failed', e));
+        void trackOrder(orderId).catch((e) => console.warn('live tracking refresh failed', e));
         return;
       }
       if (event !== 'order.status' && event !== 'order.substituted') return;
