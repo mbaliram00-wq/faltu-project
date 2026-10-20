@@ -63,6 +63,21 @@ export type OrderRouteDeps = OrderServiceDeps & {
 /** Roles allowed to refuse an order or answer a parked buyer cancel. */
 const MERCHANT_ROLES = ['kitchen', 'partner', 'manager', 'admin'];
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * `?storeIds=a,b` — the partner's selected outlets. Only well-formed uuids
+ * survive; the list is still narrowed to the outlets the caller owns.
+ */
+function requestedOutletIds(raw: unknown): string[] | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const ids = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => UUID_RE.test(s));
+  return ids.length ? ids : null;
+}
+
 /** Query → list filter. Exported for versioned handler forks (API_VERSIONING.md). */
 export function listFilter(req: { query: Record<string, unknown> }): {
   status?: string;
@@ -953,11 +968,20 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const filter = listFilter(req as { query: Record<string, unknown> });
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
-      if (!user.storeId) {
+      // Partner board = every outlet they own (Swiggy "All Outlets"), optionally
+      // narrowed by ?storeIds=a,b. Store staff (kitchen/manager): their store.
+      let storeIds: string[];
+      if (user.role === 'partner') {
+        const owned = await service.listPartnerStoreIds(user.sub);
+        storeIds = service.resolveOutletScope(owned, requestedOutletIds(req.query['storeIds']));
+      } else {
+        storeIds = user.storeId ? [user.storeId] : [];
+      }
+      if (storeIds.length === 0) {
         res.json([]);
         return;
       }
-      const orders = await service.listOrdersByStore(user.storeId, filter, deps);
+      const orders = await service.listOrdersByStores(storeIds, filter, deps);
       // MAC is Redis state, not a status (ADR-002/010) — decorate the store list
       // like GET /:id so the board can render the parked-cancel decision.
       res.json(

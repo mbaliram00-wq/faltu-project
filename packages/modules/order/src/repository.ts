@@ -491,12 +491,23 @@ export async function findOrdersByStore(
   storeId: string,
   filter: OrderListFilter = {},
 ): Promise<Order[]> {
+  return findOrdersByStores([storeId], filter);
+}
+
+/**
+ * Orders for several outlets at once — the partner board ("All Outlets",
+ * Swiggy partner app): one login, many restaurants.
+ */
+export async function findOrdersByStores(
+  storeIds: string[],
+  filter: OrderListFilter = {},
+): Promise<Order[]> {
   const total = totalWhere(filter);
   const createdAt = createdWhere(filter);
   const updatedAt = updatedWhere(filter);
   const rows = await prisma.order.findMany({
     where: {
-      storeId,
+      storeId: { in: storeIds },
       ...(filter.status
         ? { status: filter.status }
         : filter.statusPrefix
@@ -522,6 +533,16 @@ export async function findOrdersByStore(
     skip: listSkip(filter),
   });
   return rows.map(toOrder);
+}
+
+/** Outlets a partner owns — the board scope ("All Outlets"). */
+export async function findPartnerStoreIds(partnerId: string): Promise<string[]> {
+  const stores = await prisma.store.findMany({
+    where: { partnerId },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  return stores.map((s) => s.id);
 }
 
 export async function findOrderEvents(

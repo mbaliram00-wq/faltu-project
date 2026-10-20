@@ -262,7 +262,7 @@ Authorization is role-based on the JWT `role` claim.
 | Operation | Rule |
 | --- | --- |
 | `GET /orders/:id` | Owner (`order.buyerId === user.sub`) or `admin` |
-| `GET /orders` | Non-admin: always scoped to `user.sub`. Admin: optional `buyerId` query |
+| `GET /orders` | Non-admin: always scoped to `user.sub`. Admin: optional `buyerId` query. Partner: every outlet they own (Swiggy "All Outlets"), narrowed by `?storeIds=a,b` (ids they do not own are dropped). Store staff: their own store |
 | `POST /orders` | `buyerId` set from `user.sub` (client cannot override) |
 | `PATCH /orders/:id/status` | Owner or `admin`; actor recorded as `user.sub` |
 

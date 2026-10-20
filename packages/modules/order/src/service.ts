@@ -1226,7 +1226,28 @@ export async function listOrdersByStore(
     }
   >
 > {
-  const rows = await repo.findOrdersByStore(storeId, filter);
+  return listOrdersByStores([storeId], filter, deps);
+}
+
+/**
+ * Orders across several outlets — the partner board (Swiggy "All Outlets":
+ * one login, many restaurants, each card labelled with its outlet).
+ */
+export async function listOrdersByStores(
+  storeIds: string[],
+  filter: ListOrdersFilter = {},
+  deps: OrderServiceDeps = {},
+): Promise<
+  Array<
+    OrderWithReturnWindow & {
+      /** Live delivery instruction for the kitchen board (terminal orders: null). */
+      deliveryNote: string | null;
+      deliveryNoteCode: DeliveryNoteCode | null;
+    }
+  >
+> {
+  if (storeIds.length === 0) return [];
+  const rows = await repo.findOrdersByStores(storeIds, filter);
   // Hydrate the buyer's delivery note while the order is still in play — the
   // store board and partner cards render it. Terminal orders skip the read.
   // The v2 versioned shim (versioned-handlers) passes no deps: it shows no notes.
@@ -1249,6 +1270,21 @@ export async function listOrdersByStore(
       };
     }),
   );
+}
+
+/** Outlets a partner owns — the board scope ("All Outlets"). */
+export async function listPartnerStoreIds(partnerId: string): Promise<string[]> {
+  return repo.findPartnerStoreIds(partnerId);
+}
+
+/**
+ * Narrow the partner's own outlets to a requested selection. Never widens:
+ * an id the partner does not own is dropped, not granted.
+ */
+export function resolveOutletScope(owned: string[], requested?: string[] | null): string[] {
+  if (!requested || requested.length === 0) return owned;
+  const want = new Set(requested);
+  return owned.filter((id) => want.has(id));
 }
 
 export async function listOrderEvents(

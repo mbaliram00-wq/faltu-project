@@ -1201,6 +1201,9 @@ paths:
       summary: List orders
       description: 'Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.
 
+        Partner: every outlet they own (Swiggy partner board — "All Outlets"), narrowed
+        by ?storeIds=. Store staff (kitchen/manager): their own store only.
+
         '
       operationId: listOrders
       security:
@@ -1213,6 +1216,13 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: storeIds
+        in: query
+        required: false
+        description: 'Partner only — the selected outlets (comma-separated uuids). Narrowed
+          to the outlets the partner owns; unknown ids are dropped.'
+        schema:
+          type: string
       - name: status
         in: query
         required: false

@@ -1660,7 +1660,7 @@
           "Orders"
         ],
         "summary": "List orders",
-        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\n",
+        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\nPartner: every outlet they own (Swiggy partner board \u2014 \"All Outlets\"), narrowed by ?storeIds=. Store staff (kitchen/manager): their own store only.\n",
         "operationId": "listOrders",
         "security": [
           {
@@ -1676,6 +1676,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "storeIds",
+            "in": "query",
+            "required": false,
+            "description": "Partner only \u2014 the selected outlets (comma-separated uuids). Narrowed to the outlets the partner owns; unknown ids are dropped.",
+            "schema": {
+              "type": "string"
             }
           },
           {

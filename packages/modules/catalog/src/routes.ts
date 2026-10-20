@@ -527,7 +527,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       const where = user.role === 'admin' ? {} : { partnerId: user.sub };
       const stores = await prisma.store.findMany({
         where,
-        select: { id: true, name: true, isOpen: true, intakeMode: true, approvedAt: true },
+        select: { id: true, name: true, isOpen: true, intakeMode: true, approvedAt: true, location: true },
       });
       res.json({ stores });
     }),

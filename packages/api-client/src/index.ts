@@ -463,6 +463,8 @@ export interface FaltuApiClient {
     status?: string;
     /** Stage 52: 1–200 */
     limit?: number;
+    /** Partner board scope — the selected outlets ("All Outlets"). */
+    storeIds?: string[];
     /** Stage 58: skip N (0–10000) */
     offset?: number;
     /** Stage 87/139/201 */
@@ -1011,7 +1013,21 @@ export interface FaltuApiClient {
   setStoreIntake: (storeId: string, mode: string, resumeAt?: string | null) => Promise<Store>;
   scanStoreBarcode: (storeId: string, barcode: string) => Promise<StoreProduct>;
   listMyStores: () => Promise<{
-    stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[];
+    stores: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[];
+  }>;
+  /** Partner onboarding: stage the restaurant + send the OTP (Swiggy owner app). */
+  registerPartner: (input: {
+    name: string;
+    phone: string;
+    restaurantName: string;
+    location?: string;
+    cuisine?: string;
+  }) => Promise<{
+    ok: boolean;
+    otpLength: number;
+    expiresIn: number;
+    resendAfter: number;
+    remainingAttempts: number;
   }>;
   switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
@@ -2694,6 +2710,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         params.set('maxTotalPaisa', String(opts.maxTotalPaisa));
       }
       if (opts?.storeId) params.set('storeId', opts.storeId);
+      // Partner board scope: the selected outlets ("All Outlets" in Swiggy).
+      if (opts?.storeIds && opts.storeIds.length > 0) {
+        params.set('storeIds', opts.storeIds.join(','));
+      }
       if (opts?.since) params.set('since', opts.since);
       if (opts?.until) params.set('until', opts.until);
       if (opts?.statusPrefix) params.set('statusPrefix', opts.statusPrefix);
@@ -3074,9 +3094,22 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     setStoreIntake: (storeId, mode, resumeAt = null) => request<Store>('PATCH', `/stores/${storeId}/intake`, { mode, resumeAt }),
     scanStoreBarcode: (storeId, barcode) => request<StoreProduct>('GET', `/stores/${storeId}/scan?barcode=${encodeURIComponent(barcode)}`),
     listMyStores: () =>
-      request<{ stores: { id: string; name: string; isOpen: boolean; intakeMode: string }[] }>(
+      request<{ stores: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] }>(
         'GET',
         '/me/stores',
+      ),
+    /** Partner onboarding: stage the restaurant + send the OTP (Swiggy owner app). */
+    registerPartner: (input: {
+      name: string;
+      phone: string;
+      restaurantName: string;
+      location?: string;
+      cuisine?: string;
+    }) =>
+      request<{ ok: boolean; otpLength: number; expiresIn: number; resendAfter: number; remainingAttempts: number }>(
+        'POST',
+        '/auth/partner/register',
+        input,
       ),
     switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
     getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),

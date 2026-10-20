@@ -84,6 +84,13 @@ import {
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import {
+  outletAddressLine,
+  outletApprovalLabel,
+  outletScopeStatus,
+  outletScopeTitle,
+  scopedOutletIds,
+} from './src/partner-scope';
 import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
 import { registerForPush, subscribeToOrderPush, type PushSetup } from './src/push';
@@ -257,7 +264,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Zomato Grow (shot-5): this store's ad campaigns (partner/admin). */
   const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>([]);
   const [myStores, setMyStores] = useState<
-    { id: string; name: string; isOpen: boolean; intakeMode: string }[]
+    {
+      id: string;
+      name: string;
+      isOpen: boolean;
+      intakeMode: string;
+      /** Admin approval stamp — null while a new restaurant waits for approval. */
+      approvedAt: string | null;
+      location: string | null;
+    }[]
   >([]);
   const [report, setReport] = useState<StoreReport | null>(null);
   const [metrics, setMetrics] = useState<MetricsResult | null>(null);
@@ -272,6 +287,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [outletPicker, setOutletPicker] = useState(false);
+  /** Board scope (Swiggy "All Outlets"): the outlets whose orders are shown. Empty = all. */
+  const [outletSelection, setOutletSelection] = useState<string[]>([]);
+  const outletSelectionRef = useRef<string[]>([]);
+  /** Add-outlet form (Swiggy owner app: register another restaurant). */
+  const [addOutletOpen, setAddOutletOpen] = useState(false);
+  const [addOutletName, setAddOutletName] = useState('');
+  const [addOutletRestaurant, setAddOutletRestaurant] = useState('');
+  const [addOutletLocation, setAddOutletLocation] = useState('');
+  const [addOutletCuisine, setAddOutletCuisine] = useState('');
   const [search, setSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<'all' | 'action' | 'preparing' | 'ready' | 'done' | 'delayed'>('all');  const [catFilter, setCatFilter] = useState('');
   const [showAddDish, setShowAddDish] = useState(false);
@@ -472,7 +496,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStore(null);
           }
         }
-        const all = await api.listOrders();
+        // Outlets first: the board scope decides which stores' orders we pull.
+        let outlets: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] = [];
+        try {
+          outlets = (await api.listMyStores()).stores ?? [];
+        } catch {
+          outlets = [];
+        }
+        setMyStores(outlets);
+        // Swiggy partner board: "All Outlets" — a partner sees every outlet they
+        // own, narrowed by the selection. Store staff still see only their store.
+        const scope = scopedOutletIds(outlets, outletSelectionRef.current);
+        const boardScope = u.role === 'partner' && scope.length > 0 ? scope : undefined;
+        const all = await api.listOrders(boardScope ? { storeIds: boardScope } : undefined);
         // Foreign roles get a notice, not a board — their own orders must not drive
         // the KDS, badges or the ringer.
         const inRoles = RESTAURANT_ROLES.has(String(u.role));
@@ -552,11 +588,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               setCategoryConfigs([]);
             }
           }
-        }
-        try {
-          setMyStores((await api.listMyStores()).stores);
-        } catch {
-          setMyStores([]);
         }
       } catch (e) {
         say(friendlyError(e), 'error');
@@ -1059,6 +1090,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const mode = String(o.intakeMode || '').toUpperCase();
     return o.isOpen !== false && mode !== 'PAUSED' && mode !== 'CLOSED';
   }).length;
+  /** Outlets the board shows: the selection, or every outlet when nothing is picked. */
+  const scoped = useMemo(() => scopedOutletIds(myStores, outletSelection), [myStores, outletSelection]);
+  /** Outlet per order — the card names the restaurant it came from (Swiggy). */
+  const outletById = useMemo(() => new Map(myStores.map((o) => [o.id, o])), [myStores]);
   const pctDelta = (cur: number, prev: number): string | null =>
     prev > 0 ? `${cur >= prev ? '+' : ''}${Math.round(((cur - prev) / prev) * 100)}%` : null;
   const copyOrderId = async (id: string) => {
@@ -1240,6 +1275,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const riderLine = riderStatusLabel(st);
     const ordN = typeof o.buyerId === 'string' ? (custCounts.get(String(o.buyerId)) ?? 0) : 0;
     const note = typeof o.deliveryNote === 'string' ? o.deliveryNote : '';
+    // Swiggy names the outlet on every card once the board spans outlets.
+    const orderOutlet = outletById.get(String(o.storeId ?? ''));
+    const outletLine = myStores.length > 1 ? outletAddressLine(orderOutlet) : '';
+    const outletPending = Boolean(orderOutlet) && !orderOutlet?.approvedAt;
     return (
       <Card key={id} style={{ marginTop: space.xs }}>
         <View style={styles.rowBetween}>
@@ -1315,6 +1354,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 ) : null}
                 {riderLine ? (
                   <Text style={{ color: colors.textMuted, fontSize: 11 }}>{riderLine}</Text>
+                ) : null}
+                {outletLine ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11, letterSpacing: 0.4 }}>{outletLine}</Text>
+                ) : null}
+                {outletPending ? (
+                  <Pill label="Outlet pending approval" tone="warning" />
                 ) : null}
               </View>
             </Press>
@@ -2284,6 +2329,116 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
         ) : null}
       </Card>
+      {isOwnerRole ? (
+        <>
+          <SectionTitle>Outlets &amp; staff</SectionTitle>
+          <Card>
+            {myStores.length === 0 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>No outlets yet</Text>
+            ) : (
+              myStores.map((o) => (
+                <View key={o.id} style={styles.detailRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.text }} numberOfLines={1}>
+                      {o.name}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={1}>
+                      {outletAddressLine(o) || '—'} · {outletApprovalLabel(o.approvedAt)}
+                    </Text>
+                  </View>
+                  <Pill
+                    label={storeStatusLabel(o.intakeMode, o.isOpen)}
+                    tone={storeStatusLabel(o.intakeMode, o.isOpen) === 'Open' ? 'success' : 'warning'}
+                  />
+                </View>
+              ))
+            )}
+            {me?.role === 'partner' ? (
+              addOutletOpen ? (
+                <View style={{ marginTop: space.sm, gap: space.xs }}>
+                  <TextInput
+                    value={addOutletName}
+                    onChangeText={setAddOutletName}
+                    placeholder="Your name"
+                    accessibilityLabel="Your name"
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  />
+                  <TextInput
+                    value={addOutletRestaurant}
+                    onChangeText={setAddOutletRestaurant}
+                    placeholder="Restaurant name"
+                    accessibilityLabel="Restaurant name"
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  />
+                  <TextInput
+                    value={addOutletLocation}
+                    onChangeText={setAddOutletLocation}
+                    placeholder="Location"
+                    accessibilityLabel="Restaurant location"
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  />
+                  <TextInput
+                    value={addOutletCuisine}
+                    onChangeText={setAddOutletCuisine}
+                    placeholder="Cuisine (e.g. Biryani)"
+                    accessibilityLabel="Cuisine"
+                    style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                  />
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                    We text an OTP to your registered number. The new outlet stays closed until an
+                    admin approves it.
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Btn
+                      title="Send OTP"
+                      compact
+                      loading={busy === 'addOutlet'}
+                      onPress={() => {
+                        if (!addOutletName.trim() || !addOutletRestaurant.trim()) {
+                          say('Name and restaurant are required', 'warning');
+                          return;
+                        }
+                        setBusy('addOutlet');
+                        void api
+                          .registerPartner({
+                            name: addOutletName.trim(),
+                            phone: String(me?.phone ?? ''),
+                            restaurantName: addOutletRestaurant.trim(),
+                            location: addOutletLocation.trim() || undefined,
+                            cuisine: addOutletCuisine.trim() || undefined,
+                          })
+                          .then((r) => {
+                            say(`OTP sent — ${r.otpLength} digits, valid ${Math.round(r.expiresIn / 60)} min`);
+                            setAddOutletOpen(false);
+                            setAddOutletName('');
+                            setAddOutletRestaurant('');
+                            setAddOutletLocation('');
+                            setAddOutletCuisine('');
+                          })
+                          .catch((e) => say(friendlyError(e), 'error'))
+                          .finally(() => setBusy(''));
+                      }}
+                      accessibilityLabel="Send OTP for the new outlet"
+                    />
+                    <Btn title="Cancel" compact variant="ghost" onPress={() => setAddOutletOpen(false)} />
+                  </View>
+                </View>
+              ) : (
+                <View style={{ marginTop: space.sm }}>
+                  <Btn
+                    title="+ Add outlet"
+                    compact
+                    variant="soft"
+                    onPress={() => setAddOutletOpen(true)}
+                    accessibilityLabel="Register another outlet"
+                    accessibilityHint="Adds another restaurant to your partner account"
+                  />
+                </View>
+              )
+            ) : null}
+          </Card>
+        </>
+      ) : null}
       {isOwnerRole && store ? (
         <>
           <SectionTitle>Feedback</SectionTitle>
@@ -2854,16 +3009,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ flex: 1, marginRight: space.xs }}>
             <Press
               onPress={() => setOutletPicker(true)}
-              accessibilityLabel={`Outlet ${store?.name ?? 'store'}, switch outlet`}
+              accessibilityLabel={`${outletScopeTitle(scoped.length)} switch outlet`}
               accessibilityHint="Opens the outlet list"
             >
               <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }} numberOfLines={1}>
-                {store?.name || 'Faltu Partner'} ▾
+                {outletScopeTitle(scoped.length)} ▾
               </Text>
             </Press>
             <View style={{ flexDirection: 'row', marginTop: 4 }}>
               <Pill
-                label={`${openOutlets}/${myStores.length} online`}
+                label={outletScopeStatus(myStores, scoped) || `${openOutlets}/${myStores.length} online`}
                 tone={openOutlets === myStores.length ? 'success' : 'warning'}
               />
             </View>
@@ -2919,14 +3074,40 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       >
         <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay, padding: space.lg }]}>
           <Card>
-            <SectionTitle>Switch outlet</SectionTitle>
+            <SectionTitle>Outlets & staff</SectionTitle>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
+              {outletScopeTitle(scoped.length)} · tap an outlet to include or exclude it from the board.
+            </Text>
             {myStores.map((o) => {
               const current = o.id === storeId;
+              const picked = scoped.includes(o.id);
               return (
                 <View key={o.id} style={styles.detailRow}>
-                  <Text style={{ color: colors.text, flex: 1 }} numberOfLines={1}>
-                    {o.name}
-                  </Text>
+                  <Press
+                    onPress={() => {
+                      const next = picked
+                        ? scoped.filter((id) => id !== o.id)
+                        : [...scoped, o.id];
+                      const all = next.length === myStores.length;
+                      setOutletSelection(all ? [] : next);
+                      outletSelectionRef.current = all ? [] : next;
+                      void load();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: picked }}
+                    accessibilityLabel={`${o.name}, ${picked ? 'on the board' : 'off the board'}`}
+                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                  >
+                    <Feather name={picked ? 'check-square' : 'square'} size={16} color={picked ? colors.accent : colors.textMuted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.text }} numberOfLines={1}>
+                        {o.name}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={1}>
+                        {outletAddressLine(o) || '—'} · {outletApprovalLabel(o.approvedAt)}
+                      </Text>
+                    </View>
+                  </Press>
                   <View style={{ marginRight: 6 }}>
                     <Pill
                       label={storeStatusLabel(o.intakeMode, o.isOpen)}
