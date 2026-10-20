@@ -166,6 +166,13 @@ describe('createOffers', () => {
   it('uses injected etaProvider for ETA factors (Valhalla seam)', async () => {
     const locationKv = memLocationKv();
     await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    // The order's drop-off — the buyer ETA is the rider's travel time to it.
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      deliveryLat: 28.5,
+      deliveryLng: 77.1,
+    } as never);
     vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
       (async ({ data }: { data: Record<string, unknown>[] }) =>
         (data as Record<string, unknown>[]).map((d, i) => ({
@@ -179,11 +186,29 @@ describe('createOffers', () => {
     const offers = await createOffers(ORDER_ID, [RIDER_A], {
       locationKv,
       etaProvider,
-      buyerAnchor: { lat: 28.5, lng: 77.1 },
     });
     expect(etaProvider).toHaveBeenCalled();
     expect((offers[0]!.factors as { etaToStoreMin: number }).etaToStoreMin).toBe(4.2);
     expect((offers[0]!.factors as { etaToBuyerMin: number }).etaToBuyerMin).toBe(4.2);
+  });
+
+  it('leaves the buyer ETA null when the order has no drop-off (address-only)', async () => {
+    const locationKv = memLocationKv();
+    await saveRiderLocation(RIDER_A, DEFAULT_STORE_ANCHOR.lat, DEFAULT_STORE_ANCHOR.lng, locationKv);
+    vi.mocked(prisma.dispatchOffer.createManyAndReturn).mockImplementation(
+      (async ({ data }: { data: Record<string, unknown>[] }) =>
+        (data as Record<string, unknown>[]).map((d, i) => ({
+          id: `o${i}`,
+          status: 'OFFERED',
+          createdAt: new Date(),
+          ...d,
+        }))) as never,
+    );
+    const offers = await createOffers(ORDER_ID, [RIDER_A], { locationKv });
+    const factors = offers[0]!.factors as { etaToStoreMin: number | null; etaToBuyerMin: number | null };
+    expect(factors.etaToStoreMin).not.toBeNull();
+    // No destination ⇒ no signal. Never a fake number.
+    expect(factors.etaToBuyerMin).toBeNull();
   });
 
   it('uses zone surge multiplier for the store cell when seam is injected', async () => {

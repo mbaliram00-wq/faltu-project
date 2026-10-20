@@ -177,7 +177,7 @@
 | `packages/modules/dispatch/src/h3-index.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/location-throttle.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/matching.test.ts` | dispatch | 16 tests |
-| `packages/modules/dispatch/src/offers.test.ts` | dispatch | 22 tests |
+| `packages/modules/dispatch/src/offers.test.ts` | dispatch | 23 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |

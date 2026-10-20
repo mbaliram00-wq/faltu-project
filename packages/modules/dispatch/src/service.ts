@@ -172,8 +172,6 @@ export interface DispatchServiceDeps {
   getStoreLocation?: (storeId: string) => Promise<LatLng | null>;
   /** Delivery Matching: rider rating 0–5 (Ratings seam). Default null → neutral factor. */
   getRiderRating?: (riderId: string) => Promise<number | null>;
-  /** Delivery Matching: buyer lat/lng for the ETA-to-buyer factor (missing → neutral). */
-  buyerAnchor?: LatLng;
   /**
    * Peak-hour predicate for the batch collector (DELIVERY_MATCHING.md).
    * Missing → surge multiplier ≥ PEAK_BATCH_SURGE.
@@ -1183,6 +1181,10 @@ async function gatherFactorInputs(
   anchor: LatLng,
   deps: DispatchServiceDeps,
   radiusKm: number,
+  /** The order's store coords (null = store has none → fall back to the anchor). */
+  storePoint?: LatLng | null,
+  /** The buyer's drop-off (null = the order has no destination). */
+  dropoff?: LatLng | null,
 ): Promise<RiderFactorInput[]> {
   const locById = new Map<string, RiderLocation>();
   if (deps.geoIndexKv) {
@@ -1240,14 +1242,19 @@ async function gatherFactorInputs(
   const etaMin = deps.etaProvider
     ? (a: LatLng, b: LatLng) => deps.etaProvider!(a, b)
     : async (a: LatLng, b: LatLng) => kmToEtaMin(haversineKm(a, b));
-  const etaToBuyerMin = deps.buyerAnchor ? await etaMin(anchor, deps.buyerAnchor) : null;
+  // Travel time is measured from the order's real store, not the city anchor.
+  const pickup = storePoint ?? anchor;
   return Promise.all(
     pool.map(async (riderId, i) => {
       const loc = locById.get(riderId);
       return {
         riderId,
-        etaToStoreMin: loc ? await etaMin(anchor, loc) : null,
-        etaToBuyerMin,
+        etaToStoreMin: loc ? await etaMin(pickup, loc) : null,
+        // Per-rider travel time to the customer's drop-off. A constant
+        // (store→buyer) was the same for every rider, so the factor could
+        // never rank anyone — null when either side is unknown.
+        etaToBuyerMin:
+          loc && dropoff ? await etaMin(loc, dropoff) : null,
         surgeMultiplier,
         rating: deps.getRiderRating ? await deps.getRiderRating(riderId) : null,
         minsSinceLastAssignment: idleMin[i] ?? maxIdle,
@@ -1376,7 +1383,15 @@ export async function createOffers(
   const pool = forcedRiderId ? hintedPool : await resolveAvailablePool(hintedPool, deps);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    select: { id: true, status: true, storeId: true },
+    select: {
+      id: true,
+      status: true,
+      storeId: true,
+      // The travel-time inputs: the store's own coords and the buyer's dropoff.
+      deliveryLat: true,
+      deliveryLng: true,
+      store: { select: { lat: true, lng: true } },
+    },
   });
   if (!order) throw notFound('Order');
   if (order.status !== 'PACKED') {
@@ -1409,14 +1424,23 @@ export async function createOffers(
       }
     }
   }
+  // Travel-time inputs: the order's real store coords + the buyer's drop-off.
+  const storePoint: LatLng | null =
+    order.store?.lat != null && order.store?.lng != null
+      ? { lat: order.store.lat, lng: order.store.lng }
+      : null;
+  const dropoff: LatLng | null =
+    order.deliveryLat != null && order.deliveryLng != null
+      ? { lat: order.deliveryLat, lng: order.deliveryLng }
+      : null;
   let ranked = rankCandidates(
-    await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm),
+    await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm, storePoint, dropoff),
     { surgeFactor, fleetUtilization, hour, timeoutPenalties },
   );
   // Doc thresholds: no rider > 0.5 → expand radius by 1 step and retry once.
   if (ranked.length > 0 && ranked[0]!.score < GOOD_MATCH_SCORE && deps.geoIndexKv) {
     const wider = rankCandidates(
-      await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2),
+      await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm * 2, storePoint, dropoff),
       { surgeFactor, fleetUtilization, hour, timeoutPenalties },
     );
     if ((wider[0]?.score ?? 0) > ranked[0]!.score) ranked = wider;
