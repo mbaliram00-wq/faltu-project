@@ -93,6 +93,28 @@ describe('location scoring', () => {
     clearMemoryLocations();
   });
 
+  it('relays a stored fix to the customer-tracking seam', async () => {
+    clearMemoryLocations();
+    const onRiderLocation = vi.fn().mockResolvedValue(undefined);
+    await updateRiderLocation('r1', 28.46, 77.03, { onRiderLocation });
+    expect(onRiderLocation).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({ lat: 28.46, lng: 77.03 }),
+    );
+    clearMemoryLocations();
+  });
+
+  it('never lets a failing tracking relay break the ingest', async () => {
+    clearMemoryLocations();
+    const onRiderLocation = vi.fn().mockRejectedValue(new Error('relay down'));
+    const saved = await updateRiderLocation('r1', 28.46, 77.03, {
+      onRiderLocation,
+    });
+    // The fix is stored even though the relay failed.
+    expect(saved.lat).toBe(28.46);
+    clearMemoryLocations();
+  });
+
   it('stores and returns vehicleType (Phase 2)', async () => {
     clearMemoryLocations();
     await updateRiderLocation('r1', 28.46, 77.03, {}, 'ev-scooter');

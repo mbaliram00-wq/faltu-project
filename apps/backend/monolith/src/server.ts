@@ -1154,6 +1154,9 @@ const detailedEtaProvider = createDetailedEtaProvider({
   valhallaUrl: process.env['VALHALLA_URL'],
 });
 
+/** Throttle for the customer tracking relay (per rider). */
+const RIDER_RELAY_MIN_INTERVAL_MS = 5_000;
+const riderRelayAt = new Map<string, number>();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
@@ -1656,6 +1659,35 @@ const dispatchDeps = {
     h3IndexKv: redisGeoKv,
     surgeCacheKv: redisTtlKv,
     surgeAcceptanceKv: redisTtlKv,
+    // Customer tracking: relay the rider's fix to the buyer of the order that
+    // rider is working on — and to nobody else. Throttled so a fast-pinging
+    // foreground service cannot flood the buyer's socket.
+    onRiderLocation: async (riderId: string, loc: { lat: number; lng: number; updatedAt: string }) => {
+      const now = Date.now();
+      const last = riderRelayAt.get(riderId) ?? 0;
+      if (now - last < RIDER_RELAY_MIN_INTERVAL_MS) return;
+      riderRelayAt.set(riderId, now);
+      const assignment = await prisma.dispatchAssignment.findFirst({
+        where: {
+          riderId,
+          // The assignment row stays 'ASSIGNED' after the order ends — the
+          // ORDER status is what says the delivery is still live.
+          order: { status: { in: ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'] } },
+        },
+        orderBy: { updatedAt: 'desc' },
+        select: { order: { select: { id: true, buyerId: true, status: true } } },
+      });
+      const order = assignment?.order;
+      if (!order) return;
+      if (!['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(order.status)) return;
+      await bcast(userChannel(order.buyerId), 'location.updated', {
+        orderId: order.id,
+        riderId,
+        lat: loc.lat,
+        lng: loc.lng,
+        updatedAt: loc.updatedAt,
+      });
+    },
     escalateToOps: async (orderId: string, reason: string, bestScore: number) => {
       incCounter('dispatch_escalations_total', { reason });
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');

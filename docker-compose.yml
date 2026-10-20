@@ -47,7 +47,9 @@ services:
     environment:
       - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb?pgbouncer=true&connection_limit=10
       - REDIS_URL=redis://redis-state:6379
-      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
+      # Same secret the host .env uses (compose reads .env for substitution) —
+      # otherwise the gateway rejects every token the monolith minted.
+      - JWT_SECRET=${JWT_SECRET:-development-docker-secret-at-least-32-chars!!}
       - LOG_LEVEL=info
       - NODE_ENV=development
       - PORT=3000
@@ -83,7 +85,9 @@ services:
       - "3001:3001"
     environment:
       - REDIS_URL=redis://redis-state:6379
-      - JWT_SECRET=development-docker-secret-at-least-32-chars!!
+      # Same secret the host .env uses (compose reads .env for substitution) —
+      # otherwise the gateway rejects every token the monolith minted.
+      - JWT_SECRET=${JWT_SECRET:-development-docker-secret-at-least-32-chars!!}
       - PORT=3001
     depends_on:
       redis-state:

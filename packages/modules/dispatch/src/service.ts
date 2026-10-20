@@ -210,6 +210,15 @@ export interface DispatchServiceDeps {
    * bus traffic; Redis location + indexes stay authoritative.
    */
   busEvents?: BusEvents;
+  /**
+   * Customer tracking seam: called after a validated fix is stored, with the
+   * rider and the fix. The composition root relays it to the buyer of the
+   * order this rider is working on — and to nobody else. Missing → no relay.
+   */
+  onRiderLocation?: (
+    riderId: string,
+    loc: { lat: number; lng: number; updatedAt: string; vehicleType?: string },
+  ) => Promise<void>;
 }
 
 /** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
@@ -1709,6 +1718,15 @@ export async function updateRiderLocation(
   // best-effort; the Redis fix stays authoritative).
   if (deps.busEvents) {
     await deps.busEvents.emit('location.ping', loc);
+  }
+  // Customer tracking seam: the composition root relays the fix to the buyer
+  // of the order this rider is working on (and nobody else).
+  if (deps.onRiderLocation) {
+    try {
+      await deps.onRiderLocation(riderId, loc);
+    } catch {
+      /* tracking relay is best-effort — the fix itself is already stored */
+    }
   }
   return loc;
 }
