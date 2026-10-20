@@ -48,6 +48,8 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
+// Partner palette (Swiggy): orange accent, scoped to this console only.
+document.documentElement.classList.add('partner-console');
 
 const BUCKET_LABELS: Record<string, string> = {
   NEW: 'New',
@@ -123,7 +125,18 @@ const feedbackReplyDrafts = new Map<string, string>();
 /** buyerId → order count over the store's recent orders (customer ordinal chip). */
 let customerCounts = new Map<string, number>();
 /** Zomato multi-outlet header (shot-1): partner-owned outlets for in-place switching. */
-let myStores: { id: string; name?: string | null; isOpen?: boolean; intakeMode?: string }[] = [];
+let myStores: {
+  id: string;
+  name?: string | null;
+  isOpen?: boolean;
+  intakeMode?: string;
+  approvedAt?: string | null;
+  location?: string | null;
+}[] = [];
+/** Swiggy "All Outlets" business card: one report for the selected scope. */
+let business: { outlets: { id: string; name: string }[]; windowDays: number; today: { salesPaisa: number; orders: number; cancelled: number }; window: { salesPaisa: number; orders: number; cancelled: number } } | null = null;
+/** Board scope: the outlets whose orders the board shows (empty = all). */
+let outletScope: string[] = [];
 /** Zomato Grow (shot-5): this store's ad campaigns. */
 let adCampaigns: AdCampaign[] = [];
 /** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
@@ -320,7 +333,27 @@ async function refresh() {
     return;
   }
   const sid = String(me?.storeId ?? '');
-  const fetchedOrders = await api.listOrders().catch(() => []);
+  // Outlets first: the board scope decides which stores' orders we pull
+  // (Swiggy "All Outlets"). Store staff still see only their own store.
+  if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
+    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
+  } else {
+    myStores = [];
+  }
+  const scope = myStores.length
+    ? outletScope.length
+      ? outletScope.filter((id) => myStores.some((s) => s.id === id))
+      : myStores.map((s) => s.id)
+    : [];
+  const boardScope = String(me?.role ?? '') === 'partner' && scope.length ? scope : undefined;
+  const fetchedOrders = await api
+    .listOrders(boardScope ? { storeIds: boardScope } : undefined)
+    .catch(() => []);
+  if (boardScope) {
+    business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
+  } else {
+    business = null;
+  }
   // Ordinal counts: real per-buyer history beats the loaded-window guess.
   // A failed fetch (kitchen 403, offline) keeps the window fallback — never blank.
   const buyerIds = [...new Set(fetchedOrders.map((o) => String(o.buyerId ?? '')).filter(Boolean))];
@@ -350,7 +383,6 @@ async function refresh() {
   // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
   // denial — miss the section, don't render an empty one.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
-    try { myStores = (await api.listMyStores()).stores ?? []; } catch { myStores = []; }
     if (sid) {
       try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
     }
@@ -795,6 +827,12 @@ function renderBoard() {
               : b === 'HANDED_OFF'
                 ? 'Rider on the way'
                 : 'waiting for rider';
+          // Swiggy names the outlet on every card once the board spans outlets.
+          const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
+          const outletLine =
+            myStores.length > 1 && orderOutlet
+              ? `<p class="muted" style="margin:.15rem 0 0;font-size:.75rem;letter-spacing:.04em">${escapeHtml((orderOutlet.location ?? '').toUpperCase() || String(orderOutlet.name ?? '').toUpperCase())}</p>`
+              : '';
           const accept =
             cta && cta.to === 'STORE_ACCEPTED'
               ? `<button type="button" data-cta="${id}" data-to="${cta.to}"${loading ? ' disabled' : ''}>${cta.label}</button> <input aria-label="Prep minutes for ${short(id)}" type="number" min="1" max="180" value="${escapeHtml(prepDrafts.get(id) ?? '15')}" data-prep="${id}" style="width:4.5rem"${loading ? ' disabled' : ''}>`
@@ -869,7 +907,7 @@ function renderBoard() {
             : '';
           return `
           <tr>
-            <td><code>${short(id)}</code></td>
+            <td><code>${short(id)}</code>${outletLine}</td>
             <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
             <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
             <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
@@ -934,6 +972,102 @@ function renderIntake() {
 }
 
 /** Zomato multi-outlet header (shot-1 "All restaurants"): outlets with in-place switch. */
+/** Swiggy scope header: "7 Outlets Selected" + "6 Online | 1 Offline". */
+function renderScopeHeader(): string {
+  if (myStores.length <= 1) return '';
+  const scope = outletScope.length ? outletScope : myStores.map((s) => s.id);
+  const inScope = myStores.filter((s) => scope.includes(s.id));
+  const online = inScope.filter((s) => s.isOpen).length;
+  const offline = inScope.length - online;
+  const status = [
+    online > 0 ? `${online} Online` : '',
+    offline > 0 ? `${offline} Offline` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+  return `
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0;font-size:1.05rem">${scope.length} Outlets Selected</h2>
+        <p class="muted" style="margin:.15rem 0 0;font-size:.85rem">${escapeHtml(status)}</p>
+      </div>
+      <button type="button" class="ghost" id="scope-picker" aria-label="Choose which outlets the board shows">Choose outlets</button>
+    </div>`;
+}
+
+/** Swiggy's Business card: scope, window, the money pair, the way in. */
+function renderBusinessCard(): string {
+  if (!business) return '';
+  const b = business.window;
+  const scopeLabel = business.outlets.length > 1 ? `${business.outlets.length} outlets` : business.outlets[0]?.name || 'Outlet';
+  return `
+    <section class="card" id="business-card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0;font-size:1.05rem">Business</h2>
+        <span class="muted" style="font-size:.85rem">${escapeHtml(scopeLabel)}</span>
+      </div>
+      <div class="row" style="margin:.5rem 0;gap:.4rem;flex-wrap:wrap" role="group" aria-label="Business range">
+        ${[
+          { d: 1, label: 'Today' },
+          { d: 7, label: '7 days' },
+          { d: 30, label: '30 days' },
+        ]
+          .map(
+            (o) =>
+              `<button type="button" class="lane-chip${reportDays === o.d ? ' is-on' : ''}" data-report-days="${o.d}" aria-pressed="${reportDays === o.d}">${o.label}</button>`,
+          )
+          .join('')}
+      </div>
+      <div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Sales</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${paisa(b.salesPaisa)}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${b.orders} ${b.orders === 1 ? 'order' : 'orders'}</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Cancellations</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${b.cancelled}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}</p>
+        </div>
+      </div>
+      <div class="row" style="margin-top:.6rem">
+        <button type="button" class="ghost" id="see-business">See business details</button>
+      </div>
+    </section>`;
+}
+
+/** Outlet scope picker (Swiggy "Outlets & staff"): tick the outlets for the board. */
+function renderScopePicker(): string {
+  if (myStores.length <= 1) return '';
+  const rows = myStores
+    .map((o) => {
+      const picked = outletScope.length === 0 || outletScope.includes(o.id);
+      const status = o.approvedAt ? 'Approved' : 'Pending approval';
+      const badge = o.isOpen
+        ? '<span class="badge status-success">Open</span>'
+        : '<span class="badge status-warning">Paused</span>';
+      return `<label class="scope-row">
+        <input type="checkbox" data-scope-store="${escapeHtml(o.id)}"${picked ? ' checked' : ''} aria-label="Include ${escapeHtml(String(o.name ?? 'outlet'))} on the board">
+        <span style="flex:1">
+          ${escapeHtml(String(o.name ?? ''))}<br>
+          <span class="muted" style="font-size:.8rem">${escapeHtml((o.location ?? '').toUpperCase() || '—')} · ${status}</span>
+        </span>
+        ${badge}
+      </label>`;
+    })
+    .join('');
+  return `
+    <section class="card" id="scope-section">
+      <h2 style="margin:0 0 .4rem;font-size:1rem">Outlets &amp; staff</h2>
+      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Tick the outlets the board shows.</p>
+      ${rows}
+      <div class="row" style="margin-top:.5rem">
+        <button type="button" id="scope-apply">Apply</button>
+        <button type="button" class="ghost" id="scope-all">Select all</button>
+      </div>
+    </section>`;
+}
+
 function renderOutlets(): string {
   const role = String(me?.role ?? '');
   if ((role !== 'partner' && role !== 'admin') || myStores.length === 0) return '';
@@ -1118,7 +1252,7 @@ function renderOwnerHub(): string {
     }
   }
   return `
-    <section class="card" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
+    <section class="card" id="owner-hub" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · ${daysLabel}</h2>
       <div role="tablist" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
         ${tabButtons}
@@ -1330,6 +1464,10 @@ function render() {
 
       ${renderAuthCard()}
 
+      ${renderScopeHeader()}
+      ${renderBusinessCard()}
+      ${renderScopePicker()}
+
       <section class="card">
         <details>
           <summary>Dev sign-in (paste a staff JWT)</summary>
@@ -1482,6 +1620,34 @@ function render() {
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
     void refresh().then(() => setStatus('Reloaded')).catch((e) => setStatus(friendlyError(e)));
+  });
+  // Swiggy scope picker: tick the outlets for the board, then apply.
+  bindEvent(document.querySelector('#scope-picker'), 'click', () => {
+    document.querySelector('#scope-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  bindEvent(document.querySelector('#scope-all'), 'click', () => {
+    document.querySelectorAll<HTMLInputElement>('[data-scope-store]').forEach((el) => {
+      el.checked = true;
+    });
+  });
+  bindEvent(document.querySelector('#scope-apply'), 'click', () => {
+    const picked = [...document.querySelectorAll<HTMLInputElement>('[data-scope-store]')]
+      .filter((el) => el.checked)
+      .map((el) => el.dataset['scopeStore'] ?? '');
+    outletScope = picked.length === myStores.length ? [] : picked;
+    void refresh().then(() => setStatus(`Board scope: ${outletScope.length || myStores.length} outlets`));
+  });
+  // Business card range (Today / 7 days / 30 days) — same window as the Hub.
+  document.querySelectorAll('[data-report-days]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const d = Number((el as HTMLElement).dataset['reportDays'] ?? '7');
+      if (!Number.isFinite(d) || d < 1 || d > 30) return;
+      reportDays = d;
+      void refresh().then(() => setStatus('Business range updated'));
+    });
+  });
+  bindEvent(document.querySelector('#see-business'), 'click', () => {
+    document.querySelector('#owner-hub')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   bindEvent(document.querySelector('#markall'), 'click', () => {
     loading = true;

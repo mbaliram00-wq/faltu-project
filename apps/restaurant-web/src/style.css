@@ -117,6 +117,9 @@ h1 {
 .lane-chip {
   border: 1px solid var(--color-border, #ddd); border-radius: 999px; padding: 4px 12px;
   background: transparent; font: inherit; font-size: .85rem; cursor: pointer;
+  /* The active chip is the accent; the rest stay neutral (the console's
+     default button colour is the accent, which would light every chip). */
+  color: var(--color-text-secondary, #444);
 }
 .lane-chip .lane-count { font-weight: 700; margin-left: 2px; }
 .lane-chip.is-on {
@@ -124,3 +127,63 @@ h1 {
   color: var(--color-on-primary, #fff);
 }
 .spark-chip { font-size: .8rem; }
+
+/* ── Partner console palette (Swiggy partner app) ─────────────────────────
+   Scoped to this app: the shared tokens keep the buyer teal, the partner
+   console gets Swiggy's orange accent on the same surfaces. */
+html.partner-console {
+  --color-accent: #e8541f;
+  --color-accent-strong: #c8461a;
+  --color-accent-soft: #fbe3da;
+  --color-accent-deep: #8f2f0e;
+  --color-accent-pale: #fdf1ec;
+  --color-primary: #e8541f;
+  --color-on-primary: #ffffff;
+}
+
+/* Scope header + business card (Swiggy "All Outlets"). */
+#business-card .row > div > p:first-child {
+  letter-spacing: .01em;
+}
+
+/* Scope picker row: tick + name/address + status on one line. */
+.scope-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  flex-wrap: nowrap;
+  margin: .35rem 0;
+  cursor: pointer;
+}
+.scope-row > span:first-of-type { flex: 1; min-width: 0; }
+
+/* The shared dark theme fills EVERY non-ghost button with the accent
+   (components.css "canonical accent trigger"). Swiggy's chips are outline
+   until picked — override for the console's lane/business chips. */
+button.lane-chip:not(.is-on):not(.ghost):not(.danger),
+html.dark button.lane-chip:not(.is-on):not(.ghost):not(.danger) {
+  background: transparent;
+  color: var(--color-text-secondary, #444);
+  border-color: var(--color-border, #ddd);
+}
+button.lane-chip.is-on:not(.ghost):not(.danger),
+html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
+  background: var(--color-accent, #e8541f);
+  border-color: var(--color-accent, #e8541f);
+  color: var(--color-on-primary, #fff);
+}
+
+/* The shared input rule is width:100% — a checkbox must not stretch. */
+.scope-row input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  margin: .15rem 0 0;
+}
+
+/* The shared dark theme paints a filled button's text with --color-accent-deep
+   (dark text on a LIGHT accent). Swiggy's orange is dark, so the text on a
+   filled primary button must be white. */
+html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
+  color: var(--color-on-primary, #ffffff);
+}
