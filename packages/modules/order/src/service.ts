@@ -866,8 +866,12 @@ export async function addItemsToPaidOrder(
   }
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
-  if (order.status !== 'PAYMENT_CONFIRMED') {
-    throw conflict(`Can only add items when PAYMENT_CONFIRMED (got ${order.status})`, {
+  // Mode Q auto-accepts paid orders instantly (advanceToPaymentConfirmed), so
+  // the buyer's add-items window must still work at STORE_ACCEPTED — the pick
+  // list is lazily built at PICKING time and will include the added lines.
+  // Anything at/after PICKING is on the floor and stays blocked.
+  if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+    throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
       code: 'ADD_ITEMS_INVALID_STATUS',
       status: order.status,
     });

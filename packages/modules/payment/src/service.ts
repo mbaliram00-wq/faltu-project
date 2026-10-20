@@ -195,7 +195,10 @@ export async function syncAmountToOrderTotal(
 ): Promise<Payment | null> {
   const payment = await repo.findByOrderId(orderId);
   if (!payment) return null;
-  if (payment.status === 'REFUNDED' || payment.status === 'FAILED' || payment.status === 'CONFIRMED') {
+  // CONFIRMED is NOT skipped: Stage 4 lite adds items after payment (5-min
+  // window) — the charge must track the higher order total. Only terminal
+  // money states (REFUNDED/FAILED) stay frozen.
+  if (payment.status === 'REFUNDED' || payment.status === 'FAILED') {
     return payment;
   }
   if (orderTotalPaisa === payment.amountPaisa) return payment;
