@@ -1,0 +1,48 @@
+# E2E Test Plan (Faltu, food + grocery)
+
+**Status:** Implemented
+Critical journeys + failure cases + acceptance criteria. Runs at three levels in the existing repo: unit (vitest, colocated), PG/Redis integration suites (`apps/backend/monolith/src/*.integration.test.ts` pattern), and a lifecycle smoke (`pnpm demo:e2e`). CI gate stays `pnpm verify`.
+
+## Test vocabulary
+
+- **Journeys** map to `docs/modules/order/src/state-machine.ts` states: CREATED→…→SETTLED / CANCELLED↔ / RETURN flows.
+- **Money assertions are in paisa integers** (ADR-005); every test asserts exact paisa.
+- **DB writes** go through Prisma only; concurrency tests hit the same conditional-`updateMany` service paths (`packages/modules/inventory/src/service.ts`).
+
+## Critical journeys (must-pass)
+
+| ID | Journey | Pre-condition | Success assertion |
+|---|---|---|---|
+| J1 | Buyer cart → checkout → payment success → partner accept → prep → pack → assign → pick → deliver → settle | Razorpay/mocked PSP in integration | Order `status=SETTLED`; payment matched; rider payout row exists; all events in `OrderEvent` |
+| J2 | Grocery order: stock reserved → store pick (with short-pick) → handover → delivered | StockSlot levels seeded | Picklist completion + short-pick evidence records; order proceeds; refund/credit if applicable |
+| J3 | Buyer cancellation before STORE_ACCEPTED → refund issued | cancelled within allowed window | status CANCELLED↔REFUNDED; `Refund` (or Payment.refunded) consistent; settlement pending only on delivered |
+| J4 | Return request after delivery → fraud-guard pass → RETURNED → settlement | delivered order | ReturnRequest accepted; no double refund |
+| J5 | Pin-enabled delivery (cart PIN gate) → wrong PIN × N blocks delivery confirm | config flag | DeliveryProof gate enforced; audit trail |
+| J6 | Dispatch offer accept → rider completes → earnings recorded | rider session | assignment→POD→payout ledger row |
+| J7 | Partner multi-cat: two stores, one partner accepts across outlets (opt-in) | partner with 2 outlets | acceptance routing doesn't cross-contaminate stores |
+
+## Failure cases (must-have tests; each has a named owner module)
+
+| ID | Failure scenario | Module | Acceptance criteria |
+|---|---|---|---|
+| F1 | **Two concurrent carts soft-hold the last unit** (current SOFT design flaw) | inventory | one proceeds, other gets clean release; no corrupted TTL |
+| F2 | **Duplicate PSP webhook** with same signature replayed instantly | payment | idempotency via `ProcessedWebhook`/`idempotencyKey` — single state change; second call is a no-op |
+| F3 | Payment webhook arrives after payment timeout → order CANCELLED | payment | webhook reconciles to cancel-and-refund; no `PENDING_PAYMENT` zombie |
+| F4 | Rider assignment stuck (offer timeout with no takers) | dispatch | escalation job creates fresh offer pool; original assignment expires |
+| F5 | Rider offline (network loss) mid-transit with background location gap | delivery/map-match | state converges on reconnect; map-match fail-open doesn't corrupt ETAs |
+| F6 | Stock-out discovered at pick time (barcode/qty mismatch) | inventory + order | shortage recorded with reason; partial refund/skip path triggers per policy |
+| F7 | Refund calls retry (e.g. gateway 500) | payment | refund retry counter increments; no double-credit |
+| F8 | Idempotent order placement (client retries POST /orders with same key) | order | second POST returns the same created order (no duplicate) |
+| F9 | Inventory restock races a placed order for same slot version | inventory | optimistic `version` check fails cleanly, retried once |
+| F10 | Feature flag flipped (e.g. `scan_pick`) off/on mid-run | config | behavior toggles without cache staleness >60s (Redis overlay invalidate pub/sub) |
+| F11 | Prometheus/verify floor breach regression guard | CI | `pnpm verify` covers: typecheck, tests, coverage floor, api-contract for any route change |
+
+## Where the tests live
+
+- Inventory/PSP/webhook/dispatch failures → `packages/modules/<module>/src/*.test.ts` + the monolith integration suite (real PG + Redis via docker compose).
+- Journey smoke → `pnpm demo:e2e` extension: extend lifecycle smoke to cover J2 (grocery) and J3/J4 (refund/return), with `RATE_LIMIT_MAX=100000` as documented.
+- CI exit condition (acceptance): **all of F1–F8 in the integration suite, J1/J2 in the smoke**, non-flaky three consecutive runs.
+
+## Non-goals
+
+- No new test framework, no Playwright UI suites yet (UI shells are pre-1.0), no load-testing harness (needs a mandate), no locale/i18n test rig (P2 after accessibility pass).
