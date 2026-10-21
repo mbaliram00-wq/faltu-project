@@ -8929,6 +8929,75 @@
         }
       }
     },
+    "/stores/{storeId}/addons": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "List the store's add-on groups",
+        "description": "The store's add-ons grouped by name \u2014 the partner menu screen's \"Add-ons\" tab (Swiggy). Buyers/support see active add-ons only; owners also see the inactive ones. `count` is the number of add-ons in the group, `products` the number of dishes that offer it.",
+        "operationId": "listStoreAddons",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Add-on groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "addons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "pricePaisa": {
+                            "type": "integer"
+                          },
+                          "products": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/stores/{storeId}/products/{productId}/addons": {
       "get": {
         "tags": [

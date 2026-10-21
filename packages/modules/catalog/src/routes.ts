@@ -1505,6 +1505,35 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     res.status(201).json(variant);
   }));
 
+  // GET /stores/:storeId/addons — the store's add-on groups (Swiggy's menu
+  // screen has an "Add-ons" tab next to "Menu Items").
+  catalogRoutes.get('/stores/:storeId/addons', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
+    const allowed =
+      user.role === 'admin' ||
+      user.role === 'buyer' ||
+      user.role === 'support' ||
+      ((user.role === 'partner' || user.role === 'manager') && user.storeId === storeId);
+    if (!allowed) throw forbidden('Not allowed to view this store');
+    const rows = await prisma.addon.findMany({
+      where: { storeId },
+      orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+    });
+    // Buyers/support see active add-ons only; owners also see the inactive ones.
+    const visible = user.role === 'buyer' || user.role === 'support' ? rows.filter((a) => a.active) : rows;
+    // Group by name: the add-on is the product of it (e.g. "Extra Cheese").
+    const groups = new Map<string, { name: string; count: number; pricePaisa: number; products: number }>();
+    for (const a of visible) {
+      const g = groups.get(a.name) ?? { name: a.name, count: 0, pricePaisa: a.pricePaisa, products: 0 };
+      g.count += 1;
+      g.products += 1;
+      groups.set(a.name, g);
+    }
+    res.json({ addons: [...groups.values()] });
+  }));
+
   // GET /stores/:storeId/products/:productId/addons — list add-ons
   catalogRoutes.get('/stores/:storeId/products/:productId/addons', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;

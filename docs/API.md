@@ -595,6 +595,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/stores/:storeId/categories` | partner/manager (own store), admin | Zomato category configs — timings windows (`[{days:[0-6], start, end}]`), `listed`, `sortOrder` per category |
 | `PUT` | `/stores/:storeId/categories/:name` | partner/manager (own store), admin | Zomato category timings upsert |
 | `POST` | `/stores/:storeId/products/:productId/variants` | partner, manager, admin | Zomato size-based variants — new Product row sharing `variantGroupId` |
+| `GET` | `/stores/:storeId/addons` | partner/manager (own store), admin, buyer, support | The store's add-on groups (the menu screen's "Add-ons" tab) — `{ addons: [{ name, count, pricePaisa, products }] }`; buyers/support see active add-ons only |
 | `GET` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin, support, buyer | Zomato dish add-ons list — buyers/support see active only; owners see all (for editing) |
 | `POST` | `/stores/:storeId/products/:productId/addons` | partner/manager (own store), admin | Create add-on `{ name, pricePaisa (int paisa ≥ 0) }` |
 | `PATCH` | `/addons/:id` | partner/manager (own store), admin | Update add-on `{ name?, pricePaisa?, active? }` |

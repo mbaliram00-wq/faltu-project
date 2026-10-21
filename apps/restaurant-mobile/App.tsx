@@ -345,6 +345,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
   /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
   const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
+  /** Swiggy's menu screen tabs: Menu Items | Add-ons. */
+  const [menuTab, setMenuTab] = useState<'items' | 'addons'>('items');
+  /** "+ Create Category" (Swiggy's menu header). */
+  const [showCreateCategory, setShowCreateCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  /** The store's add-on groups (the "Add-ons" tab). */
+  const [storeAddons, setStoreAddons] = useState<{ name: string; count: number; pricePaisa: number; products: number }[]>([]);
   const [editImageUrlValue, setEditImageUrlValue] = useState('');
   const [devBusy, setDevBusy] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -599,6 +606,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setDishRatings(await api.dishRatings(sid, 8));
           } catch {
             setDishRatings([]);
+          }
+          try {
+            setStoreAddons((await api.listStoreAddons(sid)).addons ?? []);
+          } catch {
+            setStoreAddons([]);
           }
           // Zomato Grow (shot-5): partner-only campaign read; a 403 here denies,
           // an empty list means "no campaigns" — never a zeroed KPI.
@@ -1221,6 +1233,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [products, search, catFilter]);
 
   /** Menu grouped by category — Swiggy's menu screen (sections, not a flat list). */
+  /** Swiggy's "Add-ons" tab: one section listing the store's add-on groups. */
+  const addonSections = useMemo(
+    () => (storeAddons.length ? [{ title: 'Add-ons', data: storeAddons }] : []),
+    [storeAddons],
+  );
+
   const menuSections = useMemo(() => {
     const byCategory = new Map<string, StoreProduct[]>();
     for (const p of filteredProducts) {
@@ -1746,7 +1764,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ marginTop: space.sm }}>
             <Btn
               title="See business details"
-              variant="soft"
               onPress={() => {
                 setHubTab(businessTab === 'feedback' ? 'dishes' : 'overview');
                 say('Business details below');
@@ -1768,7 +1785,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const tileTargets: Partial<Record<TileId, { tab: Tab; anchor?: string }>> = {
     ratings: { tab: 'ratings' },
     growth: { tab: 'more', anchor: 'spark' },
-    services: { tab: 'more', anchor: 'support' },
     ads: { tab: 'more', anchor: 'grow' },
     payouts: { tab: 'more', anchor: 'statements' },
     help: { tab: 'more', anchor: 'support' },
@@ -1817,6 +1833,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <Feather name="chevron-left" size={18} color={colors.text} />
           <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Customer Ratings</Text>
         </Press>
+
+        {/* Swiggy's "Need Help?" link. */}
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <Press
+            onPress={() => {
+              setTab('more');
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() =>
+                  moreScrollRef.current?.scrollTo({ y: moreAnchors.current['support'] ?? 0, animated: true }),
+                ),
+              );
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Need help"
+            style={{ paddingVertical: 4 }}
+          >
+            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>Need Help?</Text>
+          </Press>
+        </View>
 
         {/* Outlet + rating badge (Swiggy's header). */}
         <View style={styles.rowBetween}>
@@ -1950,7 +1985,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 {f.repliedAt ? (
                   <Text style={{ color: colors.statusSuccess, fontSize: 12, fontWeight: '700' }}>RESOLVED ✓</Text>
                 ) : (
-                  <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '700' }}>TO REPLY</Text>
+                  <Press
+                    onPress={() => {
+                      setTab('more');
+                      requestAnimationFrame(() =>
+                        requestAnimationFrame(() =>
+                          moreScrollRef.current?.scrollTo({ y: moreAnchors.current['feedback'] ?? 0, animated: true }),
+                        ),
+                      );
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Reply to the ${f.stars} star rating`}
+                    style={{ paddingVertical: 4 }}
+                  >
+                    <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '700' }}>TO REPLY</Text>
+                  </Press>
                 )}
               </View>
               {f.comment ? (
@@ -1971,6 +2020,27 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const anchor = (key: string, children: React.ReactNode) => (
     <View onLayout={(e) => { moreAnchors.current[key] = e.nativeEvent.layout.y; }}>{children}</View>
   );
+
+  /** "+ Create Category" — the category config upsert (Swiggy's menu header). */
+  const createCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name || !storeId) {
+      say('Category name is required', 'warning');
+      return;
+    }
+    setBusy('create-category');
+    try {
+      await api.putStoreCategoryConfig(storeId, name, { listed: true });
+      setCategoryConfigs(await api.getStoreCategories(storeId));
+      setNewCategoryName('');
+      setShowCreateCategory(false);
+      say(`Category "${name}" created`);
+    } catch (e) {
+      say(friendlyError(e), 'error');
+    } finally {
+      setBusy('');
+    }
+  };
 
   /** Swiggy's home tile grid — the way into every business surface. */
   const renderFeatureTiles = () => (
@@ -2408,12 +2478,70 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const renderMenu = () => (
     <View style={styles.flex}>
       <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
+        {/* Swiggy's menu header: "Menu Items | Add-ons" + "+ Create Category". */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          {(['items', 'addons'] as const).map((t) => {
+            const on = menuTab === t;
+            return (
+              <Press
+                key={t}
+                onPress={() => setMenuTab(t)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={t === 'items' ? 'Menu items' : 'Add-ons'}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 7,
+                  borderRadius: 999,
+                  backgroundColor: on ? colors.text : colors.surfaceHigh,
+                  borderWidth: 1,
+                  borderColor: on ? colors.text : colors.border,
+                }}
+              >
+                <Text style={{ color: on ? colors.surface : colors.textSecondary, fontSize: 13, fontWeight: '600' }}>
+                  {t === 'items' ? 'Menu Items' : 'Add-ons'}
+                </Text>
+              </Press>
+            );
+          })}
+          <View style={{ flex: 1 }} />
+          <Press
+            onPress={() => setShowCreateCategory((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel="Create a category"
+            style={{ paddingVertical: 6 }}
+          >
+            <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>+ Create Category</Text>
+          </Press>
+        </View>
+        {showCreateCategory ? (
+          <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center' }}>
+            <TextInput
+              style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+              value={newCategoryName}
+              onChangeText={setNewCategoryName}
+              placeholder="Category name (e.g. Breakfast Specials)"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="New category name"
+            />
+            <Btn
+              title="Create"
+              compact
+              loading={busy === 'create-category'}
+              onPress={() => void createCategory()}
+              accessibilityLabel="Create the category"
+            />
+            <Btn title="Cancel" compact variant="ghost" onPress={() => setShowCreateCategory(false)} />
+          </View>
+        ) : null}
+        {menuTab === 'items' ? (
+        <>
         <View style={{ flexDirection: 'row', gap: space.xs }}>
           <TextInput
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search dishes…"
+            placeholder="Search for items"
             placeholderTextColor={colors.textMuted}
             accessibilityLabel="Search menu"
           />
@@ -2482,7 +2610,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             </Press>
           ))}
         </View>
+        </>
+        ) : null}
       </View>
+      {menuTab === 'items' ? (
       <SectionList
         style={{ flex: 1 }}
         sections={menuSections}
@@ -2759,6 +2890,37 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           )
         }
       />
+      ) : (
+          /* Swiggy's "Add-ons" tab: the store's add-on groups. */
+          <SectionList
+            style={{ flex: 1 }}
+            sections={addonSections}
+            keyExtractor={(a) => a.name}
+            refreshControl={refreshControl}
+            contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}
+            stickySectionHeadersEnabled={false}
+            renderSectionHeader={({ section }) => (
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700', marginTop: space.md }}>
+                {section.title}
+              </Text>
+            )}
+            renderItem={({ item }) => (
+              <Card style={{ marginTop: space.xs }}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.text, fontWeight: '600' }}>{item.name}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                      {item.products} {item.products === 1 ? 'dish' : 'dishes'} · {paisa(item.pricePaisa)}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            )}
+            ListEmptyComponent={
+              <Empty icon="tag" title="No add-ons yet" sub="Add-ons are set per dish in the editor" />
+            }
+          />
+        )}
     </View>
   );
 
@@ -2893,7 +3055,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {isOwnerRole && store ? (
         <>
-          <SectionTitle>Feedback</SectionTitle>
+          {anchor('feedback', <SectionTitle>Feedback</SectionTitle>)}
       <Card>
         {store?.rating ? (
           <Text style={{ color: colors.text, fontWeight: '600' }}>

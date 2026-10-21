@@ -8,11 +8,24 @@ import {
 } from './partner-ia.js';
 
 describe('Swiggy home IA', () => {
-  it('keeps the Business card tabs and the eight feature tiles', () => {
+  it('keeps the Business card tabs and the feature tiles', () => {
     expect(BUSINESS_TABS.map((t) => t.label)).toEqual(['Sales', 'Feedback', 'Customers']);
-    expect(FEATURE_TILES).toHaveLength(8);
     expect(FEATURE_TILES[0]?.label).toBe('Customer\nRatings');
     expect(FEATURE_TILES[1]?.badge).toBe('NEW');
+  });
+
+  it('only lists tiles that have a surface behind them', () => {
+    // Swiggy also lists Restaurant Services and Discounts; Faltu has neither,
+    // so a tile must never point at something else.
+    const ids = FEATURE_TILES.map((t) => t.id);
+    expect(ids).toEqual(['ratings', 'growth', 'ads', 'payouts', 'help', 'past']);
+    expect(ids).not.toContain('services');
+    expect(ids).not.toContain('discounts');
+  });
+
+  it('uses icon names the icon set actually ships', () => {
+    // 'megaphone' is not a Feather glyph — it rendered as "?".
+    for (const t of FEATURE_TILES) expect(t.icon).not.toBe('megaphone');
   });
 });
 

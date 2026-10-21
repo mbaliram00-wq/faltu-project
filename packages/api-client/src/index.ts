@@ -2267,6 +2267,10 @@ export interface FaltuApiClient {
   ) => Promise<StoreProduct>;
   /** Zomato parity: merchant help centre — store-scoped support cases. */
   getStoreSupportCases: (storeId: string) => Promise<SupportCase[]>;
+  /** Store-level add-on groups (the menu screen's "Add-ons" tab). */
+  listStoreAddons: (storeId: string) => Promise<{
+    addons: { name: string; count: number; pricePaisa: number; products: number }[];
+  }>;
   createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
   patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
   replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
@@ -4056,6 +4060,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'PUT',
         `/stores/${encodeURIComponent(storeId)}/categories/${encodeURIComponent(categoryName)}`,
         input,
+      ),
+    /** Store-level add-on groups (the menu screen's "Add-ons" tab). */
+    listStoreAddons: (storeId: string) =>
+      request<{ addons: { name: string; count: number; pricePaisa: number; products: number }[] }>(
+        'GET',
+        `/stores/${encodeURIComponent(storeId)}/addons`,
       ),
     getStoreSupportCases: (storeId: string) =>
       request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),

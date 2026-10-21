@@ -22,15 +22,7 @@ export const BUSINESS_TABS: BusinessTabDef[] = [
 ];
 
 /** Feature tiles on Swiggy's home, in their order. */
-export type TileId =
-  | 'ratings'
-  | 'growth'
-  | 'services'
-  | 'ads'
-  | 'discounts'
-  | 'payouts'
-  | 'help'
-  | 'past';
+export type TileId = 'ratings' | 'growth' | 'ads' | 'payouts' | 'help' | 'past';
 
 export interface FeatureTile {
   id: TileId;
@@ -48,9 +40,10 @@ export interface FeatureTile {
 export const FEATURE_TILES: FeatureTile[] = [
   { id: 'ratings', label: 'Customer\nRatings', icon: 'star' },
   { id: 'growth', label: 'Growth\nBuddy', icon: 'trending-up', badge: 'NEW' },
-  { id: 'services', label: 'Restaurant\nServices', icon: 'tool' },
-  { id: 'ads', label: 'Ads', icon: 'megaphone' },
-  { id: 'discounts', label: 'Discounts', icon: 'tag' },
+  // Swiggy also lists Restaurant Services and Discounts; Faltu has no
+  // services catalogue and no partner discount builder, so those doors are
+  // not rendered rather than pointed at something else.
+  { id: 'ads', label: 'Ads', icon: 'speaker' },
   { id: 'payouts', label: 'Payouts &\nFinance', icon: 'credit-card' },
   { id: 'help', label: 'Help\nCentre', icon: 'message-circle' },
   { id: 'past', label: 'Past Orders', icon: 'rotate-ccw' },
