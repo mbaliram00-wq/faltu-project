@@ -90,8 +90,8 @@ export async function reserveLines(
         });
         if (dec.count !== 1) throw new Error('Insufficient stock');
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
-          create: { storeId, productId, quantity, status: 'HARD' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }
@@ -122,8 +122,8 @@ export async function releaseLines(
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         await tx.stockSlot.update({ where: { id: hard.id }, data: { quantity: { decrement: quantity } } });
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-          create: { storeId, productId, quantity, status: 'AVAILABLE' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }
@@ -151,8 +151,8 @@ export async function restockLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of merged) {
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-          create: { storeId, productId, quantity, status: 'AVAILABLE' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }
@@ -184,7 +184,7 @@ export async function countLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const { productId, countedQty } of lines) {
         const prev = await tx.stockSlot.findUnique({
-          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
           select: { quantity: true },
         });
         const heldRows = (await tx.stockSlot.findMany({
@@ -194,8 +194,8 @@ export async function countLines(
         const held = heldRows.reduce((n, r) => n + r.quantity, 0);
         const available = Math.max(0, countedQty - held);
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-          create: { storeId, productId, quantity: available, status: 'AVAILABLE' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity: available, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
           update: { quantity: available },
         });
         await tx.inventoryAdjustment.create({
@@ -238,8 +238,8 @@ export async function consumeLines(
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         await tx.stockSlot.update({ where: { id: hard.id }, data: { quantity: { decrement: quantity } } });
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'CONSUMED' } },
-          create: { storeId, productId, quantity, status: 'CONSUMED' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'CONSUMED', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'CONSUMED', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }
@@ -254,8 +254,17 @@ export async function consumeLines(
 export const SOFT_HOLD_MS = 60_000;
 
 /**
+ * holderKey semantics: every SOFT hold is owned by one holder — the buyer's
+ * userId for cart holds, AuthPayload.sub for staff holds. holderKey "" is the
+ * shared bucket used by non-hold rows (AVAILABLE/HARD/CONSUMED). Per-holder
+ * rows let a stale cart's hold expire without touching a live cart's hold.
+ */
+const SHARED_HOLDER = '';
+
+/**
  * Lazy expiry — no timer job; any SOFT entry point sweeps rows whose hold
- * lapsed, returning quantity to AVAILABLE. Mirrors offer expiry.
+ * lapsed, returning quantity to AVAILABLE. Per-holder rows make each cart's
+ * TTL independent (no shared-row TTL extension by other carts).
  */
 export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
   const expired = await prisma.stockSlot.findMany({
@@ -267,8 +276,8 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     for (const row of expired) {
       // Decrement in place, then delete the emptied SOFT row — never flip the
-      // row's status, or the (storeId, productId, status) unique key collides
-      // with the AVAILABLE row that still exists (qty 0).
+      // row's status, or the (storeId, productId, status, holderKey) unique
+      // key collides with the AVAILABLE row that still exists (qty 0).
       const dec = await tx.stockSlot.updateMany({
         where: { id: row.id, quantity: { gte: row.quantity } },
         data: { quantity: { decrement: row.quantity }, reservedUntil: null },
@@ -277,13 +286,14 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
       await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
       await tx.stockSlot.upsert({
         where: {
-          storeId_productId_status: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE' },
+          storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
         },
         create: {
           storeId: row.storeId,
           productId: row.productId,
           quantity: row.quantity,
           status: 'AVAILABLE',
+          holderKey: SHARED_HOLDER,
         },
         update: { quantity: { increment: row.quantity } },
       });
@@ -293,13 +303,14 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
 }
 
 /**
- * Atomic multi-line cart-add hold: AVAILABLE → SOFT with reservedUntil TTL
- * (all-or-nothing). Same conditional-decrement pattern as reserveLines.
+ * Atomic multi-line cart-add hold: AVAILABLE → own SOFT row with reservedUntil
+ * TTL (all-or-nothing). Same conditional-decrement pattern as reserveLines.
  */
 export async function softReserveLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
   ttlMs: number = SOFT_HOLD_MS,
+  holderKey: string = SHARED_HOLDER,
 ): Promise<boolean> {
   const merged = mergeLines(lines);
   if (!merged) return false;
@@ -319,12 +330,13 @@ export async function softReserveLines(
         });
         if (dec.count !== 1) throw new Error('Insufficient stock');
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'SOFT' } },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'SOFT', holderKey } },
           create: {
             storeId,
             productId,
             quantity,
             status: 'SOFT',
+            holderKey,
             reservedUntil: new Date(Date.now() + ttlMs),
           },
           update: {
@@ -340,10 +352,16 @@ export async function softReserveLines(
   }
 }
 
-/** Atomic multi-line SOFT → HARD at checkout (all-or-nothing). */
+/**
+ * Atomic multi-line SOFT → HARD at checkout (all-or-nothing). Only the
+ * holder's own rows sell — another cart's live hold is never drained. When the
+ * holder has no/insufficient hold (e.g. lapse), this returns false and the
+ * caller falls back to a fresh HARD reserve.
+ */
 export async function promoteLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  holderKey: string = SHARED_HOLDER,
 ): Promise<boolean> {
   const merged = mergeLines(lines);
   if (!merged) return false;
@@ -357,14 +375,15 @@ export async function promoteLines(
             storeId,
             productId,
             status: 'SOFT',
+            holderKey,
             quantity: { gte: quantity },
           },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'HARD' } },
-          create: { storeId, productId, quantity, status: 'HARD' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }
@@ -375,10 +394,11 @@ export async function promoteLines(
   }
 }
 
-/** Atomic multi-line SOFT → AVAILABLE (cart abandon / line removal). */
+/** Atomic multi-line own-holder SOFT → AVAILABLE (cart abandon / line removal). */
 export async function releaseSoftLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  holderKey: string = SHARED_HOLDER,
 ): Promise<boolean> {
   const merged = mergeLines(lines);
   if (!merged) return false;
@@ -391,14 +411,15 @@ export async function releaseSoftLines(
             storeId,
             productId,
             status: 'SOFT',
+            holderKey,
             quantity: { gte: quantity },
           },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({
-          where: { storeId_productId_status: { storeId, productId, status: 'AVAILABLE' } },
-          create: { storeId, productId, quantity, status: 'AVAILABLE' },
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
           update: { quantity: { increment: quantity } },
         });
       }

@@ -262,10 +262,30 @@ model User {
   stores                 Store[]                 @relation("StorePartner")
 }
 
+/** Order lifecycle statuses — mirrors packages/modules/order/src/state-machine.ts. */
+enum StockSlotStatus {
+  AVAILABLE
+  SOFT
+  HARD
+  CONSUMED
+}
+
+/** Return request lifecycle (packages/modules/returns). */
+enum ReturnStatus {
+  PENDING
+  CANCELLED
+  RESOLVED
+}
+
 model Order {
   id                String              @id @default(uuid())
   buyerId           String
   storeId           String
+  // Keep String (not Prisma enum): the documented list API supports
+  // statusPrefix/statusSuffix/statusContains LIKE filters (openapi.yml), which
+  // Postgres enums cannot express. Integrity is enforced by CHECK constraint
+  // order_status_check in migration <TS>_status_enums_and_holder + the state
+  // machine. ADR-worthy if the contract drops prefix params.
   status            String              @default("CREATED")
   totalPaisa        Int                 @default(0)
   /**
@@ -526,14 +546,17 @@ model StockSlot {
   quantity      Int       @default(0)
   // AVAILABLE | SOFT | HARD | CONSUMED — SOFT rows carry a TTL hold
   // (cart add → SOFT w/ reservedUntil; checkout → HARD; expiry/abandon → AVAILABLE)
-  status        String    @default("AVAILABLE")
+  status        StockSlotStatus @default(AVAILABLE)
+  // Per-holder SOFT holds: buyer userId (or AuthPayload.sub for staff HTTP
+  // holds). Shared rows (AVAILABLE/HARD/CONSUMED) always use "".
+  holderKey     String    @default("")
   reservedUntil DateTime?
   version       Int       @default(0)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   store         Store     @relation(fields: [storeId], references: [id])
 
-  @@unique([storeId, productId, status])
+  @@unique([storeId, productId, status, holderKey])
   @@index([storeId, productId])
   @@index([status, reservedUntil])
 }
@@ -642,7 +665,7 @@ model ReturnRequest {
   description           String?
   evidenceUrls          Json?
   orderItemIds          String[]  @default([])
-  status                String    @default("PENDING")
+  status                ReturnStatus @default(PENDING)
   verified              Boolean?
   inspectorNotes        String?
   fssaiFlag             Boolean   @default(false)

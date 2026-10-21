@@ -129,10 +129,10 @@ export interface CartServiceDeps {
   resolvePromo?: ResolvePromo;
   /** Stage 25 lite — pre-checkout stock levels (AVAILABLE). */
   getAvailableForCart?: GetAvailableForCart;
-  /** StockSlot SOFT hold on cart add (CONTEXT §4). Missing → no hold. */
-  softReserveStock?: (storeId: string, lines: CartLine[]) => Promise<boolean>;
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
-  releaseSoftStock?: (storeId: string, lines: CartLine[]) => Promise<boolean>;
+  /** StockSlot SOFT hold on cart add (CONTEXT §4). Missing → no hold. holderKey = buyer identity. */
+  softReserveStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
+  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
+  releaseSoftStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
 }
 
 export interface CartStockLine {
@@ -218,12 +218,12 @@ export async function addItem(
       // store switch clears the old cart in store.addItem — free its holds
       if (current.storeId && current.storeId !== storeId && deps.releaseSoftStock) {
         try {
-          await deps.releaseSoftStock(current.storeId, current.items);
+          await deps.releaseSoftStock(current.storeId, current.items, userId);
         } catch {
           // best-effort — expired holds are swept by TTL
         }
       }
-      const ok = await deps.softReserveStock(storeId, [{ productId, quantity }]);
+      const ok = await deps.softReserveStock(storeId, [{ productId, quantity }], userId);
       if (!ok) {
         throw conflict('Requested quantity exceeds available stock', {
           code: 'CART_INSUFFICIENT_STOCK',
@@ -248,7 +248,7 @@ export async function removeItem(
     const qty = before.items.find((i) => i.productId === productId)?.quantity;
     if (qty && qty > 0) {
       try {
-        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: qty }]);
+        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: qty }], userId);
       } catch {
         // best-effort — TTL sweeps any leaked hold
       }
@@ -301,7 +301,7 @@ export async function setItemQuantity(
     const delta = oldQty - quantity;
     if (delta > 0) {
       try {
-        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: delta }]);
+        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: delta }], userId);
       } catch {
         // best-effort — TTL sweeps any leaked hold
       }
@@ -454,7 +454,7 @@ export async function clearCart(
   const cart = await store.clearCart(userId);
   if (deps.releaseSoftStock && before.storeId && before.items.length > 0) {
     try {
-      await deps.releaseSoftStock(before.storeId, before.items);
+      await deps.releaseSoftStock(before.storeId, before.items, userId);
     } catch {
       // best-effort — TTL sweeps any leaked hold
     }
@@ -847,7 +847,7 @@ export async function checkout(
   // until TTL). Best-effort: nothing left to release is a no-op.
   if (deps.releaseSoftStock && cart.storeId) {
     try {
-      await deps.releaseSoftStock(cart.storeId, cart.items);
+      await deps.releaseSoftStock(cart.storeId, cart.items, userId);
     } catch {
       // TTL sweeps leaks
     }

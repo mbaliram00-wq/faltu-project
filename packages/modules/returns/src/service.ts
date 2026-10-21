@@ -1,4 +1,5 @@
 import { prisma } from '@faltu/db';
+import type { ReturnStatus } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type {
   ReturnReasonCode,
@@ -139,7 +140,7 @@ export async function getReturnRequest(id: string): Promise<ReturnRequest | null
 
 export async function listReturnRequests(opts: {
   buyerId?: string;
-  status?: string;
+  status?: ReturnStatus;
   limit?: number;
 }): Promise<ReturnRequest[]> {
   const rows = await prisma.returnRequest.findMany({

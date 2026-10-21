@@ -678,7 +678,7 @@ describe('createOrder (service)', () => {
     await expect(
       createOrder({ buyerId, storeId, items: [{ productId, quantity: 2 }] }, { reserveLines }),
     ).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT' });
-    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }]);
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 2 }], buyerId);
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
@@ -957,7 +957,7 @@ describe('addItemsToPaidOrder', () => {
     expect(order.addedPaisa).toBe(4500);
     expect(order.paymentAmountPaisa).toBe(9000);
     expect(order.addItemsWindowMsRemaining).toBeLessThanOrEqual(ADD_ITEMS_WINDOW_MS);
-    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(reserveLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], buyerId);
     expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
   });
 
@@ -1061,7 +1061,7 @@ describe('substituteOrderItem', () => {
     expect(r.substitutionDeltaPaisa).toBe(400);
     expect(reserveLines).toHaveBeenCalledWith(storeId, [
       { productId: toProductId, quantity: 2 },
-    ]);
+    ], buyerId);
     expect(releaseLines).toHaveBeenCalledWith(storeId, [
       { productId: fromProductId, quantity: 2 },
     ]);

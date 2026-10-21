@@ -1,5 +1,6 @@
 import { Router, type Request, type Router as ExpressRouter } from 'express';
 import { requireAuth } from '@faltu/utils/auth';
+import type { ReturnStatus } from '@faltu/db';
 import { validate } from '@faltu/utils/validate';
 import { asyncHandler, badRequest, forbidden } from '@faltu/utils/error';
 import type { AuthPayload } from '@faltu/utils/auth';
@@ -66,9 +67,9 @@ export function createReturnRoutes(deps: ReturnsServiceDeps): ReturnType<typeof 
       if (!isOps && user.role !== 'buyer') {
         throw forbidden('Returns not allowed for this role');
       }
-      let status: string | undefined;
+      let status: ReturnStatus | undefined;
       if (req.query['status'] !== undefined && req.query['status'] !== '') {
-        status = String(req.query['status']).toUpperCase();
+        status = String(req.query['status']).toUpperCase() as ReturnStatus;
         if (!['PENDING', 'CANCELLED', 'RESOLVED'].includes(status)) {
           throw badRequest('status must be PENDING, CANCELLED or RESOLVED');
         }

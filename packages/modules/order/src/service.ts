@@ -125,6 +125,8 @@ const SYSTEM_AUTO_ACCEPT_ACTOR = 'system:auto-accept';
 export type StockLines = (
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  /** SOFT-hold owner for promote targeting (buyer userId); unused on release/consume. */
+  holderKey?: string,
 ) => Promise<boolean>;
 
 /** @deprecated use StockLines */
@@ -525,7 +527,7 @@ export async function createOrder(
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(input.storeId, lines);
+    const ok = await deps.reserveLines(input.storeId, lines, input.buyerId);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
     reserved = true;
   }
@@ -714,9 +716,11 @@ export async function substituteOrderItem(
     });
   }
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, [
-      { productId: toProductId, quantity: item.quantity },
-    ]);
+    const ok = await deps.reserveLines(
+      order.storeId,
+      [{ productId: toProductId, quantity: item.quantity }],
+      order.buyerId,
+    );
     if (!ok) {
       throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
     }
@@ -902,7 +906,7 @@ export async function addItemsToPaidOrder(
   const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, reserveLines);
+    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
     reserved = true;
   }

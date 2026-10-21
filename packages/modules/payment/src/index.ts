@@ -32,4 +32,5 @@ export { mockPspWebhook, mockGatewayTxId } from './mock-psp.js';
 export type { MockPspCheckout } from './mock-psp.js';
 export { createRazorpayProvider } from './razorpay.js';
 export type { RazorpayConfig, RazorpayOrder, RazorpayPayment, RazorpayRefund, RazorpayProvider } from './razorpay.js';
+export { assertLivePspInProduction } from './psp-env.js';
 

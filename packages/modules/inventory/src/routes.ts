@@ -145,7 +145,8 @@ inventoryRoutes.post(
     const storeId = req.params['storeId'] as string;
     if (!canManageStore(user, storeId)) throw forbidden('Not allowed to promote stock for this store');
     const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
-    const ok = await service.promoteLines(storeId, lines);
+    // Holds belong to the authenticated staff identity, never a shared bucket.
+    const ok = await service.promoteLines(storeId, lines, user.sub);
     if (!ok) throw conflict('Promote failed', { code: 'PROMOTE_FAILED', storeId });
     res.json({ success: true });
   }),
@@ -161,7 +162,7 @@ inventoryRoutes.post(
     const storeId = req.params['storeId'] as string;
     if (!canManageStore(user, storeId)) throw forbidden('Not allowed to soft-reserve stock for this store');
     const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
-    const ok = await service.softReserveLines(storeId, lines);
+    const ok = await service.softReserveLines(storeId, lines, undefined, user.sub);
     if (!ok) throw conflict('Soft reserve failed', { code: 'SOFT_RESERVE_FAILED', storeId });
     res.json({ success: true });
   }),
@@ -177,7 +178,7 @@ inventoryRoutes.post(
     const storeId = req.params['storeId'] as string;
     if (!canManageStore(user, storeId)) throw forbidden('Not allowed to release soft hold for this store');
     const { lines } = req.body as { lines: { productId: string; quantity: number }[] };
-    const ok = await service.releaseSoftLines(storeId, lines);
+    const ok = await service.releaseSoftLines(storeId, lines, user.sub);
     if (!ok) throw conflict('Release soft failed', { code: 'RELEASE_SOFT_FAILED', storeId });
     res.json({ success: true });
   }),

@@ -83,6 +83,7 @@ import {
   markRefunded,
   mockCardFingerprint,
   createRazorpayProvider,
+  assertLivePspInProduction,
   type RazorpayProvider,
 } from '@faltu/modules/payment';
 import {
@@ -96,6 +97,7 @@ import {
   restockLines,
   listStoreLevels,
   expireSoftReservations,
+  SOFT_HOLD_MS,
 } from '@faltu/modules/inventory';
 import {
   createNotificationRoutes,
@@ -934,12 +936,13 @@ async function isMenuStore(storeId: string): Promise<boolean> {
   return Boolean(row?.cuisine);
 }
 
-/** Mode Q reserve: promote the cart's SOFT hold, else reserve fresh AVAILABLE. */
+/** Mode Q reserve: promote the cart's own SOFT hold, else reserve fresh AVAILABLE. */
 async function reserveStoreLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
+  holderKey?: string,
 ): Promise<boolean> {
-  const promoted = await promoteLines(storeId, lines);
+  const promoted = await promoteLines(storeId, lines, holderKey);
   if (promoted) return true;
   return reserveLines(storeId, lines);
 }
@@ -1235,6 +1238,7 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   });
   logger.info('Razorpay provider initialized');
 } else {
+  assertLivePspInProduction(false, env.NODE_ENV);
   logger.info('Razorpay not configured — using mock PSP (dev only)');
 }
 
@@ -2274,10 +2278,12 @@ const cartDeps = {
   defaultCitySlug: 'gurgaon',
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
-  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → SOFT w/ 60s TTL. */
-  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => softReserveLines(storeId, lines),
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon. */
-  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[]) => releaseSoftLines(storeId, lines),
+  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
+  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
+    softReserveLines(storeId, lines, SOFT_HOLD_MS, holderKey),
+  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
+  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
+    releaseSoftLines(storeId, lines, holderKey),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });
