@@ -194,7 +194,7 @@
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 7 tests |
 | `packages/modules/images/src/images.test.ts` | images | 9 tests |
-| `packages/modules/inventory/src/inventory.test.ts` | inventory | 34 tests |
+| `packages/modules/inventory/src/inventory.test.ts` | inventory | 38 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
 | `packages/modules/moderation/src/classifier.test.ts` | moderation | 10 tests |
 | `packages/modules/moderation/src/moderation.test.ts` | moderation | 26 tests |
@@ -214,6 +214,7 @@
 | `packages/modules/payment/src/checkout.test.ts` | payment | 32 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
+| `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |
 | `packages/modules/payment/src/razorpay.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/refund-engine.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
