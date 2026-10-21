@@ -1,8 +1,8 @@
 # Dispatch Module
 
-**Last Updated:** 2026-08-03  
+**Last Updated:** 2026-10-22
 **Status: Partial** — manual + auto-assign (load + optional distance); offer path ranks by weighted multi-factor RiderScore ([DELIVERY_MATCHING.md](../DELIVERY_MATCHING.md)); H3 res-9 hex index + kRing nearest-rider query + Hungarian batch solver live; peak-window batch collector live; no Valhalla/map-match. The composition root fires `createOffers` on every `PACKED` transition (both modes) — Blinkit/Zomato skip the operator button.
-**Package:** `@faltu/modules/dispatch` · **Path:** `packages/modules/dispatch`  
+**Package:** `@faltu/modules/dispatch` · **Path:** `packages/modules/dispatch`
 **Mount:** `/dispatch` on `@faltu/monolith`
 
 ---
@@ -28,6 +28,25 @@ Writes `DispatchAssignment` and advances order **PACKED → ASSIGNED** via injec
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | FIFO PACKED; score = load×10 + km to store (when GPS known) |
 
 Default `riderId` when omitted: seed rider `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`.
+
+## Stuck-order watchdog (Stage 1 R6)
+
+`expireStaleOffers` is **lazy**: it runs only when somebody touches the offer path. An order whose
+whole offer pool let the 30s TTL lapse — with nobody re-requesting offers — would sit `PACKED`
+forever.
+
+`reofferStuckOrders(deps, { thresholdMs?, take? })` (dispatch `service.ts`, run by the monolith
+every 30s) closes that hole:
+
+1. expires stale offers,
+2. finds `PACKED` orders with **no assignment** and **no open offer** whose freshest offer
+   (or pack time, for never-offered orders) is older than `3 × OFFER_TTL_MS` (90s),
+3. re-runs `createOffers` for them — fresh ranking, the same ops escalations for an empty or
+   bad pool.
+
+Ops-noise control: an order escalated inside the last 5 minutes (`NO_AVAILABLE_RIDER` /
+`NO_GOOD_MATCH`) is **not** re-offered again, so an unstaffable order cannot flood the log.
+A single failing order never stalls the sweep — it is retried on the next pass.
 
 ## Cross-module
 

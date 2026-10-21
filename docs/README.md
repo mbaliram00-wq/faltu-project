@@ -269,7 +269,7 @@ If two documents disagree about **live** behavior, prefer code + IMPLEMENTATION_
 
 | Document | Purpose |
 | --- | --- |
-| [`adr/`](adr/) | 44 ADRs covering every major architectural decision |
+| [`adr/`](adr/) | 45 ADRs covering every major architectural decision |
 | [`adr/TEMPLATE.md`](adr/TEMPLATE.md) | ADR template with Context/Decision/Consequences/Migration Plan |
 
 ### Audit
@@ -295,6 +295,6 @@ long-lived archive folder.
 ## Quick Links
 
 - [Root README](../README.md) — project overview, architecture, installation, API reference
-- [ADR Index](DECISIONS.md) — index of all 44 architecture decisions
+- [ADR Index](DECISIONS.md) — index of all 45 architecture decisions
 - [Backend Canonical](BACKEND_CANONICAL.md) — service conventions and layering pattern
 - [App Architecture](apps/APP_ARCHITECTURE.md) — cross-app patterns and conventions

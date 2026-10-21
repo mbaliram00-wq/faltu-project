@@ -539,7 +539,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
-| `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) |
+| `POST` | `/payments/:id/refund` | admin/support | Ledger refund (no PSP) + refund-ledger row (R4). Support-role refunds require `caseId` of an open refund-intent support case bound to the order (R7) |
+| `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Webhook secret | Confirm without JWT (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |

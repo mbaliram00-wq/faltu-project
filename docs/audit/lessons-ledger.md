@@ -573,3 +573,47 @@
 - **`migrate dev` needs a shadow database that replays the whole chain** — ours is not replayable (ledger entries record mismatched history for 2026-08-era migrations), so `migrate dev` fails on old migrations no matter what the new one contains. **Rule:** for schema work, hand-write the migration + `prisma migrate deploy`; keep shadow `migrate dev` out of the local loop until the chain replays cleanly.
 - **A 1:1 "same value" quest:** the integration harness's `prisma db push --accept-data-loss` is gated by an explicit user click-through (Prisma refuses agent invocation). It ran green against the localhost dev container after consent; **do not** wire it into any hot path that touches shared or production data.
 - **`vitest run` from a package dir silently skips root `vitest.setup.ts`** (`setupFiles: ['./vitest.setup.ts']` resolves cwd-relative), so `__DEV__`/MatchMedia shims miss and suites die at import. **Rule:** run suites from the repo root (`pnpm exec vitest run <path>`), never from inside a package.
+
+## 2026-10-22 — Stage 1 wave: a frozen settlement, a lazy expiry, and a journey that must follow the assignment
+
+- **A "stuck" order is only stuck if nobody touches the path.** `expireStaleOffers` ran on every
+  offer read/write, so an order whose whole offer pool expired with no re-offer request sat
+  `PACKED` forever — the lazy expiry never ran on its own. **Rule:** any TTL that protects a
+  state machine needs a *background* sweeper, not only a check on the request path. The watchdog
+  (`reofferStuckOrders`, 30s, `3 × OFFER_TTL`) now re-offers stale `PACKED` orders, with a 5-minute
+  escalation dedupe so an unstaffable order cannot flood the ops log.
+- **`pnpm typecheck` does not typecheck the apps.** The root `tsconfig.json` excludes `apps/*` and
+  `apps/backend/*`, so `tsc --noEmit` never looks at the monolith — the app is only typechecked by
+  `pnpm build` (`tsc -b` per app), which sits **after** `lint` in the verify chain. A lint error
+  therefore masks every app-level type error: the sweep was written as
+  `reofferStuckOrders(dispatchDeps())` where `dispatchDeps` is an object, and neither
+  `pnpm typecheck` nor (because lint failed first) `pnpm build` ever looked at it. The live
+  process caught it in 30 seconds: `TypeError: dispatchDeps is not a function`.
+  **Rule:** after touching app code, run `pnpm build` (not just `pnpm typecheck`) — and a new
+  background sweeper is exercised by the live process once, not only by its unit test (the unit
+  test injects deps; the monolith wires the real ones).
+- **The weekly payout batch is a snapshot, not a live view.** `calculateWeeklySettlements` skips a
+  settlement that is already `READY` ("does not overwrite READY" — an intentional, tested rule), so
+  a delivery that lands *after* the batch ran is not in that week's settlement. An integration
+  test that asserted "the settlement contains my order" fails for a reason that has nothing to do
+  with the journey. **Rule:** assert the *input* to the money path (the assignment names the
+  rider) and the *existence* of the payout artefact, not a snapshot that is frozen by design.
+- **A delivered order is not a settled order.** `Order.status` has no `DELIVERED → SETTLED` edge:
+  `SETTLED` is the close-out of the refund/return path (`RETURNED`/`REFUNDED` →
+  `SETTLEMENT_PENDING` → `SETTLED`). A normal delivery settles on the **money** side (weekly
+  settlement → payout), not the order side. **Rule:** read the state machine before writing a
+  journey assertion — the plan's "order status=SETTLED" was a doc bug, not a code bug.
+- **The peak path has no offer to accept.** With `surge ≥ 1.5` the batch collector auto-assigns a
+  rider, so there is no `OFFERED` row and `POST /dispatch/offers/:id/accept` answers
+  `OFFER_NOT_OPEN`. A journey that hardcodes "the rider accepts an offer" only works off-peak.
+  **Rule:** an e2e journey must follow the *assignment* (`GET /dispatch/assignments/:orderId`),
+  not the mechanism that produced it — the mechanism is a config-dependent branch.
+- **The rider who delivers is not the rider you logged in as.** The assignment may belong to the
+  second rider in the pool; the delivery leg is ownership-gated (`riderOwnsAssignment`), so the
+  journey has to use the assigned rider's token. **Rule:** in a multi-actor journey, resolve the
+  actor from the server's state; never assume the one you authenticated as.
+- **The refund ledger needed a key, not just a row.** The PSP idempotency key (`refund_{paymentId}`)
+  is what makes a crash-replay update one ledger row instead of registering a second money-out —
+  a row-per-attempt ledger would have re-introduced the double-refund bug it was built to close.
+  **Rule:** a money ledger's uniqueness is the PSP's idempotency contract; store the key, not a
+  timestamp.

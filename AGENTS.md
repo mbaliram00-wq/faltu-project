@@ -26,6 +26,10 @@ pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith
 After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promotion path: rule → AGENTS.md hard rule → verify check).
 ```
 
+`pnpm typecheck` (root `tsc --noEmit`) **excludes `apps/*`** — app code is typechecked only by
+`pnpm build` (`tsc -b` per app), which runs *after* `lint` in the verify chain. Touching app code?
+Run `pnpm build` too, or a lint failure will hide the app's type errors.
+
 ## Hard rules (enforced by `pnpm verify` — violations fail CI)
 
 - **Money:** integer paisa only (₹1 = 100 paisa). Never floats, never `cents`. ADR-005.

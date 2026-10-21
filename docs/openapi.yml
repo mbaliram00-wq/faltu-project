@@ -3603,12 +3603,31 @@ paths:
 
         No PSP call. Side effect: cancel order if allowed, then CANCELLED→REFUNDED.
 
+        Stage 1 R4: every refund writes a row to the refund ledger (Refund model)
+
+        keyed by the PSP idempotency key, so a replay updates one row and never
+
+        registers a second money-out. Stage 1 R7: a support-role refund MUST pass
+
+        caseId of an open refund-intent support case bound to the payment order.
+
         '
       operationId: refundPayment
       security:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/PaymentId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                caseId:
+                  type: string
+                  format: uuid
+                  description: 'Support case authorizing this refund (required for support-role actors).'
       responses:
         '200':
           description: Payment refunded
@@ -3619,7 +3638,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Not admin/support
+          description: 'Not admin/support, or the support case is missing/not a refund intent/bound to another order'
           content:
             application/json:
               schema:
@@ -3628,6 +3647,81 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 'Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries — manual ops required (REFUND_ESCALATED)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /payments/refunds:
+    get:
+      tags:
+      - Payments
+      summary: Refund ledger (rows + window rollup)
+      description: 'Stage 1 R4 refund ledger read: the individual refund rows (payment, order, amount, status, PSP refund id, actor, reason) plus a rollup of total/processed amounts for the window. Admin/support only.'
+      operationId: listRefunds
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - PROCESSED
+          - FAILED
+      - name: orderId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: take
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+      responses:
+        '200':
+          description: Refund ledger rows + rollup
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refunds:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Refund'
+                  summary:
+                    type: object
+                    properties:
+                      totalAmountPaisa:
+                        type: integer
+                      count:
+                        type: integer
+                      processedAmountPaisa:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not admin/support
           content:
             application/json:
               schema:
@@ -15078,6 +15172,49 @@ components:
         gatewayTxId:
           type: string
           description: Present after confirmation
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Refund:
+      type: object
+      required:
+      - id
+      - paymentId
+      - orderId
+      - amountPaisa
+      - status
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        amountPaisa:
+          type: integer
+          exclusiveMinimum: 0
+        status:
+          type: string
+          enum:
+          - PENDING
+          - PROCESSED
+          - FAILED
+        pspRefundId:
+          type: string
+          description: PSP refund id (Razorpay) — absent for the mock/dev ledger path
+        reason:
+          type: string
+        actorId:
+          type: string
+          description: Who issued the refund (staff id)
         createdAt:
           type: string
           format: date-time

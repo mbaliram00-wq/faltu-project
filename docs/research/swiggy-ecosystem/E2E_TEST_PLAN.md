@@ -13,9 +13,9 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 
 | ID | Journey | Pre-condition | Success assertion |
 |---|---|---|---|
-| J1 | Buyer cart → checkout → payment success → partner accept → prep → pack → assign → pick → deliver → settle | Razorpay/mocked PSP in integration | Order `status=SETTLED`; payment matched; rider payout row exists; all events in `OrderEvent` |
+| J1 | Buyer cart → checkout → payment success → partner accept → prep → pack → assign → pick → deliver → settle | Razorpay/mocked PSP in integration | Order `status=DELIVERED` (a normal delivery is **not** order-SETTLED — SETTLED is the refund/return close-out); payment `CONFIRMED`; the delivering rider carries a weekly settlement + the assignment names that rider; all transitions in `OrderEvent` |
 | J2 | Grocery order: stock reserved → store pick (with short-pick) → handover → delivered | StockSlot levels seeded | Picklist completion + short-pick evidence records; order proceeds; refund/credit if applicable |
-| J3 | Buyer cancellation before STORE_ACCEPTED → refund issued | cancelled within allowed window | status CANCELLED↔REFUNDED; `Refund` (or Payment.refunded) consistent; settlement pending only on delivered |
+| J3 | Buyer cancellation before STORE_ACCEPTED → refund issued | cancelled within allowed window | status CANCELLED↔REFUNDED; `Refund` ledger row `PROCESSED` with the exact paisa amount; settlement pending only on delivered |
 | J4 | Return request after delivery → fraud-guard pass → RETURNED → settlement | delivered order | ReturnRequest accepted; no double refund |
 | J5 | Pin-enabled delivery (cart PIN gate) → wrong PIN × N blocks delivery confirm | config flag | DeliveryProof gate enforced; audit trail |
 | J6 | Dispatch offer accept → rider completes → earnings recorded | rider session | assignment→POD→payout ledger row |
@@ -36,6 +36,22 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 | F9 | Inventory restock races a placed order for same slot version | inventory | optimistic `version` check fails cleanly, retried once |
 | F10 | Feature flag flipped (e.g. `scan_pick`) off/on mid-run | config | behavior toggles without cache staleness >60s (Redis overlay invalidate pub/sub) |
 | F11 | Prometheus/verify floor breach regression guard | CI | `pnpm verify` covers: typecheck, tests, coverage floor, api-contract for any route change |
+
+## Coverage status (2026-10-22)
+
+| ID | Where it runs now |
+|---|---|
+| J1 | `apps/backend/monolith/src/journeys.integration.test.ts` — live server, real HTTP journey (pay → accept → prep → pack → assign → pick → deliver → rider settlement) |
+| J2 | `apps/backend/monolith/src/journeys.integration.test.ts` — dark-store journey (auto-accept → picklist → pick → pack → assign → deliver) |
+| J3 | `apps/backend/monolith/src/journeys.integration.test.ts` — cancel → refund → refund-ledger row |
+| F1 | `packages/modules/inventory/src/inventory.test.ts` (per-holder holds) + live race proof |
+| F2 | `packages/modules/payment/src/checkout.test.ts` (webhook idempotency) |
+| F4 | `packages/modules/dispatch/src/watchdog.test.ts` (stuck-order watchdog: re-offer + escalation dedupe) |
+| F7 | `packages/modules/payment/src/checkout.test.ts` (refund ledger: pending → processed on the same key) |
+| F8 | `apps/backend/monolith/src/lifecycle.integration.test.ts` (order Idempotency-Key) |
+
+F3, F5, F6, F9, F10, F11 are not yet covered by a named suite — F11 is the `pnpm verify` gate
+itself, the rest are Stage 2 work.
 
 ## Where the tests live
 

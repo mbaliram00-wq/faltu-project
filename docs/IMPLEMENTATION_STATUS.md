@@ -22,6 +22,10 @@
 | **Dev login**                                                           | ✅ `POST /auth/dev-login` (non-prod)                                      |
 | **Mock PSP seam**                                                       | ✅ webhook secret/HMAC + `mockPspWebhook`                                 |
 | **Stock reserve race**                                                  | ✅ conditional `updateMany` + cart SOFT TTL hold (`soft_stock_hold` flag) |
+| **Refund ledger (R4)**                                                   | ✅ `Refund` rows keyed by the PSP idempotency key (ADR-045) + `GET /payments/refunds` |
+| **Support→refund gate (R7)**                                            | ✅ support-role refunds need a linked open refund-intent case; case transition table enforced |
+| **Stuck-dispatch watchdog (R6)**                                         | ✅ 30s sweep re-offers `PACKED` orders whose offer pool lapsed (5-min escalation dedupe) |
+| **E2E journeys J1–J3**                                                   | ✅ live integration suite (`journeys.integration.test.ts`) — food, grocery, cancel→refund |
 
 Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROTOTYPES.md](./PROTOTYPES.md).
 

@@ -14,13 +14,23 @@ Stage logic: fix correctness first, then reliability, then operations/differenti
 
 ## Stage 1 — Core reliability (P1, ~2–4 weeks)
 
-1. **R4 Refund ledger** (`Refund` model + engine writes + finance report).
-2. **R5 Partner alarm posture** — FCM high-priority new-order channel + Android alarm/fullscreen intent; partner app receives even when closed.
-3. **R6 Dispatch stuck-assignment watchdog** + escalation tests.
-4. **R7 Support state machine** + refund linkage.
-5. **E2E_TEST_PLAN** journeys J1–J3 landed as integration suites.
+1. **R4 Refund ledger** (`Refund` model + engine writes + finance report). — **Done 2026-10-22**:
+   `Refund` rows keyed by the PSP idempotency key (ADR-045), written on every refund path,
+   `GET /payments/refunds` (rows + window rollup, admin/support).
+2. **R5 Partner alarm posture** — FCM high-priority new-order channel + Android alarm/fullscreen intent; partner app receives even when closed. — **Already live**: the store leg of the order-status reaction pushes
+   `priority: 'high'` to the partner's registered devices on `PAYMENT_CONFIRMED` (menu stores only —
+   dark stores auto-accept). The Android fullscreen-intent half needs a real FCM project.
+3. **R6 Dispatch stuck-assignment watchdog** + escalation tests. — **Done 2026-10-22**:
+   `reofferStuckOrders` (30s sweep, `3 × OFFER_TTL` threshold, 5-min escalation dedupe) + unit tests.
+4. **R7 Support state machine** + refund linkage. — **Done 2026-10-22**: `SUPPORT_CASE_TRANSITIONS`
+   enforced in `updateCase`; support-role refunds require a linked open refund-intent case through
+   the injected `supportRefunds` gate (ADR-013 kept: payment never imports support).
+5. **E2E_TEST_PLAN** journeys J1–J3 landed as integration suites. — **Done 2026-10-22**:
+   `apps/backend/monolith/src/journeys.integration.test.ts` (live HTTP journeys).
 
 **Exit:** J1/J2 pass in staging against real PG/Redis; refund ledger queryable; no stuck assignments > X min in soak run.
+**Status 2026-10-22:** J1/J2/J3 pass against a live monolith + PG/Redis; refund ledger queryable; watchdog live in the monolith.
+Remaining for the full exit: the soak run (no stuck assignment > X min) and the Android fullscreen intent.
 
 ## Stage 2 — Operational quality (P2, ~4–6 weeks, feature-flagged)
 

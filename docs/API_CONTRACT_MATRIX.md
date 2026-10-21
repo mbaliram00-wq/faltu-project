@@ -139,7 +139,8 @@ Mount prefix: `/payments`
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
-| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund |
+| `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Ledger REFUNDED + order cancel/refund; writes a refund-ledger row keyed by the PSP idempotency key (R4, replay updates one row — never a second money-out); support-role refunds must pass `caseId` of an open refund-intent case bound to the order (R7) |
+| `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
 | `payment-refund-advice` | GET | `/payments/:id/refund-advice` | `packages/modules/payment/src/routes.ts` | admin/support | `getRefundAdvice` | assessRefund rules |
 
 ### Payment validators

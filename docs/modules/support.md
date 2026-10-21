@@ -1,7 +1,7 @@
 # support Module
 
-**Last Updated:** 2026-10-11  
-**Status: Implemented**  
+**Last Updated:** 2026-10-22
+**Status: Implemented**
 **Package:** `@faltu/modules/support`
  · **Mount:** `/support`
 
@@ -33,6 +33,15 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 - Buyer replies only while `OPEN`.
 - `CLOSED` rejects all writes.
 - Reopen (`RESOLVED` → `OPEN`) clears `resolvedAt`.
+- **Transition table (Stage 1 R7)** — `SUPPORT_CASE_TRANSITIONS` in `types.ts`, enforced by
+  `updateCase` (a same-status patch stays an idempotent no-op; an illegal move → 409
+  `INVALID_CASE_TRANSITION`):
+
+  | From | To |
+  | --- | --- |
+  | `OPEN` | `RESOLVED`, `CLOSED` |
+  | `RESOLVED` | `OPEN`, `CLOSED` |
+  | `CLOSED` | — (terminal) |
 
 ## HTTP
 
@@ -49,6 +58,22 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 Monolith injects `classify: (text) => ({ intent })` backed by
 `classifyTicket` + `topTicketIntent` from `@faltu/modules/moderation`.
 Classifier failure falls back to `other`.
+
+## Refund linkage (Stage 1 R7)
+
+A support case is the **authorization** for a support-role refund. The payment module never
+imports this module (ADR-013) — the monolith wires a `supportRefunds` gate into the payment
+service, which asserts:
+
+- the case exists,
+- `intent = 'refund'`,
+- the case is not `CLOSED`,
+- the case is bound to the payment's own order (`orderId`), and
+- an open case must name an order at all.
+
+After a successful refund the gate appends an audit message to the case
+("Refund issued: … paisa from payment …"). Admins may pass the same `caseId` for that audit
+note; they are not forced to.
 
 ## Out of scope (future phases)
 

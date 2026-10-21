@@ -188,6 +188,7 @@
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |
+| `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/weather.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 7 tests |
@@ -211,7 +212,7 @@
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
 | `packages/modules/payment/src/amount-sync.test.ts` | payment | 3 tests |
-| `packages/modules/payment/src/checkout.test.ts` | payment | 32 tests |
+| `packages/modules/payment/src/checkout.test.ts` | payment | 38 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |
@@ -223,7 +224,7 @@
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 3 tests |
-| `packages/modules/support/src/support.test.ts` | support | 19 tests |
+| `packages/modules/support/src/support.test.ts` | support | 23 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
@@ -247,6 +248,7 @@
 | File | Area | Behaviors covered (summary) |
 | --- | --- | --- |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
+| `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 22 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
