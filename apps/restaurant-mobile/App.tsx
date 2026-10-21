@@ -131,10 +131,18 @@ const PUSH_LABEL: Record<PushSetup | 'pending', string> = {
 
 type Tab = 'home' | 'orders' | 'menu' | 'more' | 'ratings';
 
+/**
+ * Bottom bar, ordered like Swiggy's partner nav (their own bundle:
+ * Orders, Growth Buddy, Growth, Menu, Complaints, Ratings, Reports, Finance).
+ * The destinations Faltu has today are Orders, the business dashboard
+ * (Swiggy's "Growth Buddy"), Menu, Ratings, and an overflow that carries
+ * Growth, Complaints, Finance and Manage Outlets & Staff.
+ */
 const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { key: 'home', label: 'Home', icon: 'home' },
   { key: 'orders', label: 'Orders', icon: 'clipboard' },
+  { key: 'home', label: 'Business', icon: 'trending-up' },
   { key: 'menu', label: 'Menu', icon: 'book' },
+  { key: 'ratings', label: 'Ratings', icon: 'star' },
   { key: 'more', label: 'More', icon: 'more-horizontal' },
 ];
 
@@ -1823,16 +1831,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       : null;
     return (
       <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-        {/* Swiggy pushes this screen (it has a back arrow). */}
-        <Press
-          onPress={() => setTab('home')}
-          accessibilityRole="button"
-          accessibilityLabel="Back to home"
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-        >
-          <Feather name="chevron-left" size={18} color={colors.text} />
-          <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Customer Ratings</Text>
-        </Press>
+        {/* Swiggy's ratings screen (a nav destination, not a pushed page). */}
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Customer Ratings</Text>
 
         {/* Swiggy's "Need Help?" link. */}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
@@ -2945,7 +2945,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </Card>
       {isOwnerRole ? (
         <>
-          <SectionTitle>Outlets &amp; staff</SectionTitle>
+          <SectionTitle>Manage Outlets &amp; Staff</SectionTitle>
           <Card>
             {myStores.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>No outlets yet</Text>
@@ -3055,7 +3055,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {isOwnerRole && store ? (
         <>
-          {anchor('feedback', <SectionTitle>Feedback</SectionTitle>)}
+          {anchor('feedback', <SectionTitle>Ratings</SectionTitle>)}
       <Card>
         {store?.rating ? (
           <Text style={{ color: colors.text, fontWeight: '600' }}>
@@ -3149,7 +3149,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {canSeeStatements ? (
         <>
-      {anchor('statements', <SectionTitle>Statements</SectionTitle>)}
+      {anchor('statements', <SectionTitle>Finance</SectionTitle>)}
       <Card>
         {settlements.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -3382,7 +3382,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {role === 'partner' || role === 'admin' ? (
         <>
-          {anchor('grow', <SectionTitle>Grow · sponsored dishes</SectionTitle>)}
+          {anchor('grow', <SectionTitle>Growth · sponsored dishes</SectionTitle>)}
           <Card>
             {adCampaigns.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -3460,7 +3460,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </>
       ) : null}
 
-          {anchor('support', <SectionTitle>Help centre</SectionTitle>)}
+          {anchor('support', <SectionTitle>Complaints</SectionTitle>)}
       <Card>
         {storeCases.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>No support threads</Text>

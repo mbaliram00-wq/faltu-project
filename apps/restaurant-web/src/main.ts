@@ -12,6 +12,8 @@ import {
   type StoreProduct,
   type StoreReport,
   type MetricsResult,
+  type PayoutSettlement,
+  type SupportCase,
 } from '@faltu/api-client';
 import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
@@ -116,6 +118,8 @@ const menuAddons = new Map<string, Addon[]>();
 /** P2 feedback: aggregate + items, search/star filters applied client-side. */
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
+let settlements: PayoutSettlement[] = [];
+let supportCases: SupportCase[] = [];
 let feedbackLoadError = '';
 let feedbackActionError = '';
 let feedbackQuery = '';
@@ -395,6 +399,9 @@ async function refresh() {
     adCampaigns = [];
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
+  // Swiggy side-nav destinations Finance + Complaints (partner/admin reads).
+  settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
+  try { supportCases = await api.getStoreSupportCases(sid); } catch { supportCases = []; }
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
@@ -1404,6 +1411,37 @@ const SPARK_SUGGESTIONS = [
   'Were there many cancellations?',
 ];
 
+/** Swiggy's Finance destination: the store's weekly settlement statements. */
+function renderFinance(): string {
+  const body = settlements.length
+    ? `<table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+      ${settlements.map((w) => `<tr>
+        <td>${escapeHtml(w.week)}</td>
+        <td>${paisa(w.grossPaisa)}</td>
+        <td>${paisa(w.deductionsPaisa)}</td>
+        <td><strong>${paisa(w.netPaisa)}</strong></td>
+        <td><span class="badge">${escapeHtml(w.status)}</span></td>
+      </tr>`).join('\n')}
+    </tbody></table>`
+    : `<p class="muted">No settlements yet — statements appear after the first payout week.</p>`;
+  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
+}
+
+/** Swiggy's Complaints destination: the store's support cases. */
+function renderComplaints(): string {
+  const body = supportCases.length
+    ? `<table><thead><tr><th>Subject</th><th>Intent</th><th>Status</th><th>Opened</th></tr></thead><tbody>
+      ${supportCases.slice(0, 12).map((c) => `<tr>
+        <td>${escapeHtml(c.subject)}</td>
+        <td><span class="badge">${escapeHtml(c.intent)}</span></td>
+        <td><span class="badge">${escapeHtml(c.status)}</span></td>
+        <td class="muted">${escapeHtml(c.createdAt.slice(0, 10))}</td>
+      </tr>`).join('\n')}
+    </tbody></table>`
+    : `<p class="muted">No complaints — open cases land here.</p>`;
+  return `<section class="card" id="support-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Complaints</h2>${body}</section>`;
+}
+
 function renderSpark(): string {
   // Kitchen reads no KPI signal — hide the card instead of a 403 it cannot use.
   if (String(me?.role ?? '') === 'kitchen') return '';
@@ -1480,6 +1518,27 @@ function splitDishRatings(
   const sorted = [...rated].sort((a, b) => (a.avg ?? 0) - (b.avg ?? 0));
   return { low: sorted.slice(0, limit), top: sorted.slice(-limit).reverse() };
 }
+
+/**
+ * Swiggy's partner side nav — taken from their own console bundle
+ * (vendor-webapp build 1.0.02-1131, 2026-10-21): the nav is a `side-nav`
+ * of eight permission-gated destinations, each with an icon + active icon and
+ * a dropdown (Orders → Manage/Past Orders, Reports → Overview/Discount
+ * Performance/Ads Performance, Finance → Payout Overview/Download Reports).
+ * Faltu serves the same destinations from one dashboard, so the side nav
+ * scrolls to the matching section.
+ */
+const SIDE_NAV: { label: string; target: string }[] = [
+  { label: 'Orders', target: 'board' },
+  { label: 'Growth Buddy', target: 'owner-hub' },
+  { label: 'Growth', target: 'grow-section' },
+  { label: 'Menu', target: 'menu-section' },
+  { label: 'Complaints', target: 'support-section' },
+  { label: 'Ratings', target: 'feedback-section' },
+  { label: 'Reports', target: 'owner-hub' },
+  { label: 'Finance', target: 'finance-section' },
+  { label: 'Manage Outlets & Staff', target: 'scope-section' },
+];
 
 /** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
 const BUSINESS_TABS = [
@@ -1630,11 +1689,14 @@ function render() {
         ${me ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span> store <code>${escapeHtml(String(me.storeId ?? '—'))}</code></p>` : ''}
       </section>
 
-      ${
-        me && !CONSOLE_ROLES.has(String(me.role))
-          ? renderRoleNotice()
-          : renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderSpark() + renderNotifications() + renderGrow()
-      }
+      <div class="console-layout">
+        ${
+          me && !CONSOLE_ROLES.has(String(me.role))
+            ? `<div class="console-main">${renderRoleNotice()}</div>`
+            : `<nav class="side-nav" aria-label="Partner sections">${SIDE_NAV.map((n) => `<a href="#${n.target}">${escapeHtml(n.label)}</a>`).join('\n')}</nav>
+        <div class="console-main">${renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderFinance() + renderComplaints() + renderSpark() + renderNotifications() + renderGrow()}</div>`
+        }
+      </div>
     </main>
   `;
 

@@ -376,3 +376,34 @@ html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(
   background: #d4d5d9;
   color: rgba(16, 16, 16, .3);
 }
+
+/* Swiggy's partner side nav — their console uses a left `side-nav` of the same
+   destinations (extracted from their bundle, 2026-10-21). Faltu's sections
+   scroll to the destination instead of routing. */
+#restaurant-main.wrap { max-width: 58rem; }
+.console-layout { display: flex; gap: 1.25rem; align-items: flex-start; }
+.console-main { flex: 1; min-width: 0; }
+.side-nav {
+  position: sticky;
+  top: 1rem;
+  flex: 0 0 11.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.side-nav a {
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+.side-nav a:hover { background: var(--color-bg-raised); }
+@media (max-width: 48rem) {
+  .console-layout { display: block; }
+  .side-nav { position: static; flex-direction: row; flex-wrap: wrap; margin-bottom: 0.75rem; }
+}
