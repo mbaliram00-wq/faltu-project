@@ -135,12 +135,16 @@ let myStores: {
 }[] = [];
 /** Swiggy "All Outlets" business card: one report for the selected scope. */
 let business: { outlets: { id: string; name: string }[]; windowDays: number; today: { salesPaisa: number; orders: number; cancelled: number }; window: { salesPaisa: number; orders: number; cancelled: number } } | null = null;
+/** Swiggy's Business card segmented control (Sales | Feedback | Customers). */
+let businessTab: 'sales' | 'feedback' | 'customers' = 'sales';
 /** Board scope: the outlets whose orders the board shows (empty = all). */
 let outletScope: string[] = [];
 /** Zomato Grow (shot-5): this store's ad campaigns. */
 let adCampaigns: AdCampaign[] = [];
 /** Zomato feedback drill (shot-6): per-dish avg stars over rated orders. */
 let dishRatings: { productId: string; name: string | null; avg: number; orders: number }[] = [];
+/** Swiggy's ratings screen range (This week / Last week / This month). */
+let ratingRange: 'week' | 'lastweek' | 'month' = 'week';
 /** Owner's Hub range shortcut (Today/7/30 days). */
 let reportDays: number = 7;
 /** Owner's Hub active tab (UI). */
@@ -1018,7 +1022,15 @@ function renderBusinessCard(): string {
           )
           .join('')}
       </div>
-      <div class="row" style="gap:1.5rem;align-items:flex-start">
+      <div class="row" style="gap:.4rem;margin:.5rem 0" role="group" aria-label="Business view">
+        ${BUSINESS_TABS.map(
+          (t) =>
+            `<button type="button" class="lane-chip${businessTab === t.id ? ' is-on' : ''}" data-business-tab="${t.id}" aria-pressed="${businessTab === t.id}">${t.label}</button>`,
+        ).join('')}
+      </div>
+      ${
+        businessTab === 'sales'
+          ? `<div class="row" style="gap:1.5rem;align-items:flex-start">
         <div style="flex:1">
           <p class="muted" style="margin:0;font-size:.8rem">Sales</p>
           <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${paisa(b.salesPaisa)}</p>
@@ -1029,7 +1041,33 @@ function renderBusinessCard(): string {
           <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${b.cancelled}</p>
           <p class="muted" style="margin:0;font-size:.8rem">${b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}</p>
         </div>
-      </div>
+      </div>`
+          : businessTab === 'feedback'
+            ? `<div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Rating</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${store?.rating ? `★ ${store.rating.average.toFixed(1)}` : '—'}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${store?.rating?.count ?? 0} ${store?.rating?.count === 1 ? 'rating' : 'ratings'}</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Replied</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${feedback.filter((f) => f.repliedAt).length}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">of ${feedback.length} ratings</p>
+        </div>
+      </div>`
+            : `<div class="row" style="gap:1.5rem;align-items:flex-start">
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Customers</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${customerCounts.size}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">${customerCounts.size === 1 ? 'buyer' : 'buyers'} in the window</p>
+        </div>
+        <div style="flex:1">
+          <p class="muted" style="margin:0;font-size:.8rem">Orders</p>
+          <p style="margin:.1rem 0;font-size:1.35rem;font-weight:700">${b.orders}</p>
+          <p class="muted" style="margin:0;font-size:.8rem">in the window</p>
+        </div>
+      </div>`
+      }
       <div class="row" style="margin-top:.6rem">
         <button type="button" class="ghost" id="see-business">See business details</button>
       </div>
@@ -1286,11 +1324,50 @@ function renderFeedback(): string {
       </li>`;
     })
     .join('');
+  // Swiggy's ratings screen: performance window, then the low/top item split.
+  const { low: lowDishes, top: topDishes } = splitDishRatings(dishRatings, 3);
+  const performance = `
+    <h3 style="margin:1rem 0 .4rem;font-size:.95rem">Your Performance</h3>
+    <div class="row" style="gap:.4rem;flex-wrap:wrap" role="group" aria-label="Rating range">
+      ${RATING_RANGES.map(
+        (r) =>
+          `<button type="button" class="lane-chip${ratingRange === r.id ? ' is-on' : ''}" data-rating-range="${r.id}" aria-pressed="${ratingRange === r.id}">${r.label}</button>`,
+      ).join('')}
+    </div>
+    <div class="row" style="gap:1.5rem;align-items:flex-start;margin-top:.6rem">
+      <div style="flex:1">
+        <p style="margin:0 0 .3rem;font-weight:600;font-size:.85rem">Low rated items</p>
+        ${
+          lowDishes.length
+            ? lowDishes
+                .map(
+                  (d) =>
+                    `<p class="muted" style="margin:.1rem 0;font-size:.8rem">★ ${(d.avg ?? 0).toFixed(1)} ${escapeHtml(d.name ?? '')}</p>`,
+                )
+                .join('')
+            : '<p class="muted" style="margin:.1rem 0;font-size:.8rem">Nothing rated yet</p>'
+        }
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 .3rem;font-weight:600;font-size:.85rem">Top rated items</p>
+        ${
+          topDishes.length
+            ? topDishes
+                .map(
+                  (d) =>
+                    `<p class="muted" style="margin:.1rem 0;font-size:.8rem">★ ${(d.avg ?? 0).toFixed(1)} ${escapeHtml(d.name ?? '')}</p>`,
+                )
+                .join('')
+            : '<p class="muted" style="margin:.1rem 0;font-size:.8rem">Nothing rated yet</p>'
+        }
+      </div>
+    </div>`;
   return `
     <section class="card" id="feedback-section">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Feedback${
         feedbackRating ? ` · ★ ${feedbackRating.average.toFixed(1)} (${feedbackRating.count})` : ''
       }</h2>
+      ${performance}
       ${feedbackLoadError ? `<p class="muted">${escapeHtml(feedbackLoadError)}</p>` : ''}
       ${feedbackActionError ? `<p class="status-error" role="alert">${escapeHtml(feedbackActionError)}</p>` : ''}
       <div class="row" style="margin:.4rem 0">
@@ -1387,6 +1464,30 @@ function renderRoleNotice() {
  * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
  * A phone with no restaurant yet is offered the registration form.
  */
+/** Swiggy's rating ranges + the low/top split (partner app, measured 2026-10-21). */
+const RATING_RANGES = [
+  { id: 'week', label: 'This week' },
+  { id: 'lastweek', label: 'Last week' },
+  { id: 'month', label: 'This month' },
+] as const;
+
+/** Lowest / highest rated dishes, Swiggy-style. */
+function splitDishRatings(
+  dishes: { productId: string; name: string | null; avg: number | null; orders: number }[],
+  limit = 3,
+): { low: typeof dishes; top: typeof dishes } {
+  const rated = dishes.filter((d) => typeof d.avg === 'number' && d.avg > 0);
+  const sorted = [...rated].sort((a, b) => (a.avg ?? 0) - (b.avg ?? 0));
+  return { low: sorted.slice(0, limit), top: sorted.slice(-limit).reverse() };
+}
+
+/** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
+const BUSINESS_TABS = [
+  { id: 'sales', label: 'Sales' },
+  { id: 'feedback', label: 'Feedback' },
+  { id: 'customers', label: 'Customers' },
+] as const;
+
 /** Swiggy partner-app auth copy (measured 2026-10-21) — see the mobile screen. */
 const AUTH_STEPS = [
   { step: 'STEP 1', title: 'Sign in with your phone number' },
@@ -1703,6 +1804,26 @@ function render() {
     void refresh().then(() => setStatus(`Board scope: ${outletScope.length || myStores.length} outlets`));
   });
   // Business card range (Today / 7 days / 30 days) — same window as the Hub.
+  // Business card view (Sales | Feedback | Customers).
+  document.querySelectorAll('[data-business-tab]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const t = (el as HTMLElement).dataset['businessTab'];
+      if (t === 'sales' || t === 'feedback' || t === 'customers') {
+        businessTab = t;
+        render();
+      }
+    });
+  });
+  // Ratings screen range (This week / Last week / This month).
+  document.querySelectorAll('[data-rating-range]').forEach((el) => {
+    bindEvent(el, 'click', () => {
+      const r = (el as HTMLElement).dataset['ratingRange'];
+      if (r === 'week' || r === 'lastweek' || r === 'month') {
+        ratingRange = r;
+        render();
+      }
+    });
+  });
   document.querySelectorAll('[data-report-days]').forEach((el) => {
     bindEvent(el, 'click', () => {
       const d = Number((el as HTMLElement).dataset['reportDays'] ?? '7');

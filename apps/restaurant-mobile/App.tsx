@@ -89,6 +89,16 @@ import {
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
 import { AuthScreen } from './src/auth-screen';
 import {
+  BUSINESS_TABS,
+  FEATURE_TILES,
+  RATING_RANGES,
+  ratingsInRange,
+  splitDishRatings,
+  type BusinessTab,
+  type RatingRange,
+  type TileId,
+} from './src/partner-ia';
+import {
   outletAddressLine,
   outletApprovalLabel,
   outletScopeStatus,
@@ -119,7 +129,7 @@ const PUSH_LABEL: Record<PushSetup | 'pending', string> = {
   error: 'Not configured',
 };
 
-type Tab = 'home' | 'orders' | 'menu' | 'more';
+type Tab = 'home' | 'orders' | 'menu' | 'more' | 'ratings';
 
 const TABS: { key: Tab; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'home', label: 'Home', icon: 'home' },
@@ -268,6 +278,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   >([]);
   /** P2 feedback filters (Zomato Owner's Hub reviews); reply drafts live in ownerForm. */
   const [feedbackQ, setFeedbackQ] = useState('');
+  /** Swiggy's Business card segmented control (Sales | Feedback | Customers). */
+  const [businessTab, setBusinessTab] = useState<BusinessTab>('sales');
+  /** Swiggy's Ratings screen range (This week / Last week / This month). */
+  const [ratingRange, setRatingRange] = useState<RatingRange>('week');
+  /** More-tab section anchors so a home tile can land on the right section. */
+  const moreAnchors = useRef<Record<string, number>>({});
+  const moreScrollRef = useRef<ScrollView | null>(null);
   const [feedbackStars, setFeedbackStars] = useState(0);
   /** Zomato shot-6 dish drill: per-dish avg stars over recent rated orders. */
   const [dishRatings, setDishRatings] = useState<
@@ -1618,71 +1635,389 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
    * Swiggy's Business card: the scope ("All Outlets"), the window, the money
    * pair (Sales / Cancellations) and the way into the details.
    */
+  /**
+   * Swiggy's Business card: scope + a segmented control (Sales | Feedback |
+   * Customers) + the money pair + the way into the details.
+   */
   const renderBusinessCard = () => {
     const scopeLabel =
       business!.outlets.length > 1
         ? `${business!.outlets.length} outlets`
         : business!.outlets[0]?.name || 'Outlet';
     const b = business!.window;
+    const rating = store?.rating;
+    const buyers = custCounts.size;
     return (
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <Card>
           <View style={styles.rowBetween}>
-            <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Business</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{scopeLabel}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6, marginTop: space.xs, flexWrap: 'wrap' }}>
-            {[
-              { d: 1, label: 'Today' },
-              { d: 7, label: '7 days' },
-              { d: 30, label: '30 days' },
-            ].map((o) => (
-              <Btn
-                key={o.d}
-                title={o.label}
-                compact
-                variant={reportDays === o.d ? 'primary' : 'soft'}
-                onPress={() => pickReportDays(o.d)}
-                accessibilityLabel={`Business range ${o.label}`}
-                accessibilityState={{ selected: reportDays === o.d }}
-              />
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', marginTop: space.sm }}>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Sales</Text>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
-                {paisa(b.salesPaisa)}
-              </Text>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                {b.orders} {b.orders === 1 ? 'order' : 'orders'}
-              </Text>
+              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Business</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{scopeLabel}</Text>
             </View>
-            <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>Cancellations</Text>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{b.cancelled}</Text>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                {b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}
-              </Text>
-            </View>
+            <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>
+              {reportDays === 1 ? 'TODAY' : reportDays === 7 ? '7 DAYS' : '30 DAYS'}
+            </Text>
           </View>
+          {/* Segmented control — the active pill is filled, like Swiggy's. */}
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: space.xs }}>
+            {BUSINESS_TABS.map((t) => {
+              const on = businessTab === t.id;
+              return (
+                <Press
+                  key={t.id}
+                  onPress={() => setBusinessTab(t.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`Business ${t.label}`}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: on ? colors.text : colors.surfaceHigh,
+                    borderWidth: 1,
+                    borderColor: on ? colors.text : colors.border,
+                  }}
+                >
+                  <Text style={{ color: on ? colors.surface : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    {t.label}
+                  </Text>
+                </Press>
+              );
+            })}
+          </View>
+          {businessTab === 'sales' ? (
+            <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Sales</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
+                  {paisa(b.salesPaisa)}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {b.orders} {b.orders === 1 ? 'order' : 'orders'}
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Cancellations</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{b.cancelled}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {b.cancelled === 1 ? 'order cancelled' : 'orders cancelled'}
+                </Text>
+              </View>
+            </View>
+          ) : businessTab === 'feedback' ? (
+            <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Rating</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
+                  {rating ? `★ ${rating.average.toFixed(1)}` : '—'}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {rating?.count ?? 0} {rating?.count === 1 ? 'rating' : 'ratings'}
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Replied</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
+                  {feedback.filter((f) => f.repliedAt).length}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>of {feedback.length} ratings</Text>
+              </View>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Customers</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{buyers}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {buyers === 1 ? 'buyer' : 'buyers'} in the window
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.sm }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Orders</Text>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{b.orders}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>in the window</Text>
+              </View>
+            </View>
+          )}
           <View style={{ marginTop: space.sm }}>
             <Btn
               title="See business details"
               variant="soft"
               onPress={() => {
-                setHubTab('overview');
+                setHubTab(businessTab === 'feedback' ? 'dishes' : 'overview');
                 say('Business details below');
               }}
               accessibilityLabel="See business details"
-              accessibilityHint="Opens the Owner's Hub overview for this scope"
+              accessibilityHint="Opens the Owner's Hub for this scope"
             />
           </View>
         </Card>
       </View>
     );
   };
+
+  /**
+   * Which tile leads where. A tile without a surface is not rendered — an
+   * empty door is worse than no door (Faltu has no partner discount builder
+   * yet, so there is no Discounts tile).
+   */
+  const tileTargets: Partial<Record<TileId, { tab: Tab; anchor?: string }>> = {
+    ratings: { tab: 'ratings' },
+    growth: { tab: 'more', anchor: 'spark' },
+    services: { tab: 'more', anchor: 'support' },
+    ads: { tab: 'more', anchor: 'grow' },
+    payouts: { tab: 'more', anchor: 'statements' },
+    help: { tab: 'more', anchor: 'support' },
+    past: { tab: 'orders' },
+  };
+
+  const openTile = (id: TileId) => {
+    const target = tileTargets[id];
+    if (!target) return;
+    if (id === 'past') {
+      setTab('orders');
+      setOrderFilter('done');
+      return;
+    }
+    setTab(target.tab);
+    if (target.anchor) {
+      // The More tab is one long scroll: land on the anchored section.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          moreScrollRef.current?.scrollTo({ y: moreAnchors.current[target.anchor!] ?? 0, animated: true }),
+        ),
+      );
+    }
+  };
+
+  /**
+   * Swiggy's ratings screen: outlet + rating badge, "Your Performance" ranges,
+   * the low/top rated items split, then the ratings to answer.
+   */
+  const renderRatings = () => {
+    const rating = store?.rating;
+    const { low, top } = splitDishRatings(dishRatings, 3);
+    const inRange = ratingsInRange(feedback, ratingRange);
+    const avg = inRange.length
+      ? inRange.reduce((n, f) => n + f.stars, 0) / inRange.length
+      : null;
+    return (
+      <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        {/* Swiggy pushes this screen (it has a back arrow). */}
+        <Press
+          onPress={() => setTab('home')}
+          accessibilityRole="button"
+          accessibilityLabel="Back to home"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        >
+          <Feather name="chevron-left" size={18} color={colors.text} />
+          <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>Customer Ratings</Text>
+        </Press>
+
+        {/* Outlet + rating badge (Swiggy's header). */}
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }} numberOfLines={1}>
+              {store?.name || 'Outlet'}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              {myStores.length > 1 ? `${myStores.length} outlets` : 'This outlet'} ·{' '}
+              {rating?.count ?? 0} lifetime ratings
+            </Text>
+          </View>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: colors.statusSuccessSurface,
+              borderRadius: 8,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+            }}
+          >
+            <Feather name="star" size={13} color={colors.statusSuccess} />
+            <Text style={{ color: colors.statusSuccess, fontWeight: '700' }}>
+              {rating ? rating.average.toFixed(1) : '—'}
+            </Text>
+          </View>
+        </View>
+
+        {/* "Your Performance" + the range chips. */}
+        <SectionTitle>Your Performance</SectionTitle>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {RATING_RANGES.map((r) => {
+            const on = ratingRange === r.id;
+            return (
+              <Press
+                key={r.id}
+                onPress={() => setRatingRange(r.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`Rating range ${r.label}`}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: on ? colors.text : colors.surfaceHigh,
+                  borderWidth: 1,
+                  borderColor: on ? colors.text : colors.border,
+                }}
+              >
+                <Text style={{ color: on ? colors.surface : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  {r.label}
+                </Text>
+              </Press>
+            );
+          })}
+        </View>
+
+        {/* Rating trend (the count + the window average — Faltu has no rating series). */}
+        <Card>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '600' }}>Rating trend</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {inRange.length} new rating{inRange.length === 1 ? '' : 's'}
+              </Text>
+            </View>
+            <Text style={{ color: avg === null ? colors.textMuted : colors.statusSuccess, fontSize: 18, fontWeight: '700' }}>
+              {avg === null ? '—' : `★ ${avg.toFixed(1)}`}
+            </Text>
+          </View>
+        </Card>
+
+        {/* Low / top rated items (Swiggy's split). */}
+        {low.length || top.length ? (
+          <Card>
+            <View style={{ flexDirection: 'row', gap: space.md }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontWeight: '600', marginBottom: 4 }}>Low rated items</Text>
+                {low.length ? (
+                  low.map((d) => (
+                    <Text key={d.productId} style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
+                      ★ {(d.avg ?? 0).toFixed(1)} {d.name}
+                    </Text>
+                  ))
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>Nothing rated yet</Text>
+                )}
+              </View>
+              <View style={{ width: 1, backgroundColor: colors.border }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontWeight: '600', marginBottom: 4 }}>Top rated items</Text>
+                {top.length ? (
+                  top.map((d) => (
+                    <Text key={d.productId} style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
+                      ★ {(d.avg ?? 0).toFixed(1)} {d.name}
+                    </Text>
+                  ))
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>Nothing rated yet</Text>
+                )}
+              </View>
+            </View>
+          </Card>
+        ) : null}
+
+        {/* The ratings to answer. */}
+        <SectionTitle>Your Ratings</SectionTitle>
+        <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: -space.xs }}>
+          Respond to the customers and retain them now!
+        </Text>
+        {feedback.length ? (
+          feedback.map((f) => (
+            <Card key={f.orderId}>
+              <View style={styles.rowBetween}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: colors.statusSuccessSurface,
+                    borderRadius: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <Feather name="star" size={13} color={colors.statusSuccess} />
+                  <Text style={{ color: colors.statusSuccess, fontWeight: '700' }}>{f.stars}</Text>
+                </View>
+                {f.repliedAt ? (
+                  <Text style={{ color: colors.statusSuccess, fontSize: 12, fontWeight: '700' }}>RESOLVED ✓</Text>
+                ) : (
+                  <Text style={{ color: colors.statusWarning, fontSize: 12, fontWeight: '700' }}>TO REPLY</Text>
+                )}
+              </View>
+              {f.comment ? (
+                <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 6 }}>{f.comment}</Text>
+              ) : null}
+            </Card>
+          ))
+        ) : (
+          <Card>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>No ratings yet</Text>
+          </Card>
+        )}
+      </ScrollView>
+    );
+  };
+
+  /** Anchors a More-tab section so a home tile can scroll straight to it. */
+  const anchor = (key: string, children: React.ReactNode) => (
+    <View onLayout={(e) => { moreAnchors.current[key] = e.nativeEvent.layout.y; }}>{children}</View>
+  );
+
+  /** Swiggy's home tile grid — the way into every business surface. */
+  const renderFeatureTiles = () => (
+    <View style={{ paddingHorizontal: space.md, marginTop: space.md }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        {FEATURE_TILES.filter((t) => tileTargets[t.id]).map((t) => (
+          <Press
+            key={t.id}
+            onPress={() => openTile(t.id)}
+            accessibilityRole="button"
+            accessibilityLabel={t.label.replace('\n', ' ')}
+            accessibilityHint="Opens this business surface"
+            style={{
+              width: '23%',
+              aspectRatio: 1,
+              borderRadius: radius.md,
+              backgroundColor: colors.surfaceHigh,
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              padding: 4,
+            }}
+          >
+            <View>
+              <Feather name={t.icon as never} size={20} color={colors.accent} />
+              {t.badge ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -6,
+                    right: -8,
+                    backgroundColor: colors.accent,
+                    borderRadius: 6,
+                    paddingHorizontal: 4,
+                    paddingVertical: 1,
+                  }}
+                >
+                  <Text style={{ color: colors.textOnAccent, fontSize: 8, fontWeight: '700' }}>{t.badge}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 10, textAlign: 'center' }}>{t.label}</Text>
+          </Press>
+        ))}
+      </View>
+    </View>
+  );
 
   const renderHome = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
@@ -1717,6 +2052,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </View>
       {silenceBanner}
       {business ? renderBusinessCard() : null}
+      {isOwnerRole ? renderFeatureTiles() : null}
       <View style={{ paddingHorizontal: space.md, marginTop: space.xs }}>
         <View style={styles.kpiGrid}>
           <Kpi value={String(buckets.NEW)} label="New" tone={buckets.NEW ? 'warning' : 'neutral'} />
@@ -2427,7 +2763,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   const renderMore = () => (
-    <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+    <ScrollView
+      ref={moreScrollRef}
+      style={{ flex: 1 }}
+      refreshControl={refreshControl}
+      contentContainerStyle={{ padding: space.md, gap: space.md }}
+    >
       <SectionTitle>Account</SectionTitle>
       <Card>
         <Text style={{ color: colors.text, fontWeight: '600' }}>{me?.name || me?.sub || 'Partner'}</Text>
@@ -2646,7 +2987,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {canSeeStatements ? (
         <>
-      <SectionTitle>Statements</SectionTitle>
+      {anchor('statements', <SectionTitle>Statements</SectionTitle>)}
       <Card>
         {settlements.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -2821,7 +3162,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </Card>
       {role !== 'kitchen' ? (
         <>
-          <SectionTitle>Spark</SectionTitle>
+          {anchor('spark', <SectionTitle>Spark</SectionTitle>)}
           <Card>
             <Text style={{ color: colors.textMuted, fontSize: 12 }}>
               Ask about your store — sales, ratings, best sellers. Answers use real data only.
@@ -2879,7 +3220,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       ) : null}
       {role === 'partner' || role === 'admin' ? (
         <>
-          <SectionTitle>Grow · sponsored dishes</SectionTitle>
+          {anchor('grow', <SectionTitle>Grow · sponsored dishes</SectionTitle>)}
           <Card>
             {adCampaigns.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -2957,7 +3298,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </>
       ) : null}
 
-          <SectionTitle>Help centre</SectionTitle>
+          {anchor('support', <SectionTitle>Help centre</SectionTitle>)}
       <Card>
         {storeCases.length === 0 ? (
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>No support threads</Text>
@@ -3104,6 +3445,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         return isOwnerRole ? renderMenu() : renderHome();
       case 'more':
         return renderMore();
+      case 'ratings':
+        return renderRatings();
     }
   };
 
