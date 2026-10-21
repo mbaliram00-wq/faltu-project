@@ -7,7 +7,7 @@ import type {
   SupportCaseStatus,
   SupportIntent,
 } from './types.js';
-import { SUPPORT_CASE_STATUSES } from './types.js';
+import { SUPPORT_CASE_STATUSES, canTransitionSupportCase } from './types.js';
 
 export interface SupportServiceDeps {
   /**
@@ -136,6 +136,19 @@ export async function updateCase(
   if (existing.status === TERMINAL) throw conflict('Support case is closed');
   if (opts.status && !SUPPORT_CASE_STATUSES.includes(opts.status)) {
     throw badRequest('Invalid status');
+  }
+  // R7 transition machine: same-status stays an idempotent no-op; a real
+  // status move must follow SUPPORT_CASE_TRANSITIONS (CLOSED is terminal).
+  if (
+    opts.status &&
+    opts.status !== existing.status &&
+    !canTransitionSupportCase(existing.status as SupportCaseStatus, opts.status)
+  ) {
+    throw conflict(`Cannot transition support case ${existing.status} → ${opts.status}`, {
+      code: 'INVALID_CASE_TRANSITION',
+      from: existing.status,
+      to: opts.status,
+    });
   }
   const updated = await prisma.supportCase.update({
     where: { id },

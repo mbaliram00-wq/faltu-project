@@ -1600,6 +1600,75 @@ export async function acceptOffer(
 }
 
 /**
+ * Stuck-order watchdog (Stage 1 R6, E2E_TEST_PLAN F4). `expireStaleOffers` only
+ * runs when somebody touches the offer path — an order whose entire offer pool
+ * let their TTLs lapse with no re-offer request would sit PACKED forever.
+ * Sweep pass: expire stale offers, find PACKED orders without an assignment
+ * whose freshest offer (or pack time, for never-offered orders) is older than
+ * the threshold, then re-run `createOffers` (fresh ranking, same ops
+ * escalations for empty/bad pools). Re-offers within the 5-min escalation
+ * dedupe window are skipped so an unstaffable order cannot flood the ops log.
+ */
+export async function reofferStuckOrders(
+  deps: DispatchServiceDeps = {},
+  opts: { thresholdMs?: number; take?: number } = {},
+): Promise<number> {
+  const thresholdMs = opts.thresholdMs ?? 3 * OFFER_TTL_MS;
+  await expireStaleOffers(deps);
+  const rows = await prisma.order.findMany({
+    where: {
+      status: 'PACKED',
+      dispatch: { is: null },
+      offers: { none: { status: 'OFFERED' } },
+    },
+    select: {
+      id: true,
+      updatedAt: true,
+      offers: {
+        orderBy: { expiresAt: 'desc' },
+        take: 1,
+        select: { createdAt: true },
+      },
+    },
+    take: opts.take ?? 25,
+  });
+  const now = Date.now();
+  const stale = rows.filter((o) => {
+    // Anchor = when the rider-facing offer lifecyle last had a legitimate
+    // chance: offer createdAt + TTL (revived rows carry a fresh createdAt), or
+    // order pack time for orders never offered at all.
+    const anchor = o.offers[0]
+      ? o.offers[0]!.createdAt.getTime() + OFFER_TTL_MS
+      : o.updatedAt.getTime();
+    return anchor < now - thresholdMs;
+  });
+  if (stale.length === 0) return 0;
+  // Escalation dedupe: an order escalated inside the window keeps its ops row
+  // but is not re-offered again on every pass (unstaffable orders would spam).
+  const escDedupeMs = 5 * 60_000;
+  const recentlyEscalated = new Set(
+    (await listEscalations(deps))
+      .filter(
+        (e) =>
+          Date.now() - new Date(e.at).getTime() < escDedupeMs &&
+          (e.reason === 'NO_AVAILABLE_RIDER' || e.reason === 'NO_GOOD_MATCH'),
+      )
+      .map((e) => e.orderId),
+  );
+  let reoffered = 0;
+  for (const o of stale) {
+    if (recentlyEscalated.has(o.id)) continue;
+    try {
+      const offers = await createOffers(o.id, undefined, deps);
+      reoffered += offers.length > 0 ? 1 : 0;
+    } catch {
+      // One bad order must never stall the sweep; the next pass retries it.
+    }
+  }
+  return reoffered;
+}
+
+/**
  * Rider declines an open offer. Closes only this rider's offer (rivals stay
  * open); order remains PACKED — ops re-offer via `createOffers`, which
  * withdraws survivors and re-ranks the pool.

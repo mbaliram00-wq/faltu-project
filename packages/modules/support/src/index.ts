@@ -19,6 +19,8 @@ export {
   SUPPORT_AUTHOR_ROLES,
   SUPPORT_CASE_STATUSES,
   SUPPORT_INTENTS,
+  SUPPORT_CASE_TRANSITIONS,
+  canTransitionSupportCase,
 } from './types.js';
 export {
   createCaseSchema,

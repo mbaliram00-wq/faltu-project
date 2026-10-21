@@ -10,6 +10,15 @@ vi.mock('@faltu/db', () => ({
       updateMany: vi.fn(),
     },
     processedWebhook: { upsert: vi.fn() },
+    refund: {
+      upsert: vi.fn().mockImplementation(async ({ create }) => ({
+        ...create,
+        createdAt: create.createdAt ?? new Date(),
+        updatedAt: create.updatedAt ?? new Date(),
+      })),
+      findMany: vi.fn().mockResolvedValue([]),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amountPaisa: null }, _count: { _all: 0 } }),
+    },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         payment: {
@@ -435,7 +444,7 @@ describe('markFailedFromWebhook (PAYMENT_ARCHITECTURE.md 3DS table)', () => {
   });
 });
 
-import { markRefunded, adviseRefund } from './service.js';
+import { markRefunded, adviseRefund, listRefunds } from './service.js';
 
 describe('markRefunded', () => {
   beforeEach(() => {
@@ -717,6 +726,123 @@ describe('markRefunded', () => {
     await markRefunded('pay-1', 'support-1', { razorpay });
     const keys = vi.mocked(razorpay.createRefund).mock.calls.map((c) => c[3]);
     expect(keys).toEqual(['refund_pay-1', 'refund_pay-1']);
+  });
+});
+
+describe('refund ledger (Stage 1 R4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const confirmedRow = {
+    id: 'pay-1', orderId: 'ord-1', userId: 'user-1', amountPaisa: 1000,
+    status: 'CONFIRMED', provider: 'razorpay', gatewayTxId: 'gw',
+    createdAt: new Date(), updatedAt: new Date(),
+  };
+
+  it('dev refund → one PROCESSED ledger row keyed by the PSP idempotency key', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
+    vi.mocked(prisma.payment.update).mockResolvedValue({
+      ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
+      createdAt: new Date(), updatedAt: new Date(),
+    } as never);
+    await markRefunded('pay-1', 'admin-1');
+    expect(prisma.refund.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idempotencyKey: 'refund_pay-1' },
+        create: expect.objectContaining({
+          paymentId: 'pay-1', orderId: 'ord-1', amountPaisa: 1000,
+          status: 'PROCESSED', actorId: 'admin-1',
+        }),
+      }),
+    );
+  });
+
+  it('partial refund → distinct key per amount, amount recorded', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
+    vi.mocked(prisma.payment.update).mockResolvedValue({
+      ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 300,
+      createdAt: new Date(), updatedAt: new Date(),
+    } as never);
+    await markRefunded('pay-1', 'support-1', {}, 300);
+    expect(prisma.refund.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idempotencyKey: 'refund_pay-1_300' },
+        create: expect.objectContaining({ amountPaisa: 300 }),
+      }),
+    );
+    expect(prisma.refund.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('PSP pending → PENDING row, then processed retry finalizes the SAME row', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
+    vi.mocked(prisma.payment.update).mockResolvedValue({
+      ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
+      createdAt: new Date(), updatedAt: new Date(),
+    } as never);
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.refund.upsert).mockResolvedValue({
+      id: 'ref-1', paymentId: 'pay-1', orderId: 'ord-1', amountPaisa: 1000,
+      status: 'PROCESSED', pspRefundId: 'rfnd_1', reason: null, actorId: 'admin-1',
+      createdAt: new Date(), updatedAt: new Date(),
+    } as never);
+    const razorpay = {
+      createRefund: vi.fn()
+        .mockResolvedValueOnce({ id: 'rfnd_1', status: 'queued' })
+        .mockResolvedValueOnce({ id: 'rfnd_1', status: 'processed' }),
+      createOrder: vi.fn(), createPayout: vi.fn(),
+      fetchOrder: vi.fn(), fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+    };
+    await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
+      details: { code: 'REFUND_PENDING' },
+    });
+    expect(prisma.refund.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: 'PENDING', pspRefundId: 'rfnd_1' }) }),
+    );
+    await markRefunded('pay-1', 'admin-1', { razorpay });
+    // Same key both times — the chain updates one row, never a second money-out.
+    expect(prisma.refund.upsert).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(prisma.refund.upsert).mock.calls[1]![0]).toMatchObject({
+      where: { idempotencyKey: 'refund_pay-1' },
+      create: expect.objectContaining({ status: 'PROCESSED' }),
+    });
+  });
+
+  it('PSP failure → FAILED ledger row', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
+    const razorpay = {
+      createRefund: vi.fn().mockResolvedValue({ id: 'rfnd_9', status: 'failed' }),
+      createOrder: vi.fn(), createPayout: vi.fn(),
+      fetchOrder: vi.fn(), fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(), parseWebhookEvent: vi.fn(),
+    };
+    await expect(markRefunded('pay-1', 'admin-1', { razorpay })).rejects.toMatchObject({
+      details: { code: 'REFUND_FAILED' },
+    });
+    expect(prisma.refund.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: 'FAILED', pspRefundId: 'rfnd_9' }) }),
+    );
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('support-case reason lands in the ledger row', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(confirmedRow as never);
+    vi.mocked(prisma.payment.update).mockResolvedValue({
+      ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
+      createdAt: new Date(), updatedAt: new Date(),
+    } as never);
+    await markRefunded('pay-1', 'support-1', {}, undefined, 'Support case case-7');
+    expect(prisma.refund.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ reason: 'Support case case-7' }),
+      }),
+    );
+  });
+
+  it('listRefunds is staff-only', async () => {
+    await expect(listRefunds({ role: 'buyer' })).rejects.toMatchObject({ statusCode: 403 });
+    await listRefunds({ role: 'support' });
+    expect(prisma.refund.findMany).toHaveBeenCalled();
   });
 });
 

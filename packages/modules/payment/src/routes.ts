@@ -33,6 +33,19 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     gatewayTxId: z.string().min(1),
   });
 
+  /** Stage 1 R7 — support-role refunds must name the support case that authorizes them. */
+  const refundSchema = z.object({
+    caseId: z.string().uuid().optional(),
+  });
+
+  const refundListSchema = z.object({
+    status: z.enum(['PENDING', 'PROCESSED', 'FAILED']).optional(),
+    orderId: z.string().uuid().optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    take: z.coerce.number().int().min(1).max(500).optional(),
+  });
+
   paymentRoutes.post('/checkout', requireAuth, validate(checkoutSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as { sub: string } | undefined;
     const input = { ...req.body, userId: user?.sub ?? 'anon' };
@@ -639,6 +652,21 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     res.json(payment);
   }));
 
+  // Refund ledger (Stage 1 R4) — staff list + finance rollup. Registered in the
+  // static block: GET /:id would otherwise swallow '/refunds'.
+  paymentRoutes.get('/refunds', requireAuth, asyncHandler(async (req, res) => {
+    const user = (req as unknown as Record<string, unknown>).user as { sub: string; role: string };
+    const q = refundListSchema.parse(req.query);
+    const { refunds, summary } = await service.listRefunds(user, {
+      status: q.status,
+      orderId: q.orderId,
+      from: q.from,
+      to: q.to,
+      take: q.take,
+    });
+    res.json({ refunds, summary });
+  }));
+
   paymentRoutes.get('/:id', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as { sub: string; role: string };
     const id = req.params['id'] as string;
@@ -661,11 +689,30 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     res.json(confirmed);
   }));
 
-  paymentRoutes.post('/:id/refund', requireAuth, asyncHandler(async (req, res) => {
+  paymentRoutes.post('/:id/refund', requireAuth, validate(refundSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as { sub: string; role: string };
     if (!service.canRefundPayment(user)) throw forbidden('Refund not allowed for this role');
     const id = req.params['id'] as string;
-    const payment = await service.markRefunded(id, user.sub, deps);
+    const caseId = req.body?.caseId as string | undefined;
+    // R7 policy: support agents refund ONLY through an open support case on the
+    // payment's order (the gate throws forbidden on any miss). Admins may pass
+    // a caseId for the audit note; system/return-path refunds carry no case.
+    if (deps.supportRefunds && (user.role === 'support' || caseId)) {
+      if (!caseId) throw forbidden('Support refunds require a linked support case (caseId)');
+      const paymentPre = await service.getPayment(id);
+      if (!paymentPre) throw notFound('Payment');
+      await deps.supportRefunds.assertRefundAllowed(paymentPre, user.sub, caseId);
+    }
+    const payment = await service.markRefunded(
+      id,
+      user.sub,
+      deps,
+      undefined,
+      caseId ? `Support case ${caseId}` : undefined,
+    );
+    if (caseId && deps.supportRefunds) {
+      await deps.supportRefunds.appendRefundNote(payment, user.sub, caseId).catch(() => undefined);
+    }
     res.json(payment);
   }));
 

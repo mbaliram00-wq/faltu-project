@@ -7,6 +7,7 @@ import {
   replyToCase,
   updateCase,
 } from './service.js';
+import { canTransitionSupportCase } from './types.js';
 import { createCaseSchema } from './validators.js';
 
 vi.mock('@faltu/db', () => ({
@@ -281,5 +282,47 @@ describe('createCaseSchema', () => {
       orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     });
     expect(out.subject).toBe('Missing milk');
+  });
+});
+
+describe('support case state machine (Stage 1 R7)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('OPEN → RESOLVED passes and stamps resolvedAt', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue(caseRow as never);
+    vi.mocked(prisma.supportCase.update).mockResolvedValue({ ...caseRow, status: 'RESOLVED' } as never);
+    const updated = await updateCase('c1', { status: 'RESOLVED', agentId: 'agent-1' });
+    expect(updated.status).toBe('RESOLVED');
+    expect(prisma.supportCase.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'RESOLVED' }),
+      }),
+    );
+  });
+
+  it('OPEN → OPEN is an idempotent no-op (no 409)', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue(caseRow as never);
+    vi.mocked(prisma.supportCase.update).mockResolvedValue(caseRow as never);
+    await updateCase('c1', { status: 'OPEN', agentId: 'agent-1' });
+    expect(prisma.supportCase.update).toHaveBeenCalled();
+  });
+
+  it('CLOSED → anything is rejected at the door (case closed)', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ ...caseRow, status: 'CLOSED' } as never);
+    await expect(updateCase('c1', { status: 'OPEN', agentId: 'agent-1' })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(prisma.supportCase.update).not.toHaveBeenCalled();
+  });
+
+  it('machine rules table', () => {
+    expect(canTransitionSupportCase('OPEN', 'RESOLVED')).toBe(true);
+    expect(canTransitionSupportCase('OPEN', 'CLOSED')).toBe(true);
+    expect(canTransitionSupportCase('RESOLVED', 'OPEN')).toBe(true);
+    expect(canTransitionSupportCase('RESOLVED', 'CLOSED')).toBe(true);
+    expect(canTransitionSupportCase('CLOSED', 'OPEN')).toBe(false);
+    expect(canTransitionSupportCase('CLOSED', 'RESOLVED')).toBe(false);
   });
 });

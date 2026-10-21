@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
-import type { Payment, CreateCheckoutInput } from './types.js';
+import type { Payment, CreateCheckoutInput, Refund } from './types.js';
 
 export interface OrderCheckoutView {
   id: string;
@@ -37,6 +37,11 @@ export interface PaymentServiceDeps {
   razorpayWebhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
+  /**
+   * Support→refund case gate (Stage 1 R7). Injected by the monolith composition
+   * root (backed by the support module) so payment stays sibling-free.
+   */
+  supportRefunds?: SupportRefundGate;
   /** PSP fingerprint resolver — default {@link mockCardFingerprint}. */
   cardFingerprint?: (cardToken: string) => string;
   /**
@@ -424,6 +429,7 @@ export async function markRefunded(
   actorId: string,
   deps: PaymentServiceDeps = {},
   refundAmountPaisa?: number,
+  reason?: string,
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
@@ -449,22 +455,41 @@ export async function markRefunded(
     });
   }
 
+  // Refund amount (full or partial) + its idempotency key. Full refunds keep
+  // the historical `refund_{paymentId}` key (PAYMENT_ARCHITECTURE.md); a
+  // partial chain gets a distinct key per amount so two partial amounts can
+  // never collide on the PSP or in the ledger. Replay = same key = same refund.
+  const refundAmountPaisa2 = refundAmountPaisa ?? payment.amountPaisa;
+  const isPartial = refundAmountPaisa2 !== payment.amountPaisa;
+  const idempotencyKey = isPartial ? `refund_${payment.id}_${refundAmountPaisa2}` : `refund_${payment.id}`;
+  const ledgerReason = reason ?? 'Customer request';
+
   // Call Razorpay refund API if provider is configured (production).
-  // PAYMENT_ARCHITECTURE.md idempotency table: key = `transactionId:attempt`.
-  // Deterministic per payment → a retry (after crash between PSP success and
-  // ledger write) replays the SAME refund, never a second money-out.
+  let pspRefundId: string | undefined;
   if (deps.razorpay && payment.gatewayTxId) {
-    const idempotencyKey = `refund_${payment.id}`;
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
-      refundAmountPaisa ?? payment.amountPaisa,
-      { reason: 'Customer request', orderId: payment.orderId },
+      refundAmountPaisa2,
+      { reason: ledgerReason, orderId: payment.orderId },
       idempotencyKey,
     );
+    // Ledger row first (upsert on the idempotency key → replay-safe), then the
+    // payment row: the audit must exist even when a later step throws.
+    pspRefundId = razorpayRefund.id;
     if (razorpayRefund.status === 'failed') {
+      await repo.upsertRefundRow({
+        idempotencyKey,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        amountPaisa: refundAmountPaisa2,
+        status: 'FAILED',
+        pspRefundId,
+        reason: ledgerReason,
+        actorId,
+      });
       throw conflict('Razorpay refund failed', {
         code: 'REFUND_FAILED',
-        razorpayRefundId: razorpayRefund.id,
+        razorpayRefundId: pspRefundId,
       });
     }
     if (razorpayRefund.status !== 'processed') {
@@ -472,25 +497,35 @@ export async function markRefunded(
       // ledger never claims REFUNDED before funds return; retry (same key →
       // same refund) until processed. After MAX_REFUND_RETRIES the same
       // idempotent retries won't help — escalate to ops instead of looping.
+      await repo.upsertRefundRow({
+        idempotencyKey,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        amountPaisa: refundAmountPaisa2,
+        status: 'PENDING',
+        pspRefundId,
+        reason: ledgerReason,
+        actorId,
+      });
       const retryCount = await repo.bumpRefundRetry(id);
       const MAX_REFUND_RETRIES = 3;
       if (retryCount !== null && retryCount > MAX_REFUND_RETRIES) {
         throw conflict('Razorpay refund stuck pending after 3 retries — manual ops required', {
           code: 'REFUND_ESCALATED',
-          razorpayRefundId: razorpayRefund.id,
+          razorpayRefundId: pspRefundId,
           retryCount,
         });
       }
       throw conflict('Razorpay refund pending, retry shortly', {
         code: 'REFUND_PENDING',
-        razorpayRefundId: razorpayRefund.id,
+        razorpayRefundId: pspRefundId,
         status: razorpayRefund.status,
         retryCount: retryCount ?? undefined,
       });
     }
   }
 
-  const updated = await repo.updateRefunded(id, refundAmountPaisa);
+  const updated = await repo.updateRefunded(id, refundAmountPaisa2);
   if (!updated) {
     // Guard lost the race (concurrent refund already flipped it) — a 404 here
     // would lie; the truth is "already refunded / no longer refundable".
@@ -498,6 +533,20 @@ export async function markRefunded(
       code: 'PAYMENT_NOT_REFUNDABLE',
     });
   }
+  // Ledger row for the non-PSP (mock/dev) path and the replayed-PSP path; for
+  // the PSP path the row already exists (PENDING/FAILED above) and the upsert
+  // finalizes it to PROCESSED. Written before onRefunded so the audit record
+  // survives a failure in the state-advance hook.
+  await repo.upsertRefundRow({
+    idempotencyKey,
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    amountPaisa: refundAmountPaisa2,
+    status: 'PROCESSED',
+    pspRefundId,
+    reason: ledgerReason,
+    actorId,
+  });
   if (deps.onRefunded) await deps.onRefunded(updated.orderId, actorId);
   return updated;
 }
@@ -511,6 +560,30 @@ export function canViewPayment(
 
 export function canRefundPayment(user: { role: string }): boolean {
   return user.role === 'admin' || user.role === 'support';
+}
+
+/** Refund role split (Stage 1 R7): support agents act only through a linked case. */
+export interface SupportRefundGate {
+  /** Throws forbidden when a support-role refund has no valid linked case. */
+  assertRefundAllowed(payment: Payment, actorId: string, caseId: string): Promise<void>;
+  /** Audit note on the linked case after a successful refund (best-effort). */
+  appendRefundNote(payment: Payment, actorId: string, caseId: string): Promise<void>;
+}
+
+/**
+ * Finance-facing refund ledger read (Stage 1 R4): list + rollup for a window.
+ * admin/support only — refund totals are not buyer-visible data.
+ */
+export async function listRefunds(
+  user: { role: string },
+  filter: { status?: string; from?: Date; to?: Date; orderId?: string; take?: number } = {},
+): Promise<{ refunds: Refund[]; summary: Awaited<ReturnType<typeof repo.refundSummary>> }> {
+  if (!canRefundPayment(user)) throw forbidden('Refund ledger is staff-only');
+  const [refunds, summary] = await Promise.all([
+    repo.listRefundRows(filter),
+    repo.refundSummary(filter.from, filter.to),
+  ]);
+  return { refunds, summary };
 }
 
 /** Stage 1 advice from pure assessRefund rules (no account history yet). */

@@ -22,6 +22,7 @@ import {
   orderEventsKeysetWhere,
 } from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, signToken, verifyToken } from '@faltu/utils/auth';
+import { forbidden } from '@faltu/utils/error';
 import {
   bumpPhoneLimit,
   checkOtp,
@@ -108,7 +109,7 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
@@ -122,6 +123,11 @@ import {
 } from '@faltu/modules/compliance';
 import { createReturnRoutes } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
+import {
+  SUPPORT_INTENTS,
+  getCase as getSupportCase,
+  replyToCase as replyToSupportCase,
+} from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
 import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
@@ -1314,6 +1320,30 @@ app.use(
       // release inventory. Payment already FAILED — orderStock.onOrderCancelled
       // skips the refund (payment not CONFIRMED).
       await cancelOrder(orderId, actorId, orderStock, { reason: 'Payment failed', code: 'OTHER' });
+    },
+    // R7 support→refund policy gate: a support agent may refund only through an
+    // OPEN/RESOLVED refund-intent case bound to the payment's own order; every
+    // invoked refund also leaves an audit message on that case. Admins may
+    // optionally pass the same caseId for the audit note.
+    supportRefunds: {
+      assertRefundAllowed: async (payment, _actorId, caseId) => {
+        const supportCase = await getSupportCase(caseId).catch(() => null);
+        if (!supportCase) throw forbidden('Linked support case not found');
+        if (supportCase.intent !== 'refund')
+          throw forbidden('Support refunds require a refund-intent case');
+        if (supportCase.status === 'CLOSED') throw forbidden('Support case is closed');
+        if (supportCase.orderId && supportCase.orderId !== payment.orderId)
+          throw forbidden('Support case is bound to a different order');
+        if (supportCase.status === 'OPEN' && !supportCase.orderId)
+          throw forbidden('Support case must be linked to the payment order to refund');
+      },
+      appendRefundNote: async (payment, actorId, caseId) => {
+        await replyToSupportCase(caseId, {
+          authorId: actorId,
+          authorRole: 'support',
+          body: `Refund issued: ${payment.refundedAmountPaisa ?? payment.amountPaisa} paisa from payment ${payment.id} (payment now ${payment.status}).`,
+        });
+      },
     },
   }),
 );
@@ -2700,6 +2730,26 @@ function startSoftHoldSweep() {
   }, SOFT_HOLD_SWEEP_INTERVAL_MS);
 }
 
+// Dispatch watchdog (dispatch.reofferStuckOrders, E2E_TEST_PLAN F4): re-offers
+// PACKED orders whose whole offer pool lapsed with nobody re-requesting — the
+// lazy expiry only runs when someone touches the offer path. Re-offers an
+// order at most 3×OFFER_TTL apart (90s); unstaffable orders keep the ops
+// escalation their first empty pool produced (5-min dedupe inside).
+const DISPATCH_WATCHDOG_INTERVAL_MS = 30_000;
+let dispatchWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+function startDispatchWatchdog() {
+  if (dispatchWatchdogTimer) return;
+  dispatchWatchdogTimer = setInterval(async () => {
+    try {
+      const reoffered = await reofferStuckOrders(dispatchDeps);
+      if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
+    } catch (err) {
+      logger.warn({ err }, 'Dispatch watchdog sweep failed');
+    }
+  }, DISPATCH_WATCHDOG_INTERVAL_MS);
+}
+
 // Run once on startup
 setImmediate(() => {
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -2721,6 +2771,7 @@ const server = app.listen(env.PORT, () => {
   startOrderEventsBusPublisher();
   startAcceptanceSweep();
   startSoftHoldSweep();
+  startDispatchWatchdog();
 });
 
 function shutdown(signal: string) {

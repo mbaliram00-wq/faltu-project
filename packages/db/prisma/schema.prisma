@@ -439,6 +439,44 @@ model Payment {
   @@index([userId])
   @@index([status])
   @@index([createdAt])
+  refunds             Refund[]
+}
+
+/**
+ * Refund ledger (Stage 1 R4). One row per (payment, idempotency key) — i.e. one
+ * row per refund *chain* (full-refund key `refund_{paymentId}`, partial-amount
+ * key `refund_{paymentId}_{amountPaisa}`). The row's status reflects the FINAL
+ * state of that chain: PENDING while the PSP holds it, PROCESSED once money is
+ * back, FAILED when the PSP refused. Per-payment retry counts stay on
+ * Payment.refundRetryCount; the ledger is the finance-facing audit (who, why,
+ * which PSP refund id, how much) that Payment.refundedAmountPaisa alone cannot
+ * answer.
+ */
+model Refund {
+  id             String   @id @default(uuid())
+  paymentId      String
+  orderId        String
+  amountPaisa    Int
+  /**
+   * PENDING | PROCESSED | FAILED — no CHECK/enum: Payment.status is TEXT too.
+   */
+  status         String   @default("PENDING")
+  pspRefundId    String?
+  reason         String?
+  actorId        String?
+  /**
+   * Same key the PSP received (PAYMENT_ARCHITECTURE.md idempotency table) —
+   * unique, so a crash-replay of the same refund updates the row instead of
+   * creating a second one (never a second money-out).
+   */
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  payment        Payment  @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([orderId])
+  @@index([status])
 }
 
 model ProcessedWebhook {

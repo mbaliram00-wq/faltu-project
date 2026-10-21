@@ -2,6 +2,24 @@
 export const SUPPORT_CASE_STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
 export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
 
+/**
+ * Stage 1 R7 case state machine. Enforced ONLY on real transitions (same-status
+ * patches stay idempotent no-ops). Rules:
+ *   OPEN     → RESOLVED (resolvedAt) | CLOSED (fast close by an agent)
+ *   RESOLVED → OPEN (reopen) | CLOSED (accept the resolution)
+ *   CLOSED   → terminal; body/replies keep working for the audit trail but
+ *              statuses freeze forever.
+ */
+export const SUPPORT_CASE_TRANSITIONS: Record<SupportCaseStatus, readonly SupportCaseStatus[]> = {
+  OPEN: ['RESOLVED', 'CLOSED'],
+  RESOLVED: ['OPEN', 'CLOSED'],
+  CLOSED: [],
+};
+
+export function canTransitionSupportCase(from: SupportCaseStatus, to: SupportCaseStatus): boolean {
+  return SUPPORT_CASE_TRANSITIONS[from].includes(to);
+}
+
 /** Routing intents — mirrors moderation TicketIntent (no sibling imports). */
 export const SUPPORT_INTENTS = [
   'refund',
