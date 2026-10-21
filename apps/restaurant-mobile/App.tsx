@@ -87,6 +87,7 @@ import {
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import { AuthScreen } from './src/auth-screen';
 import {
   outletAddressLine,
   outletApprovalLabel,
@@ -234,6 +235,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [authOtp, setAuthOtp] = useState('');
   const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
   const [otpBusy, setOtpBusy] = useState(false);
+  /** Inline error on the sign-in card (Swiggy shows it under the field). */
+  const [authError, setAuthError] = useState('');
+  /** Server-driven OTP policy (length, expiry, attempts left). */
+  const [authPolicy, setAuthPolicy] = useState<{
+    otpLength: number;
+    expiresIn: number;
+    remainingAttempts: number;
+  } | null>(null);
   const [booting, setBooting] = useState(true);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -412,22 +421,39 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     async () => {
       const phone = toPhoneE164(authPhone);
       if (!phone) {
-        say('Enter a valid 10-digit phone', 'warning');
+        setAuthError('Enter a valid 10-digit phone');
         return;
       }
       setOtpBusy(true);
+      setAuthError('');
       try {
         const r = await fetch(`${API_BASE}/auth/otp/send`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone }),
         });
-        const j = (await r.json()) as { ok?: boolean; message?: string; error?: { message?: string } };
+        const j = (await r.json()) as {
+          ok?: boolean;
+          message?: string;
+          error?: { message?: string };
+          otpLength?: number;
+          expiresIn?: number;
+          remainingAttempts?: number;
+        };
         if (!r.ok || !j.ok) throw new Error(j.error?.message ?? j.message ?? `HTTP ${r.status}`);
+        if (j.otpLength && j.expiresIn && j.remainingAttempts !== undefined) {
+          setAuthPolicy({
+            otpLength: j.otpLength,
+            expiresIn: j.expiresIn,
+            remainingAttempts: j.remainingAttempts,
+          });
+        }
         setAuthStage('otp');
         say(`OTP sent to ${phone}`, 'info');
       } catch (e) {
-        say(friendlyError(e), 'error');
+        const msg = friendlyError(e);
+        setAuthError(msg);
+        say(msg, 'error');
       } finally {
         setOtpBusy(false);
       }
@@ -456,8 +482,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         await signIn(j.token);
         setAuthStage('phone');
         setAuthOtp('');
+        setAuthError('');
+        setAuthPolicy(null);
       } catch (e) {
-        say(friendlyError(e), 'error');
+        const msg = friendlyError(e);
+        setAuthError(msg);
+        say(msg, 'error');
       } finally {
         setOtpBusy(false);
       }
@@ -1200,68 +1230,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     return (
       <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1, justifyContent: 'center' }}>
-          <View style={{ alignItems: 'center', gap: 6 }}>
-            <Feather name="home" size={40} color={colors.accent} />
-            <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>Faltu Partner</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center' }}>
-              Partner console · {API_BASE}
-            </Text>
-          </View>
-          <Card>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Sign in with phone</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
-              Registered restaurant number + SMS OTP (Swiggy Partner style). Stored on device only.
-            </Text>
-            <TextInput
-              style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
-              keyboardType="phone-pad"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={authPhone}
-              onChangeText={setAuthPhone}
-              placeholder="9876543210"
-              placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Phone number"
-            />
-            {authStage === 'otp' ? (
-              <TextInput
-                style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, marginTop: space.xs }]}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                maxLength={6}
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={authOtp}
-                onChangeText={setAuthOtp}
-                placeholder="6-digit OTP"
-                placeholderTextColor={colors.textMuted}
-                accessibilityLabel="OTP code"
-              />
-            ) : null}
-            <View style={{ marginTop: space.sm, gap: space.xs }}>
-              <Btn
-                title={authStage === 'phone' ? 'Send OTP' : 'Verify & sign in'}
-                loading={otpBusy}
-                onPress={() => void (authStage === 'phone' ? requestOtp() : verifyOtp())}
-                accessibilityHint="Phone + SMS OTP login"
-              />
-              {authStage === 'otp' ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                  <Btn title="Resend OTP" variant="soft" loading={otpBusy} onPress={() => void requestOtp()} accessibilityLabel="Resend OTP" />
-                  <Btn
-                    title="Change number"
-                    variant="soft"
-                    onPress={() => {
-                      setAuthStage('phone');
-                      setAuthOtp('');
-                    }}
-                    accessibilityLabel="Change phone number"
-                  />
-                </View>
-              ) : null}
-            </View>
-          </Card>
+        {/* Swiggy-shaped sign-in: wordmark + headline, white "Get Started" card,
+            3-step panel, documents list. The dev card stays below it. */}
+        <AuthScreen
+          apiBase={API_BASE}
+          stage={authStage}
+          phone={authPhone}
+          code={authOtp}
+          busy={otpBusy}
+          error={authError}
+          policy={authPolicy}
+          onPhone={setAuthPhone}
+          onCode={setAuthOtp}
+          onContinue={() => void requestOtp()}
+          onVerify={() => void verifyOtp()}
+          onResend={() => void requestOtp()}
+          onChangeNumber={() => {
+            setAuthStage('phone');
+            setAuthOtp('');
+          }}
+        >
           <Card>
             <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Sign in with token (dev)</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
@@ -1291,8 +1279,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               ) : null}
             </View>
           </Card>
-          <Toast message={toast.msg} tone={toast.tone} />
-        </ScrollView>
+        </AuthScreen>
+        <Toast message={toast.msg} tone={toast.tone} />
       </View>
     );
   }

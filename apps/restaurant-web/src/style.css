@@ -187,3 +187,192 @@ html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
 html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
   color: var(--color-on-primary, #ffffff);
 }
+
+/* ── Auth screen (Swiggy partner parity) ───────────────────────────────────
+   Measured off partner.swiggy.com/food/#!/login: white "Get Started" card
+   (radius 20, padding 20/27), identifier field (radius 16, 56px), full-width
+   "Continue" (radius 5, 46px, grey until valid), terms line, 3-step panel. */
+.auth-shell {
+  max-width: 30rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 1.25rem;
+}
+.auth-brand {
+  text-align: center;
+  display: grid;
+  gap: .5rem;
+  justify-items: center;
+  padding-top: 1rem;
+}
+.auth-wordmark {
+  margin: 0;
+  font-size: .72rem;
+  letter-spacing: .16em;
+  font-weight: 600;
+  color: #e7e9ee;
+}
+.auth-rule {
+  width: 2.75rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+.auth-headline {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #fff;
+}
+.auth-subheadline {
+  margin: 0;
+  font-size: .82rem;
+  color: rgba(255, 255, 255, .6);
+}
+html.partner-console .auth-card {
+  background: #fff;
+  color: #2a3a50;
+  border-radius: 20px;
+  padding: 1.25rem 1.7rem;
+  display: grid;
+  gap: .7rem;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+html.partner-console .auth-card-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #2a3a50;
+}
+html.partner-console .auth-helper {
+  margin: 0;
+  font-size: .82rem;
+  color: #3d4051;
+}
+html.partner-console .auth-input {
+  width: 100%;
+  height: 56px;
+  border-radius: 16px;
+  border: 1px solid rgba(2, 6, 12, .15);
+  padding: 0 1.1rem;
+  font-size: 1rem;
+  color: rgba(2, 6, 12, .92);
+  background: #fff;
+}
+.auth-input::placeholder { color: rgba(2, 6, 12, .4); }
+html.partner-console .auth-error {
+  margin: 0;
+  font-size: .82rem;
+  color: #c0392b;
+}
+html.partner-console .auth-cta {
+  width: 100%;
+  height: 46px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: .95rem;
+  cursor: pointer;
+}
+html.partner-console .auth-cta:disabled {
+  background: #d4d5d9;
+  color: rgba(16, 16, 16, .3);
+  cursor: not-allowed;
+}
+.auth-links {
+  margin: 0;
+  display: flex;
+  gap: 1.1rem;
+}
+.auth-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: .82rem;
+  color: #2f5fd0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+html.partner-console .auth-terms {
+  margin: 0;
+  font-size: .82rem;
+  color: #3d4051;
+}
+.auth-terms-link { color: #2f5fd0; }
+html.partner-console .auth-steps {
+  background: #eef0fb;
+  color: #2a3a50;
+  border-radius: 16px;
+  padding: 1rem;
+  display: grid;
+  gap: .6rem;
+}
+html.partner-console .auth-kicker {
+  margin: 0;
+  font-size: .82rem;
+  color: rgba(2, 6, 12, .6);
+}
+html.partner-console .auth-steps-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #2a3a50;
+}
+.auth-step {
+  display: flex;
+  gap: .6rem;
+  align-items: flex-start;
+}
+.auth-step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--color-accent);
+  margin-top: .3rem;
+  flex: 0 0 auto;
+}
+html.partner-console .auth-step-label {
+  display: block;
+  font-size: .72rem;
+  color: rgba(2, 6, 12, .6);
+}
+html.partner-console .auth-step-text {
+  display: block;
+  font-size: .88rem;
+  font-weight: 600;
+  color: #2a3a50;
+}
+.auth-docs { display: grid; gap: .25rem; }
+.auth-doc {
+  margin: 0;
+  font-size: .82rem;
+  color: rgba(255, 255, 255, .78);
+}
+.auth-doc-dot { color: var(--color-accent); margin-right: .4rem; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The shared dark theme paints every filled button with --color-accent-strong
+   and --color-accent-deep text (dark text on a LIGHT accent). The auth CTA is
+   Swiggy orange (dark) — its label must be white. */
+html.partner-console.dark button.auth-cta:not(.ghost):not(.danger):not(.linkish),
+html.partner-console button.auth-cta:not(.ghost):not(.danger):not(.linkish) {
+  background: var(--color-accent);
+  color: #fff;
+}
+html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(.linkish) {
+  background: #d4d5d9;
+  color: rgba(16, 16, 16, .3);
+}

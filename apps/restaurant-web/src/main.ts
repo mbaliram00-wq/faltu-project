@@ -1387,6 +1387,20 @@ function renderRoleNotice() {
  * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
  * A phone with no restaurant yet is offered the registration form.
  */
+/** Swiggy partner-app auth copy (measured 2026-10-21) — see the mobile screen. */
+const AUTH_STEPS = [
+  { step: 'STEP 1', title: 'Sign in with your phone number' },
+  { step: 'STEP 2', title: 'Verify the OTP we text you' },
+  { step: 'STEP 3', title: 'Enter your restaurant details' },
+] as const;
+const AUTH_DOCUMENTS = [
+  'FSSAI License copy',
+  'Your Restaurant menu',
+  'Bank details',
+  'GSTIN',
+  'PAN card copy',
+] as const;
+
 function renderAuthCard(): string {
   if (token && me) {
     return `
@@ -1403,51 +1417,85 @@ function renderAuthCard(): string {
   const policy = authPolicy
     ? `<p class="muted">${authPolicy.otpLength}-digit code · expires in ${Math.round(authPolicy.expiresIn / 60)} min · ${authPolicy.remainingAttempts} attempt(s) left</p>`
     : '';
+  // Swiggy's auth screen: wordmark + headline, then the white "Get Started"
+  // card, then the 3-step panel and the documents list.
+  const shell = (card: string) => `
+    <div class="auth-shell">
+      <div class="auth-brand">
+        <p class="auth-wordmark">PARTNER WITH FALTU</p>
+        <span class="auth-rule"></span>
+        <h2 class="auth-headline">Grow your restaurant online</h2>
+        <p class="auth-subheadline">Reach customers far away from you</p>
+      </div>
+      ${card}
+      <div class="auth-steps">
+        <p class="auth-kicker">In just 3 easy steps</p>
+        <p class="auth-steps-title">Get your restaurant live in minutes!</p>
+        ${AUTH_STEPS.map(
+          (st) => `<div class="auth-step">
+            <span class="auth-step-dot"></span>
+            <span>
+              <span class="auth-step-label">${st.step}</span>
+              <span class="auth-step-text">${escapeHtml(st.title)}</span>
+            </span>
+          </div>`,
+        ).join('')}
+      </div>
+      <div class="auth-docs">
+        <p class="auth-kicker">For an easy form filling process, you can keep these documents handy.</p>
+        ${AUTH_DOCUMENTS.map((d) => `<p class="auth-doc"><span class="auth-doc-dot">•</span>${escapeHtml(d)}</p>`).join('')}
+      </div>
+    </div>`;
+
   if (authStage === 'otp') {
-    return `
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Enter the OTP</h2>
-        <p class="muted" style="margin:0 0 .6rem">Sent to ${escapeHtml(authPhone)}</p>
+    return shell(`
+      <section class="card auth-card">
+        <h2 class="auth-card-title">Enter the OTP</h2>
+        <p class="auth-helper">We texted a ${authPolicy?.otpLength ?? 6}-digit code to ${escapeHtml(authPhone)}</p>
         ${policy}
-        <label for="authCode">OTP code</label>
-        <input id="authCode" inputmode="numeric" autocomplete="one-time-code" value="${escapeHtml(authCode)}" />
-        ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
-        <div class="row">
-          <button type="button" id="authVerify" ${authBusy ? 'disabled' : ''}>Verify</button>
-          <button type="button" id="authBack" class="ghost">Change number</button>
-        </div>
-      </section>`;
+        <label class="sr-only" for="authCode">OTP code</label>
+        <input class="auth-input" id="authCode" inputmode="numeric" autocomplete="one-time-code" value="${escapeHtml(authCode)}" />
+        ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <button type="button" class="auth-cta" id="authVerify" ${authBusy ? 'disabled' : ''}>Verify &amp; sign in</button>
+        <p class="auth-links">
+          <button type="button" class="auth-link" id="authResend">Resend OTP</button>
+          <button type="button" class="auth-link" id="authBack">Change number</button>
+        </p>
+        <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+      </section>`);
   }
   if (authStage === 'register') {
-    return `
-      <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Register your restaurant</h2>
-        <p class="muted" style="margin:0 0 .6rem">${escapeHtml(authPhone)} has no restaurant yet. It starts closed until an admin approves it.</p>
-        <label for="authName">Your name</label>
-        <input id="authName" autocomplete="name" value="${escapeHtml(authName)}" />
-        <label for="authRestaurant">Restaurant name</label>
-        <input id="authRestaurant" value="${escapeHtml(authRestaurant)}" />
-        <label for="authLocation">Location</label>
-        <input id="authLocation" value="${escapeHtml(authLocation)}" />
-        <label for="authCuisine">Cuisine</label>
-        <input id="authCuisine" value="${escapeHtml(authCuisine)}" />
-        ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
-        <div class="row">
-          <button type="button" id="authRegister" ${authBusy ? 'disabled' : ''}>Send OTP</button>
-          <button type="button" id="authBack" class="ghost">Back</button>
-        </div>
-      </section>`;
+    return shell(`
+      <section class="card auth-card">
+        <h2 class="auth-card-title">Register your restaurant</h2>
+        <p class="auth-helper">${escapeHtml(authPhone)} has no restaurant yet. It starts closed until an admin approves it.</p>
+        <label class="sr-only" for="authName">Your name</label>
+        <input class="auth-input" id="authName" autocomplete="name" placeholder="Your name" value="${escapeHtml(authName)}" />
+        <label class="sr-only" for="authRestaurant">Restaurant name</label>
+        <input class="auth-input" id="authRestaurant" placeholder="Restaurant name" value="${escapeHtml(authRestaurant)}" />
+        <label class="sr-only" for="authLocation">Location</label>
+        <input class="auth-input" id="authLocation" placeholder="Location" value="${escapeHtml(authLocation)}" />
+        <label class="sr-only" for="authCuisine">Cuisine</label>
+        <input class="auth-input" id="authCuisine" placeholder="Cuisine" value="${escapeHtml(authCuisine)}" />
+        ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+        <button type="button" class="auth-cta" id="authRegister" ${authBusy ? 'disabled' : ''}>Send OTP</button>
+        <p class="auth-links">
+          <button type="button" class="auth-link" id="authBack">Back</button>
+        </p>
+        <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+      </section>`);
   }
-  return `
-    <section class="card">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Sign in with phone</h2>
-      <label for="authPhone">Registered phone number</label>
-      <input id="authPhone" inputmode="tel" autocomplete="tel" value="${escapeHtml(authPhone)}" />
-      ${authError ? `<p class="muted" role="alert">${escapeHtml(authError)}</p>` : ''}
-      <div class="row">
-        <button type="button" id="authSend" ${authBusy ? 'disabled' : ''}>Send OTP</button>
-      </div>
-    </section>`;
+  const canContinue = /^\+?\d{10,15}$/.test(authPhone.replace(/[\s()-]/g, '').trim());
+  return shell(`
+    <section class="card auth-card">
+      <h2 class="auth-card-title">Get Started</h2>
+      <p class="auth-helper">Enter a mobile number to continue</p>
+      <label class="sr-only" for="authPhone">Registered phone number</label>
+      <input class="auth-input" id="authPhone" inputmode="tel" autocomplete="tel" placeholder="Enter registered mobile number" value="${escapeHtml(authPhone)}" />
+      ${authError ? `<p class="auth-error" role="alert">${escapeHtml(authError)}</p>` : ''}
+      <button type="button" class="auth-cta" id="authSend" ${authBusy || !canContinue ? 'disabled' : ''}>Continue</button>
+      <p class="auth-terms">By logging in, I agree to Faltu's <a href="#terms" class="auth-terms-link">terms &amp; conditions</a></p>
+    </section>`);
 }
 
 function render() {
@@ -1550,6 +1598,23 @@ function render() {
         authPolicy = policy;
         authStage = 'otp';
         setStatus('OTP sent');
+      })
+      .catch((e) => {
+        authError = friendlyError(e);
+      })
+      .finally(() => {
+        authBusy = false;
+        render();
+      });
+  });
+  bindEvent(document.querySelector('#authResend'), 'click', () => {
+    authBusy = true;
+    authError = '';
+    render();
+    void requestPartnerOtp(API_BASE, authPhone)
+      .then((policy) => {
+        authPolicy = policy;
+        setStatus('OTP resent');
       })
       .catch((e) => {
         authError = friendlyError(e);

@@ -21,6 +21,8 @@ Paste the JWT on first launch. Stored on device only.
 
 **Login (primary):** Swiggy Partner-style phone + SMS OTP — registered restaurant number → `POST /auth/otp/send` → 6-digit OTP → `POST /auth/otp/verify` (partner role; role comes from the DB user, never the client). Local dev without an SMS webhook: set `SMS_WEBHOOK_URL` to a receiver and read the code it logs. JWT paste stays as a dev/CI fallback card.
 
+**Sign-in screen (Swiggy parity):** the auth screen mirrors the live Swiggy partner console (`src/auth-screen.tsx`, tokens + copy in `src/auth-copy.ts`) — wordmark + headline over the dark surface, a white "Get Started" card (radius 20, title 24px `#2a3a50`), the identifier field (radius 16, 56px), a full-width "Continue" (radius 5, 46px) that stays grey until the number is valid, the terms line, the 3-step panel and the "documents handy" list. The OTP stage shows the server-driven policy (code length, expiry, attempts left) and errors render inline under the field.
+
 ## Screens
 
 - **Home** — store name + rating, Pause/Resume intake, attention KPIs (new / delayed / 86'd), priority card with one CTA, live chips, Owner's Hub report (range shortcuts Today / 7 / 30 days; trailing sales/orders/cancelled + avg order value, deltas vs the previous equal window, per-day bars for this window vs the previous one, today by hour bars).
