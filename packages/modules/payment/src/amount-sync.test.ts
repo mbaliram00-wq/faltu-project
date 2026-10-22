@@ -56,6 +56,48 @@ describe('syncAmountToOrderTotal', () => {
     }
   });
 
+  it('refuses to raise a CAPTURED real-PSP payment (the delta needs a new charge)', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500, status: 'CONFIRMED' }));
+    const razorpay = {
+      createRefund: vi.fn(),
+      createOrder: vi.fn(),
+      createPayout: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+    };
+    await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE', capturedPaisa: 4500, requestedPaisa: 9000 },
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('allows the raise without a real PSP (mock PSP — the internal row is the truth)', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
+    prisma.payment.update.mockResolvedValue(row({ amountPaisa: 9000 }));
+    const out = await syncAmountToOrderTotal('ord-1', 9000);
+    expect(out?.amountPaisa).toBe(9000);
+  });
+
+  it('allows a rollback (lowering back to the captured amount)', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 9000 }));
+    prisma.payment.update.mockResolvedValue(row({ amountPaisa: 4500 }));
+    const razorpay = {
+      createRefund: vi.fn(),
+      createOrder: vi.fn(),
+      createPayout: vi.fn(),
+      fetchOrder: vi.fn(),
+      fetchPayment: vi.fn(),
+      verifyWebhookSignature: vi.fn(),
+      parseWebhookEvent: vi.fn(),
+    };
+    const out = await syncAmountToOrderTotal('ord-1', 4500, { razorpay });
+    expect(out?.amountPaisa).toBe(4500);
+    expect(prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { amountPaisa: 4500 } });
+  });
+
   it('no-ops when the amount already matches', async () => {
     prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 9000 }));
     await syncAmountToOrderTotal('ord-1', 9000);

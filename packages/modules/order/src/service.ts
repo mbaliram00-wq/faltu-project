@@ -912,18 +912,40 @@ export async function addItemsToPaidOrder(
   }
 
   const addTotal = priced.reduce((s, i) => s + i.unitPricePaisa * i.quantity, 0);
+  // Payment BEFORE the items are committed: the money must be able to absorb
+  // the delta (a captured real-PSP payment cannot — the delta needs a second
+  // charge). If it cannot, nothing is committed: the stock is released and the
+  // order keeps its paid total.
+  const prospectiveTotalPaisa = order.totalPaisa + addTotal;
+  let paymentAmountPaisa: number | null = null;
+  if (deps.onOrderTotalIncreased) {
+    try {
+      const pay = await deps.onOrderTotalIncreased(orderId, prospectiveTotalPaisa);
+      paymentAmountPaisa = pay?.amountPaisa ?? null;
+    } catch (err) {
+      if (reserved && deps.releaseLines) {
+        try {
+          await deps.releaseLines(order.storeId, reserveLines);
+        } catch {
+          /* best-effort; surface the original error */
+        }
+      }
+      throw err;
+    }
+  }
   try {
     const updated = await repo.appendOrderItems(orderId, priced, addTotal);
-    if (!updated) throw notFound('Order');
-
-    let paymentAmountPaisa: number | null = null;
-    if (deps.onOrderTotalIncreased) {
-      try {
-        const pay = await deps.onOrderTotalIncreased(orderId, updated.totalPaisa);
-        paymentAmountPaisa = pay?.amountPaisa ?? null;
-      } catch {
-        paymentAmountPaisa = null;
+    if (!updated) {
+      // The order vanished between the read and the append — put the payment
+      // back to the amount that was actually collected.
+      if (deps.onOrderTotalIncreased) {
+        try {
+          await deps.onOrderTotalIncreased(orderId, order.totalPaisa);
+        } catch {
+          /* best-effort rollback */
+        }
       }
+      throw notFound('Order');
     }
 
     return {

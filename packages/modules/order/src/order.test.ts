@@ -961,6 +961,46 @@ describe('addItemsToPaidOrder', () => {
     expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
   });
 
+  it('a refused payment sync commits nothing: no items, stock released, error surfaces', async () => {
+    const paidAt = new Date(Date.now() - 60_000);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(undefined);
+    // The money cannot absorb the delta (captured real-PSP payment).
+    const onOrderTotalIncreased = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Cannot raise a captured amount'), {
+        statusCode: 409,
+        details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+      }),
+    );
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        buyerId,
+        { reserveLines, releaseLines, onOrderTotalIncreased },
+        new Date(paidAt.getTime() + 60_000),
+      ),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    // Nothing was appended: the order keeps its paid total.
+    expect(prisma.orderItem.update).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+    expect(prisma.order.update).not.toHaveBeenCalled();
+    // The reserved stock went back.
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
   it('rejects after window', async () => {
     const paidAt = new Date(Date.now() - ADD_ITEMS_WINDOW_MS - 1000);
     vi.mocked(prisma.order.findUnique).mockResolvedValue({

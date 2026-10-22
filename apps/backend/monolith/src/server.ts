@@ -1057,7 +1057,11 @@ const orderStock: OrderServiceDeps = {
     }
   },
   onOrderTotalIncreased: async (orderId: string, totalPaisa: number) => {
-    const p = await syncAmountToOrderTotal(orderId, totalPaisa);
+    // The PSP is part of the decision: a captured real-PSP payment cannot be
+    // raised (the delta needs a second charge) — the payment module refuses.
+    const p = await syncAmountToOrderTotal(orderId, totalPaisa, {
+      razorpay: razorpayProvider,
+    });
     return p ? { amountPaisa: p.amountPaisa } : null;
   },
   /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */

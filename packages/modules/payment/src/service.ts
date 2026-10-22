@@ -54,6 +54,36 @@ export interface PaymentServiceDeps {
 
 const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
 
+/**
+ * Order states that can still receive a payment (E2E_TEST_PLAN F3). A payment
+ * that lands for any other state arrived for an order that is already gone
+ * (cancelled by the buyer, rejected by the store, refunded, delivered …) —
+ * the money must go back, not sit on a dead order.
+ */
+const PAYABLE_ORDER_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+
+/** Actor recorded for a system-initiated refund (late payment reconciliation). */
+const LATE_PAYMENT_ACTOR = 'system:late-payment';
+
+/**
+ * True when the order is no longer payable. Fails open (false) when the order
+ * view is unavailable — a missing lookup must never turn a good payment into a
+ * refund.
+ */
+async function isLatePaymentForClosedOrder(
+  orderId: string,
+  deps: PaymentServiceDeps,
+): Promise<boolean> {
+  if (!deps.getOrder) return false;
+  try {
+    const order = await deps.getOrder(orderId);
+    if (!order) return false;
+    return !PAYABLE_ORDER_STATUSES.has(order.status);
+  } catch {
+    return false;
+  }
+}
+
 export interface CheckoutBody {
   orderId: string;
   userId: string;
@@ -197,6 +227,7 @@ export async function getPayment(id: string): Promise<Payment | null> {
 export async function syncAmountToOrderTotal(
   orderId: string,
   orderTotalPaisa: number,
+  deps: PaymentServiceDeps = {},
 ): Promise<Payment | null> {
   const payment = await repo.findByOrderId(orderId);
   if (!payment) return null;
@@ -207,6 +238,23 @@ export async function syncAmountToOrderTotal(
     return payment;
   }
   if (orderTotalPaisa === payment.amountPaisa) return payment;
+  // A real PSP captured a FIXED amount: raising the internal row would claim
+  // money that was never collected (the delta needs a second charge, which
+  // Faltu cannot do yet). Refuse the raise — the order service keeps the
+  // order unchanged and the ledger keeps the captured amount. Lowering is
+  // allowed (a rollback to the captured truth).
+  const raisesCapturedAmount =
+    orderTotalPaisa > payment.amountPaisa &&
+    payment.status === 'CONFIRMED' &&
+    !!payment.gatewayTxId &&
+    !!deps.razorpay;
+  if (raisesCapturedAmount) {
+    throw conflict('Cannot raise a captured amount — the delta needs a new charge', {
+      code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+      capturedPaisa: payment.amountPaisa,
+      requestedPaisa: orderTotalPaisa,
+    });
+  }
   return repo.updateAmount(payment.id, orderTotalPaisa);
 }
 
@@ -224,6 +272,19 @@ export async function confirmPayment(
 
   const confirmed = await repo.confirmById(id, gatewayTxId);
   if (confirmed) {
+    // F3 — late payment: the money arrived for an order that is no longer
+    // payable (buyer cancelled, store rejected, …). Advancing a dead order
+    // would leave the buyer paid with no delivery and no refund, so the
+    // money goes straight back (ledger row included).
+    if (await isLatePaymentForClosedOrder(confirmed.orderId, deps)) {
+      return await markRefunded(
+        confirmed.id,
+        LATE_PAYMENT_ACTOR,
+        deps,
+        undefined,
+        'Late payment for a closed order',
+      );
+    }
     if (deps.onConfirmed) {
       await deps.onConfirmed(confirmed.orderId, actorId);
     }
