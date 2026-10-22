@@ -107,6 +107,7 @@ import {
   filterChannelsFor,
   createNotifier,
   deviceTokenOf,
+  deleteDeviceTokenOf,
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
@@ -913,6 +914,9 @@ const channelProviders = createChannelProviders(process.env, {
   getDeviceToken: async (userId: string) => {
     const row = await deviceTokenOf(userId);
     return row?.token ?? process.env['PUSH_DEVICE_TOKEN'] ?? null;
+  },
+  onTokenInvalid: async (userId, token) => {
+    await deleteDeviceTokenOf(userId, token);
   },
 });
 

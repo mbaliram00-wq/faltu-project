@@ -107,7 +107,7 @@ import {
 } from './src/partner-scope';
 import { funnelPct, barScaleMax, HUB_TABS, type HubTab } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
-import { registerForPush, subscribeToOrderPush, type PushSetup } from './src/push';
+import { registerForPush, initialOrderPush, subscribeToOrderPush, type PushSetup } from './src/push';
 import { ticketHtml } from './src/ticket-format';
 import { printTicket, shareTicket } from './src/ticket';
 
@@ -373,6 +373,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [rejectPicker, setRejectPicker] = useState(false);
   const ackedRef = useRef<Set<string>>(new Set());
   const seenEventsRef = useRef<Set<string>>(new Set());
+  /** One-shot guard: the cold-start tap is read at most once per app session. */
+  const coldStartRef = useRef<boolean>(false);
   const firstLoad = useRef(true);
 
   const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
@@ -734,7 +736,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     };
   }, [token, api]);
 
-  // Push arrivals/taps: dedupe by order, then reconcile the board.
+  // Push arrivals/taps: dedupe by order, then reconcile the board. A tap also
+  // jumps to the Orders tab with the search focused on that order.
   useEffect(() => {
     if (!token) return;
     return subscribeToOrderPush((e) => {
@@ -743,6 +746,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (freshEventKeys(seenEventsRef.current, [key]).length === 0) return;
         seenEventsRef.current.add(key);
       }
+      if (e.source === 'tapped' && e.orderId) {
+        setTab('orders');
+        setSearch(e.orderId);
+      }
+      void load({ quiet: true });
+    });
+  }, [token, load]);
+
+  // Cold start (app terminated): the tap that launched us is never delivered to
+  // the response listener — read it once, after auth is present.
+  useEffect(() => {
+    if (!token || coldStartRef.current) return;
+    coldStartRef.current = true;
+    void initialOrderPush().then((e) => {
+      if (!e?.orderId) return;
+      setTab('orders');
+      setSearch(e.orderId);
       void load({ quiet: true });
     });
   }, [token, load]);

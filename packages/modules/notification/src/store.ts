@@ -731,6 +731,12 @@ export async function deviceTokenOf(
   return rows[0] ?? null;
 }
 
+/** FCM reported this registration token dead — remove the stale mapping. */
+export async function deleteDeviceTokenOf(userId: string, token: string): Promise<{ deleted: number }> {
+  const result = await prisma.deviceToken.deleteMany({ where: { userId, token } });
+  return { deleted: result.count };
+}
+
 export interface NotificationPreference {
   userId: string;
   channels: { push: boolean; sms: boolean; email: boolean };

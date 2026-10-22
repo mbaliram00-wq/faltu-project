@@ -63,6 +63,11 @@ export interface FcmPushOpts {
   deviceToken?: string;
   /** Resolve user → FCM device token (missing → deviceToken fallback). */
   getDeviceToken?: (userId: string) => Promise<string | null>;
+  /**
+   * FCM says the registration token is dead (UNREGISTERED / expired) — drop
+   * the mapping so the next push does not keep failing on it forever.
+   */
+  onTokenInvalid?: (userId: string, token: string) => Promise<void>;
 }
 
 /**
@@ -113,6 +118,21 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
           }),
         });
         if (!msgRes.ok) {
+          // FCM v1 error body: { error: { status, details[] } } — an expired
+          // device token must not stay registered forever.
+          const raw = (await msgRes.json().catch(() => null)) as {
+            error?: {
+              status?: string;
+              details?: [{ errorCode?: string } & Record<string, unknown>];
+            };
+          } | null;
+          const status = raw?.error?.status ?? '';
+          const errorCode =
+            raw?.error?.details?.find((d) => d && typeof d === 'object' && 'errorCode' in d)?.errorCode ?? '';
+          if (status === 'UNREGISTERED' || errorCode === 'messaging/registration-token-not-registered') {
+            await opts.onTokenInvalid?.(userId, token);
+            return { channel: 'push', ok: false, error: 'unregistered_token' };
+          }
           return { channel: 'push', ok: false, error: `fcm ${msgRes.status}` };
         }
         return { channel: 'push', ok: true };
@@ -176,6 +196,27 @@ export interface DedupeKv {
 }
 
 /**
+ * One bounded retry for transient channel failures (network drop, 5xx, 429) —
+ * permanent errors (401, 404, unregistered token) replay the same doom, so
+ * they are never retried. Backoff is linear (`delayMs * attempt number`).
+ */
+export interface DeliverRetry {
+  /** Extra attempts after the first (default 0 = send once, as before). */
+  attempts?: number;
+  /** First backoff base in ms (default 500; attempt N waits delayMs*N). */
+  delayMs?: number;
+  /** Injectable sleep (tests pass immediate). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+function isTransientSendError(r: ChannelSendResult): boolean {
+  const e = r.error ?? '';
+  return /\b(5\d\d|429)\b|\bECONN\b|ECONNREFUSED|ENOTFOUND|failed to fetch|fetch failed|aborterror/i.test(e);
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
+
+/**
  * Quiet-hours check (NOTIFICATION preferences, NOTIFICATIONS.md §4).
  * `start`/`end` are "HH:MM" wall-clock in the given IANA timezone.
  * Rules: equal times = no quiet window; start < end = within [start, end);
@@ -232,6 +273,7 @@ export async function deliverChannels(
   input: ChannelSendInput,
   providers: ChannelProvider[] = [],
   dedupe?: { key: string; kv: DedupeKv },
+  retry?: DeliverRetry,
 ): Promise<ChannelSendResult[]> {
   if (dedupe) {
     const claimed = await dedupe.kv.setNx(
@@ -241,13 +283,28 @@ export async function deliverChannels(
     );
     if (!claimed) return [];
   }
+  const maxExtra = Math.min(Math.max(retry?.attempts ?? 0, 0), 3);
+  const sleep = retry?.sleep ?? defaultSleep;
+  const delayMs = retry?.delayMs ?? 500;
   const results: ChannelSendResult[] = [];
   for (const p of providers) {
+    let extra = 0;
+    let res: ChannelSendResult;
     try {
-      results.push(await p.send(input));
+      res = await p.send(input);
     } catch (err) {
-      results.push({ channel: p.channel, ok: false, error: String(err) });
+      res = { channel: p.channel, ok: false, error: String(err) };
     }
+    while (!res.ok && extra < maxExtra && isTransientSendError(res)) {
+      extra++;
+      await sleep(delayMs * extra);
+      try {
+        res = await p.send(input);
+      } catch (err) {
+        res = { channel: p.channel, ok: false, error: String(err) };
+      }
+    }
+    results.push(extra > 0 ? { ...res, attempts: 1 + extra } : res);
   }
   return results;
 }
@@ -261,7 +318,11 @@ export async function deliverChannels(
  */
 export function createChannelProviders(
   env: Record<string, string | undefined> = process.env,
-  opts: { getDeviceToken?: (userId: string) => Promise<string | null> } = {},
+  opts: {
+    getDeviceToken?: (userId: string) => Promise<string | null>;
+    /** FCM said a registration token is dead — drop the mapping (store.ts). */
+    onTokenInvalid?: (userId: string, token: string) => Promise<void>;
+  } = {},
 ): ChannelProvider[] {
   const providers: ChannelProvider[] = [];
   const saRaw = env['FCM_SERVICE_ACCOUNT'];
@@ -278,6 +339,7 @@ export function createChannelProviders(
           serviceAccount: sa,
           deviceToken: env['PUSH_DEVICE_TOKEN'],
           getDeviceToken: opts.getDeviceToken,
+          onTokenInvalid: opts.onTokenInvalid,
         }),
       );
     } catch (err) {

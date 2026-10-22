@@ -10,6 +10,11 @@ export interface NotifierDeps {
   resolveProviders(userId: string): Promise<ChannelProvider[]>;
   /** Redis NX adapter for the 24h delivered-dedupe. */
   setNx(key: string, value: string, ttlSec: number): Promise<boolean>;
+  /**
+   * Channel-send retry budget: one extra attempt for transient failures by
+   * default (network drop / 5xx / 429). Permanent errors are never retried.
+   */
+  retry?: { attempts?: number; delayMs?: number };
   busEvents?: BusEvents;
   observeDuration?(metric: string, labels: Record<string, string>, seconds: number): void;
   onError?(err: unknown, ctx: { userId: string; event: string }): void;
@@ -72,6 +77,8 @@ export function createNotifier(deps: NotifierDeps): (input: NotifyInput) => Prom
           },
           await deps.resolveProviders(input.userId),
           { key: notif.id, kv: { setNx: deps.setNx } },
+          // Default: one bounded retry for transient failures.
+          { attempts: deps.retry?.attempts ?? 1, delayMs: deps.retry?.delayMs ?? 500 },
         );
       }
       const wsStart = Date.now();
