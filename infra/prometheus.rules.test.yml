@@ -1,0 +1,92 @@
+# promtool unit tests for the alert rules — run with:
+#   promtool test rules infra/prometheus.rules.test.yml
+#
+# These prove the rules EVALUATE (parse, evaluate, and fire) against
+# controlled series, independently of a live deployment. The live pipeline
+# (scrape → evaluate → Alertmanager) is verified separately.
+rule_files:
+  - prometheus.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 5xx share = 10/(100+10) = 9% > 5% → fires once its 5m "for" elapsed.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+100x90'
+      - series: 'http_requests_total{status="500"}'
+        values: '0+10x90'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: High5xxRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: High5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 5xx rate above 5% for 5 minutes
+
+  # Healthy traffic → no burn-rate alert, no SLO alert.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+100x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: High5xxRate
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: HighBurnRate
+        exp_alerts: []
+
+  # Stuck order gauge above zero → fires after its 15m "for".
+  - interval: 1m
+    input_series:
+      - series: 'orders_stuck_total{status="IN_TRANSIT"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: StuckOrders
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: StuckOrders
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Orders stuck in an active status for over 45 minutes
+
+  # The recording rule feeds the burn-rate alert: a high 5xx share produces
+  # slo:burn_rate_1h > 0.25 → HighBurnRate fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+10x120'
+      - series: 'http_requests_total{status="500"}'
+        values: '0+10x120'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: HighBurnRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Error budget burn rate above 25% for 1h window
+
+  # Target down → MonolithDown (for: 1m).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="faltu-monolith"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MonolithDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: faltu-monolith
+            exp_annotations:
+              summary: Monolith unreachable

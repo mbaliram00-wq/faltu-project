@@ -61,6 +61,12 @@ services:
       - API_URL=http://localhost:3000
       - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5176,http://127.0.0.1:5176,http://localhost:5177,http://127.0.0.1:5177,http://localhost:5178,http://127.0.0.1:5178,http://localhost:5179,http://127.0.0.1:5179,http://localhost:5180,http://127.0.0.1:5180,http://localhost:5181,http://127.0.0.1:5181,http://localhost:8097,http://127.0.0.1:8097,http://localhost:8098,http://127.0.0.1:8098,http://localhost:5182,http://127.0.0.1:5182,http://localhost:8099,http://127.0.0.1:8099
       - PAYMENT_WEBHOOK_SECRET=dev-webhook-secret-change-me
+      # Metrics scrape credential — same protected file Prometheus reads
+      # (infra/secrets/metrics-token, gitignored). Unset => /metrics needs an
+      # admin session (never open).
+      - METRICS_TOKEN_FILE=/run/secrets/metrics-token
+    volumes:
+      - ./infra/secrets:/run/secrets:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -266,6 +272,9 @@ services:
     volumes:
       - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus.rules.yml:/etc/prometheus/prometheus.rules.yml:ro
+      # Scrape credential (protected file, gitignored). Mount the DIRECTORY so
+      # a missing secret fails the scrape loudly instead of breaking the stack.
+      - ./infra/secrets:/etc/prometheus/secrets:ro
       - prometheus-data:/prometheus
     depends_on:
       monolith:
@@ -275,6 +284,21 @@ services:
         limits:
           cpus: '0.5'
           memory: 512M
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ['monitoring']
+    ports:
+      - '9093:9093'
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+    volumes:
+      - ./infra/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
 
 volumes:
   pgdata:

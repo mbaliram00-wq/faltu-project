@@ -40,6 +40,8 @@ value/fallback lives in the reading code — schema has no default for them:
 | `OPENAPI_SPEC_DIR` | No* | unset (code: monorepo docs discovery) | Optional directory containing `openapi.json` / `openapi.yml` — raw-read, schema-validated as optional |
 | `PUSH_DEVICE_TOKEN` | No* | unset | Mock push device token (dev/test) — raw-read, schema-validated as optional |
 | `FCM_SERVICE_ACCOUNT` | No* | unset = console | FCM HTTP v1 service account (path to JSON or inline); console fallback — raw-read, schema-validated as optional |
+| `METRICS_TOKEN` | No* | unset = admin auth only | Dedicated `/metrics` scrape credential (server-side only). Unset ⇒ `/metrics` requires an admin session. Also accepted as `x-metrics-token` header. Prometheus sends it as a bearer credential (it cannot set custom headers) — see `METRICS_TOKEN_FILE` and `infra/prometheus.yml` |
+| `METRICS_TOKEN_FILE` | No* | unset | Path to a protected file holding the metrics token (Docker-style secret). Preferred over `METRICS_TOKEN`: the same file is read by Prometheus via `bearer_token_file` (mount `infra/secrets/`), so the value never sits in the compose env or the Prometheus config API |
 | `SMS_WEBHOOK_URL` | No* | unset = console | Generic SMS gateway webhook (POST JSON `{to,title,body,data}`) — raw-read, schema-validated as optional |
 | `EMAIL_WEBHOOK_URL` | No* | unset = console | Generic email provider webhook — raw-read, schema-validated as optional |
 | `TYPESENSE_URL` | No* | (unset) | Optional product search; omit → Postgres only — raw-read, schema-validated as optional |

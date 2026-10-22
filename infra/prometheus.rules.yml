@@ -18,6 +18,10 @@ groups:
         annotations:
           summary: 5xx rate above 5% for 5 minutes
       - alert: HighSubstitutionRate
+        # KNOWN GAP: orders_total is only incremented on the cart-checkout path
+        # (server.ts cartDeps.createOrder) — a direct POST /orders does not
+        # count, so the denominator undercounts and the ratio over-fires.
+        # Fix: increment the counter wherever orders are actually created.
         expr: |
           sum(increase(orders_substituted_total[1h]))
             / clamp_min(sum(increase(orders_total[1h])), 1) > 0.2
@@ -50,6 +54,8 @@ groups:
         annotations:
           summary: More than 100 refunds landed in manual review in the last day — refund-engine ML model layer is the upgrade path (static rules are the fallback)
       - alert: ReturnsBacklog
+        # KNOWN GAP: returns_stuck_total has no producer in the app — this rule
+        # can never fire until the returns module exports that gauge.
         expr: returns_stuck_total > 0
         for: 15m
         labels:
@@ -80,7 +86,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: Assignment delay p99 above 60s for 5 minutes (target: <60s)
+          summary: "Assignment delay p99 above 60s for 5 minutes (target: <60s)"
       - alert: WSBroadcastLag
         expr: histogram_quantile(0.99, sum(rate(ws_broadcast_duration_seconds_bucket[5m])) by (le)) > 5
         for: 5m
@@ -90,45 +96,47 @@ groups:
           summary: WS broadcast p99 latency above 5s for 5 minutes
 
   # SLA_SLO.md recording rules (error budget)
-  - record: slo:burn_rate_1h
-    expr: |
-      (1 - (
-        sum(rate(http_requests_total{status=~"5.."}[1h])) /
-        sum(rate(http_requests_total[1h]))
-      )) / 0.999
-  - record: slo:error_budget_remaining
-    expr: |
-      1 - (
-        sum(rate(http_requests_total{status=~"5.."}[30d])) /
-        sum(rate(http_requests_total[30d]))
-      ) / (1 - 0.999)
-  - alert: HighP99Latency
-    expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
-    for: 10m
-    labels:
-      severity: warning
-    annotations:
-      summary: p99 request latency above 500ms for 10 minutes
-  - alert: HighBurnRate
-    expr: slo:burn_rate_1h > 0.25
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: Error budget burn rate above 25% for 1h window
-  - alert: ErrorBudgetDepleted
-    expr: slo:error_budget_remaining < 0.5
-    for: 10m
-    labels:
-      severity: critical
-    annotations:
-      summary: Error budget below 50% remaining
-  - alert: WsBroadcastLag
-    expr: |
-      sum(rate(ws_broadcast_duration_seconds_sum[5m]))
-        / clamp_min(sum(rate(ws_broadcast_duration_seconds_count[5m])), 1) > 1
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: WS broadcast average above 1s over 5 minutes
+  - name: sla-slo
+    rules:
+      - record: slo:burn_rate_1h
+        expr: |
+          (1 - (
+            sum(rate(http_requests_total{status=~"5.."}[1h])) /
+            sum(rate(http_requests_total[1h]))
+          )) / 0.999
+      - record: slo:error_budget_remaining
+        expr: |
+          1 - (
+            sum(rate(http_requests_total{status=~"5.."}[30d])) /
+            sum(rate(http_requests_total[30d]))
+          ) / (1 - 0.999)
+      - alert: HighP99Latency
+        expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 request latency above 500ms for 10 minutes
+      - alert: HighBurnRate
+        expr: slo:burn_rate_1h > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Error budget burn rate above 25% for 1h window
+      - alert: ErrorBudgetDepleted
+        expr: slo:error_budget_remaining < 0.5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Error budget below 50% remaining
+      - alert: WsBroadcastLag
+        expr: |
+          sum(rate(ws_broadcast_duration_seconds_sum[5m]))
+            / clamp_min(sum(rate(ws_broadcast_duration_seconds_count[5m])), 1) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: WS broadcast average above 1s over 5 minutes

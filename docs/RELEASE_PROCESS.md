@@ -145,27 +145,63 @@ Code-level audit against the current tree. "Owner" = the person who must act; al
 | 5 | Payment reconciliation & edge states | Late-payment refund for cancelled orders (`system:late-payment` actor, F3-safe: money back, order not advanced); stale-event guard (webhook confirms don't advance a paid order twice); refund-engine with `refund-advice` endpoint; webhook `payment.failed` → FAILED + inventory release | ✅ Passed (code) | — | Live-mode fire drill once real keys exist (Gate 6) |
 | 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
 | 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
-| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind `x-metrics-token` **or** admin auth, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Scrape auth gap — Gate 10 |
-| 9 | Backup recovery | `pg_dump` documented in audit docs; no automated prod backup job | ⛔ Blocked | Owner/Ops | Schedule managed-backup or pg_dump cron once prod DB exists |
-| 10 | Alerting transport + scrape auth | **Rules exist**: `infra/prometheus.rules.yml` (8 rules: MonolithDown, High5xxRate, HighSubstitutionRate, StuckOrders, HighReturnRate, HighManualReviewQueue, ReturnsBacklog, HighLatency) + Prometheus service in `docker-compose.yml`; **but** `infra/prometheus.yml` scrapes `/metrics` with no auth header while the route demands `x-metrics-token` or admin auth → observed `401` → `up{job="faltu-monolith"}=0` and no series for every rule; and `infra/prometheus.yml` has no `alerting:` block → no Alertmanager, no delivery channel | ⛔ Blocked (two defects) | Owner/DevOps | (a) scrape auth: expose the metrics port only to the Prometheus network and give Prometheus a usable credential (`x-metrics-token` via a sidecar/reverse proxy, or an admin-scoped scrape) — do NOT open `/metrics` publicly; (b) add an `alerting:` block + Alertmanager (or route to the pager) and set `METRICS_TOKEN` in the deploy env |
+| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind a dedicated scrape credential **or** an admin session, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Prometheus + Alertmanager must run in the real environment — Gate 10 |
+| 9 | Backup recovery | `docs/BACKUP_RESTORE.md` (Status: Partial) documents pg_dump/pg_restore procedures, a verification checklist and a quarterly game-day cadence; **no scheduled backup job** (no cron/systemd timer, no scheduled GitHub workflow), **no backup storage target** (no bucket/volume + encryption + retention policy), **no executed restore-test record** | ⛔ Blocked | Owner/Ops | Schedule the dump (timer/cron), define the storage target + retention, and run one restore drill into an isolated DB and paste the drill time (RTO) into BACKUP_RESTORE.md |
+| 10 | Alerting: scrape → rules → delivery | **Scrape**: `infra/prometheus.yml` now uses `bearer_token_file` (secret in a protected file, never in the config API) and the monolith accepts that credential as a bearer (`metrics-auth.ts`, `METRICS_TOKEN`/`METRICS_TOKEN_FILE`) — verified: no token → 401, wrong token → 401, valid token → 200, target **UP** with samples. **Rules**: `infra/prometheus.rules.yml` (15 alerts + 2 recording rules) — the file was **invalid YAML** (unquoted `summary` with a colon, and the SLA group not nested under `rules:`) so Prometheus could not load it at all; both fixed, `promtool check rules` + `promtool test rules` pass. **Delivery**: `infra/alertmanager.yml` + compose service — Prometheus → Alertmanager verified (alerts received, `MonolithDown` active); Alertmanager has **no notification integration**, so nothing reaches a human | 🧪 Partial (pipeline live, delivery unarmed) | Owner | (a) add ONE integration to `infra/alertmanager.yml` (email/Slack/PagerDuty/webhook) with owner credentials; (b) run Prometheus+Alertmanager in the real environment with the token file provisioned; (c) fix the two rule gaps in the matrix below |
 | 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
 
 ### Alert matrix (conditions → source → severity → runbook)
 
-Rules that already exist live in `infra/prometheus.rules.yml` (source of truth for Prometheus-side rules); the table below is the **coverage map** — it marks which rows have a machine rule today and which are log/ops-only until the owner wires a transport (Gate 10). Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
+Rules that already exist live in `infra/prometheus.rules.yml` (source of truth for Prometheus-side rules); the table below is the **coverage map** — it marks which rows have a machine rule today, which rule is broken, and which are log/ops-only until the owner wires a transport (Gate 10). Every rule's metric was checked against what the app actually exports (verified 2026-10-22). Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
 
 | Alert | Condition | Source | Severity | Play | Machine rule today |
 |-------|-----------|--------|----------|------|-------------------|
-| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_request_duration_seconds` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response | ✅ `High5xxRate` (>5%) |
-| API latency | p95 > 1s for 15m | `/metrics` request duration histogram | SEV3 | RUNBOOK INC-2 | ✅ `HighLatency` |
-| Monolith down | `up{job="faltu-monolith"} == 0` for 1m | Prometheus | SEV1 | RUNBOOK First Response | ✅ `MonolithDown` |
-| Payment verify/webhook failure | webhook 401/500 count > 0 in 15m | Pino `err` on `/payments/webhook` | SEV1 | RUNBOOK INC-1 | ❌ log-only (no counter yet) |
-| Stuck orders | `orders_stuck` gauge > 0 for 30m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 | ✅ `StuckOrders` |
-| Refund failure | log `refund` escalation (`service.ts` "escalate to ops" path) | Pino error log | SEV1 | RUNBOOK INC-1 | 🧪 partial — `HighManualReviewQueue` covers review backlog, not refund failures |
-| Returns backlog | `returns_stuck_total > 0` for 15m | `/metrics` | SEV2 | RUNBOOK First Response | ✅ `ReturnsBacklog` |
+| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_requests_total{status}` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response | ✅ `High5xxRate` (>5%) — metric verified |
+| API latency | p95 > 1s for 15m | `/metrics` `http_request_duration_seconds_bucket` | SEV3 | RUNBOOK INC-2 | ✅ `HighLatency` — metric verified |
+| API latency (p99) | p99 > 500ms for 10m | same histogram | SEV3 | RUNBOOK INC-2 | ✅ `HighP99Latency` — metric verified |
+| Monolith down | `up{job="faltu-monolith"} == 0` for 1m | Prometheus | SEV1 | RUNBOOK First Response | ✅ `MonolithDown` — verified firing end-to-end |
+| Payment verify/webhook failure | webhook 401/500 count > 0 in 15m | Pino `err` on `/payments/webhook` | SEV1 | RUNBOOK INC-1 | ❌ log-only (no counter exported) |
+| Stuck orders | `orders_stuck_total > 0` for 15m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 | ✅ `StuckOrders` — metric verified |
+| Assignment delay (p99) | p99 > 60s for 5m | `assignment_delay_seconds_bucket` | SEV1 | RUNBOOK INC-2 | ✅ `AssignmentDelayHigh` — metric verified |
+| Refund verdict backlog | >100 MANUAL_REVIEW verdicts in 24h | `refund_verdicts_total{verdict}` | SEV2 | RUNBOOK INC-1 | ✅ `HighManualReviewQueue` — metric verified (not refund *failures*) |
+| Error-budget burn | burn rate > 25% (1h) / budget < 50% | recording rules `slo:*` on `http_requests_total` | SEV2/SEV1 | RUNBOOK First Response | ✅ `HighBurnRate`, `ErrorBudgetDepleted` — verified via `promtool test rules` |
+| Substitution rate | >20% of orders in 1h | `orders_substituted_total` / `orders_total` | SEV3 | RUNBOOK First Response | ⚠️ `HighSubstitutionRate` — **unreliable**: `orders_total` is only incremented on the cart-checkout path, so the denominator undercounts and the rule over-fires |
+| Returns backlog | `returns_stuck_total > 0` for 15m | `/metrics` | SEV2 | RUNBOOK First Response | ⚠️ `ReturnsBacklog` — **dead rule**: no producer exports `returns_stuck_total` |
+| Returns rate | returns > 20% of delivered | `returns_created_total` / `orders_delivered_total` | SEV3 | RUNBOOK First Response | ✅ `HighReturnRate` — metrics verified |
+| WS broadcast lag | p99 > 5s / avg > 1s | `ws_broadcast_duration_seconds_*` (notifier timing, monolith registry) | SEV2 | RUNBOOK INC-3 | ✅ `WSBroadcastLag`, `WsBroadcastLag` — metric verified |
+| Welfare accrual stall | no accrual in 2h | `welfare_accruals_total` | SEV3 | RUNBOOK First Response | ✅ `WelfareAccrualStall` — metric verified |
 | Inventory reservation failure | reservation-fail counter (inventory module) | Pino warn | SEV2 | RUNBOOK First Response | ❌ log-only |
-| WS outage | gateway unreachable, or reconnect-storm counter spike | ws-gateway healthz | SEV2 | RUNBOOK INC-3 | ❌ log-only |
+| WS gateway outage | gateway unreachable | ws-gateway healthz (no /metrics endpoint exists) | SEV2 | RUNBOOK INC-3 | ❌ log-only |
 | Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) | ❌ log-only |
 | DB availability/exhaustion | `/readyz` flips; PG connection count near limit | readyz + PG metrics | SEV1 | RUNBOOK INC-6 | ❌ log-only |
 
-> Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪 to ✅. The table is the gate of record.
+### Monitoring pipeline: how to run and verify it
+
+```bash
+# 1) provision the scrape credential (once per environment) — never in git
+mkdir -p infra/secrets
+openssl rand -hex 32 > infra/secrets/metrics-token
+chmod 0640 infra/secrets/metrics-token
+# the Prometheus container runs as uid 65534 (nobody) — grant it read access:
+setfacl -m g:65534:r-- infra/secrets/metrics-token
+
+# 2) config + rule checks (no running stack needed)
+docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+  prom/prometheus:v3.1.0 check config /etc/prometheus/prometheus.yml
+docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+  prom/prometheus:v3.1.0 check rules /etc/prometheus/prometheus.rules.yml
+docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+  prom/prometheus:v3.1.0 test rules /etc/prometheus/prometheus.rules.test.yml
+
+# 3) run the stack (Prometheus :9090, Alertmanager :9093)
+docker compose --profile monitoring up -d alertmanager prometheus
+
+# 4) verify the pipeline
+curl -s localhost:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health, lastError}'
+curl -s localhost:9090/api/v1/rules     | jq '.data.groups[].rules[] | {name, health}'
+curl -s localhost:9093/api/v2/alerts    | jq '.[] | {alert: .labels.alertname, state: .status.state}'
+```
+
+**Failure modes (expected, not silent):** no token file → Prometheus logs "unable to read authorization credentials" and the target stays DOWN (never open); wrong token → 401 on `/metrics`; missing `infra/secrets/` → the scrape fails loudly, the API stays protected.
+
+> Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪/⚠️ to ✅. The table is the gate of record.

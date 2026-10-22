@@ -600,8 +600,23 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-app.use(expressAuth);
-// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
+/**
+ * Dedicated metrics credential: env value, or a protected file (Docker-style
+ * secret). Never a repo value. Read once at boot.
+ */
+const METRICS_TOKEN: string | undefined = readMetricsToken();
+
+/**
+ * Prometheus (v3) cannot send custom headers, so a scrape presents the
+ * dedicated metrics credential as `Authorization: Bearer <token>`. The global
+ * JWT middleware would reject that non-JWT bearer with 401 before any route
+ * runs, so the credential is moved to x-metrics-token here. Only the exact
+ * metrics credential is affected — every other bearer token still goes through
+ * the normal JWT path.
+ */
+app.use(metricsAuthMiddleware(METRICS_TOKEN));
+
+app.use(expressAuth);// ADR-024: cookie-authed requests attach the same req.user as bearer; CSRF
 // double-submit guards mutating cookie-authed calls (bearer skips).
 app.use(attachCookieAuth);
 // Revoked session ids die here — logout is server-side, not just a cookie wipe.
@@ -644,6 +659,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 
 // Key generators (pure — unit-tested in rate-limit-keys.test.ts)
 import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
+import { metricsAuthMiddleware, readMetricsToken, tokenMatches } from './metrics-auth.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
@@ -663,8 +679,12 @@ const STUCK_ORDER_MS = 45 * 60 * 1000;
 // Return requests awaiting ops action (PENDING) older than 2h.
 
 app.get('/metrics', (req: Request, res: Response, next: NextFunction) => {
-  const envToken = process.env['METRICS_TOKEN'];
-  if (envToken && req.headers['x-metrics-token'] === envToken) return next();
+  if (METRICS_TOKEN) {
+    // The scrape's bearer credential is normalised to this header by the
+    // middleware above (Prometheus cannot set custom headers).
+    const header = req.headers['x-metrics-token'];
+    if (tokenMatches(typeof header === 'string' ? header : undefined, METRICS_TOKEN)) return next();
+  }
   requireAuth(req, res, () => requireRole('admin')(req, res, next));
 }, async (_req: Request, res: Response) => {
   try {
