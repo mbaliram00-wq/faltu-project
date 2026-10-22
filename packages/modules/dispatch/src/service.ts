@@ -219,7 +219,19 @@ export interface DispatchServiceDeps {
     riderId: string,
     loc: { lat: number; lng: number; updatedAt: string; vehicleType?: string },
   ) => Promise<void>;
+  /**
+   * Dispatch telemetry seam (Stage 1 W5). The composition root turns these
+   * into counters; the dispatch module never counts on its own.
+   */
+  onDispatchSignal?: (signal: DispatchSignal) => Promise<void>;
 }
+
+/** Dispatch telemetry events the composition root can count. */
+export type DispatchSignal =
+  /** The assigned rider stopped reporting while the order was in transit. */
+  | { kind: 'RIDER_OFFLINE'; orderId: string; riderId: string }
+  /** Ops force-assigned an escalated order to another rider. */
+  | { kind: 'REASSIGNED'; orderId: string; previousRiderId: string | null; riderId: string };
 
 /** Domain-event sink contract (structural match with @faltu/modules/event-bus). */
 export interface BusEvents {
@@ -1364,6 +1376,12 @@ export async function reassignEscalation(
       escalationId: id,
     });
   }
+  // The rider who held the order before this call (for the telemetry signal).
+  const before = await prisma.dispatchAssignment.findUnique({
+    where: { orderId: ev.orderId },
+    select: { riderId: true },
+  });
+  const previousRiderId = before?.riderId ?? null;
   const assignment = await assignOrder(ev.orderId, riderId, actorId, deps);
   ev.resolvedAt = new Date().toISOString();
   ev.resolvedBy = actorId;
@@ -1373,7 +1391,93 @@ export async function reassignEscalation(
   } catch {
     // best effort — log must never break ops
   }
+  // Telemetry: the rider who lost the order and the one who got it.
+  if (deps.onDispatchSignal) {
+    try {
+      await deps.onDispatchSignal({
+        kind: 'REASSIGNED',
+        orderId: ev.orderId,
+        previousRiderId,
+        riderId,
+      });
+    } catch {
+      // telemetry must never break ops
+    }
+  }
   return { escalation: ev, assignment };
+}
+
+/**
+ * Offline-rider sweeper (Stage 1 W5, E2E_TEST_PLAN F5). A rider that drops
+ * off the network mid-delivery leaves the order in PICKED_UP / IN_TRANSIT with
+ * nobody moving it — the assignment row says "assigned", the rider says
+ * nothing. The order state is left alone (the rider may come back and the
+ * state must converge, not be rewritten), but ops gets an escalation so a
+ * human can reassign.
+ *
+ * "Offline" = no fresh GPS ping: the location key expired (TTL 60s) or the
+ * last fix is older than the threshold. An order is escalated at most once per
+ * dedupe window, so a rider who stays dark does not flood the ops log.
+ */
+export const OFFLINE_RIDER_GRACE_MS = 3 * 60_000;
+
+export async function sweepOfflineDeliveries(
+  deps: DispatchServiceDeps = {},
+  opts: { graceMs?: number; take?: number } = {},
+): Promise<number> {
+  const graceMs = opts.graceMs ?? OFFLINE_RIDER_GRACE_MS;
+  const rows = await prisma.order.findMany({
+    where: {
+      status: { in: ['PICKED_UP', 'IN_TRANSIT'] },
+      dispatch: { is: { riderId: { not: null } } },
+    },
+    select: { id: true, dispatch: { select: { riderId: true } } },
+    take: opts.take ?? 50,
+  });
+  if (rows.length === 0) return 0;
+  const escalations = await listEscalations(deps);
+  const dedupeMs = 5 * 60_000;
+  const now = Date.now();
+  const alreadyEscalated = new Set(
+    escalations
+      .filter(
+        (e) =>
+          e.reason === 'RIDER_OFFLINE_MID_DELIVERY' &&
+          now - new Date(e.at).getTime() < dedupeMs,
+      )
+      .map((e) => e.orderId),
+  );
+  let escalated = 0;
+  for (const row of rows) {
+    const riderId = row.dispatch?.riderId;
+    if (!riderId) continue;
+    if (alreadyEscalated.has(row.id)) continue;
+    const loc = await readRiderLocation(riderId, deps.locationKv);
+    const lastFix = loc ? Date.parse(loc.updatedAt) : NaN;
+    const offline = !loc || !Number.isFinite(lastFix) || now - lastFix > graceMs;
+    if (!offline) continue;
+    await recordEscalation(deps, {
+      orderId: row.id,
+      reason: 'RIDER_OFFLINE_MID_DELIVERY',
+      bestScore: 0,
+    });
+    if (deps.escalateToOps) {
+      try {
+        await deps.escalateToOps(row.id, 'RIDER_OFFLINE_MID_DELIVERY', 0);
+      } catch {
+        // the ops channel must never break the sweep
+      }
+    }
+    if (deps.onDispatchSignal) {
+      try {
+        await deps.onDispatchSignal({ kind: 'RIDER_OFFLINE', orderId: row.id, riderId });
+      } catch {
+        // telemetry must never break the sweep
+      }
+    }
+    escalated += 1;
+  }
+  return escalated;
 }
 
 /**

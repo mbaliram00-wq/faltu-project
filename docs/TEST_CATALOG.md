@@ -179,12 +179,13 @@
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/collector.test.ts` | dispatch | 6 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 30 tests |
-| `packages/modules/dispatch/src/escalation.test.ts` | dispatch | 13 tests |
+| `packages/modules/dispatch/src/escalation.test.ts` | dispatch | 14 tests |
 | `packages/modules/dispatch/src/geo-index.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/h3-index.test.ts` | dispatch | 10 tests |
 | `packages/modules/dispatch/src/location-throttle.test.ts` | dispatch | 4 tests |
-| `packages/modules/dispatch/src/matching.test.ts` | dispatch | 16 tests |
+| `packages/modules/dispatch/src/matching.test.ts` | dispatch | 19 tests |
 | `packages/modules/dispatch/src/offers.test.ts` | dispatch | 23 tests |
+| `packages/modules/dispatch/src/offline-sweep.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/reposition.test.ts` | dispatch | 4 tests |
 | `packages/modules/dispatch/src/service-bus.test.ts` | dispatch | 2 tests |
 | `packages/modules/dispatch/src/surge.test.ts` | dispatch | 16 tests |

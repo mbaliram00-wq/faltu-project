@@ -154,3 +154,75 @@ describe('rankCandidates', () => {
     expect(top!.factors).not.toHaveProperty('riderId');
   });
 });
+
+/**
+ * Pool-level baseline (Stage 1 W5). The single-factor tests above prove each
+ * factor moves the score; this one freezes the WHOLE ranking for a fixed pool
+ * so a change in weights, normalisation or tie-breaking shows up as a diff
+ * instead of silently changing who gets the order.
+ */
+describe('ranking baseline (golden pool)', () => {
+  const POOL: RiderFactorInput[] = [
+    {
+      riderId: 'rider-fast',
+      etaToStoreMin: 4,
+      etaToBuyerMin: 9,
+      surgeMultiplier: 1.5,
+      rating: 4.8,
+      minsSinceLastAssignment: 3,
+      storeFamiliarity: 2,
+      surgeAcceptanceRate: 0.9,
+    },
+    {
+      riderId: 'rider-middle',
+      etaToStoreMin: 8,
+      etaToBuyerMin: 12,
+      surgeMultiplier: 1.5,
+      rating: 4.2,
+      minsSinceLastAssignment: 30,
+      storeFamiliarity: 0,
+      surgeAcceptanceRate: 0.6,
+    },
+    {
+      riderId: 'rider-slow',
+      etaToStoreMin: 15,
+      etaToBuyerMin: 22,
+      surgeMultiplier: 1.5,
+      rating: 3.6,
+      minsSinceLastAssignment: 90,
+      storeFamiliarity: 0,
+      surgeAcceptanceRate: 0.4,
+    },
+  ];
+
+  it('ranks the pool fast → middle → slow and freezes the scores', () => {
+    const ranked = rankCandidates(POOL, { surgeFactor: 1, fleetUtilization: 0.5, hour: 12 });
+    expect(ranked.map((r) => r.riderId)).toEqual(['rider-fast', 'rider-middle', 'rider-slow']);
+    // Golden scores — a weights/normalisation change shows up here.
+    expect(ranked.map((r) => Number(r.score.toFixed(4)))).toEqual([0.8864, 0.5925, 0.1136]);
+  });
+
+  it('a timeout penalty moves a rider down without reordering the others', () => {
+    const withoutPenalty = rankCandidates(POOL, { surgeFactor: 1, fleetUtilization: 0.5, hour: 12 });
+    const withPenalty = rankCandidates(POOL, {
+      surgeFactor: 1,
+      fleetUtilization: 0.5,
+      hour: 12,
+      // 8 timeouts = 0.40 dock (0.05 each) — enough to drop the leader below #2.
+      timeoutPenalties: { 'rider-fast': 8 },
+    });
+    expect(withPenalty.map((r) => r.riderId)).toEqual(['rider-middle', 'rider-fast', 'rider-slow']);
+    const fastBefore = withoutPenalty.find((r) => r.riderId === 'rider-fast')!;
+    const fastAfter = withPenalty.find((r) => r.riderId === 'rider-fast')!;
+    expect(fastAfter.score).toBeLessThan(fastBefore.score);
+  });
+
+  it('ties keep the pool order (stable, FIFO-ish)', () => {
+    const tie: RiderFactorInput[] = [
+      { ...NEUTRAL, riderId: 'a' },
+      { ...NEUTRAL, riderId: 'b' },
+      { ...NEUTRAL, riderId: 'c' },
+    ];
+    expect(rankCandidates(tie).map((r) => r.riderId)).toEqual(['a', 'b', 'c']);
+  });
+});

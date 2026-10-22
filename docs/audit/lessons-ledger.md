@@ -646,3 +646,25 @@
 - **A swallowed error in a money path is a silent loss.** `catch { paymentAmountPaisa = null }`
   turned a hard failure into a cosmetic one. **Rule:** in money paths, an error is either
   propagated or recorded as a first-class field — never dropped into a null.
+
+## 2026-10-22 — a rider who stops reporting is an ops problem, not a state problem
+
+- **The order state must survive the rider's silence.** A rider that drops off the network
+  mid-delivery leaves the order in `PICKED_UP` / `IN_TRANSIT` with nobody moving it. The tempting
+  fix — rewrite the state so the order looks reassignable — destroys the only evidence that the
+  rider had it, and a rider who reconnects then finds a state that never happened.
+  **Rule:** a missing actor is an *ops* signal (escalation + counter), not a state transition.
+  The sweeper reports; a human (or the reassign endpoint) acts.
+- **"Offline" needs a definition or the sweep is a guess.** No ping (the location key expired —
+  TTL 60s) or a last fix older than the grace window. Both are checkable facts; "the rider seems
+  absent" is not.
+- **A sweeper that can spam is a sweeper nobody reads.** One escalation per order per window —
+  the same dedupe the stuck-order watchdog uses. Without it, a rider who stays dark for an hour
+  produces 60 identical ops rows and the log becomes noise.
+- **A golden ranking is the cheapest regression guard for a scoring algorithm.** The single-factor
+  tests prove each factor moves the score; they cannot catch a change in normalisation or
+  tie-breaking. Freezing the ranked order *and* the normalized scores for a fixed pool turns a
+  silent "who gets the order" change into a failing test.
+- **The module reports, the composition root counts.** A counter inside a domain module is a
+  second source of truth for metrics; one telemetry seam (`onDispatchSignal`) keeps the counting
+  where the rest of the counters already live.

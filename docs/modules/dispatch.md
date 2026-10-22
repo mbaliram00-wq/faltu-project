@@ -48,6 +48,31 @@ Ops-noise control: an order escalated inside the last 5 minutes (`NO_AVAILABLE_R
 `NO_GOOD_MATCH`) is **not** re-offered again, so an unstaffable order cannot flood the log.
 A single failing order never stalls the sweep — it is retried on the next pass.
 
+## Offline-rider sweep (Stage 1 W5, F5)
+
+A rider that drops off the network mid-delivery leaves the order in `PICKED_UP` / `IN_TRANSIT`
+with nobody moving it — the assignment row still says "assigned". `sweepOfflineDeliveries(deps)`
+(runs every 60s in the monolith) finds those orders and **reports** them; it never rewrites the
+order state, because a rider who reconnects must find the order exactly as it left it:
+
+- "offline" = no fresh GPS ping (the location key expired — TTL 60s — or the last fix is older
+  than `OFFLINE_RIDER_GRACE_MS`, 3 minutes),
+- an ops escalation (`RIDER_OFFLINE_MID_DELIVERY`) plus the `RIDER_OFFLINE` telemetry signal,
+- at most one escalation per order per 5-minute window, so a rider who stays dark cannot flood
+  the ops log,
+- ops then re-assigns through the existing escalation path (`POST /dispatch/escalations/:id/reassign`),
+  which reports a `REASSIGNED` signal (old rider → new rider).
+
+Telemetry seam: the module reports (`onDispatchSignal`), the composition root counts
+(`dispatch_rider_offline_total`, `dispatch_reassignments_total`) — the dispatch module never
+counts on its own.
+
+## Ranking baseline
+
+`matching.test.ts` freezes a golden pool: the ranked order **and** the normalized scores for a
+fixed rider set, so a change in weights, normalisation or tie-breaking shows up as a diff instead
+of silently changing who gets the order.
+
 ## Cross-module
 
 | Interaction | Stage 2 lite |

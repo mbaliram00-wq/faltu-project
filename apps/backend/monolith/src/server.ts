@@ -109,7 +109,8 @@ import {
   getPreference,
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
+import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
 import { createDarkStoreRoutes } from '@faltu/modules/darkstore';
@@ -1856,6 +1857,23 @@ const dispatchDeps = {
       logger.warn({ orderId, reason, bestScore }, 'Dispatch escalated to Ops: no good match');
       // In production: page on-call, create PagerDuty incident, etc.
     },
+    // Stage 1 W5 dispatch telemetry: the module reports what happened, the
+    // composition root counts it (the module never counts on its own).
+    onDispatchSignal: async (signal: DispatchSignal) => {
+      if (signal.kind === 'RIDER_OFFLINE') {
+        incCounter('dispatch_rider_offline_total', {});
+        logger.warn(
+          { orderId: signal.orderId, riderId: signal.riderId },
+          'Assigned rider offline mid-delivery — escalated to Ops',
+        );
+        return;
+      }
+      incCounter('dispatch_reassignments_total', {});
+      logger.info(
+        { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },
+        'Order reassigned to another rider',
+      );
+    },
     escalationKv: redisKv,
     getPenaltyCount: async (riderId: string) => {
       const raw = await redis.get(`dispatch:penalty:${riderId}`);
@@ -2742,6 +2760,14 @@ function startSoftHoldSweep() {
 const DISPATCH_WATCHDOG_INTERVAL_MS = 30_000;
 let dispatchWatchdogTimer: ReturnType<typeof setInterval> | null = null;
 
+// Offline-rider sweep (dispatch.sweepOfflineDeliveries, E2E_TEST_PLAN F5):
+// a rider that drops off the network mid-delivery leaves the order in
+// PICKED_UP/IN_TRANSIT with nobody moving it. The order state is NOT touched
+// (a reconnecting rider must find it as it left) — ops gets an escalation and
+// a counter instead.
+const OFFLINE_RIDER_SWEEP_INTERVAL_MS = 60_000;
+let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
+
 function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
   dispatchWatchdogTimer = setInterval(async () => {
@@ -2752,6 +2778,18 @@ function startDispatchWatchdog() {
       logger.warn({ err }, 'Dispatch watchdog sweep failed');
     }
   }, DISPATCH_WATCHDOG_INTERVAL_MS);
+}
+
+function startOfflineRiderSweep() {
+  if (offlineRiderSweepTimer) return;
+  offlineRiderSweepTimer = setInterval(async () => {
+    try {
+      const escalated = await sweepOfflineDeliveries(dispatchDeps);
+      if (escalated > 0) logger.warn({ escalated }, 'Deliveries escalated: assigned rider offline');
+    } catch (err) {
+      logger.warn({ err }, 'Offline-rider sweep failed');
+    }
+  }, OFFLINE_RIDER_SWEEP_INTERVAL_MS);
 }
 
 // Run once on startup
@@ -2776,6 +2814,7 @@ const server = app.listen(env.PORT, () => {
   startAcceptanceSweep();
   startSoftHoldSweep();
   startDispatchWatchdog();
+  startOfflineRiderSweep();
 });
 
 function shutdown(signal: string) {

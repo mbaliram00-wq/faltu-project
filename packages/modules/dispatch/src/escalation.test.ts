@@ -8,6 +8,7 @@ vi.mock('@faltu/db', () => {
   const dispatchOffer = { findMany: vi.fn(), updateMany: vi.fn(), createManyAndReturn: vi.fn() };
   const dispatchAssignment = {
     findMany: vi.fn(),
+    findUnique: vi.fn().mockResolvedValue({ id: 'asg-1', orderId: 'order-1', riderId: 'r-old', status: 'ASSIGNED' }),
     upsert: vi.fn().mockResolvedValue({
       id: 'asg-1',
       orderId: 'order-1',
@@ -227,6 +228,20 @@ describe('reassignEscalation (ops force-assign)', () => {
     const [persisted] = await listEscalations({ escalationKv: kv });
     expect(persisted!.resolvedAt).toBeDefined();
     expect(store.get('dispatch:escalations')).toContain('ops-1');
+  });
+
+  it('reports the reassignment (old rider → new rider) on the telemetry seam', async () => {
+    const { kv } = memKv();
+    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
+    const [ev] = await listEscalations({ escalationKv: kv });
+    const onDispatchSignal = vi.fn().mockResolvedValue(undefined);
+    await reassignEscalation({ escalationKv: kv, riderPool: ['r1'], onDispatchSignal }, ev!.id, 'r9', 'ops-1');
+    expect(onDispatchSignal).toHaveBeenCalledWith({
+      kind: 'REASSIGNED',
+      orderId: 'order-1',
+      previousRiderId: 'r-old',
+      riderId: 'r9',
+    });
   });
 
   it('rejects reassign of an already-resolved escalation', async () => {
