@@ -32,6 +32,24 @@ Stage logic: fix correctness first, then reliability, then operations/differenti
 **Status 2026-10-22:** J1/J2/J3 pass against a live monolith + PG/Redis; refund ledger queryable; watchdog live in the monolith.
 Remaining for the full exit: the soak run (no stuck assignment > X min) and the Android fullscreen intent.
 
+### Wave log (2026-10-22, one session)
+
+| Wave | Scope | Result |
+|---|---|---|
+| W1 | Tree hygiene — Stage 0 committed in 3 clean commits (inventory holds, PSP guard, status enums) + the research audit | 3 commits, `pnpm verify` green |
+| W2 | Stage 1 core reliability: R4 refund ledger (ADR-045) + `GET /payments/refunds`, R7 support case machine + support-gated refunds, R6 dispatch watchdog, J1–J3 journey suites | 2 commits, 2357 unit tests, 5 integration files |
+| W3 | Grocery seam — J2 (dark-store journey: auto-accept → picklist → pick → pack → assign → deliver) | in W2 |
+| W4 | Payment integrity: late payment → auto-refund (F3), captured-amount guard, payment-before-items ordering, buyer-app session fix | 3 commits |
+| W5 | Dispatch hardening: offline-rider sweep (F5) + escalation, reassignment telemetry, golden ranking baseline | 1 commit, 2370 tests |
+| W6 | Security pass: add-items ownership IDOR (service layer), rider-scoped dispatch queue, live access probe with six identities, static route sweep | 1 commit + the order fix (42d2f32) |
+| W7 | Support/admin surfaces: case timeline over authoritative order events, `/ops/alerts` money exceptions, contract updated | 1 commit, 2377 tests |
+| W8 | Polish/a11y/perf — **not started**; the flows that exist are real, the app's UI work is in the buyer's in-flight area |
+
+On-device (moto g85, buyer-mobile debug build): the full grocery journey was tracked live
+(`#5a1339d6`: store accepted → picking → packing → packed → assigned → out for delivery →
+delivered), and the non-assigned rider's status patch was refused with 403. Details + screenshots
+in [E2E_TEST_PLAN.md](E2E_TEST_PLAN.md#on-device-verification-moto-g85-2026-10-22).
+
 ## Stage 2 — Operational quality (P2, ~4–6 weeks, feature-flagged)
 
 1. **R8 scan-first picking MVP** — barcode confirm + expiry/qty photo QC behind `scan_pick` flag; picker-web upgraded; model extension: pickline techniques + reason codes.

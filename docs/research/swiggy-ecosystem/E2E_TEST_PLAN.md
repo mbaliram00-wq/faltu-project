@@ -78,6 +78,29 @@ Static sweep over every mounted route file: every parameterised route has an aut
 role guard in scope (the two apparent exceptions are router-level `use(requireAuth,
 requireRole('admin'))` guards — verified by hand).
 
+## On-device verification (moto g85, 2026-10-22)
+
+The buyer app (debug build, Metro) driven against the live monolith + PG/Redis. Order
+`#5a1339d6` (grocery, demo store) was created over the API and the store/rider legs were driven
+over the API while the device showed the buyer's screen:
+
+| Screen | What the device showed |
+|---|---|
+| Orders list | the new order, `#5a1339d6 · Store accepted` |
+| Track (opened) | status "Store accepted", ETA "14:52 estimate — rider position not available yet", progress trail |
+| after PICKING→PACKING→PACKED | "Assigned · Arriving in 10–13 min", trail: store accepted ✓ → picker shopping ✓ → packed ✓ → out for delivery (live), card "Rider assigned — locating…" |
+| after PICKED_UP→IN_TRANSIT→DELIVERED | "Delivered", full trail with ticks, "Delivered — tap to rate" |
+
+Server-side event trail for the same order: `PENDING_PAYMENT → PAYMENT_CONFIRMED →
+STORE_ACCEPTED → PICKING → PACKING → PACKED → ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`.
+
+Ownership guard, live: the **non-assigned** rider's `PATCH /orders/:id/status` (PICKED_UP,
+IN_TRANSIT) answered **403**; the assigned rider's answered 200.
+
+Known UI gap found on the device: the tracking screen keeps the "Rider assigned — locating…" card
+after the order is DELIVERED (the card should be hidden in a terminal state). The tracking screen is
+in the buyer's in-flight work area — reported, not patched here.
+
 ## Where the tests live
 
 - Inventory/PSP/webhook/dispatch failures → `packages/modules/<module>/src/*.test.ts` + the monolith integration suite (real PG + Redis via docker compose).
