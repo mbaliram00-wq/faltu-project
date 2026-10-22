@@ -88,3 +88,30 @@ redis-cli -u "$REDIS_URL" PING
 
 - [PRIVACY.md](./PRIVACY.md)
 - [SLA_SLO.md](./SLA_SLO.md)
+
+---
+
+## 10. Backup readiness (audited 2026-10-22)
+
+Every row below is a requirement; the **State** column says what actually exists in this repository today. Nothing here is claimed as done without a job, a config or a drill record in the repo.
+
+| Requirement | What it means here | Owner | State | Evidence / gap |
+| --- | --- | --- | --- | --- |
+| Schedule | A recurring job that runs the dump (timer / cron / platform scheduler) | Owner/Ops | ⛔ **Missing** | No cron/systemd timer, no scheduled GitHub workflow (`.github/workflows/` holds only `ci.yml`, `e2e-mobile.yml`), no compose service that dumps. “Quarterly drill” (section 6) is a manual cadence, not a job. |
+| Ownership | A named human/rotation accountable for the backup and the drill | Owner | ⛔ **Missing** | No on-call rota exists ([ON_CALL.md](./ON_CALL.md) is a template); a solo project has no backup owner. |
+| Storage target | Where the dumps live (bucket/volume), and how the app reaches it | Owner/DevOps | ⛔ **Missing** | Nothing in the repo provisions object storage; `docs/DEPLOYMENT_TOPOLOGY.md` lists an `objectstorage` bucket as design, not as config. |
+| Encryption + access | At rest (SSE / bucket encryption) and in transit, plus who may read a dump | Owner/DevOps | ⛔ **Missing** | Section 3 says “store in encrypted object storage with access controls” as intent; no bucket policy, KMS key, or IAM binding exists. |
+| Retention + rotation | How long dumps are kept, how old ones are deleted, and how restores are versioned | Owner | ⛔ **Missing** | No lifecycle rule, no expiry job, no naming/index that records which dump is which. |
+| Restore procedure | The exact command sequence, including a **non-destructive** rehearsal path | Engineering | ✅ Documented | Section 3 (restore into a fresh database name, verify, then cut over) + section 7 (stop writers → restore → start → smoke). |
+| Recovery objectives | RPO/RTO per tier | Owner | 🧪 Target only | [DISASTER_RECOVERY.md](./DISASTER_RECOVERY.md) states the tiers; with no scheduled dump the effective RPO is “last manual dump”. |
+| Restore-test evidence | An executed drill with a timestamp and measured RTO | Owner | ⛔ **Missing** | The checklist in section 5 is a template; no drill record exists. |
+
+**Why no scheduled job was added here:** a backup job needs an authorized storage target and credentials. Writing one now would either dump to the developer machine (pointless) or invent a bucket/binding the owner has not approved. It is left explicitly blocked.
+
+**Exact owner actions to unblock (in order):**
+
+1. Decide the deployment target (see [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) gates 3–4) and provision a backup bucket (or volume) with server-side encryption; record its name/ARN here.
+2. Put the dump credentials in the platform secret store (never in git); grant the backup job read on the DB and write on the bucket only.
+3. Schedule the job: daily `pg_dump --format=custom` (plus an optional weekly `--jobs` parallel dump), upload with a timestamped name, and set the bucket lifecycle for retention (e.g. 7 daily / 4 weekly / 6 monthly).
+4. Name the backup owner and put the drill on the calendar; paste the drill result (date, dump used, RTO measured, failures) into section 6 as a record.
+5. Re-check release gate 9 in [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) — it flips to ✅ only when rows 1–4 of this table have evidence.

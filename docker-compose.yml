@@ -294,6 +294,9 @@ services:
       - '--config.file=/etc/alertmanager/alertmanager.yml'
     volumes:
       - ./infra/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Notification credentials (protected files, gitignored) — Alertmanager
+      # reads the secret from the file, never from the config.
+      - ./infra/secrets/alertmanager:/run/secrets/alertmanager:ro
     deploy:
       resources:
         limits:

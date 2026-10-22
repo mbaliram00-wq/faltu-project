@@ -34,7 +34,7 @@ import {
   deliveryProofSchema,
   codCollectSchema,
 } from './validators.js';
-import { isValidStatus } from './state-machine.js';
+import { isValidStatus, canTransition } from './state-machine.js';
 import { getDeliveryProof, requestDeliveryOtp, submitDeliveryProof } from './proof.js';
 import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod } from './cod.js';
@@ -1126,6 +1126,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // store claims — their OTP token carries no storeId (dispatch-attached).
     if (!existing || (user.role !== 'rider' && !canAccessOrder(user, existing, deps.enforce?.(user)))) throw notFound('Order');
     if (!canRequestTransition(user, existing.status, req.body.status, existing)) {
+      // An edge the state machine does not allow is an operational signal
+      // (client or integration bug) — the role check above reports 403 either
+      // way, so the two cases are distinguished here.
+      if (!canTransition(existing.status, req.body.status)) {
+        void deps.onInvalidTransition?.(existing.status, req.body.status);
+      }
       throw forbidden('Transition not allowed for this role');
     }
     // ETERNAL_SPLIT: a restaurant (menu) store has no pick floor.

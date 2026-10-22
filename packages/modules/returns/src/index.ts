@@ -1,4 +1,5 @@
 export { createReturnRoutes, returnsRoutes } from './routes.js';
+export { countStuckReturns, RETURN_STUCK_AFTER_MS } from './metrics.js';
 export {
   createReturnRequest,
   getReturnRequest,

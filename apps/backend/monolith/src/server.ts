@@ -79,6 +79,10 @@ import {
 } from '@faltu/modules/order';
 import { dietaryRerank, llmRankReorder } from '@faltu/modules/order';
 import {
+  countGrocerySubstitutionWindow,
+  SUBSTITUTION_WINDOW_MS,
+} from '@faltu/modules/order';
+import {
   createPaymentRoutes,
   syncAmountToOrderTotal,
   getPaymentByOrderId,
@@ -124,7 +128,7 @@ import {
   accrueDelivery,
   getStoreState,
 } from '@faltu/modules/compliance';
-import { createReturnRoutes } from '@faltu/modules/returns';
+import { createReturnRoutes, countStuckReturns } from '@faltu/modules/returns';
 import { createSupportRoutes } from '@faltu/modules/support';
 import {
   SUPPORT_INTENTS,
@@ -606,6 +610,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
  */
 const METRICS_TOKEN: string | undefined = readMetricsToken();
 
+/** Label value for the substitution-window gauges (the window they cover). */
+const SUBSTITUTION_WINDOW_LABEL =
+  SUBSTITUTION_WINDOW_MS % 3_600_000 === 0
+    ? `${SUBSTITUTION_WINDOW_MS / 3_600_000}h`
+    : `${Math.round(SUBSTITUTION_WINDOW_MS / 60_000)}m`;
+
 /**
  * Prometheus (v3) cannot send custom headers, so a scrape presents the
  * dedicated metrics credential as `Authorization: Bearer <token>`. The global
@@ -702,6 +712,24 @@ app.get('/metrics', (req: Request, res: Response, next: NextFunction) => {
   } catch {
     // metrics still serve; gauges just absent this pull
   }
+  // Returns backlog: PENDING return requests awaiting ops past the ageing
+  // window (authoritative source: the returns module).
+  try {
+    setGauge('returns_stuck_total', {}, await countStuckReturns());
+  } catch {
+    /* gauge absent this pull */
+  }
+  // Substitution-rate pair (authoritative source: the order module) — grocery
+  // orders created in the window vs those that ended up with a swapped line.
+  try {
+    const sub = await countGrocerySubstitutionWindow();
+    setGauge('grocery_orders_created', { window: SUBSTITUTION_WINDOW_LABEL }, sub.created);
+    setGauge('grocery_orders_substituted', { window: SUBSTITUTION_WINDOW_LABEL }, sub.substituted);
+  } catch {
+    /* gauges absent this pull */
+  }
+  // Database availability at scrape time (1 = reachable).
+  setGauge('db_up', {}, (await prisma.$queryRaw`SELECT 1`.then(() => 1).catch(() => 0)) as number);
   res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
   res.send(renderMetrics());
 });
@@ -979,12 +1007,31 @@ async function reserveStoreLines(
   return reserveLines(storeId, lines);
 }
 
+/**
+ * Reserve attempt outcomes are operational signals: "not enough stock" and
+ * hard failures are what an ops alert needs. Bounded reason label only.
+ */
+async function reserveStoreLinesInstrumented(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey?: string,
+): Promise<boolean> {
+  try {
+    const ok = await reserveStoreLines(storeId, lines, holderKey);
+    if (!ok) incCounter('inventory_reservation_failures_total', { reason: 'out_of_stock' });
+    return ok;
+  } catch (err) {
+    incCounter('inventory_reservation_failures_total', { reason: 'error' });
+    throw err;
+  }
+}
+
 // Late-bound dispatch seam: the reaction closes over this before dispatchDeps
 // exists. The monolith sets readyOffer.run after createDispatchRoutes is built.
 const readyOffer: { run: ((orderId: string) => Promise<unknown>) | null } = { run: null };
 
 const orderStock: OrderServiceDeps = {
-  reserveLines: whenStocked(isMenuStore, reserveStoreLines),
+  reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   releaseLines: whenStocked(isMenuStore, releaseLines),
   consumeLines: whenStocked(isMenuStore, consumeLines),
   restockLines: whenStocked(isMenuStore, restockLines),
@@ -1225,6 +1272,11 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
+  // Illegal state-machine edges (e.g. PACKED → PICKING) are an operational
+  // signal — status names only, no ids.
+  onInvalidTransition: (from: string, to: string) => {
+    incCounter('order_transition_failures_total', { from, to });
+  },
   enforce: (u) => policyEnforcer({ role: u.role, sub: u.sub }),
   // Rider delivery transitions are scoped to the rider's own assignment.
   assignedRiderOf: async (orderId: string) => (await getAssignment(orderId))?.riderId ?? null,
@@ -1281,6 +1333,24 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
 app.use(
   '/payments',
   (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
+  // PSP webhook failures: any non-2xx webhook answer is a verification or
+  // processing failure. Bounded outcome label — never ids or payment refs.
+  (req, res, next) => {
+    if (req.path === '/webhook') {
+      res.on('finish', () => {
+        if (res.statusCode >= 400) {
+          const outcome =
+            res.statusCode === 401 || res.statusCode === 403
+              ? 'unauthorized'
+              : res.statusCode >= 500
+                ? 'server_error'
+                : 'rejected';
+          incCounter('payment_webhook_failures_total', { outcome });
+        }
+      });
+    }
+    next();
+  },
   // Refund-advice verdict distribution — the manual-review queue trigger
   // (refund-engine.ts: ML layer swap when MANUAL_REVIEW > 100/day, alert
   // HighManualReviewQueue). Count on the way out so the verdict body is ready.
@@ -2597,6 +2667,12 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  // Operational failure counters — bounded codes only (no order ids, no
+  // payment references, no customer data).
+  const detailCode = (err as { details?: { code?: unknown } }).details?.code;
+  const code = typeof detailCode === 'string' ? detailCode : undefined;
+  if (code === 'REFUND_FAILED') incCounter('refund_failures_total', { reason: 'psp_rejected' });
+  else if (code === 'REFUND_ESCALATED') incCounter('refund_failures_total', { reason: 'stuck_pending' });
   if (err instanceof AppError) {
     logger.warn({ err }, 'Application error');
     if (err.headers) {

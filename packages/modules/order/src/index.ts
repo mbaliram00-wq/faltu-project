@@ -61,6 +61,8 @@ export {
 export { buildStoreReport } from './report.js';
 export type { StoreReport, StoreReportBucket } from './report.js';
 export { buyerOrderCounts, topProducts } from './repository.js';
+export { countGrocerySubstitutionWindow, SUBSTITUTION_WINDOW_MS } from './metrics.js';
+export type { SubstitutionWindowCounts } from './metrics.js';
 export {
   requestDeliveryOtp,
   submitDeliveryProof,

@@ -159,6 +159,11 @@ export interface OrderServiceDeps {
   /** Fired after a successful status transition (stock hooks already applied). */
   onStatusChange?: (order: Order, fromStatus: string) => void | Promise<void>;
   /**
+   * Fired when the state machine rejects a transition (illegal edge). The app
+   * counts it; only status names travel — no order or customer ids.
+   */
+  onInvalidTransition?: (fromStatus: string, toStatus: string) => void | Promise<void>;
+  /**
    * FRAUD_DETECTION.md: Tier-1 fraud scoring runs after the durable order row
    * exists (best-effort — must never break order creation).
    */
@@ -1936,7 +1941,11 @@ export async function transitionOrder(
 ): Promise<Order | null> {
   const current = await repo.findOrderById(id);
   if (!current) return null;
-  if (!canTransition(current.status, status)) return null;
+  if (!canTransition(current.status, status)) {
+    // Illegal edge — the app counts it (no ids in the signal).
+    void deps.onInvalidTransition?.(current.status, status);
+    return null;
+  }
 
   // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep
   // never claims a picker (which would also lock the kitchen out of PACKED).

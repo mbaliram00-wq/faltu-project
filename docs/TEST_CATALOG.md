@@ -208,6 +208,7 @@
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access.test.ts` | order | 26 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
+| `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 145 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 16 tests |
@@ -224,6 +225,7 @@
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 3 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 45 tests |
+| `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 3 tests |
