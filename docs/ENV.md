@@ -91,7 +91,7 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `false` |
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
 | `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
-| `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key) |
+| `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key). **Create it restricted:** Google Cloud → enable *Maps SDK for Android* only → API restriction "Maps SDK for Android" → Application restriction "Android apps" with package `app.faltu.buyer` + SHA-1 of the signing cert (`./gradlew signingReport` in `apps/buyer-mobile/android` or Play App Signing). `apps/buyer-mobile/android/` is committed, so run `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<key> npx expo prebuild -p android` once and commit the regenerated manifest — a restriction key is a public client id, safe to commit. Never ship the key unrestricted; without restrictions it is a billable secret. |
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
 | `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
