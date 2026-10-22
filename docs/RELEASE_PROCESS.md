@@ -145,25 +145,27 @@ Code-level audit against the current tree. "Owner" = the person who must act; al
 | 5 | Payment reconciliation & edge states | Late-payment refund for cancelled orders (`system:late-payment` actor, F3-safe: money back, order not advanced); stale-event guard (webhook confirms don't advance a paid order twice); refund-engine with `refund-advice` endpoint; webhook `payment.failed` → FAILED + inventory release | ✅ Passed (code) | — | Live-mode fire drill once real keys exist (Gate 6) |
 | 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
 | 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
-| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind `x-metrics-token`, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Scrape + alert transport undeployed — Gate 10 |
+| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind `x-metrics-token` **or** admin auth, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Scrape auth gap — Gate 10 |
 | 9 | Backup recovery | `pg_dump` documented in audit docs; no automated prod backup job | ⛔ Blocked | Owner/Ops | Schedule managed-backup or pg_dump cron once prod DB exists |
-| 10 | Alerting transport (Alertmanager/Grafana or pager) | Alert **rules** matrix below (conditions defined); transport not deployed | ⛔ Blocked | Owner | Pick transport; wire rules against `/metrics` |
+| 10 | Alerting transport + scrape auth | **Rules exist**: `infra/prometheus.rules.yml` (8 rules: MonolithDown, High5xxRate, HighSubstitutionRate, StuckOrders, HighReturnRate, HighManualReviewQueue, ReturnsBacklog, HighLatency) + Prometheus service in `docker-compose.yml`; **but** `infra/prometheus.yml` scrapes `/metrics` with no auth header while the route demands `x-metrics-token` or admin auth → observed `401` → `up{job="faltu-monolith"}=0` and no series for every rule; and `infra/prometheus.yml` has no `alerting:` block → no Alertmanager, no delivery channel | ⛔ Blocked (two defects) | Owner/DevOps | (a) scrape auth: expose the metrics port only to the Prometheus network and give Prometheus a usable credential (`x-metrics-token` via a sidecar/reverse proxy, or an admin-scoped scrape) — do NOT open `/metrics` publicly; (b) add an `alerting:` block + Alertmanager (or route to the pager) and set `METRICS_TOKEN` in the deploy env |
 | 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
 
 ### Alert matrix (conditions → source → severity → runbook)
 
-Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
+Rules that already exist live in `infra/prometheus.rules.yml` (source of truth for Prometheus-side rules); the table below is the **coverage map** — it marks which rows have a machine rule today and which are log/ops-only until the owner wires a transport (Gate 10). Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
 
-| Alert | Condition | Source | Severity | Play |
-|-------|-----------|--------|----------|------|
-| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_request_duration_seconds` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response |
-| API latency | p95 > 1s for 15m | `/metrics` request duration histogram | SEV3 | RUNBOOK INC-2 |
-| Payment verify/webhook failure | webhook 401/500 count > 0 in 15m, or `fcm`-style error surface in logs | Pino `err` on `/payments/webhook` | SEV1 | RUNBOOK INC-1 |
-| Stuck orders | `orders_stuck` gauge > 0 for 30m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 |
-| Refund failure | log `refund` escalation (`service.ts` "escalate to ops" path) | Pino error log | SEV1 | RUNBOOK INC-1 |
-| Inventory reservation failure | reservation-fail counter (inventory module) | Pino warn | SEV2 | RUNBOOK First Response |
-| WS outage | gateway unreachable, or reconnect-storm counter spike | ws-gateway healthz | SEV2 | RUNBOOK INC-3 |
-| Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) |
-| DB availability/exhaustion | `/readyz` flips; PG connection count near limit | readyz + PG metrics | SEV1 | RUNBOOK INC-6 |
+| Alert | Condition | Source | Severity | Play | Machine rule today |
+|-------|-----------|--------|----------|------|-------------------|
+| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_request_duration_seconds` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response | ✅ `High5xxRate` (>5%) |
+| API latency | p95 > 1s for 15m | `/metrics` request duration histogram | SEV3 | RUNBOOK INC-2 | ✅ `HighLatency` |
+| Monolith down | `up{job="faltu-monolith"} == 0` for 1m | Prometheus | SEV1 | RUNBOOK First Response | ✅ `MonolithDown` |
+| Payment verify/webhook failure | webhook 401/500 count > 0 in 15m | Pino `err` on `/payments/webhook` | SEV1 | RUNBOOK INC-1 | ❌ log-only (no counter yet) |
+| Stuck orders | `orders_stuck` gauge > 0 for 30m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 | ✅ `StuckOrders` |
+| Refund failure | log `refund` escalation (`service.ts` "escalate to ops" path) | Pino error log | SEV1 | RUNBOOK INC-1 | 🧪 partial — `HighManualReviewQueue` covers review backlog, not refund failures |
+| Returns backlog | `returns_stuck_total > 0` for 15m | `/metrics` | SEV2 | RUNBOOK First Response | ✅ `ReturnsBacklog` |
+| Inventory reservation failure | reservation-fail counter (inventory module) | Pino warn | SEV2 | RUNBOOK First Response | ❌ log-only |
+| WS outage | gateway unreachable, or reconnect-storm counter spike | ws-gateway healthz | SEV2 | RUNBOOK INC-3 | ❌ log-only |
+| Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) | ❌ log-only |
+| DB availability/exhaustion | `/readyz` flips; PG connection count near limit | readyz + PG metrics | SEV1 | RUNBOOK INC-6 | ❌ log-only |
 
-> Rule hygiene (multi-env promotion or any change to this table): update this section, not inline chat. The table is the gate of record.
+> Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪 to ✅. The table is the gate of record.
