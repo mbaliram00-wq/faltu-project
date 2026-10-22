@@ -36,7 +36,7 @@ async function mintBuyerToken(): Promise<string | null> {
 }
 
 async function mintAdminToken(): Promise<string | null> {
-  return mintTokenFor('00000000-0000-4000-8000-000000000000', 'admin');
+  return mintTokenFor('99999999-9999-4999-8999-999999999999', 'admin');
 }
 
 async function serverUp(): Promise<boolean> {
