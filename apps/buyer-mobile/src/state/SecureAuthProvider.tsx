@@ -56,15 +56,10 @@ async function clearTokens(): Promise<void> {
 }
 
 /**
- * POST /auth/dev-login (ADR-024) always drops an faltu_session cookie, and the
- * OkHttp transport shares Android's WebView cookie jar — so without this, a
- * plaintext duplicate of the session keeps every fetch authenticated even after
- * the SecureStore bearer is poisoned or cleared (signed-out UI, authenticated
- * API). This app is a bearer client (AD-02): expire the cookie whenever a
- * session becomes active so the SecureStore token is the only credential.
- * Needs the Authorization header to skip csrfGuard (cookies.ts:91).
+ * Sign OUT: kill the session on the server (the ADR-024 session cookie holds
+ * the same JWT as the bearer, so revoking the jti kills both).
  */
-async function expireSessionCookie(token: string): Promise<void> {
+async function revokeSessionOnServer(token: string): Promise<void> {
   try {
     await fetch(`${apiBaseUrl()}/auth/logout`, {
       method: 'POST',
@@ -100,7 +95,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       done = true;
       if (token) {
         parentSetToken(token);
-        void expireSessionCookie(token);
+        // No cookie teardown on launch: revoking the restored token's session
+        // would kill the session we just restored (the API then answers 401
+        // and the app signs the buyer out on every cold start).
       }
       if (refreshToken) refreshTokenRef.current = refreshToken;
       setLoading(false);
@@ -155,7 +152,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
     const dying = tokenRef.current;
-    if (dying) await expireSessionCookie(dying);
+    if (dying) await revokeSessionOnServer(dying);
     await clearTokens();
     refreshTokenRef.current = null;
     parentSetToken('');
@@ -169,9 +166,12 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
     await saveTokens(t, refreshToken);
     if (refreshToken) refreshTokenRef.current = refreshToken;
-    // await, not fire-and-forget: the sign-in must not complete while a cookie
-    // could still authenticate the next call (E2E 401 semantics depend on it)
-    await expireSessionCookie(t);
+    // No session-cookie teardown here: the server revokes the session id
+    // carried by the presented token, so calling /auth/logout with the NEW
+    // token killed the session this call just created (every API call after
+    // it answered 401 and the app signed itself out). The old cookie cannot
+    // outlive the new one anyway — the login response overwrites the jar
+    // entry with the same cookie name.
     parentSetToken(t);
   }
 
