@@ -19,6 +19,8 @@ export interface ChannelSendResult {
   channel: 'push' | 'sms' | 'email';
   ok: boolean;
   error?: string;
+  /** Total sends when the retry budget kicked in (absent = single attempt). */
+  attempts?: number;
 }
 
 export interface ChannelProvider {

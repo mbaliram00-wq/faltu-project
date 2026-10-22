@@ -204,7 +204,7 @@
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
-| `packages/modules/notification/src/providers.test.ts` | notification | 14 tests |
+| `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |
 | `packages/modules/order/src/access.test.ts` | order | 26 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/order.test.ts` | order | 145 tests |

@@ -131,3 +131,39 @@ Watch logs for 15–30 minutes after deploy ([OBSERVABILITY.md](./OBSERVABILITY.
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml)
 - [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md)
 - [ON_CALL.md](./ON_CALL.md)
+
+## 13. Production release gate audit (2026-10-22)
+
+Code-level audit against the current tree. "Owner" = the person who must act; all credential-dependent gates stop until the owner supplies keys or explicit go-ahead. Nothing here deploys or switches live payments automatically — activation only follows owner authorization.
+
+| # | Gate | Evidence (repo) | Status | Owner | Next action |
+|---|------|-----------------|--------|-------|-------------|
+| 1 | Security review of payment surface | Webhook: HMAC-SHA256 over **raw body**, constant-time compare, dedicated `RAZORPAY_WEBHOOK_SECRET` ≠ shared secret (`payment/webhook-auth.ts`, `razorpay.ts:verifyWebhookSignature`); client confirm auto-disabled once Razorpay is configured (`server.ts`: `disableClientConfirm: !!razorpayProvider`); mock-PSP refusal in production (`psp-env.ts:assertLivePspInProduction`); Key Secret server-only, never `EXPO_PUBLIC_` | ✅ Passed | — | None |
+| 2 | Staging E2E | `pnpm demo:e2e` lifecycle smoke + `e2e-mobile.yml` (loan-ish app E2E) + integration suite (PG/Redis) | 🧪 Partial | Owner | Staging env does not exist yet — see Gate 3 |
+| 3 | Staging/production environments defined & deployable | `DEPLOYMENT_TOPOLOGY.md` defines staging/canary/prod; **`.github/workflows/deploy.yml` referenced by this doc does not exist** (only `ci.yml`, `e2e-mobile.yml`) — images build locally/Dockerfile, no GHCR publish workflow | ⛔ Blocked | Owner/DevOps | Create deploy workflow (build + push GHCR) or delete the reference; pick actual hosting (GKE topology doc is design, not reality) |
+| 4 | Domain, DNS, TLS | No domain/DNS/cert config in repo; TLS termination is the deploy platform's job (ingress/LB) | ⛔ Blocked | Owner | Owner supplies domain + provider; then configure cert + HTTPS redirect + HSTS at that provider. Nothing to invent here |
+| 5 | Payment reconciliation & edge states | Late-payment refund for cancelled orders (`system:late-payment` actor, F3-safe: money back, order not advanced); stale-event guard (webhook confirms don't advance a paid order twice); refund-engine with `refund-advice` endpoint; webhook `payment.failed` → FAILED + inventory release | ✅ Passed (code) | — | Live-mode fire drill once real keys exist (Gate 6) |
+| 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
+| 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
+| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind `x-metrics-token`, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Scrape + alert transport undeployed — Gate 10 |
+| 9 | Backup recovery | `pg_dump` documented in audit docs; no automated prod backup job | ⛔ Blocked | Owner/Ops | Schedule managed-backup or pg_dump cron once prod DB exists |
+| 10 | Alerting transport (Alertmanager/Grafana or pager) | Alert **rules** matrix below (conditions defined); transport not deployed | ⛔ Blocked | Owner | Pick transport; wire rules against `/metrics` |
+| 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
+
+### Alert matrix (conditions → source → severity → runbook)
+
+Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
+
+| Alert | Condition | Source | Severity | Play |
+|-------|-----------|--------|----------|------|
+| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_request_duration_seconds` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response |
+| API latency | p95 > 1s for 15m | `/metrics` request duration histogram | SEV3 | RUNBOOK INC-2 |
+| Payment verify/webhook failure | webhook 401/500 count > 0 in 15m, or `fcm`-style error surface in logs | Pino `err` on `/payments/webhook` | SEV1 | RUNBOOK INC-1 |
+| Stuck orders | `orders_stuck` gauge > 0 for 30m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 |
+| Refund failure | log `refund` escalation (`service.ts` "escalate to ops" path) | Pino error log | SEV1 | RUNBOOK INC-1 |
+| Inventory reservation failure | reservation-fail counter (inventory module) | Pino warn | SEV2 | RUNBOOK First Response |
+| WS outage | gateway unreachable, or reconnect-storm counter spike | ws-gateway healthz | SEV2 | RUNBOOK INC-3 |
+| Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) |
+| DB availability/exhaustion | `/readyz` flips; PG connection count near limit | readyz + PG metrics | SEV1 | RUNBOOK INC-6 |
+
+> Rule hygiene (multi-env promotion or any change to this table): update this section, not inline chat. The table is the gate of record.
