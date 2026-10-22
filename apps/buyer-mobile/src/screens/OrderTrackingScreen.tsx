@@ -19,6 +19,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { riderMapsUrl } from '../utils/maps';
+import RiderMap from '../components/RiderMap';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { statusLabel } from '../utils/statusLabel';
 import { etaRangeLabel } from '@faltu/buyer-app';
@@ -296,6 +297,9 @@ export function OrderTrackingScreen() {
               </View>
             ) : null}
           </View>
+
+          {/* Live rider map (web no-ops — RiderMap handles the split) */}
+          {riderPos ? <RiderMap lat={riderPos.lat} lng={riderPos.lng} /> : null}
 
           {/* Progress stepper with real event timestamps */}
           <View style={styles.card}>

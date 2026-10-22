@@ -28,6 +28,7 @@ declare module 'react-native' {
   export const StyleSheet: {
     create: <T>(s: T) => T;
     hairlineWidth: number;
+    absoluteFill: Record<string, unknown>;
   };
   export const RefreshControl: ComponentType<Record<string, unknown>>;
   export const AppState: {

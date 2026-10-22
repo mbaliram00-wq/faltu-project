@@ -1,12 +1,12 @@
 # Implementation Status vs Architecture
 
-**Last Updated:** 2026-10-04  
-**Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.  
+**Last Updated:** 2026-10-20
+**Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.
 > AI Phase A/B rows audited 2026-08-16 against code — claims now name real symbols only.
 
-> **Rule:** ✅ = durable store (Prisma/Redis product path) + mounted route + automated test/smoke.  
-> 🧪 = prototype (in-memory/`mem*Kv`, heuristic “AI”, shell UI).  
-> ❌ = not built.  
+> **Rule:** ✅ = durable store (Prisma/Redis product path) + mounted route + automated test/smoke.
+> 🧪 = prototype (in-memory/`mem*Kv`, heuristic “AI”, shell UI).
+> ❌ = not built.
 > Stage theater (STAGE6–530 checklists) removed 2026-08-08 (recoverable from git history).
 
 ---
@@ -80,7 +80,7 @@ Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROT
 | Shopping assistant                                   | ~~`packages/modules/shopping-assistant`~~                 | **Removed 2026-09** — zero consumers (commit 08c75df). **Re-homed 2026-10:** monolith `ai-routes.ts` `POST /assistant/plan` (api-client `assistantPlan`, buyer-web AI-plan button) — LLM plan via ai-gateway feature `assistant` with deterministic greedy fallback, `stages` + `abortedStage` |
 | AI gateway                                           | `packages/ai-gateway`                                     | Interface + Mock/Ollama/OpenAI-compatible providers (`OpenAiCompatibleProvider` — any `/v1/chat/completions` endpoint; `OPENAI_API_KEY`/`OPENAI_API_BASE`/`OPENAI_MODEL`) |
 | MCP gateway                                          | ~~`packages/mcp-gateway`~~                               | **Removed 2026-08** — zero consumers; stdio JSON-RPC tools only |
-| Search RRF | ~~`packages/modules/catalog/src/rrf.ts`~~ fusion **removed 2026-09** (08c75df); Typesense client live (`catalog/src/typesense.ts`, `make typesense-up` + `pnpm typesense:reindex`), hybrid BM25+vector path wired behind `typesense_search`+`hybrid_search` flags | | 
+| Search RRF | ~~`packages/modules/catalog/src/rrf.ts`~~ fusion **removed 2026-09** (08c75df); Typesense client live (`catalog/src/typesense.ts`, `make typesense-up` + `pnpm typesense:reindex`), hybrid BM25+vector path wired behind `typesense_search`+`hybrid_search` flags | |
 | Experiments “7-agent”                                | ~~`packages/modules/experiments`~~                        | **Removed 2026-09** — zero consumers (commit 08c75df)                                                                                                                                                            |
 | DR controller                                        | ~~`packages/modules/dr`~~                                 | **Removed 2026-09** — zero consumers (commit 08c75df)                                                                                                                                                             |
 | `buyer-app` / `delivery-app` domain shells           | `apps/{buyer-app,delivery-app}`                           | `createApiClient` wrappers; “UI not bundled”. Other 10 `*-app` shells + `ad-platform` removed 2026-08 (commit 93cb085; on-disk residue deleted). Dark store ops (`packages/modules/darkstore`; `trusted-otp` **removed 2026-09**), web-tokens (`packages/modules/web-tokens` — design-token + shared component CSS for `*-web`: `tokens.css` + `components.css`, all 9 apps migrated 2026-08) also live; RN theme tokens (`rn-tokens.ts` + `useFaltuTheme` hook, light for buyer / dark forced for ops) adopted by all 9 `*-mobile` apps 2026-08; KV/gated grades |
@@ -260,7 +260,7 @@ Browser testing via CDP identified 26 UX issues. First batch fixed:
 | Multi-step checkout flow            | ✅     | Address → Offer → Payment → Confirm with step indicator               |
 | Search typo correction              | ✅     | Fuzzy matching + common misspellings + "Did you mean?"                |
 | Delivery partner card               | ✅     | Name, vehicle, call button in order tracking                          |
-| Order tracking map placeholder      | ✅     | Map view placeholder in tracking                                      |
+| Order tracking live map             | ✅     | buyer-web: OSM embed on the rider fix (`lib/maps.ts`, no SDK); buyer-mobile: `RiderMap.native.tsx` react-native-maps strip (Android needs `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` at prebuild — see `.env.example`); web build self-hides; WS `location.updated` already feeds fresh fixes |
 | Food vs grocery timeline labels     | ✅     | Different step labels per mode                                        |
 | Prominent ETA display               | ✅     | Large ETA with icon in order tracking                                 |
 | Service worker / offline support    | ✅     | Network-first caching, offline retry queue                            |

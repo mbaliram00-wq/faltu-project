@@ -91,6 +91,7 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_USE_MOCK` | No | .env.example, apps/admin-app/.env.example, apps/buyer-app/.env.example, apps/dark-store/.env.example, apps/delivery-app/.env.example, apps/partner-app/.env.example | `false` |
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
 | `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
+| `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key) |
 | `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
 | `JWT_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
