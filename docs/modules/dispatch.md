@@ -73,6 +73,20 @@ counts on its own.
 fixed rider set, so a change in weights, normalisation or tie-breaking shows up as a diff instead
 of silently changing who gets the order.
 
+## Queue scoping (Stage 1 W6)
+
+`GET /dispatch/queue` is the ops/store board. Scope by role:
+
+| Role | Scope |
+| --- | --- |
+| `admin`, `support` | every store (ops view) |
+| `partner`, `manager` | their own store (`JWT.storeId`; a missing claim yields an empty list) |
+| `rider` | **only their own assignments** (`dispatch.riderId = caller`) |
+
+A rider is not staff of any store: before the W6 fix, the queue exposed every store's order ids,
+buyer ids and amounts to any rider. `listQueue(storeId, { assignedRiderId })` carries the filter and
+the route passes the caller's id for the rider role.
+
 ## Cross-module
 
 | Interaction | Stage 2 lite |

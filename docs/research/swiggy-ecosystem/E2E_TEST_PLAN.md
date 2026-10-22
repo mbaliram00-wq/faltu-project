@@ -55,6 +55,29 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 F6, F9, F10 are not yet covered by a named suite — F11 is the `pnpm verify` gate itself, the rest
 are Stage 2 work.
 
+## W6 access probe (live, 2026-10-22)
+
+Ran against the live monolith with seeded identities (buyer A, buyer B, partner, rider 1, rider 2,
+support, admin). Status codes only — the point is the *decision*, not the payload.
+
+| Probe | Actor | Result |
+|---|---|---|
+| `GET /orders/<B>` / `/events` / `/timeline` | buyer A | 404 (no existence leak) |
+| `POST /orders/<B>/rating` `/items` `/return` | buyer A | 403 (ownership gate) |
+| `GET /payments/<B>` · `POST /payments/<B>/refund` | buyer A | 404 / 403 |
+| `GET /dispatch/queue` | rider 1 | 200 — **only his own 23 assignments** (was 41, cross-store) |
+| `GET /dispatch/queue` | rider 2 | 200 — only his own 18 |
+| `GET /dispatch/queue` | admin | 200 — all 41 (ops view unchanged) |
+| `GET /dispatch/location/<other rider>` | rider 1 | 403 |
+| `GET /webhooks` (no token / buyer) | — | 401 / 403 |
+| `GET /payouts/settlements` (buyer / support) | — | 403 / 400 (payeeId+payeeType required) |
+| `GET /payments/refunds` (buyer / support) | — | 403 / 200 (staff-only read) |
+| `GET /orders/<B>` / `/orders` / `/cart` | buyer B | 200 (no false negatives) |
+
+Static sweep over every mounted route file: every parameterised route has an auth, ownership or
+role guard in scope (the two apparent exceptions are router-level `use(requireAuth,
+requireRole('admin'))` guards — verified by hand).
+
 ## Where the tests live
 
 - Inventory/PSP/webhook/dispatch failures → `packages/modules/<module>/src/*.test.ts` + the monolith integration suite (real PG + Redis via docker compose).

@@ -315,6 +315,12 @@ export async function listQueue(
     excludeBuyerIdContains?: string;
     /** Stage 503 */
     excludeBuyerId?: string;
+    /**
+     * W6 scoping: only orders whose dispatch assignment belongs to this rider.
+     * A rider is not staff of any store — without this the queue exposed every
+     * store's order ids, buyer ids and amounts.
+     */
+    assignedRiderId?: string;
     /** Stage 427 */
     excludeStatusContains?: string;
     /** Stage 437 */
@@ -422,6 +428,7 @@ export async function listQueue(
   const orders = await prisma.order.findMany({
     where: {
       status: { in: [...statuses] },
+      ...(opts.assignedRiderId ? { dispatch: { riderId: opts.assignedRiderId } } : {}),
       ...(storeId
         ? { storeId }
         : opts.storeIdPrefix

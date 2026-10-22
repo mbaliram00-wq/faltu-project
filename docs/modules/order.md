@@ -132,6 +132,13 @@ Schema owner: [@faltu/db](./db.md).
 - Get + status: `canAccessOrder` → `role === 'admin' \|\| buyerId === sub`.
 - See [AUTHORIZATION.md](../AUTHORIZATION.md).
 
+**Ownership is enforced twice (W6).** The route checks the actor, *and* the service function
+re-checks the buyer against the order — every buyer-scoped service function does
+(`order.buyerId !== buyerId` -> `notFound`, so existence never leaks). `addItemsToPaidOrder` used
+to discard its actor (`void actorId`) and rely on the route alone; it now fails closed in the
+service too, because it reserves stock and raises the order's payment — an IDOR there would move
+another buyer's money.
+
 ## Errors
 
 | HTTP | When |

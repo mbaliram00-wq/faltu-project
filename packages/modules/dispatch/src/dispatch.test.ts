@@ -298,6 +298,42 @@ describe('listQueue / getAssignment', () => {
     expect(q[0]?.assignment).toBeNull();
   });
 
+  it('W6: a rider-scoped queue filters on the assignment rider (no cross-store leak)', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([
+      {
+        id: 'o1',
+        storeId: 's1',
+        status: 'ASSIGNED',
+        totalPaisa: 100,
+        buyerId: 'b1',
+        dispatch: {
+          id: 'a1',
+          orderId: 'o1',
+          riderId: 'r9',
+          status: 'ASSIGNED',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    ] as never);
+    await listQueue(null, { assignedRiderId: 'r9' });
+    // The rider filter must reach the query, not just the response mapper.
+    expect(prisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ dispatch: { riderId: 'r9' } }),
+      }),
+    );
+  });
+
+  it('W6: an unscoped queue (admin/support) keeps every store', async () => {
+    vi.mocked(prisma.order.findMany).mockResolvedValue([] as never);
+    await listQueue(null);
+    const call = vi.mocked(prisma.order.findMany).mock.calls[0]![0] as {
+      where: Record<string, unknown>;
+    };
+    expect(call.where.dispatch).toBeUndefined();
+  });
+
   it('getAssignment null when missing', async () => {
     vi.mocked(prisma.dispatchAssignment.findUnique).mockResolvedValue(null);
     expect(await getAssignment('x')).toBeNull();

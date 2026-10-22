@@ -668,3 +668,30 @@
 - **The module reports, the composition root counts.** A counter inside a domain module is a
   second source of truth for metrics; one telemetry seam (`onDispatchSignal`) keeps the counting
   where the rest of the counters already live.
+
+## 2026-10-22 — W6 security sweep: the route is not the boundary, and "role" is not "tenant"
+
+- **A service that trusts its route is one caller away from an IDOR.** `addItemsToPaidOrder`
+  discarded its actor (`void actorId;`) and relied on the HTTP route for ownership — while every
+  other buyer-scoped function in the same file checked `order.buyerId !== buyerId`. The route was
+  safe, so the gap was invisible from the outside; it would have opened the moment a second
+  caller (a script, the monolith, a new route) appeared — and that function reserves stock and
+  raises the order's payment. **Rule:** ownership belongs in the service; the route check is a
+  second layer, not the only one.
+- **"role" is not "tenant".** `GET /dispatch/queue` scoped partner/manager by store, but a rider
+  fell into the `null` (all-stores) branch — a rider is not staff of any store, yet could list
+  every store's order ids, buyer ids and amounts. **Rule:** write the scope table per role
+  explicitly (`admin/support` = all, store staff = own store, rider = own assignments) and give
+  the service a filter the route can pass (`assignedRiderId`).
+- **A probe is worth more than a reading.** The static sweep said "every param route has a
+  guard" and the live probe said the same — but the live probe found the two facts a static read
+  misses: a 403 where a 404 was expected (a role gate doing an ownership job) and the rider
+  queue leak. Run both; neither replaces the other.
+- **Stale processes lie.** The first live re-probe showed the rider fix "not working" — a
+  previous monolith instance still held :3000, so the probe hit the old build. **Rule:** before
+  trusting a "the fix didn't work" result, check what is actually listening (`pgrep` + the port)
+  and rebuild the package the app imports (the monolith runs the package's `dist/`, not its
+  source).
+- **Test the boundary, not the function.** The W6 regression tests assert the *request* outcome
+  (another buyer → 404, no stock reserved, no payment raised) rather than an internal call count,
+  so they keep protecting the boundary if the implementation moves.
