@@ -91,6 +91,7 @@
 | `apps/buyer-mobile/src/utils/maps.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/menuSections.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/utils/orderHelp.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/utils/orderTrackingRiderCard.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/pdpState.test.ts` | buyer-mobile | 24 tests |
 | `apps/buyer-mobile/src/utils/priceWatch.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/restaurantStatus.test.ts` | buyer-mobile | 8 tests |
