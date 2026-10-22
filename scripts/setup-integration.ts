@@ -133,7 +133,7 @@ let riderPingTimer: NodeJS.Timeout | undefined;
  */
 const RIDER_POSITIONS: { id: string; lat: number; lng: number }[] = [
   { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', lat: 28.4595, lng: 77.0266 },
-  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.55, lng: 77.03 },
+  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.60, lng: 77.15 },
 ];
 
 /** Seed ids shared with the journey tests. */
@@ -371,6 +371,14 @@ export async function setup(): Promise<void> {
       /* already gone */
     }
     throw new Error(`Monolith did not start on :${SERVER_PORT} within 60s`);
+  }
+
+  // Isolate the dispatch environment: drop any stale geo/location/availability
+  // state from previous runs so the matcher sees only this run's riders.
+  try {
+    execSync(`docker exec faltu-project-redis-state-1 redis-cli -n 1 FLUSHDB`, { stdio: 'ignore' });
+  } catch {
+    /* redis may not be dockerised (CI service) — fall back to a no-op */
   }
 
   // Riders on shift + a heartbeat, so the dispatch matcher has candidates.
