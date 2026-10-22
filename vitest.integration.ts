@@ -12,11 +12,12 @@ import { assertIsolatedTestDatabase, readRootEnv } from './scripts/test-db-guard
  */
 const integrationPort = Number(readRootEnv('INTEGRATION_PORT') ?? 3199);
 const baseUrl = `http://localhost:${integrationPort}`;
+const testDbUrl = readRootEnv('TEST_DATABASE_URL');
 
 // Fail early (before any container or database work) when the isolation
 // contract is not met.
 assertIsolatedTestDatabase({
-  testUrl: readRootEnv('TEST_DATABASE_URL'),
+  testUrl: testDbUrl,
   devUrl: readRootEnv('DATABASE_URL'),
   nodeEnv: process.env['NODE_ENV'],
 });
@@ -32,6 +33,14 @@ export default defineConfig({
     env: {
       API_URL: baseUrl,
       MONOLITH_BASE_URL: baseUrl,
+      // The suite must talk to the test database, not the working dev one.
+      DATABASE_URL: testDbUrl ?? '',
+      // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
+      REDIS_URL: 'redis://localhost:6379/1',
+      // The spawned monolith reads the same secret the tests sign with.
+      PAYMENT_WEBHOOK_SECRET: readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me',
+      RATE_LIMIT_MAX: '100000',
+      AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },
   },
 });

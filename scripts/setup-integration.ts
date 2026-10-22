@@ -133,7 +133,7 @@ let riderPingTimer: NodeJS.Timeout | undefined;
  */
 const RIDER_POSITIONS: { id: string; lat: number; lng: number }[] = [
   { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', lat: 28.4595, lng: 77.0266 },
-  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.4595, lng: 77.0266 },
+  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.55, lng: 77.03 },
 ];
 
 /** Seed ids shared with the journey tests. */
@@ -311,7 +311,11 @@ export async function setup(): Promise<void> {
   });
   console.log(`[integration] isolated test database: ${testDb.dbName} on ${testDb.host}:${testDb.port}`);
 
-  const redisUrl = readRootEnv('REDIS_URL');
+  // Isolate Redis state (locations, geo index, availability, rate limits) from
+  // the developer's working Redis by using logical DB 1. A real rider app's
+  // pings (below) then populate only the isolated DB.
+  const rawRedisUrl = readRootEnv('REDIS_URL') ?? 'redis://localhost:6379';
+  const redisUrl = /\/\d+$/.test(rawRedisUrl) ? rawRedisUrl : `${rawRedisUrl}/1`;
   const dbUp = await reachable(testDb.url, testDb.port);
   const redisUp = await reachable(redisUrl, 6379);
   if (!dbUp || !redisUp) {
