@@ -45,6 +45,42 @@ describe('ops-section', () => {
     expect(html).not.toContain('metrics unavailable');
   });
 
+  it('renders the money exceptions (Stage 1 W7) — the ledger vs the order', async () => {
+    const fetchMetrics = vi.fn(async () => metricsFixture());
+    const fetchAlerts = vi.fn(async () => ({
+      slaBreaches: [],
+      moneyExceptions: [
+        {
+          kind: 'REFUND_STUCK' as const,
+          paymentId: 'pay-1',
+          orderId: 'order-refund-aaaa',
+          orderStatus: 'CANCELLED',
+          amountPaisa: 4500,
+          refundRetryCount: 2,
+          minutesWaiting: 0,
+        },
+      ],
+    }));
+    const s = createOpsSection({ fetchMetrics, fetchAlerts });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('Money exceptions');
+    expect(html).toContain('REFUND_STUCK');
+    expect(html).toContain('₹45.00');
+    expect(html).toContain('refund unsettled after 2 attempt(s)');
+  });
+
+  it('an API without moneyExceptions (older server) still renders', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({ slaBreaches: [breach(1)] }),
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('Money exceptions');
+    expect(html).toContain('none 🎉');
+  });
+
   it('load failure degrades to null metrics / empty breaches', async () => {
     const s = createOpsSection({
       fetchMetrics: async () => {

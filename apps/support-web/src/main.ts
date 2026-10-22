@@ -14,6 +14,7 @@ import {
   type ReturnRequest,
   type SupportCase,
   type SupportCaseMessage,
+  type SupportTimelineEntry,
   type WelfareAccrual,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
@@ -22,6 +23,7 @@ import '@faltu/web-tokens/components.css';
 import './style.css';
 import { escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
 import { actionImpact, shortTarget, type SupportActionKind } from './lib/action-safety.js';
+import { renderCaseTimeline } from './lib/case-timeline.js';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -62,6 +64,8 @@ let cases: SupportCase[] = [];
 let caseFilter = '';
 let selectedCase: SupportCase | null = null;
 let selectedCaseMessages: SupportCaseMessage[] = [];
+/** Stage 1 W7: the case timeline (messages + the order's authoritative events). */
+let selectedCaseTimeline: SupportTimelineEntry[] = [];
 let caseReplyBody = '';
 let statusMsg = '';
 let loading = false;
@@ -451,6 +455,7 @@ function casesHtml() {
               ` : ''}
             </div>
           </div>
+          ${renderCaseTimeline(selectedCaseTimeline)}
           <div style="display:flex;flex-direction:column;gap:.35rem;margin-bottom:.6rem">
             ${selectedCaseMessages.length
               ? selectedCaseMessages.map((m) => `<div style="padding:.4rem .6rem;background:${m.authorRole === 'buyer' ? 'var(--bg-subtle,#f4f4f5)' : 'var(--bg-muted,#eef2ff)'};border-radius:6px"><strong>${escapeHtml(m.authorRole)}</strong> <span class="muted">${escapeHtml(m.createdAt)}</span><br/>${escapeHtml(m.body)}</div>`).join('')
@@ -710,7 +715,7 @@ function render() {
       caseFilter = sel?.value ?? '';
       loading = true; render();
       void client().listSupportCases(caseFilter ? { status: caseFilter as SupportCase['status'], limit: 50 } : { limit: 50 })
-        .then((rows) => { cases = rows; selectedCase = null; selectedCaseMessages = []; render(); setStatus(`Cases · ${rows.length}`); })
+        .then((rows) => { cases = rows; selectedCase = null; selectedCaseMessages = []; selectedCaseTimeline = []; render(); setStatus(`Cases · ${rows.length}`); })
         .catch((e) => setStatus(String(e)))
         .finally(() => { loading = false; render(); });
     });
@@ -720,6 +725,9 @@ function render() {
         loading = true; render();
         void client().getSupportCase(id)
           .then((c) => { selectedCase = c; selectedCaseMessages = c.messages ?? []; caseReplyBody = ''; })
+          .then(() => client().getSupportCaseTimeline(id))
+          .then((t) => { selectedCaseTimeline = t.entries; })
+          .catch(() => { selectedCaseTimeline = []; })
           .then(() => setStatus(`Opened case ${short(id)}`))
           .catch((e) => setStatus(String(e)))
           .finally(() => { loading = false; render(); });

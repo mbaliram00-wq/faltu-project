@@ -2091,7 +2091,7 @@ export interface FaltuApiClient {
   /** Ops dashboard snapshot (REALTIME_OPS_DASHBOARD.md; admin). */
   getOpsMetrics: () => Promise<OpsMetrics>;
   /** SLA breach list — open actives stuck > 45 min, worst first (admin). */
-  getOpsAlerts: () => Promise<{ slaBreaches: SlaBreach[] }>;
+  getOpsAlerts: () => Promise<{ slaBreaches: SlaBreach[]; moneyExceptions?: MoneyException[] }>;
   /** Rider GPS ping (self). */
   updateDispatchLocation: (lat: number, lng: number, vehicleType?: string) => Promise<RiderLocation>;
   getDispatchLocation: (riderId: string) => Promise<RiderLocation>;
@@ -2212,6 +2212,12 @@ export interface FaltuApiClient {
     limit?: number;
   }) => Promise<SupportCase[]>;
   getSupportCase: (id: string) => Promise<SupportCase>;
+  /** Stage 1 W7: case messages + the order's authoritative event trail. */
+  getSupportCaseTimeline: (id: string) => Promise<{
+    caseId: string;
+    orderId: string | null;
+    entries: SupportTimelineEntry[];
+  }>;
   replySupportCase: (id: string, body: { body: string }) => Promise<SupportCaseMessage>;
   updateSupportCase: (
     id: string,
@@ -2305,6 +2311,30 @@ export interface SlaBreach {
   status: string;
   storeId: string;
   minutesStuck: number;
+}
+
+/**
+ * A money exception — the ledger and the order disagree (Stage 1 W7).
+ * REFUND_STUCK: the buyer is owed money nobody settled. PAYMENT_FAILED_OPEN_ORDER:
+ * an order that looks payable but cannot be paid.
+ */
+export interface MoneyException {
+  kind: 'REFUND_STUCK' | 'PAYMENT_FAILED_OPEN_ORDER';
+  paymentId: string;
+  orderId: string;
+  orderStatus: string | null;
+  amountPaisa: number;
+  refundRetryCount: number;
+  minutesWaiting: number;
+}
+
+/** One entry of a support case timeline (Stage 1 W7). */
+export interface SupportTimelineEntry {
+  at: string;
+  kind: 'order' | 'case';
+  label: string;
+  actorId?: string;
+  note?: string;
 }
 
 export interface RiderLoad {
@@ -4008,6 +4038,11 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<SupportCase[]>('GET', `/support${q}`);
     },
     getSupportCase: (id) => request<SupportCase>('GET', `/support/${id}`),
+    getSupportCaseTimeline: (id) =>
+      request<{ caseId: string; orderId: string | null; entries: SupportTimelineEntry[] }>(
+        'GET',
+        `/support/${id}/timeline`,
+      ),
     replySupportCase: (id, body) =>
       request<SupportCaseMessage>('POST', `/support/${id}/replies`, body),
     updateSupportCase: (id, body) =>
