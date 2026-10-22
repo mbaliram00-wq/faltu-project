@@ -4,6 +4,7 @@ import {
   createCase,
   listCases,
   getCase,
+  getCaseTimeline,
   replyToCase,
   updateCase,
 } from './service.js';
@@ -324,5 +325,94 @@ describe('support case state machine (Stage 1 R7)', () => {
     expect(canTransitionSupportCase('RESOLVED', 'CLOSED')).toBe(true);
     expect(canTransitionSupportCase('CLOSED', 'OPEN')).toBe(false);
     expect(canTransitionSupportCase('CLOSED', 'RESOLVED')).toBe(false);
+  });
+});
+
+
+describe('case timeline (Stage 1 W7)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('merges the case messages with the order event trail, ordered by time', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'ord-1',
+      messages: [
+        {
+          id: 'm1',
+          caseId: 'c1',
+          authorId: 'b1',
+          authorRole: 'buyer',
+          body: 'My order is late',
+          createdAt: new Date('2026-10-22T10:05:00Z'),
+        },
+      ],
+    } as never);
+    const orderTimeline = vi.fn().mockResolvedValue([
+      {
+        at: '2026-10-22T10:00:00.000Z',
+        kind: 'order' as const,
+        label: 'STORE_ACCEPTED',
+        actorId: 'partner-1',
+      },
+      {
+        at: '2026-10-22T10:10:00.000Z',
+        kind: 'order' as const,
+        label: 'PICKED_UP',
+        actorId: 'rider-1',
+      },
+    ]);
+    const out = await getCaseTimeline('c1', {
+      classify: async () => ({ intent: 'other' as const }),
+      orderTimeline,
+    });
+    expect(out.orderId).toBe('ord-1');
+    expect(out.entries.map((e) => e.label)).toEqual([
+      'STORE_ACCEPTED',
+      'buyer',
+      'PICKED_UP',
+    ]);
+    expect(orderTimeline).toHaveBeenCalledWith('ord-1');
+  });
+
+  it('a case without an order still lists its messages', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: null,
+      messages: [
+        {
+          id: 'm1',
+          caseId: 'c1',
+          authorId: 'b1',
+          authorRole: 'buyer',
+          body: 'Question about my order',
+          createdAt: new Date('2026-10-22T10:05:00Z'),
+        },
+      ],
+    } as never);
+    const orderTimeline = vi.fn();
+    const out = await getCaseTimeline('c1', {
+      classify: async () => ({ intent: 'other' as const }),
+      orderTimeline,
+    });
+    expect(out.entries).toHaveLength(1);
+    expect(orderTimeline).not.toHaveBeenCalled();
+  });
+
+  it('a failing order trail never hides the case', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'ord-1',
+      messages: [],
+    } as never);
+    const out = await getCaseTimeline('c1', {
+      classify: async () => ({ intent: 'other' as const }),
+      orderTimeline: async () => {
+        throw new Error('order gone');
+      },
+    });
+    expect(out.entries).toEqual([]);
+    expect(out.orderId).toBe('ord-1');
   });
 });

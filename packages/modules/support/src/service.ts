@@ -16,6 +16,24 @@ export interface SupportServiceDeps {
    * Advisory only; any failure falls back to 'other'.
    */
   classify: (text: string) => Promise<{ intent: SupportIntent }>;
+  /**
+   * Stage 1 W7: the case timeline over the AUTHORITATIVE order events.
+   * Injected at the composition root (the monolith reads the order module's
+   * event log — support must not import a sibling module, ADR-013). Missing →
+   * the timeline is empty, the case itself still works.
+   */
+  orderTimeline?: (orderId: string) => Promise<SupportTimelineEntry[]>;
+}
+
+/** One entry of a case timeline: an order event (or a case message). */
+export interface SupportTimelineEntry {
+  at: string;
+  kind: 'order' | 'case';
+  /** Order status the event moved to, or the case message's author role. */
+  label: string;
+  /** Who caused it — buyer, rider, store, support, system. */
+  actorId?: string;
+  note?: string;
 }
 
 export interface CreateCaseInput {
@@ -81,6 +99,41 @@ export async function listCases(opts: {
     take: opts.limit ?? 50,
   });
   return rows as SupportCase[];
+}
+
+/**
+ * Case timeline (Stage 1 W7). The case's own messages plus the order's
+ * authoritative event trail, merged and ordered by time. The order events are
+ * the truth about what happened to the order — a case message is what the
+ * buyer said about it; the agent must see both, clearly separated.
+ */
+export async function getCaseTimeline(
+  id: string,
+  deps: SupportServiceDeps = { classify: async () => ({ intent: 'other' }) },
+): Promise<{ caseId: string; orderId: string | null; entries: SupportTimelineEntry[] }> {
+  const supportCase = await getCase(id);
+  if (!supportCase) throw notFound('Support case not found');
+  const entries: SupportTimelineEntry[] = [];
+  for (const msg of supportCase.messages ?? []) {
+    entries.push({
+      at: new Date(msg.createdAt).toISOString(),
+      kind: 'case',
+      label: msg.authorRole,
+      actorId: msg.authorId,
+      note: msg.body,
+    });
+  }
+  if (supportCase.orderId && deps.orderTimeline) {
+    try {
+      for (const ev of await deps.orderTimeline(supportCase.orderId)) {
+        entries.push(ev);
+      }
+    } catch {
+      // The order trail is best-effort: a missing order must not hide the case.
+    }
+  }
+  entries.sort((a, b) => a.at.localeCompare(b.at));
+  return { caseId: supportCase.id, orderId: supportCase.orderId, entries };
 }
 
 export async function getCase(id: string): Promise<SupportCase | null> {

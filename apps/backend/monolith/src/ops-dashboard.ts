@@ -52,7 +52,104 @@ export interface OpsDashboardDeps {
       { id: string; status: string; storeId: string; updatedAt: Date }[]
     >;
   };
+  /** Stage 1 W7: money exceptions (stuck refunds, failed payments on open orders). */
+  payment?: {
+    findMany(args: unknown): Promise<
+      {
+        id: string;
+        orderId: string;
+        status: string;
+        amountPaisa: number;
+        refundRetryCount: number;
+        order?: { id: string; status: string } | null;
+      }[]
+    >;
+  };
 }
+
+/** A money exception ops must see: the ledger and the order disagree. */
+export interface MoneyException {
+  kind: 'REFUND_STUCK' | 'PAYMENT_FAILED_OPEN_ORDER';
+  paymentId: string;
+  orderId: string;
+  orderStatus: string | null;
+  amountPaisa: number;
+  /** Refund attempts the PSP has not settled (REFUND_STUCK only). */
+  refundRetryCount: number;
+  minutesWaiting: number;
+}
+
+/**
+ * Stage 1 W7 — money exceptions for the admin console.
+ *
+ * - REFUND_STUCK: the payment is still CONFIRMED but the refund was retried
+ *   (the PSP held it, or the refund failed): the buyer is owed money and
+ *   nobody has settled it. This is the exception the refund ledger (ADR-045)
+ *   made visible — before it, a stuck refund was invisible.
+ * - PAYMENT_FAILED_OPEN_ORDER: the payment failed but the order is still open
+ *   (the cancel-on-failure path did not run) — an order that looks payable
+ *   but cannot be paid.
+ */
+export async function moneyExceptions(
+  deps: OpsDashboardDeps,
+  now: Date = new Date(),
+): Promise<MoneyException[]> {
+  if (!deps.payment) return [];
+  const rows = await deps.payment.findMany({
+    where: {
+      OR: [
+        { status: 'CONFIRMED', refundRetryCount: { gt: 0 } },
+        { status: 'FAILED' },
+      ],
+    },
+    select: {
+      id: true,
+      orderId: true,
+      status: true,
+      amountPaisa: true,
+      refundRetryCount: true,
+      order: { select: { id: true, status: true } },
+    },
+    take: 100,
+  });
+  const out: MoneyException[] = [];
+  for (const r of rows) {
+    const orderStatus = r.order?.status ?? null;
+    if (r.status === 'CONFIRMED' && r.refundRetryCount > 0) {
+      out.push({
+        kind: 'REFUND_STUCK',
+        paymentId: r.id,
+        orderId: r.orderId,
+        orderStatus,
+        amountPaisa: r.amountPaisa,
+        refundRetryCount: r.refundRetryCount,
+        minutesWaiting: 0,
+      });
+      continue;
+    }
+    if (r.status === 'FAILED' && orderStatus && !TERMINAL_ORDER_STATUSES.has(orderStatus)) {
+      out.push({
+        kind: 'PAYMENT_FAILED_OPEN_ORDER',
+        paymentId: r.id,
+        orderId: r.orderId,
+        orderStatus,
+        amountPaisa: r.amountPaisa,
+        refundRetryCount: r.refundRetryCount,
+        minutesWaiting: 0,
+      });
+    }
+  }
+  return out;
+}
+
+/** Order states that need no ops action (the failure path finished its job). */
+const TERMINAL_ORDER_STATUSES = new Set([
+  'CANCELLED',
+  'REFUNDED',
+  'SETTLED',
+  'RETURNED',
+  'REJECTED',
+]);
 
 export interface SlaBreach {
   orderId: string;

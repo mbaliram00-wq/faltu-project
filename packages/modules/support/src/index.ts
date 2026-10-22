@@ -3,10 +3,12 @@ export {
   createCase,
   listCases,
   getCase,
+  getCaseTimeline,
   replyToCase,
   updateCase,
   type SupportServiceDeps,
   type CreateCaseInput,
+  type SupportTimelineEntry,
 } from './service.js';
 export type {
   SupportAuthorRole,

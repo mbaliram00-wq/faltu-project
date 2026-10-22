@@ -106,6 +106,25 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
     }),
   );
 
+  /** Stage 1 W7: the case timeline — case messages + the order's event trail. */
+  supportRoutes.get(
+    '/:id/timeline',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = userOf(req);
+      const row = await service.getCase(req.params['id'] as string);
+      if (
+        !row ||
+        (!OPS_ROLES.has(user.role) &&
+          row.buyerId !== user.sub &&
+          row.riderId !== user.sub)
+      ) {
+        throw forbidden('Support case not visible to this user');
+      }
+      res.json(await service.getCaseTimeline(req.params['id'] as string, deps));
+    }),
+  );
+
   supportRoutes.post(
     '/:id/replies',
     requireAuth,

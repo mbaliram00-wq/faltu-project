@@ -913,6 +913,10 @@ paths:
         active status beyond the 45-minute SLA threshold, worst first (capped at
         100). Incidents/PagerDuty section not built.
 
+        Stage 1 W7: moneyExceptions — the money the ledger and the order disagree
+        on (a refund the PSP never settled, a failed payment on a still-open
+        order).
+
         '
       operationId: getOpsAlerts
       security:
@@ -925,6 +929,31 @@ paths:
               schema:
                 type: object
                 properties:
+                  moneyExceptions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                          enum:
+                          - REFUND_STUCK
+                          - PAYMENT_FAILED_OPEN_ORDER
+                        paymentId:
+                          type: string
+                          format: uuid
+                        orderId:
+                          type: string
+                          format: uuid
+                        orderStatus:
+                          type: string
+                          nullable: true
+                        amountPaisa:
+                          type: integer
+                        refundRetryCount:
+                          type: integer
+                        minutesWaiting:
+                          type: integer
                   slaBreaches:
                     type: array
                     items:
@@ -13600,6 +13629,67 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /support/{id}/timeline:
+    get:
+      tags:
+      - Support
+      summary: Case timeline (messages + order event trail)
+      description: 'Stage 1 W7 — the case messages merged with the order''s AUTHORITATIVE event
+        trail, ordered by time. The order events are the truth about what happened to the
+        order; the messages are what the buyer said about it. Empty order trail when the
+        case has no order (or the order trail is unavailable).'
+      operationId: getSupportCaseTimeline
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Case timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  caseId:
+                    type: string
+                    format: uuid
+                  orderId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at:
+                          type: string
+                          format: date-time
+                        kind:
+                          type: string
+                          enum:
+                          - order
+                          - case
+                        label:
+                          type: string
+                        actorId:
+                          type: string
+                        note:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
   /support/{id}/replies:

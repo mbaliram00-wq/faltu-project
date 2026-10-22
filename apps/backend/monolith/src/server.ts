@@ -50,7 +50,7 @@ import { requireDpop } from '@faltu/utils/dpop';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, asyncHandler, badRequest, notFound } from '@faltu/utils/error';
 import { validateEventBatch } from '@faltu/analytics';
-import { activeOrdersByStatus, orderVelocity, slaBreaches, SLA_STUCK_STATUSES } from './ops-dashboard.js';
+import { activeOrdersByStatus, orderVelocity, slaBreaches, moneyExceptions, SLA_STUCK_STATUSES } from './ops-dashboard.js';
 import { prisma } from '@faltu/db';
 import {
   createOrderRoutes,
@@ -63,6 +63,7 @@ import {
   rejectOrder,
   cancelReturnRequest,
   advanceToPaymentConfirmed,
+  listOrderEvents,
   advanceToRefunded,
   advanceToSettled,
   cancelOrder,
@@ -1682,6 +1683,18 @@ app.use(
   publicLimiter,
   createSupportRoutes({
     classify: async (text) => ({ intent: topTicketIntent(classifyTicket(text)) }),
+    // Stage 1 W7: the case timeline reads the order's AUTHORITATIVE event log
+    // (support must not import the order module — ADR-013).
+    orderTimeline: async (orderId) => {
+      const events = await listOrderEvents(orderId, { limit: 100 });
+      return events.map((ev) => ({
+        at: ev.createdAt,
+        kind: 'order' as const,
+        label: ev.toStatus,
+        actorId: ev.actorId,
+        ...(ev.note ? { note: ev.note } : {}),
+      }));
+    },
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign
@@ -2064,7 +2077,12 @@ app.get(
   requireAuth,
   requireRole('admin'),
   asyncHandler(async (_req: Request, res: Response) => {
-    res.json({ slaBreaches: await slaBreaches({ order: prisma.order }) });
+    res.json({
+      slaBreaches: await slaBreaches({ order: prisma.order }),
+      // Stage 1 W7: the money exceptions (stuck refunds, failed payments on
+      // open orders) the refund ledger made visible.
+      moneyExceptions: await moneyExceptions({ order: prisma.order, payment: prisma.payment }),
+    });
   }),
 );
 

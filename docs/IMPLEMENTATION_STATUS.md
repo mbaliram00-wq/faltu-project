@@ -26,6 +26,7 @@
 | **Support→refund gate (R7)**                                            | ✅ support-role refunds need a linked open refund-intent case; case transition table enforced |
 | **Stuck-dispatch watchdog (R6)**                                         | ✅ 30s sweep re-offers `PACKED` orders whose offer pool lapsed (5-min escalation dedupe) |
 | **E2E journeys J1–J3**                                                   | ✅ live integration suite (`journeys.integration.test.ts`) — food, grocery, cancel→refund |
+| **Case timeline + admin exceptions (W7)**                                  | ✅ `GET /support/:id/timeline` (messages + authoritative order events) + `/ops/alerts` money exceptions |
 
 Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROTOTYPES.md](./PROTOTYPES.md).
 

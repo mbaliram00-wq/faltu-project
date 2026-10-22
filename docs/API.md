@@ -493,7 +493,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `DELETE` | `/auth/me` | Yes (bearer/cookie) | Play/DPDP account self-deletion — buyer only; anonymizes contact data + device tokens, orders/payments retained; clears session cookie |
 | `GET` | `/policy/decide` | admin | Policy enforcer probe: `?resource=&action=&role?` → `{ decision }` (internal enforcer; ROADMAP 150) |
 | `GET` | `/ops/metrics` | admin | Ops dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring (`errors.ratio` null below the sample floor — this process only) (REALTIME_OPS_DASHBOARD.md) |
-| `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
+| `GET` | `/ops/alerts` | admin | SLA breach list — open actives stuck > 45 min, worst first, cap 100; plus `moneyExceptions` (stuck refunds, failed payments on open orders) (W7) |
 | `GET` | `/metrics` | No | Prometheus text metrics (in-memory counters/histograms + scrape-time gauges) |
 | `GET` | `/openapi.json` | No | OpenAPI 3.1 document (JSON) |
 | `GET` | `/openapi.yaml` | No | OpenAPI 3.1 document (YAML) |
@@ -710,6 +710,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header.
 | `POST` | `/support` | buyer | Body `{ subject, message, orderId? }` → 201 OPEN case + initial buyer message; `intent` from deterministic ticket classifier (routing hint) |
 | `GET` | `/support` | buyer (own) / admin/support | Cases; filter `status`/`limit` |
 | `GET` | `/support/:id` | owner buyer / admin/support | One case with message thread |
+| `GET` | `/support/:id/timeline` | owner buyer / admin/support | Case timeline: messages + the order's authoritative event trail, time-ordered (W7) |
 | `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly settlement calc; body `{ week? }` (ISO, default previous) → READY settlements |

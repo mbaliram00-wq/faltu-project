@@ -3,6 +3,7 @@ import {
   activeOrdersByStatus,
   orderVelocity,
   slaBreaches,
+  moneyExceptions,
   OPEN_ORDER_STATUSES,
   type OpsDashboardDeps,
 } from './ops-dashboard.js';
@@ -17,6 +18,13 @@ function deps(order: Partial<OpsDashboardDeps['order']> = {}): OpsDashboardDeps 
       findMany: async () => [],
       ...order,
     },
+  };
+}
+
+function moneyDeps(rows: unknown[]): OpsDashboardDeps {
+  return {
+    order: { groupBy: async () => [], count: async () => 0, findMany: async () => [] },
+    payment: { findMany: async () => rows as never },
   };
 }
 
@@ -123,5 +131,65 @@ describe('slaBreaches', () => {
     ]);
     expect(args.where.updatedAt.lt.toISOString()).toBe('2026-08-22T11:15:00.000Z');
     expect(args.take).toBeLessThanOrEqual(100);
+  });
+});
+
+
+describe('moneyExceptions (Stage 1 W7 admin console)', () => {
+  it('flags a stuck refund (payment still CONFIRMED after retry attempts)', async () => {
+    const out = await moneyExceptions(
+      moneyDeps([
+        {
+          id: 'pay-1',
+          orderId: 'ord-1',
+          status: 'CONFIRMED',
+          amountPaisa: 4500,
+          refundRetryCount: 2,
+          order: { id: 'ord-1', status: 'CANCELLED' },
+        },
+      ]),
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.kind).toBe('REFUND_STUCK');
+    expect(out[0]?.amountPaisa).toBe(4500);
+    expect(out[0]?.refundRetryCount).toBe(2);
+  });
+
+  it('flags a failed payment whose order is still open', async () => {
+    const out = await moneyExceptions(
+      moneyDeps([
+        {
+          id: 'pay-2',
+          orderId: 'ord-2',
+          status: 'FAILED',
+          amountPaisa: 900,
+          refundRetryCount: 0,
+          order: { id: 'ord-2', status: 'PENDING_PAYMENT' },
+        },
+      ]),
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.kind).toBe('PAYMENT_FAILED_OPEN_ORDER');
+    expect(out[0]?.orderStatus).toBe('PENDING_PAYMENT');
+  });
+
+  it('a failed payment on a cancelled order is not an exception', async () => {
+    const out = await moneyExceptions(
+      moneyDeps([
+        {
+          id: 'pay-3',
+          orderId: 'ord-3',
+          status: 'FAILED',
+          amountPaisa: 900,
+          refundRetryCount: 0,
+          order: { id: 'ord-3', status: 'CANCELLED' },
+        },
+      ]),
+    );
+    expect(out).toHaveLength(0);
+  });
+
+  it('no payment dep → no exceptions (never throws on a partial wiring)', async () => {
+    expect(await moneyExceptions(deps())).toEqual([]);
   });
 });

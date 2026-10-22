@@ -328,6 +328,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer | `createSupportCase` | initial message + classified intent |
 | `support-list` | GET | `/support` | `packages/modules/support/src/routes.ts` | buyer (own) / admin/support | `listSupportCases` | filters status/limit |
 | `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
+| `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
 | `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 | `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |

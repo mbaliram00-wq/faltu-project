@@ -52,12 +52,26 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 | GET | `/support/:id` | owner / admin/support — with message thread |
 | POST | `/support/:id/replies` | buyer (own, OPEN) / admin/support |
 | PATCH | `/support/:id` | admin/support — `status`/`intent` |
+| GET | `/support/:id/timeline` | owner buyer / admin/support — case messages + the order's authoritative event trail, time-ordered (W7) |
 
 ## Composition
 
 Monolith injects `classify: (text) => ({ intent })` backed by
 `classifyTicket` + `topTicketIntent` from `@faltu/modules/moderation`.
 Classifier failure falls back to `other`.
+
+## Case timeline (Stage 1 W7)
+
+`GET /support/:id/timeline` merges the case's own messages with the **authoritative** order event
+trail (`OrderEvent`: every status transition with its actor), ordered by time.
+
+- The order events are the truth about the order; the messages are what the buyer said about it.
+  An agent needs both, and they must not be confused with each other — every entry carries
+  `kind: 'order' | 'case'`.
+- The order trail is read through an injected dep (`orderTimeline`), wired at the composition root:
+  the support module never imports the order module (ADR-013).
+- A missing order or a failing trail never hides the case — the timeline degrades to the
+  messages.
 
 ## Refund linkage (Stage 1 R7)
 

@@ -46,6 +46,7 @@ export {
   getOrder,
   listOrders,
   listOrdersByStore,
+  listOrderEvents,
   transitionOrder,
   advanceToPaymentConfirmed,
   advanceToRefunded,

@@ -39,7 +39,7 @@
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 4 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
-| `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 8 tests |
+| `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
 | `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 27 tests |
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 4 tests |
@@ -225,7 +225,7 @@
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
 | `packages/modules/risk-engine/src/order-fraud.test.ts` | risk-engine | 36 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 3 tests |
-| `packages/modules/support/src/support.test.ts` | support | 23 tests |
+| `packages/modules/support/src/support.test.ts` | support | 26 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
