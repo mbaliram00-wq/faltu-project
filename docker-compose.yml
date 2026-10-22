@@ -291,9 +291,13 @@ services:
     ports:
       - '9093:9093'
     command:
-      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      # Unarmed by default (alerts are received, nothing is sent). The owner
+      # points this at the armed template once the credential files exist:
+      #   ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml
+      - '--config.file=${ALERTMANAGER_CONFIG:-/etc/alertmanager/alertmanager.yml}'
     volumes:
       - ./infra/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./infra/alertmanager.production.yml:/etc/alertmanager/alertmanager.production.yml:ro
       # Notification credentials (protected files, gitignored) — Alertmanager
       # reads the secret from the file, never from the config.
       - ./infra/secrets/alertmanager:/run/secrets/alertmanager:ro
@@ -303,9 +307,53 @@ services:
           cpus: '0.25'
           memory: 128M
 
+  # Backup job (one-shot, never scheduled by the repo). The owner triggers it
+  # from the platform scheduler once a storage destination is authorised:
+  #   docker compose --profile backup run --rm backup
+  # BACKUP_UPLOAD_CMD is the owner's upload command (the file is passed as $1);
+  # nothing is invented here and the script refuses to run without a
+  # destination. See docs/BACKUP_RESTORE.md §10.
+  backup:
+    image: postgres:17
+    profiles: ['backup']
+    environment:
+      - DATABASE_URL=postgresql://faltu:werpassword@postgres:5432/faltudb
+      - BACKUP_DIR=/backups
+      - BACKUP_KEEP=${BACKUP_KEEP:-7}
+      # - BACKUP_UPLOAD_CMD=<owner command; $1 is the dump file>
+      # - AGE_RECIPIENTS=age1...            (optional client-side encryption)
+    volumes:
+      - ./scripts:/scripts:ro
+      - backup-data:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ['bash', '/scripts/backup-postgres.sh']
+    restart: 'no'
+
+  # Restore validation into an ISOLATED scratch database (never the live one):
+  #   docker compose --profile backup run --rm restore-validate
+  restore-validate:
+    image: postgres:17
+    profiles: ['backup']
+    environment:
+      - DUMP_FILE=${DUMP_FILE:-}
+      - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:-postgresql://faltu:werpassword@postgres:5432/faltu_restore_test}
+      # prisma migrate status needs the repo toolchain — run it from a checkout.
+      - MIGRATE_CHECK=${MIGRATE_CHECK:-0}
+    volumes:
+      - ./scripts:/scripts:ro
+      - backup-data:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ['bash', '/scripts/restore-validate.sh']
+    restart: 'no'
+
 volumes:
   pgdata:
   redis-state:
   typesense-data:
   prometheus-data:
   redpanda-data:
+  backup-data:

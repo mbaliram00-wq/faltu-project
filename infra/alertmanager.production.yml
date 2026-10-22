@@ -1,0 +1,85 @@
+# ARMED Alertmanager template — PagerDuty (critical) + Slack (all severities).
+#
+# Approved channel set (owner, 2026-10-22): matches
+# docs/INCIDENT_MANAGEMENT.md — P0/critical pages the on-call through
+# PagerDuty (→ phone), everything else lands in the Slack alerts channel.
+#
+# ## Activation (all three steps, in order)
+#
+# 1) Provision the two secrets as FILES (never in git, never in the config):
+#      infra/secrets/alertmanager/pagerduty_routing_key   # PagerDuty integration key
+#      infra/secrets/alertmanager/slack_webhook_url       # Slack incoming-webhook URL
+#    Ownership + permissions (the container runs as uid 65534 "nobody"):
+#      mkdir -p infra/secrets/alertmanager
+#      install -m 0640 -o "$USER" -g 65534 /dev/null infra/secrets/alertmanager/pagerduty_routing_key
+#      setfacl -m g:65534:r-- infra/secrets/alertmanager/pagerduty_routing_key
+#      # …same for slack_webhook_url (paste the value with: printf %s '<value>' > file)
+#
+# 2) Point the service at this file:
+#      ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml
+#    (docker-compose.yml honours that variable; the file is mounted read-only)
+#
+# 3) Restart and verify:
+#      docker compose --profile monitoring up -d alertmanager
+#      curl -s localhost:9093/api/v2/status | jq '.config.receivers[].name'
+#      curl -s localhost:9093/api/v2/alerts | jq '.[] | {alert: .labels.alertname}'
+#
+# Until step 1–2 are done, the ACTIVE config (infra/alertmanager.yml) is used:
+# it receives alerts and deliberately sends nothing.
+#
+# Secrets are read from files, so the values never appear in this file, in the
+# container environment, or in the Alertmanager API.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: slack-alerts
+  # One notification per alertname+severity, not per scrape.
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    # Critical (P0) pages the on-call; `continue: true` lets the critical
+    # alert also post to Slack via the next route.
+    - receiver: pagerduty-oncall
+      matchers:
+        - severity="critical"
+      continue: true
+      repeat_interval: 1h
+    # Critical alerts are also visible in the team channel.
+    - receiver: slack-alerts
+      matchers:
+        - severity="critical"
+    # Warning/info go to the Slack channel only.
+    - receiver: slack-alerts
+      matchers:
+        - severity=~"warning|info"
+      repeat_interval: 12h
+
+# A firing critical alert silences the noisy warning for the same alertname.
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity=~"warning|info"
+    equal: [alertname]
+
+receivers:
+  - name: slack-alerts
+    slack_configs:
+      - api_url_file: /run/secrets/alertmanager/slack_webhook_url
+        # The channel is fixed by the webhook URL itself (post to #alerts).
+        send_resolved: true
+        title: '{{ if eq .Status "firing" }}FIRING{{ else }}RESOLVED{{ end }} · {{ .CommonLabels.alertname }}'
+        # Diagnostic context only: alert name, severity, summary, and the
+        # bounded label set (status names, outcome/reason enums). No order ids,
+        # no customer data, no payment references, no tokens.
+        text: '{{ range .Alerts }}{{ .Annotations.summary }}\nseverity: {{ .Labels.severity }} · labels: {{ .Labels }}\n{{ end }}'
+
+  - name: pagerduty-oncall
+    pagerduty_configs:
+      - routing_key_file: /run/secrets/alertmanager/pagerduty_routing_key
+        send_resolved: true
+        description: '{{ .CommonLabels.alertname }} — {{ .CommonAnnotations.summary }}'
+        severity: '{{ if eq .CommonLabels.severity "critical" }}critical{{ else if eq .CommonLabels.severity "warning" }}warning{{ else }}info{{ end }}'

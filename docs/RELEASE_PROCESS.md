@@ -146,8 +146,8 @@ Code-level audit against the current tree. "Owner" = the person who must act; al
 | 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
 | 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
 | 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind a dedicated scrape credential **or** an admin session, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Prometheus + Alertmanager must run in the real environment — Gate 10 |
-| 9 | Backup recovery | `docs/BACKUP_RESTORE.md` §10 (audited 2026-10-22): procedure ✅, but **schedule, ownership, storage target, encryption/access, retention and an executed restore drill are all missing**; no cron/timer, no scheduled workflow, no bucket, no drill record | ⛔ Blocked | Owner/Ops | Follow the five owner actions in BACKUP_RESTORE.md §10 (target + bucket + schedule + owner + drill record) — no job was written here because the storage target is not authorized yet |
-| 10 | Alerting: scrape → rules → delivery | **Scrape**: `bearer_token_file` + monolith bearer translation (verified: no token 401, wrong token 401, valid 200, target UP with samples). **Rules**: 22 rules, `promtool check rules` + `promtool test rules` pass; the two dead rules were fixed at their source (returns backlog gauge from the returns module; substitution-rate gauges from the order module) and 5 new failure signals were added (payment webhook, inventory reservation, refund, illegal transition, DB down). **Delivery**: Prometheus → Alertmanager verified (alerts received); `infra/alertmanager.yml` has **no active integration** — file-based credential receivers are documented and validated, awaiting the owner's destination + secret | 🧪 Partial (pipeline live, delivery unarmed) | Owner | (a) add ONE integration to `infra/alertmanager.yml` using the protected file under `infra/secrets/alertmanager/` (mounted at `/run/secrets/alertmanager`); (b) run Prometheus+Alertmanager in the real environment; (c) resolve the remaining ❌ rows in the matrix below |
+| 9 | Backup recovery | `docs/BACKUP_RESTORE.md` §10–11: fail-closed tooling exists (`scripts/backup-postgres.sh`, `scripts/restore-validate.sh`, compose `backup` / `restore-validate` services) and a **dev drill passed** (dump verified, restore into an isolated DB, RTO 1 s, row counts checked; the tool correctly refused a non-empty target). Still missing: the **authorised storage destination**, the **schedule**, the owner, encryption/access rules, retention and a **production** drill | ⛔ Blocked (tooling ✅, operations ⛔) | Owner/Ops | Provision the bucket + secret-store credentials, wire `BACKUP_UPLOAD_CMD`, trigger the job from the platform scheduler, then paste a production drill record (RTO + row counts) into BACKUP_RESTORE.md §11 |
+| 10 | Alerting: scrape → rules → delivery | **Scrape**: `bearer_token_file` + monolith bearer translation (no token 401, wrong token 401, valid 200, target UP). **Rules**: 22 rules, `promtool check rules` + `promtool test rules` green; dead rules fixed at their source; 5 new failure signals added. **Delivery**: channel set owner-approved (PagerDuty for critical + Slack for all severities). `infra/alertmanager.production.yml` is the armed template — file-backed credentials (`routing_key_file`, `api_url_file`), severity routing, grouping by alertname+severity, 1 h repeat for critical, `send_resolved: true`, critical-silences-warning inhibit rule. **Verified locally**: severity routing (critical → both receivers), dedup (no duplicate for a repeated alert), resolution notifications to both receivers, retry (failed attempt → later success once the endpoint returned), payload hygiene (bounded labels only; no tokens/PII). **Not yet live**: the owner must provision the two credential files and set `ALERTMANAGER_CONFIG` | 🧪 Partial (template + local proof; unarmed in production) | Owner | Drop `infra/secrets/alertmanager/pagerduty_routing_key` and `slack_webhook_url` (mode 0640, group 65534), set `ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml`, restart Alertmanager, and confirm the first real critical page lands |
 | 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
 
 ### Alert matrix (conditions → source → severity → runbook)
@@ -206,5 +206,31 @@ curl -s localhost:9093/api/v2/alerts    | jq '.[] | {alert: .labels.alertname, s
 ```
 
 **Failure modes (expected, not silent):** no token file → Prometheus logs "unable to read authorization credentials" and the target stays DOWN (never open); wrong token → 401 on `/metrics`; missing `infra/secrets/` → the scrape fails loudly, the API stays protected.
+
+### Alert delivery (armed template + activation)
+
+`infra/alertmanager.yml` is the **active but unarmed** config: alerts are received, nothing is sent. `infra/alertmanager.production.yml` is the **armed** template (owner-approved channels: PagerDuty for critical, Slack for all severities) — file-backed credentials, severity routing, grouping by `alertname`+`severity`, `repeat_interval` 1 h for critical / 12 h otherwise, `send_resolved: true`, and an inhibit rule that silences a warning while the matching critical alert fires.
+
+```bash
+# 1) provision the two credentials as protected files (never in git)
+mkdir -p infra/secrets/alertmanager
+install -m 0640 /dev/null infra/secrets/alertmanager/pagerduty_routing_key
+install -m 0640 /dev/null infra/secrets/alertmanager/slack_webhook_url
+setfacl -m g:65534:r-- infra/secrets/alertmanager/*   # container runs as nobody
+printf %s '<pagerduty-routing-key>' > infra/secrets/alertmanager/pagerduty_routing_key
+printf %s '<slack-incoming-webhook-url>' > infra/secrets/alertmanager/slack_webhook_url
+
+# 2) arm the service and restart
+ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml \
+  docker compose --profile monitoring up -d alertmanager
+
+# 3) confirm it is armed and the credentials loaded
+curl -s localhost:9093/api/v2/status | jq '.config.receivers[].name'
+docker logs $(docker compose ps -q alertmanager) | grep -i "loading configuration"
+```
+
+**Secrets never live in the config:** PagerDuty reads `routing_key_file`, Slack reads `api_url_file` — both under `/run/secrets/alertmanager/` (mounted from the gitignored `infra/secrets/alertmanager/`). The values are therefore absent from the config file, the container environment and the Alertmanager API.
+
+**What the notification contains:** alert name, severity, the summary annotation and the bounded label set (status names, `outcome`/`reason` enums, `from`/`to` status pairs). No order ids, customer data, payment references or tokens — verified by inspecting delivered payloads and by grepping the served/queried payloads for the scrape token (0 matches).
 
 > Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪/⚠️ to ✅. The table is the gate of record.

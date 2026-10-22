@@ -670,6 +670,7 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
 // Key generators (pure — unit-tested in rate-limit-keys.test.ts)
 import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
 import { metricsAuthMiddleware, readMetricsToken, tokenMatches } from './metrics-auth.js';
+import { operationalFailureCounter } from './failure-counters.js';
 
 // Rate limiters per endpoint group (RATE_LIMITING.md target)
 const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
@@ -2669,10 +2670,8 @@ app.use((req, res) => {
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   // Operational failure counters — bounded codes only (no order ids, no
   // payment references, no customer data).
-  const detailCode = (err as { details?: { code?: unknown } }).details?.code;
-  const code = typeof detailCode === 'string' ? detailCode : undefined;
-  if (code === 'REFUND_FAILED') incCounter('refund_failures_total', { reason: 'psp_rejected' });
-  else if (code === 'REFUND_ESCALATED') incCounter('refund_failures_total', { reason: 'stuck_pending' });
+  const failure = operationalFailureCounter(err);
+  if (failure) incCounter(failure.name, failure.labels);
   if (err instanceof AppError) {
     logger.warn({ err }, 'Application error');
     if (err.headers) {

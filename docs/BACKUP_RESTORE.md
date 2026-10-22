@@ -115,3 +115,35 @@ Every row below is a requirement; the **State** column says what actually exists
 3. Schedule the job: daily `pg_dump --format=custom` (plus an optional weekly `--jobs` parallel dump), upload with a timestamped name, and set the bucket lifecycle for retention (e.g. 7 daily / 4 weekly / 6 monthly).
 4. Name the backup owner and put the drill on the calendar; paste the drill result (date, dump used, RTO measured, failures) into section 6 as a record.
 5. Re-check release gate 9 in [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) — it flips to ✅ only when rows 1–4 of this table have evidence.
+
+---
+
+## 11. Backup tooling (template, 2026-10-22)
+
+Two scripts and two compose services exist so the job can be armed without touching this repository again. **Nothing is scheduled by the repo** — the platform scheduler (or a cron on the target host) triggers the one-shot service, because the storage destination is not authorised yet.
+
+| Piece | What it is | Run it with |
+| --- | --- | --- |
+| `scripts/backup-postgres.sh` | Fail-closed backup: one consistent `pg_dump` snapshot (single transaction, no locks), `pg_restore --list` verification, SHA-256, optional `age` client-side encryption, owner-provided upload command, local rotation (`BACKUP_KEEP`) | `docker compose --profile backup run --rm backup` |
+| `scripts/restore-validate.sh` | Restores a dump into an **isolated empty** database, checks row counts, prints the measured RTO. Refuses (exit 3) if the target already has tables | `docker compose --profile backup run --rm restore-validate` |
+| compose `backup` service | `postgres:17` image (has the client tools), dumps into the `backup-data` volume | as above |
+| compose `restore-validate` service | same image, restores into `faltu_restore_test` (scratch) | as above |
+
+**Prerequisites before the job can be armed**
+
+- `DATABASE_URL` for the target environment (compose profile already carries the compose credentials — override for production).
+- A destination: `BACKUP_DIR` (volume) **and/or** `BACKUP_UPLOAD_CMD` — the owner’s upload command; the dump path is passed as `$1`, e.g. `aws s3 cp --sse aws:kms` / `gsutil cp`. The script **refuses to run** with no destination (exit 2) and never invents one.
+- Optional `AGE_RECIPIENTS` for client-side encryption; prefer storage-side encryption (bucket policy) and keep the key in the platform secret store.
+- `BACKUP_KEEP` for local-copy rotation; bucket lifecycle rules cover long-term retention.
+
+**What is and is not in scope of the dump:** PostgreSQL is the durable truth (orders, payments, refunds, returns, users, catalog, dispatch, payouts, notifications, device tokens, feature flags) — that is what `pg_dump` covers. Redis is rebuildable (rate limits, WS pub/sub, ephemeral rider locations). **Uploaded images (COD/return evidence on disk under `UPLOAD_DIR`) are business data too and are NOT covered by the database dump** — either move them to object storage with versioning (recommended) or add a second copy step for that directory; this is still an owner decision.
+
+### Drill record (dev/staging — synthetic data, not production)
+
+| Date | Environment | Action | Result |
+| --- | --- | --- | --- |
+| 2026-10-22 | Local compose (dev seed data) | `docker compose --profile backup run --rm backup` | ✅ dump written (396 KB), `pg_restore --list` verified, SHA-256 recorded, manifest emitted |
+| 2026-10-22 | Local compose (dev seed data) | restore-validation against the **live** dev DB | ✅ correctly **refused** (exit 3, “target database is not empty (44 public tables)”) |
+| 2026-10-22 | Local compose (dev seed data) | restore-validation into an empty scratch DB `faltu_restore_test` | ✅ **RESTORE_OK, rto_seconds=1**; rows: Order 532, Payment 383, User 39, Product 39 |
+
+This is **not** production evidence: the target environment, the storage destination and the schedule do not exist yet, and no production data was touched. A production drill repeats the same two commands against the production dump and the row counts/time are pasted into this table.
