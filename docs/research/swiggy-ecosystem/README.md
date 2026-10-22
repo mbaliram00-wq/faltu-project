@@ -35,7 +35,8 @@ Key numbers (all evidence-based):
 | [END_TO_END_JOURNEYS.md](END_TO_END_JOURNEYS.md) | Actor journeys with exceptions |
 | [ARCHITECTURE_HYPOTHESES.md](ARCHITECTURE_HYPOTHESES.md) | Observed vs Documented vs Inferred vs Unknown |
 | [REA_EVIDENCE_LEDGER.md](REA_EVIDENCE_LEDGER.md) | Evidence IDs, source, confidence |
-| [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md) | Capability gap vs actual repo state |
+| [PUBLIC_ENGINEERING_SOURCES.md](PUBLIC_ENGINEERING_SOURCES.md) | Swiggy Bytes fetch register — URL, date, class, quotes, transport failures |
+| [FALTU_GAP_MATRIX.md](FALTU_GAP_MATRIX.md) | Capability gap vs actual repo state (Historical — 2026-10-21 snapshot) |
 | [FALTU_RECOMMENDATIONS.md](FALTU_RECOMMENDATIONS.md) | P0–P3, justified, acceptance criteria |
 | [E2E_TEST_PLAN.md](E2E_TEST_PLAN.md) | Critical journeys + failure cases |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Staged plan (food + grocery only) |
@@ -43,7 +44,7 @@ Key numbers (all evidence-based):
 ## Method and limits
 
 - **REA (Reverse Engineer Anything) v6.4.0 toolset** on the user's own Android device (moto g85, serial `ZA22347M3M`) — package resolution, full APK-set pulls, aapt2 manifest/badging/xmltree analysis, old-aapt string-pool mining, RN JS bundle keyword mining. All evidence IDs in [TARGET_REGISTER.md](TARGET_REGISTER.md) / [REA_EVIDENCE_LEDGER.md](REA_EVIDENCE_LEDGER.md).
-- **Public web evidence:** official press releases (swiggy.com/corporate), store listings, IRCTC eCatering pages, instamart.in, financial press.
+- **Public web evidence:** official press releases (swiggy.com/corporate), store listings, IRCTC eCatering pages, instamart.in, financial press. **Not** Swiggy engineering posts: the 2026-10-21 audit did not fetch the engineering blog — tracked with explicit URL/transport records in [PUBLIC_ENGINEERING_SOURCES.md](PUBLIC_ENGINEERING_SOURCES.md).
 - **Not done:** network interception of Swiggy APIs (ToS/privacy red line), login-protected surfaces, third-party APK mirrors, iOS artifacts. Every Swiggy private backend claim therefore stops at what the client artifacts show; backend architecture is Inferred only.
 - **Definitions:** *Verified active* / *Partially verified* = checked on-device or via an authoritative public source, with date. *Legacy/possibly discontinued* / *removed* = press + company statement. *Unverified* = believed but not checked. *Unknown* = could not be established.
 - Evidence IDs are abbreviated (`ev_` + first 16 hex of the 64-char ID); REA's session store does not persist across tool restarts, so the SHA-256 digests in [TARGET_REGISTER.md](TARGET_REGISTER.md) are the stable reproduction anchors.

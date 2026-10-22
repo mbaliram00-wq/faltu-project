@@ -10,6 +10,10 @@ ETA is recomputed from the rider's live position. Swiggy's own tech blog
 boundary instead of when they enter an arbitrary radius"*), and **gate identification
 learned from real GPS traces** of past deliveries (~70% accuracy pre-validation), with
 ETA as a probabilistic, region-consistent model (*Swiggy Bytes*, 7 Oct 2026).
+Both 2026 citations carry **no URL**: every fetch path (bytes.swiggy.com, medium,
+mirrors, websearch) failed on 2026-10-22, so the posts stay unverifiable-from-here —
+see [../research/swiggy-ecosystem/PUBLIC_ENGINEERING_SOURCES.md](../research/swiggy-ecosystem/PUBLIC_ENGINEERING_SOURCES.md).
+Do not treat their specifics as 2026 topology.
 
 Faltu now implements the customer-facing half: live ETA from the rider's position, the
 rider's position pushed to the customer, and honest provenance on every number.
