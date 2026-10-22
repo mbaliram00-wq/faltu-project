@@ -1,7 +1,16 @@
 # Faltu Gap Matrix
 
-**Status:** Implemented
+**Status:** Historical — point-in-time matrix (2026-10-21). Code wins over this file.
 Comparison of Swiggy evidence vs **actual Faltu repository state** (audit session `ses_ea326dbd6ffe68NwEQTTi0Pc9L`, 2026-10-21; monorepo checked directly — 23 module packages, 40 Prisma models, order state machine, mounts in `apps/backend/monolith/src/server.ts`).
+
+> **Do not build from this file.** Rows 1–4 / 13 / 15–16 of its recommendations were already
+> implemented by the time this snapshot was finalized — per-holder SOFT holds
+> (`schema.prisma` `StockSlot.holderKey`), the PSP production boot throw
+> (`payment/src/psp-env.ts`), the `Refund` ledger (ADR-045), the dispatch watchdog, and the
+> support-gated refunds (case `SUPPORT_CASE_TRANSITIONS`). The absence of Prisma enums on
+> `Order.status` was reviewed and deliberately skipped: every status writer goes through the
+> TS state machine; adding enums changed no behavior anyone could produce. Rows stand as the
+> 2026-10-21 evidence map only. Live truth: [IMPLEMENTATION_STATUS.md](../../IMPLEMENTATION_STATUS.md).
 
 Columns: Capability · Swiggy evidence · Current Faltu state · Gap · Business impact · Complexity · Recommendation.
 

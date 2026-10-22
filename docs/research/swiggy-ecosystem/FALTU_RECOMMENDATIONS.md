@@ -1,7 +1,16 @@
 # Faltu Recommendations (prioritized)
 
-**Status:** Implemented
+**Status:** Historical — superseded 2026-10-22. Code wins over this file.
 Restriction: **Food Delivery + Grocery/Quick Commerce only.** Nothing here is "because Swiggy has it" — each item maps a Swiggy-evidenced operational need to a Faltu-file-anchored gap. Prerequisites/risks/ACs noted per item.
+
+> **Do not treat this as the open build list.** Landed since this was written:
+> R1 per-holder SOFT holds, R2 `assertLivePspInProduction` boot throw, R4 `Refund`
+> ledger + `GET /payments/refunds`, R6 stuck-dispatch sweep, R7 support-gated
+> refunds + case state machine, J1–J3 journey suites. R3 (Prisma enums) evaluated
+> and skipped — no status writer bypasses the TS state machine. Still open as
+> product decisions, not defects: R5 Android full-screen-intent half (needs a real
+> FCM project — the R5 FCM-high-priority leg already ships), R8 scan-pick (blocked:
+> no barcode data), R10–R13. Anti-recommendations below remain binding.
 
 ## P0 — correctness & safety (do first)
 

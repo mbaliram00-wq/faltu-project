@@ -1,7 +1,14 @@
 # Implementation Roadmap (Faltu — Food Delivery + Quick Commerce only)
 
-**Status:** Implemented
+**Status:** Historical — superseded 2026-10-22 by [IMPLEMENTATION_STATUS.md](../../IMPLEMENTATION_STATUS.md). Code wins over this file; this file wins over nothing.
 Stage logic: fix correctness first, then reliability, then operations/differentiation. Each stage has exit criteria that can be run (`pnpm verify`, `pnpm test:integration`, `pnpm demo:e2e`). No stage adds a new vertical.
+
+> Stage 0 (R1–R3) and Stage 1 (R4, R6, R7, J1–J3) are landed in code — see the
+> blockquotes in [FALTU_RECOMMENDATIONS.md](FALTU_RECOMMENDATIONS.md) and
+> [IMPLEMENTATION_STATUS.md](../../IMPLEMENTATION_STATUS.md) below. The remaining
+> open items are credential/product decisions, not next builds: R5's Android
+> full-screen intent, R8 scan-pick (no barcode data exists), R10–R13 only if
+> volumes justify. Do not re-run Stage 0.
 
 ## Stage 0 — Hygiene & correctness (P0, ~1–2 weeks of focused work)
 
