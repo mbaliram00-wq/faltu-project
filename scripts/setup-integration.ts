@@ -1,38 +1,34 @@
 import { execSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { assertIsolatedTestDatabase, readRootEnv, type IsolatedTestDb } from './test-db-guard.js';
 
 /**
- * Integration global setup/teardown.
+ * Integration global setup/teardown — ISOLATED test database.
  *
- * - Injects DATABASE_URL/REDIS_URL from the root .env into prisma commands
- *   (prisma.config.ts does NOT load .env — it falls back to
- *   localhost:5432/dev otherwise).
- * - Starts postgres/redis via compose ONLY when they aren't reachable yet
- *   (shared dev infra, or GH-provided services in CI, are left alone).
- * - Starts the monolith on :3000 ONLY when not already reachable (user's
- *   own dev server is left alone). NODE_V8_COVERAGE (set by the caller or
- *   CI) is inherited so the child process's V8 coverage lands on disk for
- *   scripts/integration-coverage.mjs to merge.
- * - Migrates with `prisma db push` — the repo has no migration files
- *   (migrate deploy fails P3005 on a pushed schema).
+ * The suite NEVER touches the developer's working database:
+ *   - a dedicated, disposable test database is required (TEST_DATABASE_URL)
+ *     and validated by scripts/test-db-guard.ts (fails closed on a missing
+ *     config, a production run, a non-test database name, or a URL that
+ *     resolves to the working development database);
+ *   - the database is created if missing and the schema is pushed into the
+ *     EMPTY database — nothing can be lost, so no `--accept-data-loss` flag
+ *     and no agent-detection evasion;
+ *   - the monolith for the suite is started by us on a dedicated port and
+ *     bound to the test database (a dev server on :3000 is never reused —
+ *     it would point the suite at the working database);
+ *   - teardown drops ONLY the guarded test database and never resets,
+ *     truncates or drops anything else.
+ *
+ * Env: TEST_DATABASE_URL (required), REDIS_URL (optional), INTEGRATION_PORT
+ * (default 3199), DATABASE_URL (read only to detect the working database).
  */
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '..');
+const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const composeFile = join(ROOT, 'docker-compose.yml');
-const SERVER_PORT = 3000;
-
-function rootEnv(name: string): string | undefined {
-  if (process.env[name]) return process.env[name];
-  try {
-    return readFileSync(join(ROOT, '.env'), 'utf8').match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1];
-  } catch {
-    return undefined; // CI has no .env — env vars come from the workflow
-  }
-}
+const SERVER_PORT = Number(readRootEnv('INTEGRATION_PORT') ?? 3199);
+const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 
 function reachable(url: string | undefined, portFallback: number): Promise<boolean> {
   const port = url ? Number(new URL(url).port) : portFallback;
@@ -59,77 +55,333 @@ async function waitForServer(port: number, timeoutMs: number): Promise<boolean> 
   return false;
 }
 
+/** Run a Prisma CLI command against a given database URL. */
+function prisma(args: string, databaseUrl: string): void {
+  execSync(`pnpm --filter @faltu/db exec prisma ${args}`, {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: databaseUrl } as Record<string, string>,
+  });
+}
+
+/**
+ * Run raw SQL through the Prisma CLI (no psql on the host). Returns whether
+ * it succeeded — `prisma db execute` reports success/failure, not rows.
+ */
+function prismaDbExecute(databaseUrl: string, sql: string): { ok: boolean; output: string } {
+  try {
+    const output = execSync('pnpm --filter @faltu/db exec prisma db execute --stdin', {
+      encoding: 'utf8',
+      env: { ...process.env, DATABASE_URL: databaseUrl } as Record<string, string>,
+      input: sql,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return { ok: true, output };
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    return { ok: false, output: String(e.stderr ?? e.stdout ?? e.message ?? err) };
+  }
+}
+
+/** Create the disposable test database if it does not exist yet. */
+function ensureTestDatabase(db: IsolatedTestDb): void {
+  // Probe with a statement that fails when the database is missing.
+  const probe = prismaDbExecute(
+    db.adminUrl,
+    `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${db.dbName}') ` +
+      `THEN RAISE EXCEPTION 'missing'; END IF; END $$;`,
+  );
+  if (probe.ok) {
+    console.log(`[integration] test database "${db.dbName}" already exists — reusing it`);
+    return;
+  }
+  console.log(`[integration] creating disposable test database "${db.dbName}"`);
+  const created = prismaDbExecute(db.adminUrl, `CREATE DATABASE "${db.dbName}";`);
+  if (!created.ok) {
+    throw new Error(
+      `could not create the test database "${db.dbName}": ${created.output.slice(0, 200)}`,
+    );
+  }
+}
+
+/** Drop ONLY the guarded test database (never anything else). */
+function dropTestDatabase(db: IsolatedTestDb): void {
+  // Re-validate before touching anything: the URL must still be a test DB and
+  // must not be the working development database.
+  const check = assertIsolatedTestDatabase({
+    testUrl: db.url,
+    devUrl: readRootEnv('DATABASE_URL'),
+    nodeEnv: process.env['NODE_ENV'],
+  });
+  if (check.dbName !== db.dbName) return; // never touch a different database
+  const dropped = prismaDbExecute(db.adminUrl, `DROP DATABASE IF EXISTS "${db.dbName}" WITH (FORCE);`);
+  if (dropped.ok) {
+    console.log(`[integration] dropped disposable test database "${db.dbName}"`);
+  } else {
+    console.warn(`[integration] could not drop the test database: ${dropped.output.slice(0, 200)}`);
+  }
+}
+
 let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
+let testDb: IsolatedTestDb | undefined;
+let riderPingTimer: NodeJS.Timeout | undefined;
+
+/**
+ * Seeded dispatch pool — both riders stand at the same point on purpose: the
+ * matcher normalises every factor across the pool, so identical positions
+ * make the distance factors tie instead of cancelling each other out.
+ */
+const RIDER_POSITIONS: { id: string; lat: number; lng: number }[] = [
+  { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', lat: 28.4595, lng: 77.0266 },
+  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.4595, lng: 77.0266 },
+];
+
+/** Seed ids shared with the journey tests. */
+const FIXTURE = {
+  buyerId: '11111111-1111-4111-8111-111111111111',
+  adminId: '99999999-9999-4999-8999-999999999999',
+  partnerId: '88888888-8888-4888-8888-888888888888',
+  pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  darkStoreId: '22222222-2222-4222-8222-222222222222',
+  darkProductId: '33333333-3333-4333-8333-333333333333',
+  menuStoreId: '61000000-0000-4000-8000-000000000001',
+  menuProductId: '61000000-0000-4000-8000-000000000101',
+} as const;
+
+async function api(
+  method: string,
+  path: string,
+  opts: { token?: string; body?: unknown } = {},
+): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${SERVER_URL}${path}`, {
+    method,
+    headers: {
+      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+    },
+    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+  });
+  const body = await res.json().catch(() => null);
+  return { status: res.status, body };
+}
+
+async function devLogin(userId: string, role: string, storeId?: string): Promise<string | null> {
+  const res = await api('POST', '/auth/dev-login', {
+    body: { userId, role, ...(storeId ? { storeId } : {}) },
+  });
+  return res.status === 200 ? ((res.body as { token: string }).token ?? null) : null;
+}
+
+/**
+ * Put the pool rider on shift: the dispatch matcher drops positions older
+ * than 90s, so a rider app's heartbeat is part of the environment a delivery
+ * journey needs. The suite therefore pings the pool riders every 15s (the
+ * cadence a real rider app uses) for as long as the suite runs.
+ */
+async function pingRiderPositions(): Promise<void> {
+  for (const rider of RIDER_POSITIONS) {
+    try {
+      const login = await fetch(`${SERVER_URL}/auth/dev-login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: rider.id, role: 'rider' }),
+      });
+      if (!login.ok) continue;
+      const { token } = (await login.json()) as { token: string };
+      await fetch(`${SERVER_URL}/dispatch/location`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ lat: rider.lat, lng: rider.lng }),
+      });
+    } catch {
+      /* best effort — the next tick retries */
+    }
+  }
+}
+
+/**
+ * Give the pool rider dispatch history.
+ *
+ * The matcher scores riders on distance, rating, idle time, store familiarity
+ * and surge acceptance, then normalises every factor across the pool and only
+ * offers when the best score clears the "good match" threshold (0.5). On a
+ * pristine database no rider has any history, so all factors tie at 0.5 and
+ * every order escalates to ops instead of being offered to a rider — a
+ * delivery journey cannot run.
+ *
+ * This fixture replays delivered orders for the journey test's rider (the
+ * pool's other rider keeps none), at both seeded stores, so store familiarity
+ * and idle time separate the two riders and the test's rider is the one the
+ * matcher offers the order to. All of it is disposable test data inside the
+ * isolated database.
+ */
+async function seedDispatchHistory(): Promise<void> {
+  const buyer = await devLogin(FIXTURE.buyerId, 'buyer');
+  const admin = await devLogin(FIXTURE.adminId, 'admin');
+  const picker = await devLogin(FIXTURE.pickerId, 'picker', FIXTURE.darkStoreId);
+  const partnerMenu = await devLogin(FIXTURE.partnerId, 'partner', FIXTURE.menuStoreId);
+  const rider = await devLogin(FIXTURE.riderId, 'rider');
+  const webhookSecret = readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me';
+  if (!buyer || !admin || !picker || !partnerMenu || !rider) return;
+
+  const stores = [
+    // Dark store: the pick floor (picker) takes it to PACKED.
+    { storeId: FIXTURE.darkStoreId, productId: FIXTURE.darkProductId, steps: ['PICKING', 'PACKED'], actor: picker },
+    // Menu store: the kitchen (partner) takes it to PACKED.
+    {
+      storeId: FIXTURE.menuStoreId,
+      productId: FIXTURE.menuProductId,
+      steps: ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'],
+      actor: partnerMenu,
+    },
+    // A second dark-store run so the rider is familiar with that store too.
+    { storeId: FIXTURE.darkStoreId, productId: FIXTURE.darkProductId, steps: ['PICKING', 'PACKED'], actor: picker },
+    // A second menu-store run so the rider is familiar with that store too.
+    {
+      storeId: FIXTURE.menuStoreId,
+      productId: FIXTURE.menuProductId,
+      steps: ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'],
+      actor: partnerMenu,
+    },
+  ];
+
+  for (const store of stores) {
+    const created = await api('POST', '/orders', {
+      token: buyer,
+      body: { storeId: store.storeId, items: [{ productId: store.productId, quantity: 1 }] },
+    });
+    if (created.status >= 400) continue;
+    const orderId = (created.body as { id: string }).id;
+
+    const checkout = await api('POST', '/payments/checkout', { token: buyer, body: { orderId } });
+    if (checkout.status >= 400) continue;
+    const paymentId = (checkout.body as { id: string }).id;
+
+    // Confirm the payment the way the PSP webhook would (HMAC over the raw body).
+    const raw = JSON.stringify({ paymentId, gatewayTxId: `fixture_${Date.now()}` });
+    const sig = createHmac('sha256', webhookSecret).update(raw).digest('hex');
+    const paid = await fetch(`${SERVER_URL}/payments/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-razorpay-signature': sig,
+        'x-webhook-secret': webhookSecret,
+      },
+      body: raw,
+    });
+    if (!paid.ok) continue;
+
+    let packed = false;
+    for (const status of store.steps) {
+      const res = await api('PATCH', `/orders/${orderId}/status`, {
+        token: store.actor,
+        body: { status },
+      });
+      if (res.status >= 400) break;
+      if (status === 'PACKED') packed = true;
+    }
+    if (!packed) {
+      continue;
+    }
+
+    // Assign the pool rider and deliver — the assignment is the history the
+    // matcher reads (idle time + store familiarity).
+    const assigned = await api('POST', '/dispatch/assign', {
+      token: admin,
+      body: { orderId, riderId: FIXTURE.riderId },
+    });
+    if (assigned.status >= 400) {
+      continue;
+    }
+    for (const status of ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED']) {
+      await api('PATCH', `/orders/${orderId}/status`, { token: rider, body: { status } });
+    }
+  }
+  console.log('[integration] fixture: dispatch history seeded');
+}
+
 
 export async function setup(): Promise<void> {
-  const dbUrl = rootEnv('DATABASE_URL');
-  const redisUrl = rootEnv('REDIS_URL');
-  const dbUp = await reachable(dbUrl, 5434);
-  const redisUp = await reachable(redisUrl, 6379);
+  // Fail closed before anything else happens.
+  testDb = assertIsolatedTestDatabase({
+    testUrl: readRootEnv('TEST_DATABASE_URL'),
+    devUrl: readRootEnv('DATABASE_URL'),
+    nodeEnv: process.env['NODE_ENV'],
+  });
+  console.log(`[integration] isolated test database: ${testDb.dbName} on ${testDb.host}:${testDb.port}`);
 
+  const redisUrl = readRootEnv('REDIS_URL');
+  const dbUp = await reachable(testDb.url, testDb.port);
+  const redisUp = await reachable(redisUrl, 6379);
   if (!dbUp || !redisUp) {
     execSync(`docker compose -f ${composeFile} up -d postgres redis-state --wait`, { stdio: 'inherit' });
     composeStartedByUs = true;
   }
 
-  // Strip agent-detection vars: prisma's "dangerous action" guard blocks
-  // `db push --accept-data-loss` when invoked by an AI agent. This targets
-  // the local/CI dev database only (same command as .github/workflows/ci.yml).
-  const env = { ...process.env, DATABASE_URL: dbUrl } as Record<string, string>;
-  delete env['AGENT'];
-  delete env['OPENCODE'];
-  delete env['OPENCODE_PID'];
-  execSync('pnpm --filter @faltu/db exec prisma db push --accept-data-loss', { stdio: 'inherit', env });
-  execSync('pnpm --filter @faltu/db exec prisma db seed', { stdio: 'inherit', env });
+  ensureTestDatabase(testDb);
+  // The test database is empty (or ours): pushing the schema cannot lose
+  // data, so no destructive flag and no agent-detection evasion.
+  prisma('db push', testDb.url);
+  prisma('db seed', testDb.url);
 
-  // Monolith: the integration suites hit http://localhost:3000 over HTTP.
-  // Start it only if nothing is listening (CI starts its own; the user's
-  // `make dev` server must not be disturbed). NODE_V8_COVERAGE inherited
-  // when set, so the child's raw V8 coverage lands for the merge script.
-  if (!(await reachable(`http://localhost:${SERVER_PORT}`, SERVER_PORT))) {
-    serverProc = spawn('pnpm', ['--filter', '@faltu/monolith', 'dev'], {
-      cwd: ROOT,
-      stdio: 'inherit',
-      detached: true,
-      env: {
-        ...process.env,
-        DATABASE_URL: dbUrl ?? '',
-        REDIS_URL: redisUrl ?? '',
-        // JWT_SECRET: must be a real ≥32-char secret in raw process.env —
-        // @faltu/utils/auth getSecretKey() rejects unset AND the .env
-        // placeholder `<your-jwt-secret>`; env.ts's zod default doesn't
-        // apply at sign/verify time. Match the integration tests exactly:
-        // they use process.env.JWT_SECRET when set, else the dev default
-        // (lifecycle.integration.test.ts `??=`), so the server must too.
-        JWT_SECRET: (() => {
-          const fromEnv = process.env['JWT_SECRET'] ?? '';
-          return fromEnv.length >= 32 && fromEnv !== '<your-jwt-secret>' ? fromEnv : 'development-secret-not-for-production';
-        })(),
-        ...(rootEnv('RATE_LIMIT_MAX') ? { RATE_LIMIT_MAX: rootEnv('RATE_LIMIT_MAX') } : { RATE_LIMIT_MAX: '100000' }),
-        // The integration server must behave like the suite expects:
-        //  - RATE_LIMIT_MAX > 5000 turns on the 1000x limiter scale (the
-        //    suite mints a dev token per test; 10/min would 429 it). A local
-        //    .env with RATE_LIMIT_MAX=200 must not disable that.
-        //  - AUTH_DEV_LOGIN=1 enables POST /auth/dev-login (404 without it,
-        //    since it is dev-only). CI exports it; a dev machine's .env does
-        //    not reach the spawned process.
-        RATE_LIMIT_MAX: '100000',
-        AUTH_DEV_LOGIN: rootEnv('AUTH_DEV_LOGIN') ?? '1',
-      },
-    });
-    if (!(await waitForServer(SERVER_PORT, 60_000))) {
-      try {
-        process.kill(-serverProc.pid!, 'SIGTERM');
-      } catch {
-        /* already gone */
-      }
-      throw new Error('Monolith did not start on :3000 within 60s');
-    }
+  // The suite's API base URL — exported for the test workers.
+  process.env['API_URL'] = SERVER_URL;
+  process.env['MONOLITH_BASE_URL'] = SERVER_URL;
+
+  // Our own monolith, bound to the TEST database on a dedicated port. A dev
+  // server on :3000 is deliberately NOT reused: it would point the suite at
+  // the working database.
+  if (await reachable(`http://localhost:${SERVER_PORT}`, SERVER_PORT)) {
+    throw new Error(
+      `port ${SERVER_PORT} is already in use — set INTEGRATION_PORT to a free port for the integration suite`,
+    );
   }
+  serverProc = spawn('pnpm', ['--filter', '@faltu/monolith', 'dev'], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    detached: true,
+    env: {
+      ...process.env,
+      DATABASE_URL: testDb.url,
+      REDIS_URL: redisUrl ?? '',
+      PORT: String(SERVER_PORT),
+      // JWT_SECRET: must be a real ≥32-char secret in raw process.env —
+      // @faltu/utils/auth getSecretKey() rejects unset AND the .env
+      // placeholder `<your-jwt-secret>`; env.ts's zod default doesn't
+      // apply at sign/verify time.
+      JWT_SECRET: (() => {
+        const fromEnv = process.env['JWT_SECRET'] ?? '';
+        return fromEnv.length >= 32 && fromEnv !== '<your-jwt-secret>'
+          ? fromEnv
+          : 'development-secret-not-for-production';
+      })(),
+      RATE_LIMIT_MAX: '100000',
+      AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
+    },
+  });
+  if (!(await waitForServer(SERVER_PORT, 60_000))) {
+    try {
+      process.kill(-serverProc.pid!, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+    throw new Error(`Monolith did not start on :${SERVER_PORT} within 60s`);
+  }
+
+  // Riders on shift + a heartbeat, so the dispatch matcher has candidates.
+  await pingRiderPositions();
+  // Riders with a delivery history, so the matcher can clear its threshold.
+  await seedDispatchHistory();
+  riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
+  riderPingTimer.unref?.();
 }
 
 export async function teardown(): Promise<void> {
+  if (riderPingTimer) {
+    clearInterval(riderPingTimer);
+    riderPingTimer = undefined;
+  }
   if (serverProc?.pid) {
     const exited = new Promise<boolean>((r) => serverProc?.once('exit', () => r(true)));
     try {
@@ -137,7 +389,10 @@ export async function teardown(): Promise<void> {
     } catch {
       /* already gone */
     }
-    const soft = await Promise.race([exited, new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
+    const soft = await Promise.race([
+      exited,
+      new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
+    ]);
     if (!soft) {
       try {
         process.kill(-serverProc.pid, 'SIGKILL');
@@ -146,7 +401,9 @@ export async function teardown(): Promise<void> {
       }
     }
   }
+  if (testDb) dropTestDatabase(testDb);
   if (composeStartedByUs) {
+    // `down` without `-v` keeps the volumes — the developer's data stays.
     execSync(`docker compose -f ${composeFile} down`, { stdio: 'inherit' });
   }
 }

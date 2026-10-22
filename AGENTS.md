@@ -26,6 +26,13 @@ pnpm demo:e2e         # lifecycle smoke (needs RATE_LIMIT_MAX=100000 on monolith
 After a failed verify/fix: log the lesson in docs/audit/lessons-ledger.md (promotion path: rule → AGENTS.md hard rule → verify check).
 ```
 
+`pnpm test:integration` runs against a **dedicated, disposable test database** — set
+`TEST_DATABASE_URL` (see `.env.example`); the name must contain `test` and must differ from
+`DATABASE_URL`. The guard (`scripts/test-db-guard.ts`) fails closed on a missing config, a
+production `NODE_ENV`, or a URL that resolves to the working dev database. The suite creates
+that database, pushes the schema into it (empty ⇒ nothing can be lost), seeds it, runs against
+it on its own port and drops it on teardown. It never touches the dev database.
+
 `pnpm typecheck` (root `tsc --noEmit`) **excludes `apps/*`** — app code is typechecked only by
 `pnpm build` (`tsc -b` per app), which runs *after* `lint` in the verify chain. Touching app code?
 Run `pnpm build` too, or a lint failure will hide the app's type errors.

@@ -1,0 +1,145 @@
+/**
+ * Guard for the integration test database.
+ *
+ * The integration suite must never touch the developer's working database:
+ * it provisions a DISPOSABLE, identifiable test database, pushes the schema
+ * into it (an empty database cannot lose data, so no destructive flag is
+ * needed) and drops only that database on teardown.
+ *
+ * Rules enforced here (all fail closed):
+ *   - a dedicated TEST_DATABASE_URL must be configured;
+ *   - it must be a valid postgres URL whose database name marks it as a test
+ *     database (e.g. `faltudb_test`);
+ *   - it must NOT resolve to the same database as the working DATABASE_URL;
+ *   - it must not be used with NODE_ENV=production.
+ *
+ * No function here ever returns or logs a connection string with credentials:
+ * messages carry a masked URL (host/port/database only).
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+export const ROOT = resolve(__dirname, '..');
+
+export class TestDbGuardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TestDbGuardError';
+  }
+}
+
+export interface IsolatedTestDb {
+  /** The full connection string — never log this. */
+  url: string;
+  /** Same server/credentials, but the maintenance database (for CREATE DATABASE). */
+  adminUrl: string;
+  dbName: string;
+  host: string;
+  port: number;
+}
+
+/** Read a variable from the process env, falling back to the root .env file. */
+export function readRootEnv(name: string): string | undefined {
+  if (process.env[name]) return process.env[name];
+  try {
+    const raw = readFileSync(join(ROOT, '.env'), 'utf8');
+    const match = raw.match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1]?.trim();
+    if (!match) return undefined;
+    // Strip surrounding quotes (dotenv semantics).
+    return match.replace(/^["'](.*)["']$/, '$1');
+  } catch {
+    return undefined; // CI has no .env — the environment provides the values
+  }
+}
+
+/** Connection string without credentials — safe to put in a message. */
+export function maskDatabaseUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const port = parsed.port ? `:${parsed.port}` : '';
+    return `${parsed.protocol}//***@${parsed.hostname}${port}/${parsed.pathname.replace(/^\//, '')}`;
+  } catch {
+    return '<unparseable url>';
+  }
+}
+
+function parsePostgresUrl(url: string, label: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new TestDbGuardError(`${label} is not a valid URL`);
+  }
+  if (!/^postgres(ql)?:$/.test(parsed.protocol)) {
+    throw new TestDbGuardError(`${label} must be a postgres connection string`);
+  }
+  if (!parsed.pathname.replace(/^\//, '')) {
+    throw new TestDbGuardError(`${label} does not name a database`);
+  }
+  return parsed;
+}
+
+/** True when both URLs point at the same database (host + port + name). */
+export function isSameDatabase(a: string, b: string): boolean {
+  try {
+    const pa = parsePostgresUrl(a, 'url');
+    const pb = parsePostgresUrl(b, 'url');
+    return (
+      pa.hostname === pb.hostname &&
+      (pa.port || '5432') === (pb.port || '5432') &&
+      pa.pathname.replace(/^\//, '') === pb.pathname.replace(/^\//, '')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate the configured test database. Throws TestDbGuardError with a
+ * credential-free message when anything is missing or unsafe.
+ */
+export function assertIsolatedTestDatabase(opts: {
+  testUrl?: string | undefined;
+  devUrl?: string | undefined;
+  nodeEnv?: string | undefined;
+}): IsolatedTestDb {
+  const { testUrl, devUrl, nodeEnv } = opts;
+
+  if (!testUrl) {
+    throw new TestDbGuardError(
+      'TEST_DATABASE_URL is not set — the integration suite needs a dedicated, disposable test database ' +
+        '(example: TEST_DATABASE_URL=postgresql://faltu:...@localhost:5434/faltudb_test)',
+    );
+  }
+  if (nodeEnv === 'production') {
+    throw new TestDbGuardError('refusing to run the integration suite with NODE_ENV=production');
+  }
+
+  const parsed = parsePostgresUrl(testUrl, 'TEST_DATABASE_URL');
+  const dbName = parsed.pathname.replace(/^\//, '');
+
+  // Identity first: the working development database is the thing we must
+  // never touch, whatever it is called.
+  if (devUrl && isSameDatabase(testUrl, devUrl)) {
+    throw new TestDbGuardError(
+      'TEST_DATABASE_URL resolves to the working development database — the suite must use a separate database',
+    );
+  }
+  if (!/test/i.test(dbName)) {
+    throw new TestDbGuardError(
+      `TEST_DATABASE_URL must name a database that is identifiable as a test database (got "${dbName}")`,
+    );
+  }
+
+  const adminUrl = new URL(testUrl);
+  adminUrl.pathname = '/postgres';
+  return {
+    url: testUrl,
+    adminUrl: adminUrl.toString(),
+    dbName,
+    host: parsed.hostname,
+    port: Number(parsed.port || 5432),
+  };
+}
