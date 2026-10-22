@@ -29,7 +29,7 @@
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 6 tests |
 | `apps/admin-web/src/main.test.ts` | admin-web | 1 tests |
-| `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 14 tests |
+| `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 16 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
@@ -158,6 +158,7 @@
 | `apps/support-mobile/src/dev-login.test.ts` | support-mobile | 3 tests |
 | `apps/support-mobile/src/present.test.ts` | support-mobile | 14 tests |
 | `apps/support-web/src/lib/action-safety.test.ts` | support-web | 6 tests |
+| `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/main.test.ts` | support-web | 1 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
 | `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
