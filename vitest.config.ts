@@ -1,12 +1,17 @@
 import { defineConfig } from 'vitest/config';
 
+// cwd-proof: per-package `vitest run` (pnpm -r test) walks up to this config and
+// would otherwise resolve ./vitest.setup.ts against the package dir. See
+// packages/api-client — it ships no config of its own.
+const setupPath = new URL('./vitest.setup.ts', import.meta.url).pathname;
+
 export default defineConfig({
   test: {
     // Depth-agnostic so per-package `vitest run` (pnpm -r test) resolves
     // colocated tests from any cwd; root runs match the same set.
     include: ['**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
-    setupFiles: ['./vitest.setup.ts'],
+    setupFiles: [setupPath],
     retry: 1,
     coverage: {
       provider: 'v8',
