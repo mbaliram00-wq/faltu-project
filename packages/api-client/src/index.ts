@@ -615,8 +615,8 @@ export interface FaltuApiClient {
     id: string,
     decision: 'confirm' | 'deny',
   ) => Promise<Order>;
-  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>;
-  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<any>;
+  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>;
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<any>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -3163,8 +3163,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         input,
       ),
     switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
-    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean }[] }>('GET', `/orders/${orderId}/picklist`),
-    setPickItemPickedQty: (orderId, productId, pickedQty) => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty }),
+    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<any>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);

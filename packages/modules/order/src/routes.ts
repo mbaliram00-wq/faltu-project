@@ -1185,7 +1185,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;
     if (pickFloorBlocked(user.role, menuStore)) throw forbidden('Menu store has no pick floor');
-    const { productId, pickedQty } = req.body as { productId?: string; pickedQty?: number };
+    const { productId, pickedQty, reason } = req.body as { productId?: string; pickedQty?: number; reason?: string };
     if (!productId || typeof pickedQty !== 'number' || !Number.isInteger(pickedQty) || pickedQty < 0) {
       throw badRequest('productId and non-negative integer pickedQty required');
     }
@@ -1193,7 +1193,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     if (!picklist) throw notFound('Picklist');
     const item = picklist.items.find((it) => it.productId === productId);
     if (!item) throw notFound('Picklist item');
-    const ok = await repo.setPickItemPickedQty(item.id, Math.min(pickedQty, item.quantity), item.quantity);
+    const write = computePickWrite(pickedQty, item.quantity, reason, item.reason);
+    const ok = await repo.setPickItemPickedQty(item.id, write.pickedQty, item.quantity, write.reason);
+    if (!ok) throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
     if (!ok) throw conflict('Unable to update pick item', { code: 'PICK_UPDATE_FAILED' });
     const fresh = await repo.getPicklist(id);
     res.json(fresh);
@@ -1310,4 +1312,31 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 }
 
 /** Default mount without stock hooks (tests / standalone). Prefer createOrderRoutes at composition root. */
+export const PICK_REASONS = ['DAMAGED', 'EXPIRED', 'NOT_STOCKED'] as const;
+
+/**
+ * Final (qty, reason) for one pickline write. A reason is only legal on a short
+ * pick; reaching full quantity always clears it; a short pick without a new
+ * reason keeps the existing one so rewrites never silently lose it.
+ */
+export function computePickWrite(
+  pickedQty: number,
+  quantity: number,
+  incomingReason: string | undefined,
+  existingReason: string | null,
+): { pickedQty: number; reason: string | null } {
+  const finalQty = Math.min(pickedQty, quantity);
+  let reason: string | null = existingReason;
+  if (incomingReason !== undefined) {
+    if (!(PICK_REASONS as readonly string[]).includes(incomingReason)) {
+      throw badRequest('Reason must be DAMAGED, EXPIRED or NOT_STOCKED');
+    }
+    if (finalQty >= quantity) throw badRequest('Reason only allowed on a short pick');
+    reason = incomingReason;
+  } else if (finalQty >= quantity) {
+    reason = null;
+  }
+  return { pickedQty: finalQty, reason };
+}
+
 export const orderRoutes: ReturnType<typeof Router> = createOrderRoutes();

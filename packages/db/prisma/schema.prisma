@@ -624,6 +624,11 @@ model PicklistItem {
    */
   pickedQty  Int      @default(0)
   picked     Boolean  @default(false)
+  /**
+   * Why the line ended short of `quantity` (DAMAGED | EXPIRED | NOT_STOCKED),
+   * set by the picker. NULL = not started or fully picked; a full write clears it.
+   */
+  reason     String?
   picklist   Picklist @relation(fields: [picklistId], references: [id])
 
   @@index([picklistId])

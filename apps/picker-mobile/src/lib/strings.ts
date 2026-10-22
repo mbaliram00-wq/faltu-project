@@ -90,6 +90,9 @@ type Key =
   | 'left'
   | 'pickedShort'
   | 'pickedShortHint'
+  | 'damaged'
+  | 'expired'
+  | 'notStocked'
   | 'pickAll'
   | 'pickFromServer'
   | 'shelf'
@@ -211,6 +214,9 @@ const en: Record<Key, string> = {
   left: 'Left',
   pickedShort: 'Short pick',
   pickedShortHint: 'Fewer on the shelf than the system showed.',
+  damaged: 'Damaged',
+  expired: 'Expired',
+  notStocked: 'Not stocked',
   pickAll: 'All',
   pickFromServer: 'Saved on the store server',
   shelf: 'Shelf',

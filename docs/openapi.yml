@@ -4878,6 +4878,10 @@ paths:
                 pickedQty:
                   type: integer
                   minimum: 0
+                reason:
+                  type: string
+                  enum: [DAMAGED, EXPIRED, NOT_STOCKED]
+                  description: Why the line ended short. Only valid when pickedQty < quantity; a write that reaches full quantity clears the reason.
       responses:
         '200':
           description: Updated pick list
@@ -15117,6 +15121,11 @@ components:
           description: How many this line has had confirmed picked server-side.
         picked:
           type: boolean
+        reason:
+          type: string
+          nullable: true
+          enum: [DAMAGED, EXPIRED, NOT_STOCKED]
+          description: Why the line ended short (DAMAGED | EXPIRED | NOT_STOCKED). NULL = not started or fully picked; a full write clears it.
     Picklist:
       type: object
       properties:

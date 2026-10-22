@@ -111,10 +111,10 @@ export function PickingScreen({
    * double the taps. Absolute value + server clamp means a double tap or a
    * retry cannot inflate the count. The line only advances once the write lands.
    */
-  const commitQty = async (productId: string, qty: number) => {
+  const commitQty = async (productId: string, qty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => {
     const line = summary.lines.find((l) => l.productId === productId);
     if (!line) return false;
-    return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty));
+    return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty), reason);
   };
 
   const loadEvents = () => {
@@ -284,7 +284,7 @@ export function PickingScreen({
             key={lineKeys[idx] ?? lineKey(line.productId, idx)}
             line={line}
             progress={progress?.[lineKeys[idx] ?? lineKey(line.productId, idx)]}
-            onRecord={(qty) => void commitQty(line.productId, qty)}
+            onRecord={(qty, reason) => void commitQty(line.productId, qty, reason)}
             name={product?.name ?? shortId(line.productId)}
             category={product?.category ?? null}
             brand={product?.brand ?? null}

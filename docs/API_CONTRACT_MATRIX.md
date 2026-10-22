@@ -267,7 +267,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
 | `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | JWT | `getOrderPicklist` | Server-owned pick list |
-| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty |
+| `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | JWT | `setPickItemPickedQty` | Per-line picked qty + short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
 | `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
 | `product-create` | POST | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `createStoreProduct` | Create SKU: `name` + `pricePaisa` (int paisa ≥ 1) required; 201 → row; 403 wrong store |
 | `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |

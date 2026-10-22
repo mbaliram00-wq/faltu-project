@@ -39,9 +39,9 @@ export async function getPicklist(orderId: string) {
   return prisma.picklist.findUnique({ where: { orderId }, include: { items: true } });
 }
 
-export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number): Promise<boolean> {
+export async function setPickItemPickedQty(itemId: string, pickedQty: number, quantity: number, reason: string | null): Promise<boolean> {
   const picked = pickedQty >= quantity;
-  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked } });
+  const updated = await prisma.picklistItem.updateMany({ where: { id: itemId }, data: { pickedQty, picked, reason } });
   return updated.count === 1;
 }
 

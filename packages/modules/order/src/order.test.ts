@@ -73,8 +73,7 @@ import {
 } from './service.js';
 import { clearMemoryRatings, readStoreRating } from './rating.js';
 import { clearMemoryNotes, readDeliveryNote } from './note.js';
-import { resolveIdempotentOrder } from './routes.js';
-
+import { resolveIdempotentOrder, computePickWrite } from './routes.js';
 describe('createOrderSchema', () => {
   it('accepts valid input', () => {
     const input = {
@@ -2885,5 +2884,28 @@ describe('listOrdersByStore delivery notes', () => {
     vi.mocked(prisma.order.findMany).mockResolvedValue([noteRow()] as never);
     const out = await listOrdersByStore('st1');
     expect(out[0]).toMatchObject({ deliveryNote: null, deliveryNoteCode: null });
+  });
+});
+
+describe('computePickWrite — short-pick reason', () => {
+  it('passes an incoming reason through on a short pick', () => {
+    expect(computePickWrite(3, 5, 'EXPIRED', null)).toEqual({ pickedQty: 3, reason: 'EXPIRED' });
+    expect(computePickWrite(0, 5, 'NOT_STOCKED', null)).toEqual({ pickedQty: 0, reason: 'NOT_STOCKED' });
+  });
+
+  it('clamps an over-pick to the full quantity and clears the reason', () => {
+    expect(computePickWrite(9, 5, undefined, 'DAMAGED')).toEqual({ pickedQty: 5, reason: null });
+  });
+
+  it('keeps the existing reason when a short rewrite names no new one', () => {
+    expect(computePickWrite(2, 5, undefined, 'EXPIRED')).toEqual({ pickedQty: 2, reason: 'EXPIRED' });
+  });
+
+  it('rejects a reason on a full pick', () => {
+    expect(() => computePickWrite(5, 5, 'DAMAGED', null)).toThrow('short');
+  });
+
+  it('rejects a reason outside the whitelist', () => {
+    expect(() => computePickWrite(2, 5, 'UNDERWEIGHT', null)).toThrow('Reason must be');
   });
 });

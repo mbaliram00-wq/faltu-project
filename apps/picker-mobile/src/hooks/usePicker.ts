@@ -107,7 +107,7 @@ export interface PickerMutations {
    * cannot double-count. Returns false when the write failed — the caller must
    * not advance to the next line.
    */
-  setPickedQty: (orderId: string, productId: string, pickedQty: number) => Promise<boolean>;
+  setPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<boolean>;
 }
 
 export interface PickerActions {
@@ -481,12 +481,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setInventory(await api.listStoreInventory(storeId).catch(() => [] as InventoryLevel[]));
         return { message: `Restocked +${quantity}.`, reference: `item ${productId.slice(0, 8)}` };
       },
-      setPickedQty: async (orderId, productId, pickedQty) => {
+      setPickedQty: async (orderId, productId, pickedQty, reason) => {
         // No optimistic write: a stepper tap is cheap to repeat, and a false
         // "picked" that the server rejected is worse than a spinner.
         setPendingOrders((prev) => new Set(prev).add(productId));
         try {
-          await api.setPickItemPickedQty(orderId, productId, pickedQty);
+          await api.setPickItemPickedQty(orderId, productId, pickedQty, reason);
           // Server is the source of truth; re-read rather than trusting the
           // value we sent, so a server-side clamp shows up immediately.
           await reloadPicklist(orderId);

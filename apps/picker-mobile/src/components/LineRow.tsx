@@ -24,6 +24,23 @@ const ISSUE_VISUAL: Record<ResolvedLine['issue'], { tone: Tone; label: string; i
   OUT_OF_STOCK: { tone: 'error', label: t('outOfStock'), icon: 'x-circle' },
 };
 
+/** Short-pick reasons, in picker-facing order (same codes the API accepts). */
+const REASON_CHIPS: Array<{ code: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED'; label: 'damaged' | 'expired' | 'notStocked' }> = [
+  { code: 'DAMAGED', label: 'damaged' },
+  { code: 'EXPIRED', label: 'expired' },
+  { code: 'NOT_STOCKED', label: 'notStocked' },
+];
+const REASON_LABEL: Record<string, 'damaged' | 'expired' | 'notStocked'> = {
+  DAMAGED: 'damaged',
+  EXPIRED: 'expired',
+  NOT_STOCKED: 'notStocked',
+};
+const REASON_ICON: Record<'damaged' | 'expired' | 'notStocked', React.ComponentProps<typeof Feather>['name']> = {
+  damaged: 'alert-triangle',
+  expired: 'clock',
+  notStocked: 'package',
+};
+
 export function LineRow({
   line,
   progress,
@@ -46,7 +63,7 @@ export function LineRow({
   line: ResolvedLine;
   /** Units the server recorded for this line. Absent until they count it. */
   progress?: LineProgress;
-  onRecord?: (pickedQty: number) => void;
+  onRecord?: (pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => void;
   name: string;
   category?: string | null;
   /** Brand line under the name; pack size sits next to it. */
@@ -85,7 +102,10 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
 
   // Clamp to what the order actually needs — the server clamps too, but the UI
   // must never offer a number the order cannot accept.
-  const set = (n: number) => onRecord?.(clampPickedQty(line.quantity, n));
+  const set = (n: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') =>
+    onRecord?.(clampPickedQty(line.quantity, n), reason);
+
+  const shownReason = progress?.reason != null ? REASON_LABEL[progress.reason] : null;
 
   return (
     <View
@@ -132,6 +152,7 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
         <View style={styles.right}>
           <Pill label={visual.label} tone={visual.tone} icon={visual.icon} theme={theme} small />
           {mismatch ? <Pill label={t('pickedShort')} tone="warning" icon="alert-triangle" theme={theme} small /> : null}
+          {shownReason ? <Pill label={t(shownReason)} tone="warning" icon={REASON_ICON[shownReason]} theme={theme} small /> : null}
         </View>
       </View>
 
@@ -247,6 +268,29 @@ const shortByCatalogue = line.issue === 'SHORT' || line.issue === 'OUT_OF_STOCK'
       ) : needsDecision ? (
         <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('startPick')}</Text>
       ) : null}
+
+      {canPick && picked < line.quantity ? (
+        <View style={styles.reasons}>
+          {REASON_CHIPS.map((r) => {
+            const on = progress?.reason === r.code;
+            return (
+              <TouchableOpacity
+                key={r.code}
+                style={[styles.reasonChip, { borderColor: on ? theme.colors.statusWarning : theme.colors.border }]}
+                onPress={() => set(picked, r.code)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !!busy, selected: on }}
+                accessibilityLabel={`${t(r.label)} ${name} — why this line is short`}
+              >
+                <Text style={[styles.reasonText, { color: on ? theme.colors.statusWarning : theme.colors.textMuted }]}>
+                  {t(r.label)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -290,6 +334,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   subBtnText: { fontSize: 13, fontWeight: '800' },
+  reasons: { flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' },
+  reasonChip: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+  },
+  reasonText: { fontSize: 12, fontWeight: '700' },
   scanBtn: {
     flexDirection: 'row',
     alignItems: 'center',

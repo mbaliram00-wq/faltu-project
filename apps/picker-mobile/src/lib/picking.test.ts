@@ -416,8 +416,8 @@ describe('progressFromPicklist', () => {
 
   it('keys the server record by the same line key the UI uses', () => {
     const map = progressFromPicklist(lines(A, B), [row(A, 2), row(B, 0)]);
-    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 2 });
-    expect(map[lineKey(B, 1)]).toEqual({ pickedQty: 0 });
+    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 2, reason: null });
+    expect(map[lineKey(B, 1)]).toEqual({ pickedQty: 0, reason: null });
   });
 
   it('matches by product when the picklist arrives in a different order', () => {
@@ -435,7 +435,7 @@ describe('progressFromPicklist', () => {
 
   it('leaves a line absent when the picklist has no row for it', () => {
     const map = progressFromPicklist(lines(A, C), [row(A, 1)]);
-    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 1 });
+    expect(map[lineKey(A, 0)]).toEqual({ pickedQty: 1, reason: null });
     expect(map[lineKey(C, 1)]).toBeUndefined();
   });
 
