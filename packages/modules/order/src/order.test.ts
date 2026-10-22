@@ -961,6 +961,38 @@ describe('addItemsToPaidOrder', () => {
     expect(onOrderTotalIncreased).toHaveBeenCalledWith(orderId, 9000);
   });
 
+  it('W6 IDOR: another buyer cannot add items to a paid order (service fails closed)', async () => {
+    const paidAt = new Date(Date.now() - 60_000);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId: 'someone-else',
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: new Date(),
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 9000 });
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        buyerId, // NOT the order's buyer
+        { reserveLines, onOrderTotalIncreased },
+        new Date(paidAt.getTime() + 60_000),
+      ),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    // Nothing touched: no stock reserved, no payment raised, no items written.
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+    expect(prisma.orderItem.update).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+  });
+
   it('a refused payment sync commits nothing: no items, stock released, error surfaces', async () => {
     const paidAt = new Date(Date.now() - 60_000);
     vi.mocked(prisma.order.findUnique).mockResolvedValue({
@@ -1029,6 +1061,39 @@ describe('addItemsToPaidOrder', () => {
       details: { code: 'FEATURE_DISABLED', flag: 'add_items_after_checkout' },
     });
     expect(prisma.order.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-owner buyer before reserving stock (W6 IDOR)', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId, // order belongs to buyerId…
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn();
+    const onOrderTotalIncreased = vi.fn();
+    const strangerId = crypto.randomUUID(); // …the actor is someone else.
+    await expect(
+      addItemsToPaidOrder(
+        orderId,
+        [{ productId, quantity: 1 }],
+        strangerId,
+        { reserveLines, releaseLines, onOrderTotalIncreased },
+        new Date(paidAt.getTime() + 60_000),
+      ),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    // Nothing was appended to the victim's order and no stock moved.
+    expect(prisma.product.findFirst).not.toHaveBeenCalled();
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(releaseLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+    expect(prisma.order.update).not.toHaveBeenCalled();
   });
 });
 

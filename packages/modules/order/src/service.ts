@@ -858,7 +858,6 @@ export async function addItemsToPaidOrder(
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
 ): Promise<AddItemsResult> {
-  void actorId;
   if (
     deps.isFeatureEnabled &&
     !(await deps.isFeatureEnabled('add_items_after_checkout'))
@@ -870,6 +869,10 @@ export async function addItemsToPaidOrder(
   }
   const order = await repo.findOrderById(orderId);
   if (!order) throw notFound('Order');
+  // Ownership (W6 IDOR): the buyer's own order only. The route checks it too,
+  // but the service must fail closed on its own — every other buyer-scoped
+  // function here checks, and this one reserves stock and raises a payment.
+  if (order.buyerId !== actorId) throw notFound('Order');
   // Mode Q auto-accepts paid orders instantly (advanceToPaymentConfirmed), so
   // the buyer's add-items window must still work at STORE_ACCEPTED — the pick
   // list is lazily built at PICKING time and will include the added lines.
