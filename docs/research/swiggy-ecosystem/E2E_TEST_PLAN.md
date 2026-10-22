@@ -47,11 +47,12 @@ Critical journeys + failure cases + acceptance criteria. Runs at three levels in
 | F1 | `packages/modules/inventory/src/inventory.test.ts` (per-holder holds) + live race proof |
 | F2 | `packages/modules/payment/src/checkout.test.ts` (webhook idempotency) |
 | F4 | `packages/modules/dispatch/src/watchdog.test.ts` (stuck-order watchdog: re-offer + escalation dedupe) |
+| F3 | `packages/modules/payment/src/checkout.test.ts` (late payment for a closed order → refunded, not advanced) |
 | F7 | `packages/modules/payment/src/checkout.test.ts` (refund ledger: pending → processed on the same key) |
 | F8 | `apps/backend/monolith/src/lifecycle.integration.test.ts` (order Idempotency-Key) |
 
-F3, F5, F6, F9, F10, F11 are not yet covered by a named suite — F11 is the `pnpm verify` gate
-itself, the rest are Stage 2 work.
+F5, F6, F9, F10 are not yet covered by a named suite — F11 is the `pnpm verify` gate itself, the
+rest are Stage 2 work.
 
 ## Where the tests live
 

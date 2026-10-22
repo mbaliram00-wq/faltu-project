@@ -617,3 +617,32 @@
   a row-per-attempt ledger would have re-introduced the double-refund bug it was built to close.
   **Rule:** a money ledger's uniqueness is the PSP's idempotency contract; store the key, not a
   timestamp.
+
+## 2026-10-22 — money that arrives late, and an amount that pretends to be collectable
+
+- **A confirmed payment on a cancelled order is a buyer who paid for nothing.** The late-webhook
+  path flipped the payment to `CONFIRMED` and then called the order advance, which quietly did
+  nothing (the order was `CANCELLED`; the state machine has no edge back). The result: money
+  captured, order cancelled, **no refund** — and the API answered `200 OK`. **Rule:** when a
+  money event arrives, ask whether the *target* is still in a state that can accept it. The
+  payment module now checks the order (`CREATED` / `PENDING_PAYMENT` are the only payable
+  states) and refunds a late payment with actor `system:late-payment`, so the money goes back and
+  the ledger shows why. A missing order view must fail **open** — a lookup miss may never turn a
+  good payment into a refund.
+- **The internal payment row is not the truth once a real PSP captured the money.** The
+  add-items-after-payment flow raised `Payment.amountPaisa` to the new order total — with a real
+  PSP the captured amount is fixed, so the row was claiming money nobody collected (the platform
+  eats the delta on every add). **Rule:** an amount that was captured elsewhere can only be
+  *lowered* back to the captured truth; raising it needs a second charge, so refuse the raise
+  (409 `AMOUNT_SYNC_REQUIRES_NEW_CHARGE`). The mock PSP keeps the old behaviour — there the
+  internal row *is* the truth.
+- **Order the money step before the state step, or the state survives the refusal.** The order
+  service appended the items first and then synced the payment, swallowing the sync error
+  (`catch { paymentAmountPaisa = null }`) — so a refused sync still left a grown order and an
+  unpaid delta. The payment now syncs **first** (with the prospective total); a refusal releases
+  the reserved stock and commits nothing, and a failed append rolls the payment back.
+  **Rule:** when a flow has a money step and a state step, the money step must be the one that can
+  veto — and a veto must leave the state untouched.
+- **A swallowed error in a money path is a silent loss.** `catch { paymentAmountPaisa = null }`
+  turned a hard failure into a cosmetic one. **Rule:** in money paths, an error is either
+  propagated or recorded as a first-class field — never dropped into a null.

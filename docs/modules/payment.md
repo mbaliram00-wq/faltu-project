@@ -82,6 +82,16 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for Stage 1 confirm vs fut
    an audit message on the case.
 10. **Partial refunds:** amount must be a positive integer paisa ≤ charged amount; a ₹0 refund is
     refused (it would flip a paid order to REFUNDED with no money back).
+11. **Late payment (F3):** a payment that lands for an order that is no longer payable
+    (`CREATED` / `PENDING_PAYMENT` are the only payable states) is **refunded immediately** —
+    `markRefunded` with actor `system:late-payment` and the reason
+    "Late payment for a closed order". The order is never advanced, and the refund lands on the
+    ledger like any other. A missing order view fails open (never refunds on a lookup miss).
+12. **Amount sync (add-items after payment):** the internal amount follows the order total only
+    while that is honest. With a **real PSP** a captured amount is fixed, so a raise is refused
+    with 409 `AMOUNT_SYNC_REQUIRES_NEW_CHARGE` (the delta needs a second charge) — the order
+    service commits nothing and releases the reserved stock. A **lowering** (rollback) is always
+    allowed. With the mock PSP the internal row is the truth, so a raise is applied as before.
 
 ## Data (Prisma)
 
