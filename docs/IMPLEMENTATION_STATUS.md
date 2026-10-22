@@ -29,6 +29,23 @@
 | **Case timeline + admin exceptions (W7)**                                  | ✅ `GET /support/:id/timeline` (messages + authoritative order events) + `/ops/alerts` money exceptions |
 | **Consoles show the new surfaces (W8)**                                   | ✅ admin-web ops dashboard renders money exceptions; support-web case detail renders the timeline (extracted renderer + tests) |
 
+## Delivery waves (2026-10-22)
+
+| Wave | Scope | Result |
+|---|---|---|
+| W1 | Tree hygiene — Stage 0 (per-holder holds, PSP prod guard, status enums) + the research audit | 3 commits, `pnpm verify` green |
+| W2 | Refund ledger (ADR-045) + `GET /payments/refunds`; support case machine + support-gated refunds; dispatch stuck-order watchdog; J1–J3 journey suites | 2357 unit tests, 5 integration files |
+| W3 | Grocery seam (J2: auto-accept → picklist → pick → pack → assign → deliver) | in W2 |
+| W4 | Payment integrity: late payment → auto-refund (F3), captured-amount guard, payment-before-items ordering; buyer-app session fix | 3 commits |
+| W5 | Dispatch hardening: offline-rider sweep (F5) + escalation, reassignment telemetry, golden ranking baseline | 1 commit |
+| W6 | Security: add-items ownership IDOR (service layer), rider-scoped dispatch queue, live access probe (6 identities) + static route sweep | 2 commits |
+| W7 | Support/admin: case timeline over authoritative order events, `/ops/alerts` money exceptions, contract updated | 1 commit |
+| W8 | Consoles: admin-web money exceptions, support-web case timeline (extracted renderer + tests) | 1 commit |
+
+Evidence: `docs/research/swiggy-ecosystem/E2E_TEST_PLAN.md` (journeys, failure cases, the W6
+access probe, the on-device run). The research folder itself is a Historical snapshot — the live
+truth is this file.
+
 Sign-off: [STAGE1_CHECKLIST.md](./STAGE1_CHECKLIST.md). Prototypes policy: [PROTOTYPES.md](./PROTOTYPES.md).
 
 ---

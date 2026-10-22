@@ -50,7 +50,7 @@ Remaining for the full exit: the soak run (no stuck assignment > X min) and the 
 | W5 | Dispatch hardening: offline-rider sweep (F5) + escalation, reassignment telemetry, golden ranking baseline | 1 commit, 2370 tests |
 | W6 | Security pass: add-items ownership IDOR (service layer), rider-scoped dispatch queue, live access probe with six identities, static route sweep | 1 commit + the order fix (42d2f32) |
 | W7 | Support/admin surfaces: case timeline over authoritative order events, `/ops/alerts` money exceptions, contract updated | 1 commit, 2377 tests |
-| W8 | Polish/a11y/perf — **not started**; the flows that exist are real, the app's UI work is in the buyer's in-flight area |
+| W8 | Polish where the flows are real: the admin console renders the money exceptions, the support console renders the case timeline (extracted renderer + tests). App-side a11y/perf polish left to the buyer's in-flight area |
 
 On-device (moto g85, buyer-mobile debug build): the full grocery journey was tracked live
 (`#5a1339d6`: store accepted → picking → packing → packed → assigned → out for delivery →
