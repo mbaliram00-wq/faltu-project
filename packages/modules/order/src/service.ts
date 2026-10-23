@@ -2424,6 +2424,20 @@ export async function cancelOrder(
   // Refund path may have advanced CANCELLED → REFUNDED
   const final = (await repo.findOrderById(orderId)) ?? updated;
 
+  // COD reconciliation (W9): if cash was collected before cancellation, the
+  // money is already in hand but the order is dead — the rider must return it.
+  // Mark the COD status as RECONCILIATION_REQUIRED so ops can see and settle
+  // the obligation. The collected amount is preserved (never erased).
+  // Re-read the order to pick up any collection that raced with this cancel.
+  const freshOrder = await repo.findOrderById(orderId);
+  if (freshOrder && (freshOrder.codCollectedPaisa ?? 0) > 0) {
+    try {
+      await repo.updateCod(orderId, { status: 'RECONCILIATION_REQUIRED' });
+    } catch {
+      /* best-effort — the collected amount is still on the row */
+    }
+  }
+
   if (cancelMeta) {
     try {
       await saveCancelMeta(orderId, cancelMeta, noteStore(deps));
