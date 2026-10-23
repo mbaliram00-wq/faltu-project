@@ -6,6 +6,8 @@
  */
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+import { resolveEasProjectId } from '../utils/expoProjectId';
 import { Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -37,6 +39,8 @@ async function registerToken(token: string): Promise<void> {
     await getApiClient().registerDeviceToken(token, Platform.OS);
   } catch { /* non-fatal — token registration deferred */ }
 }
+
+
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const nav = useNavigation<BottomTabNavigationProp<TabParamList>>();
@@ -76,7 +80,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const status = (result as any).status as Notifications.PermissionStatus;
       setPermissionStatus(status);
       if (status === Notifications.PermissionStatus.GRANTED) {
-        const { data } = await Notifications.getExpoPushTokenAsync();
+        const projectId = resolveEasProjectId(Constants.expoConfig, (Constants as any).easConfig);
+        if (!projectId) {
+          // Do NOT substitute a placeholder — a missing project ID means push
+          // token registration cannot succeed. Surface the error and stop.
+          console.warn('Push notifications are not configured: missing EAS project ID in app.config.ts (extra.eas.projectId).');
+          return;
+        }
+        const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
         setPushToken(data);
         await registerToken(data);
       }
