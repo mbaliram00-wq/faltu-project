@@ -290,7 +290,7 @@ export function CartScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView
       style={styles.root}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} testID={refreshing ? 'cart-refresh-spinner-active' : 'cart-refresh-spinner'} />}
       contentContainerStyle={{ paddingBottom: bottomPad }}
       keyboardShouldPersistTaps="handled"
     >

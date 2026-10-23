@@ -607,7 +607,7 @@ export function SearchScreen() {
     <View style={[styles.root, { paddingBottom: bottomPad }]}>
       <FlatList
         style={{ flex: 1 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} testID={refreshing ? 'search-refresh-spinner-active' : 'search-refresh-spinner'} />}
         data={products}
         key={`search-${cols}`}
         numColumns={cols}

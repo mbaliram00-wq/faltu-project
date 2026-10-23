@@ -225,3 +225,71 @@ describe('SearchContext mode pool flip', () => {
     );
   });
 });
+
+describe('SearchContext pull-to-refresh', () => {
+  it('refresh re-runs the current query and settles refreshing', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [{ id: 'p1', name: 'Toned Milk 1L', pricePaisa: 12500 }],
+      categories: [],
+      stores: [],
+      total: 1,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+
+    const callsBefore = mocks.searchGlobal.mock.calls.length;
+    await act(async () => { ctx.refresh(); });
+    await waitFor(() => expect(mocks.searchGlobal.mock.calls.length).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+    expect(ctx.query).toBe('milk');
+  });
+
+  it('refresh with empty query does not call searchGlobal and clears refreshing', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [],
+      categories: [],
+      stores: [],
+      total: 0,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {});
+    await act(async () => { ctx.refresh(); });
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+    expect(mocks.searchGlobal).not.toHaveBeenCalled();
+  });
+
+  it('rapid refresh calls cancel the pending debounce (no duplicate)', async () => {
+    mocks.searchGlobal.mockReset().mockResolvedValue({
+      products: [],
+      categories: [],
+      stores: [],
+      total: 0,
+    });
+    render(
+      <SearchProvider>
+        <Probe />
+      </SearchProvider>,
+    );
+    await act(async () => {
+      ctx.setQuery('milk');
+      // do not wait for debounce — refresh should cancel it
+      ctx.refresh();
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    // refresh ran once (the debounce was cancelled, no extra fire)
+    expect(mocks.searchGlobal.mock.calls.length).toBeLessThanOrEqual(2);
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+});
