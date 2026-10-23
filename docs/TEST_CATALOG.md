@@ -84,6 +84,7 @@
 | `apps/buyer-mobile/src/utils/deliveryFee.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/utils/email.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/etaCountdown.test.ts` | buyer-mobile | 6 tests |
+| `apps/buyer-mobile/src/utils/expoProjectId.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/foodFilters.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/utils/groceryHome.test.ts` | buyer-mobile | 27 tests |
 | `apps/buyer-mobile/src/utils/liveOrderStrip.test.ts` | buyer-mobile | 5 tests |
