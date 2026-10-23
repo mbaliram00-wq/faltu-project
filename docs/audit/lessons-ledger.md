@@ -700,3 +700,28 @@
 
 - **`packages/api-client` declares every endpoint twice.** The big `FaltuApi`-ish interface near the top of `src/index.ts` (line ~618) is what consumers typecheck against; the implementation object at line ~3167 is what runs. Extending only the implementation produced a contradictory state: fresh `dist/index.js`, stale `dist/index.d.ts`, and `tsc` failures (`TS2554: Expected 3 arguments, but got 4`) in every consumer even after `tsc -b --force`. Symptom: "the runtime works, the types don't". **Rule: when adding/changing an api-client endpoint's signature, extend the declared interface AND the implementation object — the declaration emits the `.d.ts` that gates every app build.**
 - **`pnpm test:integration` now needs the Prisma AI-consent env too.** Its globalSetup runs `prisma db push --accept-data-loss` (`scripts/setup-integration.ts`), and Prisma 7 refuses to proceed without `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION` exported by the caller — an unattended run aborts with the click-through text. Export it (with user consent, ideally after a `pg_dump` like today's `/tmp/opencode/faltudb-backup-*.sql`) before running the integration suite locally. Same rule as the 2026-10-21 entry below: never wire the consent env into a script that runs unattended.
+
+## 2026-10-23 — COD collection needs a concurrency guard, not just an overpay check
+
+- **Two reads of the same balance pass the same check.** `collectCod` read `codCollectedPaisa`,
+  added the new amount, checked `≤ duePaisa`, then wrote. Two concurrent collects both read 0,
+  both passed, both wrote — the second overwrote the first and the ledger lied. The overpayment
+  guard only catches the *sum*; it cannot catch the *race*. **Rule:** a money write that depends
+  on a read must be conditional on the value it read (optimistic concurrency via `updateMany`
+  with `where: { codCollectedPaisa: expected }`); a lost race returns a conflict, never a
+  silent overwrite.
+- **`PAYMENT_CONFIRMED` is not "money received".** For COD orders the order advances to
+  `PAYMENT_CONFIRMED` at creation (`advanceToPaymentConfirmed`) because the state machine requires
+  it before `STORE_ACCEPTED` — but no `Payment` row exists and no cash has moved. The collection
+  state lives on the `Order` (`codDuePaisa`, `codCollectedPaisa`, `codStatus`) and is a
+  different concept. **Rule:** when a status name means "workflow may proceed", document it as
+  such; do not overload it with a financial meaning it does not carry. The architecture already
+  separates fulfillment state from collection state — keep it that way.
+- **A terminal order cannot be collected against.** Cancellation, rejection, return or refund all
+  mean "no cash is owed" — collecting anyway would create a false financial record. The guard
+  (`COD_ORDER_TERMINAL`) must sit in the service, not just the route, so a second caller cannot
+  bypass it.
+- **The mock PSP and the real PSP are not the same thing.** The boot guard (`assertLivePspInProduction`)
+  prevents production from running the mock, but it does not make the mock a substitute for a real
+  PSP in tests. Mock tests prove the code path; they do not prove the PSP's behaviour. **Rule:**
+  label mock tests as mock tests, and never let a green mock test stand in for a live PSP run.

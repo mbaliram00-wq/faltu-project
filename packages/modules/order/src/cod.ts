@@ -64,7 +64,8 @@ export async function collectCod(orderId: string, amountPaisa: number): Promise<
     throw badRequest('amountPaisa must be a positive integer');
   }
   const duePaisa = order.codDuePaisa ?? 0;
-  const collectedPaisa = (order.codCollectedPaisa ?? 0) + amountPaisa;
+  const currentCollected = order.codCollectedPaisa ?? 0;
+  const collectedPaisa = currentCollected + amountPaisa;
   if (collectedPaisa > duePaisa) {
     throw badRequest('Collected exceeds amount due', {
       code: 'COD_OVERPAY',
@@ -73,8 +74,15 @@ export async function collectCod(orderId: string, amountPaisa: number): Promise<
     });
   }
   const status: CodStatus = collectedPaisa >= duePaisa ? 'PAID' : 'PARTIAL';
-  const updated = await repo.updateCod(orderId, { collectedPaisa, status });
-  return codView(updated ?? order);
+  // Optimistic concurrency: the update only lands if nobody else collected
+  // in between (codCollectedPaisa still equals what we read). A lost race
+  // returns null → conflict instead of silently overwriting the other rider's
+  // collection.
+  const updated = await repo.updateCod(orderId, { collectedPaisa, status }, currentCollected);
+  if (!updated) {
+    throw conflict('COD collection raced — retry', { code: 'COD_COLLECT_RACE' });
+  }
+  return codView(updated);
 }
 
 /** Collection failed (customer could not pay) — order goes to failed delivery. */
@@ -83,6 +91,13 @@ export async function failCod(orderId: string): Promise<CodView> {
   if (!order) throw notFound('Order');
   if ((order.paymentMethod ?? 'PREPAID') !== 'COD') {
     throw conflict('Order is not cash on delivery', { code: 'NOT_COD' });
+  }
+  const terminal = new Set(['CANCELLED', 'REJECTED', 'RETURNED', 'REFUNDED']);
+  if (terminal.has(order.status)) {
+    throw conflict(`Cannot fail COD on a ${order.status} order`, {
+      code: 'COD_ORDER_TERMINAL',
+      status: order.status,
+    });
   }
   const updated = await repo.updateCod(orderId, { status: 'FAILED' });
   return codView(updated ?? order);

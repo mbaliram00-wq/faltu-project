@@ -921,7 +921,23 @@ export async function failDeliveryProof(orderId: string): Promise<DeliveryProofR
 export async function updateCod(
   orderId: string,
   patch: { collectedPaisa?: number; status?: string },
+  /** Optimistic-concurrency guard: when set, the update only lands if the
+   *  stored `codCollectedPaisa` still equals this value (concurrent-collect
+   *  protection). Returns null on a lost race instead of overwriting. */
+  expectedCollectedPaisa?: number,
 ): Promise<Order | null> {
+  if (expectedCollectedPaisa !== undefined) {
+    const res = await prisma.order.updateMany({
+      where: { id: orderId, codCollectedPaisa: expectedCollectedPaisa },
+      data: {
+        ...(patch.collectedPaisa !== undefined ? { codCollectedPaisa: patch.collectedPaisa } : {}),
+        ...(patch.status !== undefined ? { codStatus: patch.status } : {}),
+      },
+    });
+    if ((res.count ?? 0) === 0) return null;
+    const row = await prisma.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+    return row ? toOrder(row) : null;
+  }
   const row = await prisma.order.update({
     where: { id: orderId },
     data: {

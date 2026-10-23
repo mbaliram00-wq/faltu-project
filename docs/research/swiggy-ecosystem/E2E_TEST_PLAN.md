@@ -101,6 +101,21 @@ Known UI gap found on the device: the tracking screen keeps the "Rider assigned 
 after the order is DELIVERED (the card should be hidden in a terminal state). The tracking screen is
 in the buyer's in-flight work area — reported, not patched here.
 
+## COD financial integrity (audit 2026-10-23)
+
+- `PAYMENT_CONFIRMED` on a COD order means **fulfillment readiness**, not cash collected.
+  The amount due is recorded as `codDuePaisa` at creation; `codCollectedPaisa` starts at 0
+  (`codStatus = 'UNPAID'`). Collection happens later via `POST /orders/:id/cod/collect`.
+- Partial collection leaves an accurate outstanding balance (`duePaisa - collectedPaisa`).
+- Full collection (`collectedPaisa >= duePaisa`) flips `codStatus` to `PAID`.
+- Overpayment is rejected (`COD_OVERPAY`), duplicate collection is rejected (optimistic
+  concurrency on `codCollectedPaisa` → `COD_COLLECT_RACE`), and collection on a
+  cancelled/rejected/returned/refunded order is rejected (`COD_ORDER_TERMINAL`).
+- Unauthorized collection (buyer, non-staff) → 403 via `assertRiderOrOps`.
+- The weekly settlement batch only includes `DELIVERED` orders, so a cancelled COD order
+  never enters the payout. Partially collected cash on a cancelled order is a
+  reconciliation item (rider collected cash, order cancelled → cash must be returned).
+
 ## Where the tests live
 
 - Inventory/PSP/webhook/dispatch failures → `packages/modules/<module>/src/*.test.ts` + the monolith integration suite (real PG + Redis via docker compose).

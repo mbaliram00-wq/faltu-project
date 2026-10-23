@@ -213,7 +213,7 @@
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
 | `packages/modules/order/src/order.test.ts` | order | 145 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
-| `packages/modules/order/src/proof-cod.test.ts` | order | 18 tests |
+| `packages/modules/order/src/proof-cod.test.ts` | order | 20 tests |
 | `packages/modules/order/src/report.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 17 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |

@@ -237,4 +237,23 @@ describe('COD collection', () => {
     await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
     expect(repo.updateCod).not.toHaveBeenCalled();
   });
+
+  it('concurrent collection: a lost race returns COD_COLLECT_RACE (not a silent overwrite)', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue(codOrder(4_000, 'PARTIAL'));
+    // updateCod returns null because codCollectedPaisa changed under us.
+    vi.mocked(repo.updateCod).mockResolvedValue(null);
+    await expect(collectCod(ORDER_ID, 2_000)).rejects.toMatchObject({ details: { code: 'COD_COLLECT_RACE' } });
+    // The optimistic guard must have been passed to updateCod.
+    expect(repo.updateCod).toHaveBeenCalledWith(
+      ORDER_ID,
+      expect.objectContaining({ collectedPaisa: 6_000 }),
+      4_000,
+    );
+  });
+
+  it('failCod also refuses collection on a cancelled order', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'CANCELLED' } as never);
+    await expect(failCod(ORDER_ID)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
+    expect(repo.updateCod).not.toHaveBeenCalled();
+  });
 });
