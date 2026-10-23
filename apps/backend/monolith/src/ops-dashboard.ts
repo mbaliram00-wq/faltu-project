@@ -92,7 +92,7 @@ export interface MoneyException {
  */
 export async function moneyExceptions(
   deps: OpsDashboardDeps,
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): Promise<MoneyException[]> {
   if (!deps.payment) return [];
   const rows = await deps.payment.findMany({
