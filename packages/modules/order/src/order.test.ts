@@ -1649,6 +1649,7 @@ describe('cancelOrder', () => {
       .mockResolvedValueOnce(row as never) // transitionOrder load
       .mockResolvedValueOnce(cancelled as never) // update tx current
       .mockResolvedValueOnce(cancelled as never) // final re-fetch
+      .mockResolvedValueOnce(cancelled as never) // COD reconciliation re-read
       .mockResolvedValueOnce(cancelled as never); // timeline
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue(cancelled as never);
