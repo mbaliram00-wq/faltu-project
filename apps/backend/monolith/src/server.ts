@@ -107,7 +107,7 @@ import {
 } from '@faltu/modules/inventory';
 import {
   createNotificationRoutes,
-  createChannelProviders,
+  createSmartChannelProviders,
   filterChannelsFor,
   createNotifier,
   deviceTokenOf,
@@ -959,7 +959,11 @@ const pairStatsKv = {
   },
 };
 
-const channelProviders = createChannelProviders(process.env, {
+// Smart routing: configure BOTH Expo and FCM when their credentials are available,
+// and route each device token to its compatible sender (Expo tokens -> Expo,
+// FCM tokens -> FCM). Global selection would misroute a valid token when both
+// types are stored. Falls back to console for push when neither is configured.
+const channelProviders = createSmartChannelProviders(process.env, {
   getDeviceToken: async (userId: string) => {
     const row = await deviceTokenOf(userId);
     return row?.token ?? process.env['PUSH_DEVICE_TOKEN'] ?? null;
