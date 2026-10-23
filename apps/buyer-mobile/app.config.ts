@@ -9,6 +9,11 @@
 export default {
   expo: {
     name: 'Faltu Buyer',
+    extra: {
+      eas: {
+        projectId: '5d7998f3-8432-4ef0-a050-cb6fd2141a6b',
+      },
+    },
     slug: 'faltu-buyer',
     version: '0.1.0',
     orientation: 'default',
