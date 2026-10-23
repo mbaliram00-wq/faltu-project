@@ -5,12 +5,16 @@ export {
   deliverChannels,
   createChannelProviders,
   fcmPushProvider,
+  expoPushProvider,
   webhookChannelProvider,
   consoleChannelProvider,
   isQuietHour,
   filterChannelsFor,
+  isExpoPushToken,
+  isFcmRegistrationToken,
+  validateTokenType,
 } from './providers.js';
-export type { ChannelProvider, ChannelSendResult, FcmServiceAccount } from './providers.js';
+export type { ChannelProvider, ChannelSendResult, FcmServiceAccount, ExpoPushOpts } from './providers.js';
 export {
   recordNotification,
   listForUser,

@@ -205,6 +205,7 @@
 | `packages/modules/moderation/src/classifier.test.ts` | moderation | 10 tests |
 | `packages/modules/moderation/src/moderation.test.ts` | moderation | 26 tests |
 | `packages/modules/moderation/src/ticket-classifier.test.ts` | moderation | 14 tests |
+| `packages/modules/notification/src/expo-push.test.ts` | notification | 23 tests |
 | `packages/modules/notification/src/notification.test.ts` | notification | 20 tests |
 | `packages/modules/notification/src/notify.test.ts` | notification | 9 tests |
 | `packages/modules/notification/src/providers.test.ts` | notification | 19 tests |

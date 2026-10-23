@@ -35,6 +35,38 @@ export interface FcmServiceAccount {
   private_key: string | KeyObject;
 }
 
+/**
+ * Token-type detection (Stage 1 W9). Expo push tokens are bracketed
+ * (`ExponentPushToken[...]` / `ExpoPushToken[...]`); FCM registration tokens
+ * are long opaque strings. Used to reject an incompatible provider/token
+ * combination instead of silently sending a token to the wrong service.
+ */
+export function isExpoPushToken(token: string): boolean {
+  return /^ExponentPushToken\[.+/i.test(token) || /^ExpoPushToken\[.+/i.test(token);
+}
+
+export function isFcmRegistrationToken(token: string): boolean {
+  // FCM tokens are long (>50 chars) opaque strings without brackets.
+  return !isExpoPushToken(token) && token.length >= 50;
+}
+
+/**
+ * Validate that a token is compatible with the selected provider kind.
+ * Returns null on success, or an error string on mismatch.
+ */
+export function validateTokenType(
+  token: string,
+  providerKind: 'expo' | 'fcm',
+): string | null {
+  if (providerKind === 'expo' && !isExpoPushToken(token)) {
+    return 'incompatible_token_type: expected Expo push token, got FCM-shaped token';
+  }
+  if (providerKind === 'fcm' && isExpoPushToken(token)) {
+    return 'incompatible_token_type: expected FCM registration token, got Expo push token';
+  }
+  return null;
+}
+
 /** JWT bearer for FCM HTTP v1 (RS256 over the service-account private key). */
 function signJwt(sa: FcmServiceAccount, audience: string): string {
   const now = Math.floor(Date.now() / 1000);
@@ -89,6 +121,10 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
         if (!token) {
           return { channel: 'push', ok: false, error: 'no_device_token' };
         }
+        const typeErr = validateTokenType(token, 'fcm');
+        if (typeErr) {
+          return { channel: 'push', ok: false, error: typeErr };
+        }
         const tokenRes = await fetchImpl(oauthUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -138,6 +174,105 @@ export function fcmPushProvider(opts: FcmPushOpts): ChannelProvider {
           return { channel: 'push', ok: false, error: `fcm ${msgRes.status}` };
         }
         return { channel: 'push', ok: true };
+      } catch (err) {
+        return { channel: 'push', ok: false, error: String(err) };
+      }
+    },
+  };
+}
+
+/**
+ * Expo push provider (EXPO PUSH SERVICE.md). Sends Expo push tokens through
+ * https://exp.host/--/api/v2/push/send — the compatible sender for the buyer
+ * app's expo-notifications tokens. FCM HTTP v1 is NOT used here: Expo tokens
+ * are not FCM registration tokens, and sending one to FCM fails with
+ * "InvalidRegistration".
+ *
+ * Authentication: Expo push access tokens are OPTIONAL. When EXPO_ACCESS_TOKEN is
+ * set, it is sent as `Authorization: Bearer <token>` (recommended for
+ * production — prevents token abuse). When unset, anonymous sends work but are
+ * rate-limited and not recommended for production.
+ *
+ * Ticket errors:
+ *   - "DeviceNotRegistered" / "InvalidCredentials" → permanent (token dead)
+ *   - "MessageTooBig" / "MessageRateExceeded" → permanent or retryable
+ *   - network error / 429 / 5xx → retryable (handled by deliverChannels)
+ *
+ * Receipts: Expo returns a ticket id on success. Receipt retrieval
+ * (https://exp.host/--/api/v2/push/getReceipts) is the caller's responsibility
+ * — this provider returns the ticket id in the result so the caller can poll
+ * receipts later. We do not block on receipts (they arrive asynchronously).
+ */
+export interface ExpoPushOpts {
+  /** Expo push access token (optional — anonymous sends work but are rate-limited). */
+  accessToken?: string;
+  /** Injectable fetch (tests). */
+  fetchImpl?: typeof fetch;
+  /** Default registration token when a user mapping is absent (dev/mock). */
+  deviceToken?: string;
+  /** Resolve user → Expo push token (missing → deviceToken fallback). */
+  getDeviceToken?: (userId: string) => Promise<string | null>;
+  /**
+   * Expo said the registration token is dead (DeviceNotRegistered) — drop the
+   * mapping so the next push does not keep failing on it forever.
+   */
+  onTokenInvalid?: (userId: string, token: string) => Promise<void>;
+}
+
+export function expoPushProvider(opts: ExpoPushOpts = {}): ChannelProvider {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const getToken = opts.getDeviceToken ?? (async () => opts.deviceToken ?? null);
+  const expoUrl = 'https://exp.host/--/api/v2/push/send';
+  return {
+    channel: 'push',
+    async send({ userId, title, body, data, priority }) {
+      try {
+        const token = await getToken(userId);
+        if (!token) {
+          return { channel: 'push', ok: false, error: 'no_device_token' };
+        }
+        const typeErr = validateTokenType(token, 'expo');
+        if (typeErr) {
+          return { channel: 'push', ok: false, error: typeErr };
+        }
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (opts.accessToken) headers['Authorization'] = `Bearer ${opts.accessToken}`;
+        const msgRes = await fetchImpl(expoUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            to: token,
+            title,
+            body,
+            data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+            priority: priority === 'high' ? 'high' : 'default',
+            sound: 'default',
+          }),
+        });
+        if (!msgRes.ok) {
+          return { channel: 'push', ok: false, error: `expo ${msgRes.status}` };
+        }
+        const raw = (await msgRes.json().catch(() => null)) as {
+          data?: { status?: string; id?: string; message?: string; details?: { error?: string } };
+        } | null;
+        const ticket = raw?.data;
+        if (!ticket) {
+          return { channel: 'push', ok: false, error: 'expo_no_ticket' };
+        }
+        if (ticket.status === 'error') {
+          const errorCode = ticket.details?.error ?? '';
+          if (errorCode === 'DeviceNotRegistered' || errorCode === 'InvalidCredentials') {
+            await opts.onTokenInvalid?.(userId, token);
+            return { channel: 'push', ok: false, error: `expo_${errorCode}` };
+          }
+          // MessageTooBig, MessageRateExceeded → permanent (no retry)
+          if (errorCode === 'MessageTooBig' || errorCode === 'MessageRateExceeded') {
+            return { channel: 'push', ok: false, error: `expo_${errorCode}` };
+          }
+          return { channel: 'push', ok: false, error: `expo_${ticket.message ?? 'unknown'}` };
+        }
+        // status === 'ok' — ticket id returned for receipt polling
+        return { channel: 'push', ok: true, error: ticket.id ? `ticket:${ticket.id}` : undefined };
       } catch (err) {
         return { channel: 'push', ok: false, error: String(err) };
       }
@@ -327,29 +462,47 @@ export function createChannelProviders(
   } = {},
 ): ChannelProvider[] {
   const providers: ChannelProvider[] = [];
-  const saRaw = env['FCM_SERVICE_ACCOUNT'];
-  if (saRaw) {
-    let sa: FcmServiceAccount;
-    try {
-      const content = saRaw.startsWith('{') ? saRaw : readFileSync(saRaw, 'utf8');
-      sa = JSON.parse(content) as FcmServiceAccount;
-      if (!sa.project_id || !sa.client_email || !sa.private_key) {
-        throw new Error('FCM_SERVICE_ACCOUNT missing project_id/client_email/private_key');
+  // Provider selection is EXPLICIT: Expo push takes precedence when configured,
+  // because the buyer app registers Expo push tokens (expo-notifications) and
+  // Expo tokens are NOT FCM registration tokens — sending one to FCM fails with
+  // "InvalidRegistration". FCM stays available for native FCM tokens (other
+  // clients). Console fallback when neither is configured.
+  const expoAccessToken = env['EXPO_ACCESS_TOKEN'];
+  const expoEnabled = env['EXPO_PUSH_ENABLED'] === '1' || !!expoAccessToken;
+  if (expoEnabled) {
+    providers.push(
+      expoPushProvider({
+        accessToken: expoAccessToken,
+        deviceToken: env['PUSH_DEVICE_TOKEN'],
+        getDeviceToken: opts.getDeviceToken,
+        onTokenInvalid: opts.onTokenInvalid,
+      }),
+    );
+  } else {
+    const saRaw = env['FCM_SERVICE_ACCOUNT'];
+    if (saRaw) {
+      let sa: FcmServiceAccount;
+      try {
+        const content = saRaw.startsWith('{') ? saRaw : readFileSync(saRaw, 'utf8');
+        sa = JSON.parse(content) as FcmServiceAccount;
+        if (!sa.project_id || !sa.client_email || !sa.private_key) {
+          throw new Error('FCM_SERVICE_ACCOUNT missing project_id/client_email/private_key');
+        }
+        providers.push(
+          fcmPushProvider({
+            serviceAccount: sa,
+            deviceToken: env['PUSH_DEVICE_TOKEN'],
+            getDeviceToken: opts.getDeviceToken,
+            onTokenInvalid: opts.onTokenInvalid,
+          }),
+        );
+      } catch (err) {
+        console.warn(`[notifications] FCM disabled: ${String(err)}`);
+        providers.push(consoleChannelProvider('push'));
       }
-      providers.push(
-        fcmPushProvider({
-          serviceAccount: sa,
-          deviceToken: env['PUSH_DEVICE_TOKEN'],
-          getDeviceToken: opts.getDeviceToken,
-          onTokenInvalid: opts.onTokenInvalid,
-        }),
-      );
-    } catch (err) {
-      console.warn(`[notifications] FCM disabled: ${String(err)}`);
+    } else {
       providers.push(consoleChannelProvider('push'));
     }
-  } else {
-    providers.push(consoleChannelProvider('push'));
   }
   providers.push(
     env['SMS_WEBHOOK_URL']
