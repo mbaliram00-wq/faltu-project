@@ -371,12 +371,26 @@ export function webhookChannelProvider(
   };
 }
 
-/** Console fallback — logs the payload (dev default when no provider wired). */
-export function consoleChannelProvider(channel: 'push' | 'sms' | 'email'): ChannelProvider {
+/**
+ * Console fallback — logs the payload (dev default when no provider wired).
+ *
+ * In production (NODE_ENV=production) a console-only push send is NOT a
+ * success: returning ok:true would let a missing provider configuration
+ * masquerade as delivered. The push channel returns ok:false with a clear
+ * error so the gap is observable instead of silent.
+ */
+export function consoleChannelProvider(
+  channel: 'push' | 'sms' | 'email',
+  opts: { production?: boolean } = {},
+): ChannelProvider {
+  const production = opts.production ?? (process.env['NODE_ENV'] === 'production');
   return {
     channel,
     async send({ title, body }) {
       console.log(`[${channel}] ${title}: ${body}`);
+      if (channel === 'push' && production) {
+        return { channel, ok: false, error: 'push_not_configured' };
+      }
       return { channel, ok: true };
     },
   };
@@ -553,10 +567,10 @@ export function createChannelProviders(
         );
       } catch (err) {
         console.warn(`[notifications] FCM disabled: ${String(err)}`);
-        providers.push(consoleChannelProvider('push'));
+        providers.push(consoleChannelProvider('push', { production: env['NODE_ENV'] === 'production' }));
       }
     } else {
-      providers.push(consoleChannelProvider('push'));
+      providers.push(consoleChannelProvider('push', { production: env['NODE_ENV'] === 'production' }));
     }
   }
   providers.push(
@@ -625,7 +639,7 @@ export function createSmartChannelProviders(
       }),
     );
   } else {
-    providers.push(consoleChannelProvider('push'));
+    providers.push(consoleChannelProvider('push', { production: env['NODE_ENV'] === 'production' }));
   }
   providers.push(
     env['SMS_WEBHOOK_URL']

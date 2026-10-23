@@ -972,6 +972,14 @@ const channelProviders = createSmartChannelProviders(process.env, {
     await deleteDeviceTokenOf(userId, token);
   },
 });
+// Self-check log for push provider (mirrors the PSP self-check).
+const expoConfigured = !!process.env['EXPO_ACCESS_TOKEN'] || process.env['EXPO_PUSH_ENABLED'] === '1';
+const fcmConfigured = !!process.env['FCM_SERVICE_ACCOUNT'];
+if (!expoConfigured && !fcmConfigured) {
+  logger.warn('Push provider is console-only — set EXPO_ACCESS_TOKEN or FCM_SERVICE_ACCOUNT for real delivery');
+} else {
+  logger.info({ expo: expoConfigured, fcm: fcmConfigured }, 'Push provider initialized');
+}
 
 /** NOTIFICATIONS.md §4: per-user channel toggles + quiet hours. */
 async function providersFor(userId: string) {
