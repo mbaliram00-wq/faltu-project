@@ -4,8 +4,10 @@ export type { NotificationPreference } from './store.js';
 export {
   deliverChannels,
   createChannelProviders,
+  createSmartChannelProviders,
   fcmPushProvider,
   expoPushProvider,
+  smartPushProvider,
   webhookChannelProvider,
   consoleChannelProvider,
   isQuietHour,
@@ -14,7 +16,7 @@ export {
   isFcmRegistrationToken,
   validateTokenType,
 } from './providers.js';
-export type { ChannelProvider, ChannelSendResult, FcmServiceAccount, ExpoPushOpts } from './providers.js';
+export type { ChannelProvider, ChannelSendResult, FcmServiceAccount, ExpoPushOpts, SmartPushOpts } from './providers.js';
 export {
   recordNotification,
   listForUser,

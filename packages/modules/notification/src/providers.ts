@@ -281,6 +281,61 @@ export function expoPushProvider(opts: ExpoPushOpts = {}): ChannelProvider {
 }
 
 /**
+ * Smart push provider (Stage 1 W11). Routes each device token to its compatible
+ * sender instead of relying on a single global provider — an Expo token sent
+ * through FCM fails with "InvalidRegistration", and an FCM token sent through
+ * Expo fails with "DeviceNotRegistered".
+ *
+ * Holds both an Expo provider and an FCM provider (whichever are configured).
+ * On send(), resolves the user's token, determines its type, and delegates to
+ * the compatible provider. If no compatible provider is configured, returns an
+ * error without hitting the network.
+ */
+export interface SmartPushOpts {
+  expo?: ExpoPushOpts;
+  fcm?: FcmPushOpts;
+  /** Injectable fetch (tests) — forwarded to both providers. */
+  fetchImpl?: typeof fetch;
+  /** Default registration token when a user mapping is absent (dev/mock). */
+  deviceToken?: string;
+  /** Resolve user → device token (missing → deviceToken fallback). */
+  getDeviceToken?: (userId: string) => Promise<string | null>;
+  /** FCM said a registration token is dead — drop the mapping. */
+  onTokenInvalid?: (userId: string, token: string) => Promise<void>;
+}
+
+export function smartPushProvider(opts: SmartPushOpts = {}): ChannelProvider {
+  const expo = opts.expo ? expoPushProvider({ ...opts.expo, fetchImpl: opts.fetchImpl ?? opts.expo.fetchImpl, deviceToken: opts.deviceToken ?? opts.expo.deviceToken, getDeviceToken: opts.getDeviceToken ?? opts.expo.getDeviceToken, onTokenInvalid: opts.onTokenInvalid ?? opts.expo.onTokenInvalid }) : null;
+  const fcm = opts.fcm ? fcmPushProvider({ ...opts.fcm, fetchImpl: opts.fetchImpl ?? opts.fcm.fetchImpl, deviceToken: opts.deviceToken ?? opts.fcm.deviceToken, getDeviceToken: opts.getDeviceToken ?? opts.fcm.getDeviceToken, onTokenInvalid: opts.onTokenInvalid ?? opts.fcm.onTokenInvalid }) : null;
+  const getToken = opts.getDeviceToken ?? (async () => opts.deviceToken ?? null);
+  return {
+    channel: 'push',
+    async send(input) {
+      const token = await getToken(input.userId);
+      if (!token) {
+        return { channel: 'push', ok: false, error: 'no_device_token' };
+      }
+      if (isExpoPushToken(token)) {
+        if (!expo) {
+          return { channel: 'push', ok: false, error: 'no_expo_provider_configured' };
+        }
+        return expo.send(input);
+      }
+      if (isFcmRegistrationToken(token)) {
+        if (!fcm) {
+          return { channel: 'push', ok: false, error: 'no_fcm_provider_configured' };
+        }
+        return fcm.send(input);
+      }
+      // Unknown token type — try Expo first (more permissive), then FCM
+      if (expo) return expo.send(input);
+      if (fcm) return fcm.send(input);
+      return { channel: 'push', ok: false, error: 'no_push_provider_configured' };
+    },
+  };
+}
+
+/**
  * Generic channel via a webhook endpoint (SMS gateway / email provider of
  * choice). POSTs `{ to, title, body, data }` JSON; ok on 2xx.
  */
@@ -503,6 +558,74 @@ export function createChannelProviders(
     } else {
       providers.push(consoleChannelProvider('push'));
     }
+  }
+  providers.push(
+    env['SMS_WEBHOOK_URL']
+      ? webhookChannelProvider('sms', env['SMS_WEBHOOK_URL'])
+      : consoleChannelProvider('sms'),
+  );
+  providers.push(
+    env['EMAIL_WEBHOOK_URL']
+      ? webhookChannelProvider('email', env['EMAIL_WEBHOOK_URL'])
+      : consoleChannelProvider('email'),
+  );
+  return providers;
+}
+
+/**
+ * Smart channel providers (Stage 1 W11). Configures BOTH Expo and FCM push
+ * providers when their credentials are available, and routes each device token
+ * to its compatible sender. Use this when the system may store both Expo and
+ * native FCM tokens (e.g. buyer app uses Expo, partner app uses FCM).
+ */
+export function createSmartChannelProviders(
+  env: Record<string, string | undefined> = process.env,
+  opts: {
+    getDeviceToken?: (userId: string) => Promise<string | null>;
+    onTokenInvalid?: (userId: string, token: string) => Promise<void>;
+  } = {},
+): ChannelProvider[] {
+  const providers: ChannelProvider[] = [];
+  const expoAccessToken = env['EXPO_ACCESS_TOKEN'];
+  const expoEnabled = env['EXPO_PUSH_ENABLED'] === '1' || !!expoAccessToken;
+  const saRaw = env['FCM_SERVICE_ACCOUNT'];
+  let fcmOpts: FcmPushOpts | undefined;
+  if (saRaw) {
+    try {
+      const content = saRaw.startsWith('{') ? saRaw : readFileSync(saRaw, 'utf8');
+      const sa = JSON.parse(content) as FcmServiceAccount;
+      if (sa.project_id && sa.client_email && sa.private_key) {
+        fcmOpts = {
+          serviceAccount: sa,
+          deviceToken: env['PUSH_DEVICE_TOKEN'],
+          getDeviceToken: opts.getDeviceToken,
+          onTokenInvalid: opts.onTokenInvalid,
+        };
+      }
+    } catch {
+      // FCM disabled — smart provider will use Expo only
+    }
+  }
+  const expoOpts: ExpoPushOpts | undefined = expoEnabled
+    ? {
+        accessToken: expoAccessToken,
+        deviceToken: env['PUSH_DEVICE_TOKEN'],
+        getDeviceToken: opts.getDeviceToken,
+        onTokenInvalid: opts.onTokenInvalid,
+      }
+    : undefined;
+
+  if (expoOpts || fcmOpts) {
+    providers.push(
+      smartPushProvider({
+        expo: expoOpts,
+        fcm: fcmOpts,
+        getDeviceToken: opts.getDeviceToken,
+        onTokenInvalid: opts.onTokenInvalid,
+      }),
+    );
+  } else {
+    providers.push(consoleChannelProvider('push'));
   }
   providers.push(
     env['SMS_WEBHOOK_URL']
