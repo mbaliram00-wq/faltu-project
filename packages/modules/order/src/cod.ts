@@ -50,6 +50,16 @@ export async function collectCod(orderId: string, amountPaisa: number): Promise<
   if ((order.paymentMethod ?? 'PREPAID') !== 'COD') {
     throw conflict('Order is not cash on delivery', { code: 'NOT_COD' });
   }
+  // A cancelled/rejected/returned order cannot be collected against: the cash
+  // never came in and the order is dead. Collecting would create a false
+  // financial record.
+  const terminal = new Set(['CANCELLED', 'REJECTED', 'RETURNED', 'REFUNDED']);
+  if (terminal.has(order.status)) {
+    throw conflict(`Cannot collect COD on a ${order.status} order`, {
+      code: 'COD_ORDER_TERMINAL',
+      status: order.status,
+    });
+  }
   if (!Number.isInteger(amountPaisa) || amountPaisa <= 0) {
     throw badRequest('amountPaisa must be a positive integer');
   }

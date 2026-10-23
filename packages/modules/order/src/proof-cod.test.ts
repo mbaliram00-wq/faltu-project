@@ -225,4 +225,16 @@ describe('COD collection', () => {
     vi.mocked(repo.findOrderById).mockResolvedValue(null);
     await expect(getCod(ORDER_ID)).rejects.toThrow('Order');
   });
+
+  it('refuses collection on a cancelled order (no false financial record)', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'CANCELLED' } as never);
+    await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
+    expect(repo.updateCod).not.toHaveBeenCalled();
+  });
+
+  it('refuses collection on a rejected order', async () => {
+    vi.mocked(repo.findOrderById).mockResolvedValue({ ...codOrder(0), status: 'REJECTED' } as never);
+    await expect(collectCod(ORDER_ID, 100)).rejects.toMatchObject({ details: { code: 'COD_ORDER_TERMINAL' } });
+    expect(repo.updateCod).not.toHaveBeenCalled();
+  });
 });
